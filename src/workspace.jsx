@@ -1,0 +1,116 @@
+import {useState,useEffect} from 'react'
+import {Dialog,I,IconBtn,Logo,basename,call,CopyBtn} from './widgets.jsx'
+import {BookOpen,Boxes,Plug,FolderOpen,FolderPlus,Search,RefreshCw, Plus,Check,ChevronRight,ArrowLeft, X, ListChecks, CircleStop,LoaderCircle, ShieldCheck, Clock} from 'lucide-react'
+import {providers,effortFor,displayModel} from './providers.mjs'
+import {portrait,agentStatus} from './team.mjs'
+export const jobName={approval:'待确认',queued:'排队中',running:'运行中',stopping:'停止中'}
+export function Parallel({s,act}){
+  return <div className="split maxJobs">
+    <span>全局并发上限 <small>· 主、子 Agent 合计 {s.used} 个在用</small></span>
+    <select aria-label="并发上限" value={s.parallel} onChange={e=>act('parallel',{value:+e.target.value})}>
+      {Array.from({length:100},(_,i)=>i+1).map(n=><option key={n} value={n}>{n} 个</option>)}
+    </select>
+  </div>
+}
+export function Queue({s,act,close}){
+  const rows=s.pool.slice().sort((a,b)=>Number(b.status==='approval')-Number(a.status==='approval'))
+  return <Dialog title="任务队列" close={close} styleName="queue">
+    <p className="intro">不同项目可以并行。同一项目或嵌套目录里，只有只读任务能同时执行。</p>
+    <div className="box"><Parallel s={s} act={act}/></div>
+    <div className="extList">
+      {rows.map(j=><section key={j.id}><div className="jobRow">
+        <button onClick={()=>{act('open',{id:j.id});close()}}>
+          <I icon={j.status==='approval'?ShieldCheck:j.status==='queued'?Clock:LoaderCircle} className={j.status==='approval'?'warm':j.status==='running'?'spin':''}/>
+          <span><b className="truncate">{j.title}</b><small>{basename(j.project)} · {displayModel(j.model)} · {j.reason||jobName[j.status]}{j.waiting?' · 后续 '+j.waiting+' 条':''}</small></span>
+        </button>
+        <IconBtn label={j.status==='queued'?'取消排队':'停止此任务'} icon={CircleStop} onClick={()=>act('stop',{id:j.id})}/>
+      </div>{j.workers.map(c=><div className="workerRow" key={c.name}>
+        <img src={portrait(c.avatar)}/><b>{c.name}</b><span className="truncate muted">{displayModel(c.model)}</span><span className="spacer"/>{agentStatus[c.status]}
+        {['queued','running','approval'].includes(c.status)&&<IconBtn icon={CircleStop} label={'停止 '+c.name} onClick={()=>act('stopWorker',{chat:j.id,round:c.round})}/>}
+      </div>)}</section>)}
+      {!rows.length&&<p className="empty">当前没有运行中或排队的任务</p>}
+    </div>
+    <div className="actionrow"><span className="minor">降低上限不会打断已运行的任务。</span>
+      <button className="btn primary" onClick={()=>{close();act('new')}}><I icon={Plus} size={15}/>新对话</button></div>
+  </Dialog>
+}
+const kinds={skill:'技能',plugin:'插件包',mcp:'MCP 服务'}
+const icons={skill:BookOpen,plugin:Boxes,mcp:Plug}
+export function Extensions({s,close,act,notify,chosen,onChange}){
+  const [list,L]=useState([]),[busy,B]=useState(false),[query,Q]=useState(''),[tab,T]=useState('skill')
+  const [filter,H]=useState(null),[row,V]=useState(null),[body,D]=useState(''),[manage,A]=useState(false)
+  const scan=async()=>{
+    B(true)
+    try{L(await call('scan'));V(null);H(null)}catch(e){notify(e.message)}finally{B(false)}
+  }
+  useEffect(()=>{scan()},[s.project,s.extraRoots.join('|')])
+  const items=list.filter(r=>(filter?r.source===filter:r.kind===tab)&&(!query||[r.name,r.description,r.source,r.file].join(' ').toLowerCase().includes(query.toLowerCase())))
+  async function preview(e){
+    if(e.kind==='plugin'&&e.count){H(e.link);Q('');return}
+    try{D(await call('extDetail',{id:e.id}));V(e)}catch(err){notify(err.message)}
+  }
+  const has=e=>chosen.some(r=>r.id===e.id)
+  function toggle(e){
+    if(has(e))onChange(chosen.filter(r=>r.id!==e.id))
+    else if(s.mode==='read'&&e.kind==='mcp')notify('请切换到逐项确认后再添加插件。')
+    else if(chosen.length>=6)notify('每轮最多引用 6 个扩展。')
+    else onChange([...chosen,{kind:e.kind,id:e.id,name:e.name}])
+  }
+  return <Dialog title="插件与技能" close={close} styleName="extensions">
+    <p className="intro">自动检索本机和「{basename(s.project)}」的常用目录。只在发送时加载你选中的内容。</p>
+    {row?<div className="extDetail">
+      <div className="split"><button className="link" onClick={()=>V(null)}><I icon={ArrowLeft}/>返回列表</button>
+        <span className="tiny">{row.source}</span></div>
+      <h3>{row.name}</h3>
+      <div className="inputField"><code className="truncate" title={row.file}>{row.file}</code><CopyBtn text={row.file}/><IconBtn icon={FolderOpen} label="定位文件" onClick={()=>act('extDetail',{id:row.id,folder:true})}/></div>
+      <pre className="preview">{body}</pre>
+      {row.reason&&<p className="fine">{row.reason}</p>}
+      <div className="actionrow"><button className="btn" onClick={()=>V(null)}>返回</button>{!row.reason&&<button className="btn primary" onClick={()=>{toggle(row);V(null)}}>{has(row)?'取消引用':'本轮引用'}</button>}</div>
+    </div>:manage?<div className="extDetail">
+      <button className="link" onClick={()=>A(false)}><I icon={ArrowLeft}/>返回列表</button>
+      <div className="fieldTitle">自动检索</div>
+      <div className="box"><p>新技能保存在 <code>{s.skillRoot}</code>。自动发现其他编程工具的技能、插件和 MCP 配置。请只引用可信来源。</p>
+      <hr/><p>个人技能保存在 <code className="wrap">{s.skillRoot}\技能名\SKILL.md</code>。也可以添加已有的技能目录或插件包。</p>
+      <button className="link" onClick={()=>act('skillFolder')}><I icon={FolderOpen} size={15}/>打开个人技能目录</button></div>
+      <div className="fieldTitle">自定义目录 <button className="link" onClick={()=>act('addRoot')}><I icon={FolderPlus} size={15}/>添加目录</button></div>
+      {s.extraRoots.map(root=><div className="split" key={root}><code className="truncate" title={root}>{root}</code>
+        <IconBtn label="仅移除目录关联" icon={X} onClick={()=>act('dropRoot',{root})}/></div>)}
+    </div>:<>
+      <div className="tabsLine">
+        {filter?<button className="link" onClick={()=>{H(null);Q('')}}><I icon={ArrowLeft} size={15}/>{filter}</button>:
+          <div className="seg mini">{Object.keys(kinds).map(k=><button key={k} className={tab===k?'current':''} onClick={()=>{T(k);Q('')}}>{kinds[k]} {list.filter(r=>r.kind===k).length}</button>)}</div>}
+        <div className="spacer"/>
+        <button className="link" onClick={()=>A(true)}><I icon={FolderOpen} size={15}/>目录</button>
+        <IconBtn icon={RefreshCw} disabled={busy} label="重新检索" onClick={scan}/>
+      </div>
+      <div className="inputField"><I icon={Search} size={16}/><input autoFocus placeholder="按名称、描述或路径搜索" value={query} onChange={e=>Q(e.target.value)}/></div>
+      <div className="extList" key={tab+filter}>
+        {items.map(e=><div className="extRow" key={e.id}>
+          <button className="extLabel" onClick={()=>preview(e)} title={e.file}>
+            <I icon={icons[e.kind]} size={18}/>
+            <span><b className="truncate">{e.name}</b><small className="truncate">{e.source}{e.version?' · '+e.version:''}{e.reason?' · '+e.reason:''}</small></span>
+          </button>
+          {e.kind==='plugin'||e.reason?<button className="link" onClick={()=>preview(e)}>{e.count?e.count+' 项':'详情'}<I icon={ChevronRight} size={14}/></button>:
+            <IconBtn label={(has(e)?'取消引用 ':'引用 ')+e.name} icon={has(e)?Check:Plus} className={has(e)?'warm':''} onClick={()=>toggle(e)}/>}
+        </div>)}
+        {!items.length&&<p className="empty">{busy?'正在检索…':'没有匹配项，可添加目录或重新检索'}</p>}
+      </div>
+      <p className="fine">{tab==='skill'?'选中的 SKILL.md 会进入对话上下文，云端模型能看到该文档。项目外的关联文件需单独批准。':'只接入通用技能和无需额外凭据的本机 MCP 服务。专用工具、登录和脚本钩子不会自动移植。'}</p>
+      <div className="actionrow"><button className="link" onClick={()=>onChange([])}>{chosen.length?'清空选择':''}</button>
+        <button className="btn primary" onClick={close}>{chosen.length?'已选 '+chosen.length+' 项 · 完成':'完成'}</button></div>
+    </>}
+  </Dialog>
+}
+export function ModelList({s,id,choose,back}){
+  const [query,Q]=useState('')
+  const p=providers[id],current=s.models[id],raw=s.catalog[id]?.items||[]
+  const list=raw.length?raw:p.models.map(id=>({id}))
+  return <>
+    <div className="popTitle"><button onClick={back}><I icon={ArrowLeft} size={15}/>{p.title} · {raw.length?'账户模型':'预设模型'}</button></div>
+    {list.length>6&&<div className="inputField filter"><input placeholder="按名称筛选" value={query} onChange={e=>Q(e.target.value)}/></div>}
+    <div className="modelItems">{list.filter(m=>(m.id+(m.name||'')).toLowerCase().includes(query.toLowerCase())).map(meta=><button className="modelItem" onClick={()=>choose(id,meta.id)} key={meta.id} title={meta.id}>
+      <span><b className="truncate">{displayModel(meta.id,meta)}</b><small className="truncate">{meta.id}</small></span>
+      {s.provider===id&&current===meta.id&&<I icon={Check} size={15}/>}
+    </button>)}</div>
+  </>
+}

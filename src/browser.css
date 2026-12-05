@@ -1,0 +1,5 @@
+.webBar{height:46px;display:flex;align-items:center;padding:5px 12px;gap:5px}
+.webBar label,.webBar>span{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px}
+.webBar label{flex:1;border-radius:19px;background:#8882;padding:7px 16px}
+.webBar input{width:100%;min-width:0;border:0;outline:none;background:transparent}
+.webWelcome{text-align:center;padding-top:24vh}.webWelcome p,.webWelcome small{opacity:.68}.webError{font-size:12px;text-align:center;color:#c75f3c}

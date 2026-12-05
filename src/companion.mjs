@@ -1,0 +1,275 @@
+import {app, BrowserWindow, screen, Menu, Tray} from 'electron'
+import path from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {put,read} from './store.mjs'
+import {brief,briefTurn,quickPool,favorites,scope,matches,catBounds,quickBounds,petOptions,petLabels,petSizes} from './companion-state.mjs'
+import {redact} from './providers.mjs'
+
+const file=id=>path.join(app.getAppPath(),id+'.html')
+const live=w=>w&&!w.isDestroyed()
+const post=(w,event)=>{if(live(w)&&!w.webContents.isDestroyed())w.webContents.send('change',event)}
+const hidden=process.argv.includes('--start-hidden')
+export function from(event,w,url){
+  return live(w)&&event.sender===w.webContents&&event.senderFrame===w.webContents.mainFrame&&
+    event.senderFrame?.url===pathToFileURL(url).href
+}
+export class Companion{
+  constructor(win,{dir,view,action,jobs,icon}){
+    Object.assign(this,{win,view,action,jobs,icon})
+    this.file=path.join(dir,'pet.json')
+    try{this.prefs=petOptions(read(this.file,{}))}catch{this.prefs=petOptions()}
+    this.open=false
+    this.drag=null
+    this.displays=()=>{if(live(this.cat)||this.open)this.position()}
+    for(const e of ['display-removed','display-metrics-changed','display-added'])screen.on(e,this.displays)
+  }
+  create(id,bounds){
+    const w=new BrowserWindow({...bounds,show:false,skipTaskbar:true,transparent:true,frame:false,hasShadow:false,
+      backgroundColor:'#00000000',resizable:false,fullscreenable:false,maximizable:false,minimizable:false,
+      focusable:id==='quick',alwaysOnTop:this.prefs.top,icon:this.icon,
+      webPreferences:{preload:path.join(app.getAppPath(),'preload.cjs'),nodeIntegration:false,contextIsolation:true,
+        sandbox:true,webviewTag:false,spellcheck:false,devTools:!app.isPackaged}})
+    w.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+    w.webContents.on('will-navigate',e=>e.preventDefault())
+    if(id==='quick')w.webContents.on('context-menu',(_e,info)=>{
+      const items=info.isEditable?[{label:'剪切',role:'cut'},{label:'复制',role:'copy'},{label:'粘贴',role:'paste'},{label:'全选',role:'selectAll'}]:
+        info.selectionText?[{label:'复制',role:'copy'}]:[]
+      if(items.length)Menu.buildFromTemplate(items).popup({window:w})
+    })
+    w.on('close',e=>{
+      if(this.quitting)return
+      e.preventDefault()
+      if(id==='quick')this.hideQuick()
+      else this.configure({enabled:false})
+    })
+    w.webContents.on('render-process-gone',()=>{if(!this.quitting)w.reload()})
+    w.once('ready-to-show',()=>{
+      if(id==='pet'&&this.prefs.enabled&&!hidden)w.showInactive()
+      if(id==='quick'&&this.open)this.reveal()
+    })
+    w.loadFile(file(id))
+    return w
+  }
+  bounds(point=this.prefs.position){
+    const area=(point?screen.getDisplayNearestPoint(point):screen.getDisplayMatching(this.win.getBounds())).workArea
+    const cat=catBounds(area,point,this.prefs.size)
+    return {cat,quick:quickBounds(area,cat)}
+  }
+  position(point){
+    const b=this.bounds(point)
+    if(live(this.cat))this.cat.setBounds(b.cat)
+    if(this.open&&live(this.quick))this.quick.setBounds(b.quick)
+    this.prefs.position={x:b.cat.x,y:b.cat.y}
+  }
+  menu(){
+    const p=this.prefs
+    const apply=change=>()=>{
+      try{this.configure(change)}catch{this.main();post(this.win,{type:'pet-error'})}
+    }
+    return Menu.buildFromTemplate([
+      {label:'与小橘对话',click:()=>this.showQuick()},
+      {label:'打开 TechCode',click:()=>this.main()},
+      {type:'separator'},
+      {label:'桌宠大小',submenu:Object.entries(petLabels).map(([size,label])=>({label,type:'radio',checked:size===p.size,click:apply({size})}))},
+      {label:'置顶显示',type:'checkbox',checked:p.top,click:apply({top:!p.top})},
+      {label:'还原位置',click:apply({reset:true})},
+      {label:p.enabled?'隐藏桌宠':'显示桌宠',click:apply({enabled:!p.enabled})},
+      {type:'separator'},
+      {label:'退出 TechCode',click:()=>app.quit()}
+    ])
+  }
+  start(){
+    if(!hidden&&!this.tray){
+      this.tray=new Tray(this.icon)
+      this.tray.setToolTip('TechCode · 单击打开主窗口，右键退出')
+      this.tray.on('click',()=>this.main())
+    }
+    this.tray?.setContextMenu(this.menu())
+    if(!this.prefs.enabled)return
+    if(!live(this.cat))this.cat=this.create('pet',this.bounds().cat)
+    this.position()
+    this.signal()
+    if(!hidden)this.cat.showInactive()
+  }
+  configure(change){
+    const p={...this.prefs}
+    for(const k of ['enabled','top','stay','preview','bar'])if(typeof change[k]==='boolean')p[k]=change[k]
+    if(Object.hasOwn(petLabels,change.size))p.size=change.size
+    if(change.reset)p.position=null
+    this.prefs=p
+    this.start()
+    if(!p.enabled){
+      this.hideQuick()
+      if(live(this.cat))this.cat.destroy()
+      this.cat=null
+      if(!this.tray&&!this.win.isVisible())this.main()
+    }
+    for(const w of [this.cat,this.quick])if(live(w))w.setAlwaysOnTop(p.top)
+    put(this.file,p)
+    post(this.win,{type:'pet-options',pet:p})
+    this.signal()
+    return true
+  }
+  main(target,id){
+    this.hideQuick()
+    if(!hidden){
+      if(this.win.isMinimized())this.win.restore()
+      this.win.show();this.win.focus()
+    }
+    if(target)post(this.win,{type:'route',target,id})
+  }
+  get stay(){return this.prefs.stay&&!!this.tray}
+  background(){
+    this.hideQuick()
+    this.win.hide()
+    if(live(this.cat))this.cat.showInactive()
+  }
+  reveal(){
+    if(!hidden){this.quick.show();this.quick.focus()}
+    this.sync(true)
+  }
+  showQuick(){
+    if(this.prefs.enabled&&!live(this.cat))this.start()
+    this.open=true
+    if(!live(this.quick))this.quick=this.create('quick',this.bounds().quick)
+    else{this.position();this.reveal()}
+    this.signal()
+    return true
+  }
+  hideQuick(){
+    if(!this.open)return
+    this.open=false
+    this.record=false;this.cancelAudio?.()
+    if(live(this.quick))this.quick.hide()
+    post(this.quick,{type:'collapse'})
+    this.signal()
+  }
+  sync(focus=false){
+    if(this.open)post(this.quick,{type:'brief',data:brief(this.view()),focus})
+  }
+  counts(){
+    const pool=this.jobs.summary()
+    const alerts=pool.filter(j=>j.status==='approval')
+    const j=alerts[0]||pool[0]||this.last
+    const notice=j?{id:j.id,status:j.status,title:this.prefs.preview?redact(j.title).slice(0,70):'',
+      text:this.prefs.preview?j.reply?.slice(0,90):''}:null
+    return {open:this.open,bar:this.prefs.bar,count:pool.length,confirm:alerts.length,notice}
+  }
+  signal(finished){
+    if(!live(this.cat))return
+    const data=this.counts(),side=petSizes[this.prefs.size],{width}=this.bounds().cat
+    const rect=(w,y,h)=>({x:Math.floor((width-w)/2),y,width:w,height:h})
+    const shape=[rect(side,70,side),rect(data.bar?150:56,70+side,52)]
+    if(data.notice)shape.push(rect(width,0,70))
+    if(process.platform==='win32')this.cat.setShape(shape)
+    post(this.cat,{type:'counts',data,finished})
+  }
+  update(e){
+    if(this.quitting)return
+    if(e.type==='finished'){
+      const t=this.prefs.preview&&this.jobs.store.get(e.id)?.turns.at(-1)
+      this.last={...e,reply:t?briefTurn(t).reply.replace(/\s+/g,' '):''}
+      clearTimeout(this.until)
+      this.until=setTimeout(()=>{this.last=null;this.signal()},11000)
+    }
+    if(e.type==='pool'||e.type==='finished')this.signal(e.type==='finished'?e.status:undefined)
+    if(!this.open)return
+    if(e.type==='turn')post(this.quick,{type:'brief-turn',chat:e.chatId,turn:briefTurn(e.turn)})
+    if(e.type==='pool')post(this.quick,{type:'brief-pool',pool:quickPool(e.pool,this.jobs.store.prefs.chat)})
+    if(e.type==='catalog'||e.type==='status')this.sync()
+  }
+  move({phase,x,y}){
+    if(!['start','move','drop','cancel'].includes(phase)||![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<100000))throw Error()
+    if(phase==='start'){
+      this.drag={x,y,from:this.cat.getBounds(),moved:false}
+      return
+    }
+    const d=this.drag
+    if(!d)return
+    if(phase!=='cancel'){
+      if(Math.hypot(x-d.x,y-d.y)>=5)d.moved=true
+      if(d.moved)this.position({x:Math.round(d.from.x+x-d.x),y:Math.round(d.from.y+y-d.y)})
+    }
+    if(phase==='move')return
+    this.drag=null
+    if(d.moved)put(this.file,this.prefs)
+    else if(phase==='drop')this.open?this.hideQuick():this.showQuick()
+  }
+  // Strip caller-supplied extras. Neither view has an IPC route to credentials,
+  // file access, extension loading, the full transcript, or permission decisions.
+  async handle(event,op,a={}){
+    if(this.prefs.enabled&&from(event,this.cat,file('pet'))){
+      if(op==='counts')return this.counts()
+      if(op==='bar')return this.configure({bar:!this.prefs.bar})
+      if(op==='notice'&&a.id&&this.counts().notice?.id===a.id){
+        post(this.win,{type:'sync',info:await this.action('open',{id:a.id})});this.main('chat');return true
+      }
+      if(op==='dictate'){
+        if(!this.jobs.store.prefs.voice?.asr){this.main('voice');return true}
+        this.record=true
+        this.showQuick()
+        post(this.quick,{type:'dictate'})
+        return true
+      }
+      if(op==='menu'){this.menu().popup({window:this.cat});return true}
+      if(op==='drag'){this.move(a);return true}
+      if(op==='toggle'){this.open?this.hideQuick():this.showQuick();return true}
+    }
+    if(this.open&&from(event,this.quick,file('quick'))){
+      if(op==='brief')return brief(this.view())
+      if(op==='voice'){this.main('voice');return true}
+      if(op==='consumeMic'){const value=!!this.record;this.record=false;return value}
+      if(op==='collapse'){this.hideQuick();return true}
+      if(op==='expand'){
+        if(a.models&&this.jobs.get(this.jobs.store.prefs.chat))throw Error('请先打开新对话，再切换模型。')
+        this.main(a.models?'models':'chat',['openai','local','deepseek'].includes(a.id)?a.id:undefined)
+        return true
+      }
+      if(op==='copy')return this.action('copy',{text:a.text})
+      if(op==='review'){
+        if(!this.jobs.get(a.id)?.job?.pending.size)throw Error('这项确认已处理。')
+        if(this.jobs.store.prefs.chat!==a.id){
+          const s=await this.action('open',{id:a.id})
+          post(this.win,{type:'sync',info:s})
+        }
+        this.main('review')
+        return true
+      }
+      if(['submit','fresh','cancel','choose','think'].includes(op)){
+        const view=this.view(),current=scope(view)
+        if(!matches(current,a.scope))throw Error('对话或设置已更改，请核对后重试。')
+        if(op==='cancel'){
+          if(current.chat)this.jobs.stop(current.chat)
+          return true
+        }
+        let s
+        if(op==='choose'||op==='think'){
+          if(this.jobs.get(current.chat))throw Error('请先打开新对话，再调整模型。')
+          if(op==='think')s=await this.action('effort',{value:a.value})
+          else{
+            const pick=favorites(view).find(o=>o.id===a.id&&o.model===a.model&&o.ready)
+            if(!pick)throw Error('请先在主窗口配置该模型。')
+            s=await this.action('select',{id:pick.id,model:pick.model})
+          }
+        }
+        if(op==='fresh')s=await this.action('new')
+        if(op==='submit'){
+          if(!view.engine)throw Error('TechCode 未就绪，请在主窗口检查运行环境。')
+          s=await this.action('send',{...current,prompt:a.prompt,files:[],extensions:[]})
+        }
+        if(!s)return false
+        post(this.win,{type:'sync',info:s})
+        this.sync(true)
+        return true
+      }
+    }
+    throw Error('此窗口无权执行这项操作。')
+  }
+  close(){
+    clearTimeout(this.until)
+    this.quitting=true
+    this.tray?.destroy()
+    for(const w of [this.quick,this.cat])if(live(w))w.destroy()
+    for(const e of ['display-removed','display-metrics-changed','display-added'])screen.off(e,this.displays)
+  }
+}

@@ -1,0 +1,45 @@
+.modebar{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--nav);margin:0 6px;flex-shrink:0}
+.modebar button{font-size:12.5px;gap:5px;padding:4px 10px}
+.modebar button.current{background:var(--card);color:var(--fg);box-shadow:0 1px 4px #0001}
+.modebar i,.editTabs i{width:7px;height:7px;border-radius:99px;background:var(--orange);flex-shrink:0}
+.codeSpace{display:flex;flex-direction:column;width:60%;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:14px 14px 0 0;overflow:hidden}
+.codeSpace>header,.codeSpace>footer,.editBar,.editTabs{display:flex;align-items:center;font-size:12.5px;gap:5px;padding:6px 12px;min-width:0;flex:none;border-bottom:1px solid var(--line)}
+.codeSpace>footer{gap:12px;background:var(--bg);color:var(--mute);border-top:1px solid var(--line)}
+.codeLink{gap:5px;padding:5px 7px}
+.editArea{display:flex;min-height:0;flex:1}
+.editArea>aside{width:clamp(140px,28%,250px);overflow:auto;background:var(--bg);border-right:1px solid var(--line);padding:10px 5px}
+.codeTree{font-size:13px}.codeTree button{width:100%;gap:6px;color:var(--sub);height:29px;padding:0 8px}
+.codeTree .codeTree{margin-left:12px;border-left:1px solid var(--line);padding-left:4px}
+.codeTree button svg:only-of-type{color:var(--mute);margin-left:18px}.codeTree button svg:nth-child(2){color:var(--warm)}
+.codeTree small{margin-left:12px}
+.editorBody{flex:1;min-width:0;display:flex;flex-direction:column}
+.editTabs{background:var(--nav);padding:0;overflow-x:auto;gap:0;scrollbar-width:thin}
+.editTabs>div{border-top:2px solid transparent;border-right:1px solid var(--line);height:34px;display:flex;align-items:center;padding:0 5px 0 11px;gap:4px}
+.editTabs button{max-width:150px}.editTabs .iconBtn{width:22px;height:22px}
+.editTabs .sel{background:var(--card);border-top-color:var(--orange)}
+.editBar{color:var(--mute);padding:4px 10px}.editBar button:disabled{opacity:.4}
+.codeEmpty{margin:auto;display:flex;align-items:center;flex-direction:column;gap:15px;text-align:center;padding:12px}
+.codeEmpty>svg{color:var(--orange)}
+.cmWrap{min-height:0;flex:1;overflow:hidden;user-select:text}
+.cmWrap .cm-editor{height:100%;outline:0}.cmWrap .cm-scroller{font-family:var(--mono);line-height:1.58;overflow:auto}
+.cmWrap .cm-search input,.cmWrap .cm-search button{color:inherit}
+.extSearch{display:flex;margin:15px 0;gap:8px}.extSearch .inputField{flex:1;min-width:0}
+.codePlugins{max-height:38vh;overflow:auto}
+.codePlugins button{width:100%;padding:9px;gap:12px;color:var(--sub)}
+.codePlugins button span{flex:1;min-width:0;text-align:left}.codePlugins small{overflow:hidden;text-overflow:ellipsis;display:block}
+.coding .filepanel{position:absolute;top:53px;right:0;bottom:0;box-shadow:var(--float);z-index:4}
+.coding .stage{min-width:320px}.coding .heroMark{width:62px}.coding h1{font-size:23px;margin-bottom:24px}.coding .suggestions{margin:22px 15px}
+@media(max-width:1150px){
+  .coding .sidebar{position:absolute;inset:0 auto 0 0;z-index:4;box-shadow:var(--float)}
+  .coding .codeSpace{width:54%}
+}
+@media(max-width:1020px){
+  .topbar .crumb,.topbar .crumb+svg{display:none}
+  .topbar{gap:1px;padding-left:7px}.modebar button{padding:4px 6px}
+  .codeLink{font-size:12px}.codeLink span{display:none}
+  .codeSpace>header{padding-inline:5px;gap:2px}
+}
+@media(max-width:850px){
+  .hasSide .topbar .modebar button{font-size:0;gap:0}
+  .hasSide .topbar button[aria-label="在资源管理器中打开"]{display:none}
+}

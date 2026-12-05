@@ -1,0 +1,171 @@
+import {useState,useEffect} from 'react'
+import {Settings,Users,ShieldCheck,Brain,ChartColumn,AudioLines,ArrowUpRight,Plus,CalendarClock,
+  Pause,Play,Trash2,History,Clock,Check,Folder,ArrowLeft,ChevronsDown,SlidersHorizontal} from 'lucide-react'
+import {Dialog,IconBtn,I,Logo,basename,call} from './widgets.jsx'
+import {Preferences} from './settings.jsx'
+import {providers,displayModel,effortFor,effortLabels,modes} from './providers.mjs'
+import {teamFor,teamKey,leadFor,policyFor,avatars,portrait,workerModels,levelsFor,agentStatus} from './team.mjs'
+import {windowFor,estimate} from './context.mjs'
+import {scope} from './companion-state.mjs'
+import {VoiceSettings} from './voice-ui.jsx'
+
+const num=n=>(n||0).toLocaleString('zh-CN')
+const moment=t=>new Date(t).toLocaleString('zh-CN',{dateStyle:'short',timeStyle:'short'})
+export function Level({value,list,set,label='思考档位'}){
+  return <select aria-label={label} value={value} onChange={e=>set(e.target.value)}>
+    {list.map(v=><option key={v} value={v}>{effortLabels[v]||v} · {v}</option>)}
+  </select>
+}
+function Team({s,act,notify}){
+  const [lead,L]=useState(leadFor(s)),[t,T]=useState(teamFor(s))
+  const [power,Q]=useState(effortFor(s).value)
+  const choices=workerModels(s),levels=levelsFor(s,t.model)
+  const set=change=>T({...t,...change})
+  const apply=async()=>{
+    if(await act('team',{lead,team:t,effort:power,key:teamKey(s)}))notify('已保存，从下一轮生效')
+  }
+  return <div className="teamEditor">
+    <div className="sectionTop"><h3>主 Agent</h3><span className="inline muted"><Logo id={s.provider}/>{displayModel(s.models[s.provider])}</span></div>
+    <div className="box">
+      <div className="personName"><img src={portrait(lead.avatar)}/><input aria-label="主 Agent 名字" maxLength={16} value={lead.name} onChange={e=>L({...lead,name:e.target.value})}/>
+        <Level value={power} list={effortFor(s).list} set={Q} label="主 Agent 思考"/></div>
+      <div className="faces">{avatars.map((name,i)=><button title={name} key={i} aria-label={'选择'+name} className={lead.avatar===i?'chosen':''} onClick={()=>L({...lead,avatar:i})}><img src={portrait(i)}/></button>)}</div>
+      <label className="toggle"><input type="checkbox" checked={lead.automatic} onChange={e=>L({...lead,automatic:e.target.checked})}/>允许主 Agent 在分工时为自己另选名字和头像</label>
+    </div>
+    <div className="sectionTop"><h3>子 Agent</h3><label className="toggle"><input type="checkbox" checked={t.enabled} onChange={e=>set({enabled:e.target.checked})}/>允许主 Agent 分派任务</label></div>
+    <div className="box">
+      <div className="lineChoice"><span>执行模型</span><select aria-label="子 Agent 模型" disabled={s.provider==='local'} value={t.model} onChange={e=>set({model:e.target.value,effort:levelsFor(s,e.target.value)[0]})}>
+        {!choices.some(m=>m.id===t.model)&&<option value={t.model}>请刷新模型目录</option>}
+        {choices.map(m=><option key={m.id} value={m.id}>{displayModel(m.id,m)}</option>)}
+      </select></div>
+      <div className="lineChoice"><span>思考强度</span><Level label="子 Agent 思考" list={levels} value={t.effort} set={effort=>set({effort})}/></div>
+      <div className="lineChoice"><span>每个任务最多</span><select aria-label="子 Agent 上限" value={t.limit} onChange={e=>set({limit:+e.target.value})}>{Array.from({length:10},(_,n)=><option key={n} value={n+1}>{n+1} 名</option>)}</select></div>
+      <hr/><p className="fine">{s.provider==='local'?'锁定同一个本机模型。只有开关时强制开启思考，无法继续降档。':'仅使用当前服务商。主 Agent 可再次分派任务，云端按全部请求计费。'} 同一任务头像不重复，子 Agent 只能修改明确分配的文件。</p>
+      <p className="fine">开启后由主 Agent 判断是否需要分工。点击输入框下的「先分工」或用 /分工 开头，可要求先分派再执行。</p>
+      {!levels.length&&<p className="fine danger">没有可用的安全思考档位，协作暂不可用。</p>}
+    </div>
+    <div className="actionrow"><small>协作设置按主模型保存</small><button className="btn primary" disabled={t.enabled&&!levels.includes(t.effort)} onClick={apply}>保存协作设置</button></div>
+  </div>
+}
+function Policy({s,act}){
+  const p=policyFor(s),update=x=>act('policy',{project:s.project,...p,...x})
+  return <>
+    <h3>项目权限</h3><p className="pathLine">{s.project}</p>
+    <div className="box"><label className="toggle"><input type="checkbox" checked={p.writes} onChange={e=>update({writes:e.target.checked})}/>始终允许本项目普通文件的写入与修改</label>
+      <p className="fine">只读模式仍然有效。开启后下一轮生效，关闭立即生效。已有文件可能被覆盖，请备份重要内容。</p>
+      <hr/><p>命令、插件、技能创建、浏览器操作和敏感配置仍需单独确认。权限申请不会因超时而获批。</p>
+    </div>
+    <div className="sectionTop"><h3>方案有歧义时</h3></div>
+    <div className="box radioList">{[['auto','等 3 分钟','未回复时按安全可逆的推荐方案继续。'],['none','不提问','直接选择安全方案，有风险的步骤先跳过。'],['wait','等我回复','一直等待你的选择。']].map(([v,a,b])=>
+      <label className="toggle" key={v}><input type="radio" name="questions" checked={p.questions===v} onChange={()=>update({questions:v})}/><span>{a}<small>{b}</small></span></label>)}</div>
+  </>
+}
+export function capacity(s,draft=''){
+  const model=s.models[s.provider],last=s.current?.turns.at(-1)
+  const c=last?.model===model?last.context:null
+  const limit=windowFor(s.provider,model,effortFor(s).meta)
+  const used=(c?.actual||c?.used||estimate((s.current?.turns||[]).map(t=>[t.prompt,t.items.map(x=>x.content||'')]))-1)+estimate(draft)
+  return {...limit,used,percent:Math.min(100,Math.ceil(1000*used/limit.size)/10),c}
+}
+function Memory({s,act,notify}){
+  const [text,T]=useState(s.memories?.[s.project]||''),[compact,C]=useState(s.compact!==false)
+  const {used,size,source,percent,c}=capacity(s)
+  async function save(force){if(await act('memory',{project:s.project,text,compact,force}))notify(force?'下一轮压缩较早的对话':'已保存上下文设置')}
+  return <>
+    <h3>上下文窗口</h3>
+    <div className="box"><div className="split"><b>{displayModel(s.models[s.provider])}</b><span>{percent}%</span></div>
+      <progress value={used} max={size}/><div className="split muted"><span>{c?.actual?'最近一次输入':'估算用量'} {num(used)}</span><span>{num(size)} · {source}</span></div>
+      <p className="fine">约剩 {num(Math.max(0,size-used))} Token。为输出和工具预留空间，可能提前压缩。</p>
+      <hr/><label className="toggle"><input type="checkbox" checked={compact} onChange={e=>C(e.target.checked)}/>接近容量时自动压缩</label>
+      <p className="fine">保留最近消息，对较早问答和长工具输出做本机摘录。超出容量的旧摘录会省略，完整原文仍留在聊天中。</p>
+      <p className="fine">最近一次压缩 {c?.count||0} 轮，省略 {c?.omitted||0} 轮，缩短 {c?.reduced||0} 个工具结果。</p>
+      {c?.summary&&<details><summary>查看实际摘录</summary><pre className="summaryBody">{c.summary}</pre></details>}
+    </div>
+    <div className="sectionTop"><h3>项目记忆</h3><small>{text.length} / 4,000</small></div>
+    <textarea className="formText" maxLength={4000} value={text} onChange={e=>T(e.target.value)} placeholder="例如项目规范、常用命令或长期约定"/>
+    <p className="fine">这段文字由你维护，仅随当前项目的主 Agent 请求发送。切换平台后也会使用，请勿填写凭据。</p>
+    <div className="actionrow">
+      <button className="btn" disabled={!s.chat||s.pool.some(j=>j.id===s.chat)} onClick={()=>save(true)}>{s.current?.forceCompact?'已安排压缩':'下一轮压缩'}</button>
+      <button className="btn primary" onClick={()=>save(false)}>保存</button></div>
+  </>
+}
+const ymd=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+function Usage(){
+  const [rows,R]=useState([]),[range,N]=useState(14),[day,D]=useState(ymd(new Date())),[vendor,V]=useState('all')
+  useEffect(()=>{const load=()=>call('metrics').then(R).catch(()=>{});load();const id=setInterval(load,5000);return()=>clearInterval(id)},[])
+  const displayed=rows.filter(r=>vendor==='all'||vendor===r.provider)
+  const days=Array.from({length:range},(_,i)=>{const d=new Date();d.setDate(d.getDate()+i+1-range);return ymd(d)})
+  const totals=date=>displayed.filter(r=>r.date===date).reduce((a,r)=>({i:a.i+r.input,o:a.o+r.output,c:a.c+r.calls}),{i:0,o:0,c:0})
+  const t=totals(day),peak=Math.max(1,...days.map(k=>totals(k).i+totals(k).o))
+  return <>
+    <div className="split"><h3>每日 Token</h3><div className="inline"><select aria-label="统计服务商" value={vendor} onChange={e=>V(e.target.value)}><option value="all">全部平台</option>
+      {Object.keys(providers).map(p=><option key={p} value={p}>{providers[p].title}</option>)}</select>
+      <select aria-label="统计周期" value={range} onChange={e=>N(+e.target.value)}>{[7,14,30].map(n=><option key={n} value={n}>近 {n} 天</option>)}</select></div></div>
+    <div className="statCards">{[['输入',t.i],['输出',t.o],['模型请求',t.c]].map(([k,v])=><div key={k}><small>{k}</small><b>{num(v)}</b></div>)}</div>
+    <div className="box">
+      <div className="split"><b>{day}</b><small>合计 {num(t.i+t.o)}</small></div>
+      <div className="bars">{days.map(k=>{const {i,o}=totals(k);return <button key={k} title={k+' · '+num(i+o)} aria-label={k} onClick={()=>D(k)} className={day===k?'selected':''}>
+        <span style={{height:o/peak*98+'%'}}/><span style={{height:i/peak*98+'%'}}/></button>})}</div>
+      <div className="split"><small>{days[0]}</small><small>🟠 输入　🟣 输出</small><small>今天</small></div>
+    </div>
+    <div className="sectionTop"><h3>请求明细</h3><input aria-label="统计日期" type="date" value={day} onChange={e=>D(e.target.value)}/></div>
+    {displayed.filter(r=>r.date===day).map((r,i)=><div className="metricRow" key={i}><Logo id={r.provider}/><div><b>{displayModel(r.model)}</b> · {r.role==='worker'?'子':'主'} Agent
+      <small>输入 {num(r.input)} · 缓存 {num(r.cached)} · 输出 {num(r.output)}{r.reasoning?' · 思考 '+num(r.reasoning):''}{r.unknown?' · 未返回用量 '+r.unknown+' 次':''}</small></div><div className="spacer"/>{num(r.calls)} 次</div>)}
+    {!t.c&&<p className="fine">当天暂无记录</p>}
+    <p className="fine">按本机日期统计此版本起模型返回的聊天用量。缓存包含在输入中，思考包含在输出中。语音和未返回用量的请求不计入 Token 合计。</p>
+  </>
+}
+const tabs=[['general','常规',Settings,Preferences],['team','Agent 协作',Users,Team],['policy','项目权限',ShieldCheck,Policy],['memory','记忆与上下文',Brain,Memory],['voice','语音',AudioLines,VoiceSettings],['usage','用量统计',ChartColumn,Usage]]
+export function Studio(props){
+  const [tab,T]=useState(props.tab||'general')
+  const Body=tabs.find(t=>t[0]===tab)[3]
+  return <Dialog title="设置" close={props.close} styleName="studio pref">
+    <div className="studioLayout">
+      <div className="studioNav">{tabs.map(([k,n,Icon])=><button key={k} className={tab===k?'sel':''} onClick={()=>T(k)}><I icon={Icon}/>{n}</button>)}</div>
+      <div className="studioPane" key={tab+props.s.project+teamKey(props.s)}><Body {...props}/></div>
+    </div>
+  </Dialog>
+}
+const rules={once:'一次',day:'每天',work:'周一至周五',hour:'每小时',week:'每周'}
+export function Timetable({s,act,close}){
+  const [form,F]=useState(false),[remove,R]=useState(null)
+  const timer=(id,op)=>act('timer',{id,op})
+  const list=effortFor(s).list.filter(v=>['medium','high','xhigh','max','enabled'].includes(v))
+  async function submit(e){
+    e.preventDefault()
+    const a=Object.fromEntries(new FormData(e.currentTarget))
+    if(await act('schedule',{...a,time:Date.parse(a.time),scope:scope(s)}))F(false)
+  }
+  const next=new Date(Date.now()+3600000);next.setSeconds(0,0)
+  return <Dialog title="定时任务" close={close} styleName="timed">
+    <p className="intro">按本机时间运行。托盘驻留时继续，完全退出、休眠或上轮未结束时跳过，不补跑。</p>
+    {form?<form className="timerForm" onSubmit={submit}>
+      <label>任务名称<input required maxLength={56} name="title" autoFocus/></label>
+      <label>任务内容<textarea required name="prompt" maxLength={18000} className="formText"/></label>
+      <div className="split"><label>首次执行<input required name="time" type="datetime-local" defaultValue={new Date(next-next.getTimezoneOffset()*60000).toISOString().slice(0,16)}/></label>
+        <label>频率<select name="rule">{Object.entries(rules).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label>
+        <label>思考<select name="effort" defaultValue={list.includes(effortFor(s).value)?effortFor(s).value:list[0]}>{list.map(v=><option value={v} key={v}>{effortLabels[v]}</option>)}</select></label></div>
+      <div className="box"><b>{displayModel(s.models[s.provider])} · {modes[s.mode]} · 协作{teamFor(s).enabled?'开启':'关闭'}</b><div className="pathLine">{s.project}</div>
+        <p className="fine">创建时固定以上配置，不询问方案。写入{policyFor(s).writes?'按项目授权':'需确认'}。命令始终需确认。云端按用量计费。</p></div>
+      {!list.length&&<p className="danger">此模型没有安全的思考档位，请切换模型。</p>}
+      <div className="actionrow"><button type="button" className="btn" onClick={()=>F(false)}>取消</button><button className="btn primary" disabled={!list.length}>启用任务</button></div>
+    </form>:<>
+      <div className="timerList">
+        {!s.timers.length&&<div className="empty"><I icon={CalendarClock} size={28}/><p>还没有定时任务</p></div>}
+        {s.timers.map(r=><div className="box" key={r.id}>
+          <div className="split"><b className="truncate">{r.title}</b><span className="inline">
+            <button className="link" onClick={()=>timer(r.id,'run')}>立即运行</button>
+            {r.next&&<IconBtn icon={r.enabled?Pause:Play} label={r.enabled?'暂停':'恢复'} onClick={()=>timer(r.id,'toggle')}/>}
+            <IconBtn icon={Trash2} label="删除定时任务" onClick={()=>R(r.id)}/></span></div>
+          {remove===r.id&&<div className="actionrow"><small>已生成的对话会保留</small><button className="link" onClick={()=>R(null)}>取消</button><button className="btn danger" onClick={()=>timer(r.id,'remove')}>移除计划</button></div>}
+          <p>{rules[r.rule]} · {r.enabled?moment(r.next):r.next?'已暂停':'已结束'} · {displayModel(r.config.model)}</p>
+          <small>{basename(r.config.project)}{r.note?' · '+r.note:''}</small>
+          <details><summary>内容和执行记录 ({r.history.length})</summary><p className="wrap">{r.prompt}</p>
+            {r.history.map((h,i)=><button className="historyLine" disabled={!s.history.some(c=>c.id===h.chat)} key={i} onClick={()=>{act('open',{id:h.chat});close()}}>
+              {moment(h.time)} · {agentStatus[h.status]} {h.error||''}<ArrowUpRight size={14}/></button>)}</details>
+        </div>)}
+      </div>
+      <div className="actionrow"><button className="btn primary" onClick={()=>F(true)}><Plus size={16}/>添加定时任务</button></div>
+    </>}
+  </Dialog>
+}

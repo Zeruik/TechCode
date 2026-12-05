@@ -1,0 +1,197 @@
+import {randomUUID} from 'node:crypto'
+import {failure,toolLabels} from './providers.mjs'
+import {localURL,verifyLocal} from './models.mjs'
+
+const blocks=v=>Array.isArray(v)?v:typeof v==='string'?[{type:'text',text:v}]:[]
+const plain=v=>blocks(v).filter(x=>x.type==='text').map(x=>x.text).join('\n')
+export const systemText=v=>plain(v).replace(/^x-anthropic-billing-header:.*$/gmi,'').trim()
+const images=v=>blocks(v).filter(x=>x.type==='image'&&x.source?.type==='base64').map(x=>x.source)
+const shortid=prefix=>prefix+randomUUID().replaceAll('-','')
+
+export function responsesBody(msg,model,reasoning=new Map(),effort='auto') {
+  const input=[]
+  function pushImages(v){
+    for(const s of images(v))input.push({role:'user',content:[{type:'input_image',image_url:'data:'+s.media_type+';base64,'+s.data}]})
+  }
+  for(const m of msg.messages){
+    for(const p of blocks(m.content)){
+      if(p.type==='text'&&p.text)input.push({role:m.role,content:p.text})
+      if(p.type==='tool_use'){
+        input.push(...(reasoning.get(p.id)||[]),{type:'function_call',name:p.name,arguments:JSON.stringify(p.input),call_id:p.id})
+      }
+      if(p.type==='tool_result'){
+        input.push({type:'function_call_output',call_id:p.tool_use_id,output:(p.is_error?'工具未执行成功。\n':'')+(plain(p.content)||'（见附加内容）')})
+        pushImages(p.content)
+      }
+      if(p.type==='image')pushImages([p])
+    }
+  }
+  const tools=(msg.tools||[]).filter(t=>t.input_schema).map(t=>({type:'function',name:t.name,description:t.description||'',parameters:t.input_schema,strict:false}))
+  return {model,store:false,stream:true,instructions:systemText(msg.system),input,include:['reasoning.encrypted_content'],
+    ...(effort!=='auto'?{reasoning:{effort}}:{}),
+    max_output_tokens:Math.max(1024,Math.min(msg.max_tokens || (['xhigh','max'].includes(effort)?32768:8192),32768)),
+    ...(tools.length?{tools,parallel_tool_calls:false,tool_choice:msg.tool_choice?.type==='tool'?{type:'function',name:msg.tool_choice.name}:'auto'}:{})}
+}
+
+export async function* lines(body){
+  let rest=''
+  const decoder=new TextDecoder()
+  for await (const chunk of body) {
+    rest+=decoder.decode(chunk,{stream:true})
+    if (rest.length>24000000) throw Error('服务商返回的数据过大。')
+    let i
+    while((i=rest.indexOf('\n'))>=0) {
+      yield rest.slice(0,i).replace(/\r$/,'')
+      rest=rest.slice(i+1)
+    }
+  }
+  rest+=decoder.decode()
+  if(rest) yield rest
+}
+
+// Convert live text and complete calls only. Never dispatch partially streamed arguments.
+export class MessageSink {
+  constructor(res, req) {
+    this.res=res
+    this.live=Boolean(req.stream)
+    this.content=[]
+    this.header={id:shortid('msg_'),type:'message',role:'assistant',content:[],model:req.model,stop_reason:null,stop_sequence:null,usage:{input_tokens:0,output_tokens:0}}
+    if(this.live)res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store'})
+    this.emit('message_start',{message:this.header})
+  }
+  emit(type,obj) {
+    if(this.live)this.res.write('event: '+type+'\ndata: '+JSON.stringify({type,...obj})+'\n\n')
+  }
+  text(text){
+    if(!text)return
+    if(this.open==null){
+      this.open=this.content.length
+      const content_block={type:'text',text:''}
+      this.content.push(content_block)
+      this.emit('content_block_start',{index:this.open,content_block})
+    }
+    this.content[this.open].text+=text
+    this.res.onText?.(text)
+    this.emit('content_block_delta',{index:this.open,delta:{type:'text_delta',text}})
+  }
+  close(){
+    if(this.open!=null)this.emit('content_block_stop',{index:this.open})
+    this.open=null
+  }
+  tool(id,name,input){
+    if(!input||typeof input!=='object'||Array.isArray(input))throw Error('模型返回了不完整的工具参数，操作未执行。')
+    this.close()
+    this.called=true
+    const index=this.content.length
+    const content_block={type:'tool_use',id,name,input:{}}
+    this.content.push({...content_block,input})
+    this.emit('content_block_start',{index,content_block})
+    this.emit('content_block_delta',{index,delta:{type:'input_json_delta',partial_json:JSON.stringify(input)}})
+    this.emit('content_block_stop',{index})
+  }
+  finish(input_tokens,output_tokens,cut=false,cached=0,reasoning=0){
+    this.res.usage?.({input:input_tokens,output:output_tokens,cached,reasoning})
+    this.close()
+    if(!this.content.length) throw Error('模型未返回可显示的内容，请重试或更换模型。')
+    const usage={input_tokens:input_tokens||0,output_tokens:output_tokens||0}
+    const stop_reason=cut?'max_tokens':this.called?'tool_use':'end_turn'
+    if(this.live){
+      this.emit('message_delta',{delta:{stop_reason,stop_sequence:null},usage})
+      this.emit('message_stop',{})
+      this.res.end()
+    }else{
+      this.res.writeHead(200,{'content-type':'application/json'})
+      this.res.end(JSON.stringify({...this.header,content:this.content,stop_reason,usage}))
+    }
+  }
+}
+
+export async function responses(req,res,{key,model,request,signal,reasoning,effort}) {
+  const upstream=await request('https://api.openai.com/v1/responses',{
+    method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},credentials:'omit',redirect:'error',
+    body:JSON.stringify(responsesBody(req,model,reasoning,effort)),signal
+  })
+  if(!upstream.ok)throw Error(failure(upstream.status))
+  const sink=new MessageSink(res,req)
+  for await (const line of lines(upstream.body)){
+    if(!line.startsWith('data:')||line.slice(5).trim()==='[DONE]')continue
+    const ev=JSON.parse(line.slice(5))
+    if(ev.type==='response.output_text.delta'||ev.type==='response.refusal.delta') sink.text(ev.delta)
+    if(ev.type==='error'||ev.type==='response.failed')throw Error('OpenAI 请求失败，请检查模型权限、账户额度或网络。')
+    if(ev.type==='response.incomplete')throw Error('OpenAI 提前结束了回复，未执行本轮工具。请缩小任务范围后重试。')
+    if(ev.type==='response.completed'){
+      const {output,usage}=ev.response
+      const calls=output.filter(x=>x.type==='function_call').map(x=>({...x,args:JSON.parse(x.arguments)}))
+      const thinking=output.filter(x=>x.type==='reasoning'&&x.encrypted_content)
+      if(thinking.length && calls.length)reasoning.set(calls[0].call_id,thinking)
+      if(!sink.content.length) for(const item of output)if(item.type==='message'){
+        for(const bit of item.content||[])sink.text(bit.text||bit.refusal)
+      }
+      for(const call of calls)sink.tool(call.call_id,call.name,call.args)
+      sink.finish(usage?.input_tokens,usage?.output_tokens,false,usage?.input_tokens_details?.cached_tokens,usage?.output_tokens_details?.reasoning_tokens)
+      return
+    }
+  }
+  throw Error('OpenAI 的回复流中断，操作未完成。')
+}
+
+const localFields={
+  Read:'file_path offset limit',Glob:'pattern path',Grep:'pattern path glob output_mode',
+  Write:'file_path content', Edit:'file_path old_string new_string replace_all',Bash:'command description'
+}
+export function localBody(req,model,effort='none'){
+  const messages=[{role:'system',content:systemText(req.system)}], names=new Map()
+  for(const m of req.messages){
+    const calls=[]
+    for(const p of blocks(m.content)){
+      if(p.type==='tool_result'){
+        const content=(p.is_error?'工具失败：':'')+plain(p.content)
+        messages.push({role:'tool',tool_name:names.get(p.tool_use_id),content:content.length>7200?content.slice(0,7200)+'\n（内容过长，请分段读取）':content})
+        if(images(p.content).length)messages.push({role:'user',content:'读取到的图片',images:images(p.content).map(s=>s.data)})
+      }
+      if(p.type==='tool_use'){
+        calls.push({function:{name:p.name,arguments:p.input}})
+        names.set(p.id,p.name)
+      }
+    }
+    const content=plain(m.content).trim()
+    const img=images(m.content).map(s=>s.data)
+    if(content||calls.length||img.length)messages.push({role:m.role,content,...(calls.length?{tool_calls:calls}:{}),...(img.length?{images:img}:{})})
+  }
+  const tools=(req.tools||[]).filter(t=>Object.hasOwn(localFields,t.name)).map(t=>{
+    const required=t.input_schema.required||[]
+    const properties={}
+    for (const k of new Set([...localFields[t.name].split(' '),...required])){
+      const prop=t.input_schema.properties?.[k]
+      if(prop)properties[k]={type:prop.type||'string',...(prop.enum?{enum:prop.enum}:{})}
+    }
+    return {type:'function',function:{name:t.name,description:t.description||toolLabels[t.name],parameters:{type:'object',properties,required}}}
+  })
+  for(const t of req.tools||[])if(!Object.hasOwn(localFields,t.name)&&t.input_schema)tools.push({type:'function',function:{name:t.name,description:t.description,parameters:t.input_schema}})
+  const think=effort==='enabled'?true:effort==='none'?false:effort
+  return {model,messages,tools,stream:true,think,options:{num_ctx:16384,num_predict:think?8192:4096,temperature:0.25}}
+}
+
+export async function ollama(req,res,{model,signal,effort='none'}) {
+  const levels=await verifyLocal(model,signal)
+  if(!levels.includes(effort))throw Error('本机模型不支持所选思考档位。请刷新模型列表后重试。')
+  const upstream=await fetch(localURL+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},
+    redirect:'error',body:JSON.stringify(localBody(req,model,effort)),signal})
+  if(!upstream.ok)throw Error('本机模型无法完成请求。请检查显存、输入类型和模型状态。')
+  const sink=new MessageSink(res,req)
+  const calls=[]
+  for await(const line of lines(upstream.body)){
+    if(!line.trim())continue
+    const ev=JSON.parse(line)
+    if(ev.error)throw Error('Ollama 生成失败，请检查本机服务。')
+    sink.text(ev.message?.content)
+    calls.push(...(ev.message?.tool_calls||[]))
+    if(ev.done){
+      if(ev.done_reason==='length')throw Error('达到本地输出长度上限，请将任务拆小。')
+      for(const t of calls) sink.tool(shortid('toolu_'),t.function.name,t.function.arguments)
+      sink.finish(ev.prompt_eval_count,ev.eval_count)
+      return
+    }
+  }
+  throw Error('本地模型的回复流中断。')
+}

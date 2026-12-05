@@ -1,0 +1,161 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import {runAgent} from '../src/framework.mjs'
+import {providers} from '../src/providers.mjs'
+import {gateway} from '../src/gateway.mjs'
+import {MessageSink} from '../src/convert.mjs'
+import {discover,publicRows,selectExtensions} from '../src/extensions.mjs'
+
+const keys={openai:'sk-proj-'+'x'.repeat(50),deepseek:'sk-'+'0'.repeat(32)}
+function wire(provider,calls,answer='测试结束'){
+  const visits=[]
+  const request=async(url,opts)=>{
+    const body=JSON.parse(opts.body)
+    visits.push({body,url,opts})
+    const choice=calls[visits.length-1]
+    const id='call_xyz_'+visits.length
+    let raw=''
+    if(provider==='openai'){
+      const output=choice?[{type:'reasoning',encrypted_content:'opaque',summary:[]},{type:'function_call',id:'fc_x',call_id:id,name:choice.name,arguments:JSON.stringify(choice.args)}]:[{type:'message',content:[{type:'output_text',text:answer}]}]
+      if(!choice)for(const text of answer)raw+='data: '+JSON.stringify({type:'response.output_text.delta',delta:text})+'\r\n\r\n'
+      raw+='data: '+JSON.stringify({type:'response.completed',response:{output,usage:{input_tokens:123,output_tokens:20}}})+'\n\n'
+    }else{
+      const sink=new MessageSink({writeHead(){},write:s=>raw+=s,end(){}},body)
+      if(choice){
+        if(body.thinking.type==='enabled'){
+          sink.emit('content_block_start',{index:0,content_block:{type:'thinking',thinking:'',signature:''}})
+          sink.emit('content_block_delta',{index:0,delta:{type:'thinking_delta',thinking:'opaque test value'}})
+          sink.emit('content_block_delta',{index:0,delta:{type:'signature_delta',signature:'signed-test'}})
+          sink.emit('content_block_stop',{index:0})
+          sink.content.push({})
+        }
+        sink.tool(id,choice.name,choice.args)
+      }
+      else sink.text(answer)
+      sink.finish(123,20)
+    }
+    return new Response(raw,{status:200,headers:{'content-type':'text/event-stream'}})
+  }
+  return {request,visits}
+}
+
+for(const provider of ['openai','deepseek']){
+  test(provider+' adapter → TechCode tools, approvals, denial and session',async()=>{
+    fs.mkdirSync('qa',{recursive:true})
+    const dir=fs.mkdtempSync(path.resolve('qa/云端模拟-'))
+    const project=path.join(dir,'项目')
+    fs.mkdirSync(project)
+    fs.writeFileSync(path.join(dir,'外部.txt'),'PRIVATE-0712')
+    const gate=[
+      {name:'Write',args:{file_path:'禁止.txt',content:'no'}},
+      {name:'Read',args:{file_path:'../外部.txt'}},
+      {name:'Write',args:{file_path:'正确.txt',content:'中文'}},
+      {name:'Bash',args:{command:'echo 测试'}},
+    ]
+    const {request,visits}=wire(provider,gate)
+    const events=[],asked=[]
+    const model=providers[provider].models[0]
+    const result=await runAgent({prompt:'调用工具测试',key:keys[provider],request,mode:'review',project,provider,model,
+      configDir:path.join(dir,'sdk'),controller:new AbortController(),emit:e=>events.push(e),
+      diagnostic:(k,s)=>console.log(k,String(s).replace(/[a-f0-9]{64}/g,'[TOKEN]').slice(0,100)),
+      ask:async e=>{asked.push(e.tool);return e.summary==='正确.txt'}
+    })
+    assert(result.session)
+    assert.deepEqual(asked,['Write','Write','Bash'])
+    assert.deepEqual(events.filter(e=>e.type==='toolResult').map(e=>e.failed),[true,true,false,true])
+    assert.equal(events.filter(e=>e.type==='text').map(e=>e.delta).join(''),'测试结束')
+    assert.equal(fs.existsSync(path.join(project,'禁止.txt')),false)
+    assert.equal(fs.readFileSync(path.join(project,'正确.txt'),'utf8'),'中文')
+    assert.equal(visits.length,5)
+    for(const v of visits){
+      const identity=v.body.instructions||v.body.system
+      assert.match(identity,/TechCode 原生框架/)
+      assert.doesNotMatch(identity,/Claude/i)
+      assert.equal(new URL(v.url).hostname,providers[provider].endpoint)
+      assert.equal(v.body.model,model)
+      assert.equal(v.opts.redirect,'error')
+      assert.ok(JSON.stringify(v.opts.headers).includes(keys[provider]))
+      assert.ok(!JSON.stringify(v.body).includes(keys[provider]))
+      assert.ok(!JSON.stringify(v.body).includes('PRIVATE-0712'))
+    }
+    if(provider==='openai'){
+      const input=visits.at(-1).body.input
+      assert.equal(input.filter(b=>b.type==='function_call_output').length,4)
+      assert.equal(input.filter(b=>b.type==='reasoning').length,4)
+      assert.equal(visits[0].body.store,false)
+    }
+  })
+}
+test('the local protocol port rejects unauthenticated and browser traffic',async()=>{
+  const {url,token,close}=await gateway({provider:'local',model:'qwen3.5:4b',signal:new AbortController().signal})
+  try{
+    for(const headers of [{},{'x-api-key':'bad'},{'x-api-key':token,origin:'http://bad.test'}]){
+      assert.equal((await fetch(url+'/v1/messages',{method:'POST',headers})).status,403)
+    }
+  }finally{close()}
+})
+test('parallel tasks wait independently; DeepSeek preserves reasoning during tool calls without displaying it',async()=>{
+  const ids=['openai','deepseek']
+  const resolve={},events={}
+  const contacts=await Promise.all(ids.map(async provider=>{
+    const dir=fs.mkdtempSync(path.resolve('qa/parallel-'))
+    const project=path.join(dir,'项目')
+    fs.mkdirSync(project)
+    const {request,visits}=wire(provider,[{name:'Write',args:{file_path:'test.md',content:provider}}])
+    events[provider]=[]
+    const controller=new AbortController()
+    const timer=setTimeout(()=>controller.abort(),25000)
+    try{
+      await runAgent({provider,prompt:'test',model:providers[provider].models[0],effort:'high',key:keys[provider],mode:'review',request,project,
+        configDir:path.join(dir,'sdk'),controller,
+        emit:e=>events[provider].push(e),
+        ask:()=>new Promise(res=>{
+          resolve[provider]=res
+          if(resolve.deepseek&&resolve.openai){resolve.deepseek(true);resolve.openai(false)}
+          controller.signal.addEventListener('abort',()=>res(false),{once:true})
+        })})
+      assert.equal(fs.existsSync(path.join(project,'test.md')),provider==='deepseek')
+      return visits
+    }finally{clearTimeout(timer)}
+  }))
+  const ds=contacts[1][1].body
+  assert.equal(ds.thinking.type,'enabled')
+  assert.equal(ds.output_config.effort,'high')
+  assert(JSON.stringify(ds.messages).includes('signed-test'))
+  assert(!JSON.stringify(events).includes('opaque test value'))
+  assert.notEqual(events.deepseek.find(e=>e.session).session,events.openai.find(e=>e.session).session)
+})
+test('opt-in MCP plugin found on disk: launches a real process and prompts for permission; SKILL.md paths resolve',async()=>{
+  const dir=fs.mkdtempSync(path.resolve('qa/extensions-'))
+  const project=path.join(dir,'项目'),home=path.join(dir,'用户')
+  const plugin=path.join(home,'.codex','plugins','cache','pub','test','1.0')
+  const skill=path.join(plugin,'skills','sample')
+  const service=path.join(plugin,'.codex-plugin')
+  for(const f of [project,skill,service])fs.mkdirSync(f,{recursive:true})
+  fs.writeFileSync(path.join(skill,'SKILL.md'),'---\nname: sample\n---\nSAMPLE-MARKER, refer to sample.txt')
+  fs.writeFileSync(path.join(skill,'sample.txt'),'Sample resource')
+  fs.writeFileSync(path.join(service,'plugin.json'),JSON.stringify({name:'test',mcpServers:{
+    test:{command:process.execPath,args:[path.resolve('tests/fixture-mcp.mjs')]},
+    hidden:{command:process.execPath,env:{TOKEN:'redact-test-secret'}},
+  }}))
+  const rows=discover(project,[],home)
+  assert.equal(rows.length,4)
+  assert(!JSON.stringify(publicRows(rows)).includes('redact-test-secret'))
+  const ids=rows.filter(r=>!r.reason&&r.kind!=='plugin').map(r=>r.id)
+  assert.throws(()=>selectExtensions(rows,ids,'read'))
+  const ex=selectExtensions(rows,ids,'review')
+  const name='mcp__'+ex.services[0].tag+'__testNumber'
+  const {request,visits}=wire('openai',[{name,args:{}},{name:'Read',args:{file_path:path.join(skill,'sample.txt')}}])
+  const events=[],asked=[]
+  await runAgent({provider:'openai',prompt:'test',model:'gpt-6.2-sol',effort:'high',key:keys.openai,mode:'review',...ex,project,request,
+    configDir:path.join(dir,'sdk'),controller:new AbortController(),emit:e=>events.push(e),
+    ask:async e=>{asked.push(e.tool);return true}})
+  assert.deepEqual(asked,[name,'Read'])
+  assert(JSON.stringify(visits[0].body.input).includes('SAMPLE-MARKER'))
+  assert.equal(visits[0].body.reasoning.effort,'high')
+  assert(visits[0].body.tools.some(t=>t.name===name))
+  assert(JSON.stringify(events).includes('TN-9134'))
+  assert(JSON.stringify(events).includes('Sample resource'))
+})

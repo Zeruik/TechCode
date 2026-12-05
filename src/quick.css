@@ -1,0 +1,55 @@
+:root,body,#app{background:transparent}
+.qCard{
+  --peach:light-dark(#fff0e4,#4c3529);
+  --rust:light-dark(#94491f,#ffbc89);
+  position:absolute;inset:7px 9px 12px;display:flex;flex-direction:column;overflow:hidden;
+  border:1px solid var(--line2);border-radius:20px;background:var(--bg);
+  box-shadow:0 5px 10px -4px #24110755,0 1px 5px #14131120
+}
+.qBar{display:flex;align-items:center;gap:3px;padding:8px 10px 8px 15px;border-bottom:1px solid var(--line)}
+.qBar b{font-size:15px;margin:0 5px;white-space:nowrap}
+.paw{width:27px;height:27px;display:grid;place-items:center;border-radius:9px;background:var(--peach);color:var(--rust)}
+.qProject,.qEffort,.qProg,.qFoot{font-size:12px;display:flex;align-items:center;gap:6px;color:var(--mute)}
+.qProject{max-width:140px;min-width:0;padding-left:8px;border-left:1px solid var(--line2)}
+.qBody{flex:1;min-height:0;position:relative}
+.qScroll,.qHello{height:100%;overflow:auto;display:flex;flex-direction:column;overscroll-behavior:contain}
+.qHello{align-items:center;background:radial-gradient(ellipse at 50% 36%,light-dark(#fff2df,#392d24),transparent 60%)}
+.qArt{width:148px;position:relative;margin:auto 0 0;flex:none;text-align:center}
+.qArt img{width:89px;display:inline-block}
+.qArt svg{position:absolute;color:#e99859;fill:#ffcb82;stroke-width:1.5;height:auto}
+.qArt svg:first-child{width:18px;top:7px;left:5px}
+.qArt svg:last-child{width:12px;bottom:20px;right:4px}
+.qHello h2{font-size:18px;margin:10px 0 17px;text-align:center;letter-spacing:-.02em}
+.chips{display:flex;gap:10px;margin-bottom:auto}
+.chips button{gap:6px;border:1px solid var(--line2);border-radius:20px;padding:6px 13px;color:var(--sub);background:var(--card);font-size:13px}
+.chips button:hover{color:var(--rust);background:var(--peach);border-color:var(--peach)}
+.qCard footer{padding:10px 13px 13px}
+.qBox{border:1px solid var(--line2);border-radius:17px;padding:10px 10px 9px;background:var(--card);box-shadow:var(--shadow)}
+.qBox:focus-within{border-color:light-dark(#d0b89f,#785f4e)}
+.qBox textarea{padding:1px 4px 3px;display:block;width:100%;line-height:1.6;resize:none}
+.qControls{display:flex;align-items:center;gap:3px;min-width:0;position:relative}
+.qModel{height:28px;padding:0 5px;font-size:12.5px;min-width:0;gap:6px}
+.qModel img{width:15px;height:15px}
+.qEffort{height:28px;white-space:nowrap;gap:4px;padding:0 5px}
+.qSelect{position:absolute;bottom:34px;padding:6px;left:0;border-radius:14px;z-index:5;width:268px;max-width:100%;max-height:calc(100vh - 160px);overflow:auto;box-shadow:var(--float);border:1px solid var(--line2);background:var(--card)}
+.qSelect.think{width:146px;left:auto;right:39px}
+.qSelect .split{padding:5px 8px 7px}
+.qSelect .split button{color:var(--rust);font-size:12px;gap:2px}
+.qSelect>button{font-size:13px;width:100%;padding:8px 10px}
+.qSelect p{padding:0 6px 3px}
+.qControls .send{width:29px;height:29px}
+.qFoot{padding:10px 6px 0}
+.qError{padding:0 4px 7px;font-size:13px;color:var(--red)}
+.approveHint{background:var(--peach);color:var(--rust);font-size:13px;padding:10px 14px;border-radius:0;gap:6px;white-space:normal}
+.approveHint:not(:disabled):hover{background:var(--peach);text-decoration:underline}
+.qScroll{padding:18px 18px 6px;gap:13px;overflow-wrap:anywhere}
+.earlier{align-self:center;font-size:12px;color:var(--mute);padding:3px 8px}
+.qTurn{flex:none;padding:0}
+.qUser{width:fit-content;max-width:91%;margin:0 0 12px auto;background:var(--peach);color:var(--fg);font-size:14px;line-height:1.6;border-radius:15px 15px 4px 15px;padding:8px 12px;white-space:pre-wrap;user-select:text}
+.qUser small{display:block}
+.qTurn .markdown{font-size:14px;line-height:1.7;margin:6px 0}
+.qTurn .iconBtn{width:25px;height:23px;color:var(--mute)}
+.qBottom{position:absolute;bottom:5px;left:calc(50% - 14px);background:var(--card)!important;border:1px solid var(--line);border-radius:50%;box-shadow:var(--float)}
+@media(max-height:420px){.qArt img{width:62px}.chips{display:none}.qHello h2{margin-bottom:auto}}
+.recording{display:flex;align-items:center}.qControls .iconBtn{width:24px}
+.qControls .qModel{min-width:0;flex-shrink:1}

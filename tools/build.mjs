@@ -1,0 +1,85 @@
+import * as esbuild from 'esbuild'
+import * as fs from 'node:fs'
+import path from 'node:path'
+import {createPackage,extractFile} from '@electron/asar'
+import {NtExecutable,NtExecutableResource} from 'pe-library'
+import {Data,Resource} from 'resedit'
+import {checkParser,parserAlias} from './check-parser.mjs'
+
+const meta=JSON.parse(fs.readFileSync('package.json'))
+const {name,productName,version}=meta
+const root='build/app'
+fs.mkdirSync(root,{recursive:true})
+fs.writeFileSync(root+'/package.json',JSON.stringify({name,productName,version,main:'main.mjs',type:'module'}))
+for(const f of ['index.html','preload.cjs'])fs.copyFileSync('src/'+f,root+'/'+f)
+const art=['techcode.ico','xiaoju.webp','xiaoju-sleep.webp','xiaoju-work.webp',...Array.from({length:16},(_,i)=>'agent-'+(i+1)+'.webp')]
+for(const f of art)fs.copyFileSync('assets/'+f,root+'/'+f)
+for(const id of ['pet','quick','browser'])fs.writeFileSync(root+'/'+id+'.html',fs.readFileSync('src/companion.html','utf8').replaceAll('ROLE',id).replace('小橘',id==='browser'?'浏览器':'小橘'))
+for(const [k,f] of Object.entries({local:'ollama',openai:'openai',deepseek:'deepseek-color'}))
+  fs.copyFileSync('node_modules/@lobehub/icons-static-svg/icons/'+f+'.svg',root+'/'+k+'.svg')
+const common={bundle:true,metafile:true,logLevel:'info',legalComments:'eof',charset:'utf8'}
+const results=await Promise.all([
+  esbuild.build({...common,entryPoints:['src/main.mjs'],alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
+    banner:{js:"import {createRequire as _cr} from 'node:module';const require=_cr(import.meta.url);"}}),
+  esbuild.build({...common,entryPoints:{ui:'src/app.jsx',quick:'src/quick.jsx',pet:'src/pet.jsx',browser:'src/browser.jsx'},outdir:root,jsx:'automatic',target:'chrome135',minify:true,
+    define:{'process.env.NODE_ENV':'"production"'}})
+])
+checkParser(results[0])
+fs.writeFileSync(root+'/main.mjs',results[0].outputFiles[0].contents)
+const used=new Set(['node_modules/@lobehub/icons-static-svg'])
+for(const r of results) for(const file of Object.keys(r.metafile.inputs)){
+  const dir=file.match(/^(.?[^:]*node_modules\/(?:@[^/]+\/)?[^/]+)\//)?.[1]
+  if(dir)used.add(dir)
+}
+let legal=''
+for(const dir of used){
+  if(!fs.existsSync(dir))continue
+  const files=fs.readdirSync(dir).filter(k=>/^(LICENSE|LICENCE|COPYING|NOTICE)(\..*)?$/i.test(k))
+  legal+=dir.split('node_modules/').pop()+'\n'
+  for(const file of files)legal+=fs.readFileSync(path.join(dir,file),'utf8')+'\n'
+}
+if(fs.existsSync('assets/lobehub-license.txt'))legal+=fs.readFileSync('assets/lobehub-license.txt','utf8')
+fs.writeFileSync(root+'/NOTICE.txt',legal)
+if(process.argv.includes('--package')){
+  const allowed=['NOTICE.txt','index.html','main.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
+    'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','browser.html','browser.css','browser.js']
+  for(const f of fs.readdirSync(root)){
+    if(!allowed.includes(f))throw Error('Unexpected packaged file')
+    if(/sk-(?:proj-)?[a-zA-Z0-9_-]{24,}/.test(fs.readFileSync(path.join(root,f),'utf8')))throw Error('Potential credential in build')
+  }
+  const out='out/'+productName
+  fs.mkdirSync(out,{recursive:true})
+  fs.cpSync('node_modules/electron/dist',out,{recursive:true,filter:f=>!f.endsWith('default_app.asar')&&!f.endsWith('electron.exe')&&(!/[\\/]locales[\\/]/.test(f)||/(zh-CN|en-US)\.pak$/.test(f))})
+  const archive=path.join(out,'resources','app.asar')
+  await createPackage(root,archive)
+  if(!extractFile(archive,'main.mjs').equals(results[0].outputFiles[0].contents))throw Error('主程序与已校验的构建不一致。')
+  if(Object.keys(results[0].metafile.inputs).some(p=>p.includes('@anthropic-ai/')))throw Error('Unapproved runtime bundled')
+  fs.copyFileSync(root+'/NOTICE.txt',out+'/NOTICE.txt')
+  const exe=NtExecutable.from(fs.readFileSync('node_modules/electron/dist/electron.exe'))
+  const res=NtExecutableResource.from(exe)
+  fs.copyFileSync('assets/techcode.ico',out+'/techcode.ico')
+  const icon=Data.IconFile.from(fs.readFileSync('assets/techcode.ico')).icons.map(i=>i.data)
+  for(const group of Resource.IconGroupEntry.fromEntries(res.entries))Resource.IconGroupEntry.replaceIconsForResource(res.entries,group.id,group.lang,icon)
+  const ver=Resource.VersionInfo.fromEntries(res.entries)[0]
+  for(const lang of ver.getAllLanguagesForStringValues()){
+    ver.setStringValues(lang,{FileDescription:productName,ProductName:productName,OriginalFilename:productName+'.exe',CompanyName:productName,InternalName:productName})
+  }
+  ver.setFileVersion(version);ver.setProductVersion(version)
+  ver.outputToResourceEntries(res.entries)
+  res.outputResource(exe)
+  fs.writeFileSync(out+'/'+productName+'.exe',Buffer.from(exe.generate()))
+  // Give the installer explicit filenames. A stray vault, project, log or
+  // test profile in the output directory must not become part of a release.
+  const shipped=[productName+'.exe','techcode.ico','NOTICE.txt','LICENSE','LICENSES.chromium.html',
+    'version','chrome_100_percent.pak','chrome_200_percent.pak','resources.pak','icudtl.dat',
+    'snapshot_blob.bin','v8_context_snapshot.bin','vk_swiftshader_icd.json',
+    'd3dcompiler_47.dll','dxcompiler.dll','electron_wer.dll','ffmpeg.dll','vk_swiftshader.dll','vulkan-1.dll',
+    'locales/en-US.pak','locales/zh-CN.pak','resources/app.asar']
+  const lines=shipped.map(f=>{
+    if(!fs.lstatSync(path.join(out,f)).isFile())throw Error('Invalid distribution file')
+    const dir=path.posix.dirname(f)
+    return ('Source: "../'+out+'/'+f+'"; DestDir: "{app}'+(dir==='.'?'':'/'+dir)+'"; Flags: ignoreversion').replaceAll('/','\\')
+  })
+  fs.writeFileSync('build/files.iss',lines.join('\n')+'\n')
+  console.log('Packaged',out)
+}
