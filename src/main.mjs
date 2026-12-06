@@ -1,4 +1,6 @@
 import {startGoal} from './goals.mjs'
+import {LogicRepairs} from './logic-repairs.mjs'
+import {logicModels,offline as logicOffline} from './logic-local.mjs'
 import {RepairDesk} from './repair.mjs'
 import {Accounts,IdentityVault} from './accounts.mjs'
 import {app, BrowserWindow, Menu, safeStorage, shell, ipcMain, net, dialog, nativeTheme,clipboard,protocol} from 'electron'
@@ -99,6 +101,8 @@ function showExit(){
 }
 const dirtyKey=f=>process.platform==='linux'?f:f.toLowerCase()
 const accounts=new Accounts({vault:new IdentityVault(dir,safeStorage),isolated,open:url=>shell.openExternal(url)})
+const patchDesk=new LogicRepairs({dir,version:app.getVersion(),protect:safeStorage,disabled:process.argv.includes('--no-local-repairs')})
+const repairInference=!isolated||process.env.TECHCODE_TEST_LOCAL_REPAIR==='1'
 const repairs=new RepairDesk({version:app.getVersion(),isolated,settings:()=>store.prefs,save:value=>store.change({displayRepairs:value}),open:url=>shell.openExternal(url)})
 const updates=new Updates(dir,app.getVersion(),event=>emit(event),net)
 const timeline=new Timeline(dir,e=>emit(e))
@@ -123,7 +127,7 @@ function state(){
   if(web.grant&&(web.grant.chat!==store.prefs.chat||store.prefs.access!=='full'))web.revoke()
   const rows=[...store.history.values()]
   const connection=computer.state()
-  return {...view(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
+  return {...view(),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
     ...connection,archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
     pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }
@@ -205,7 +209,7 @@ let deferredVersion='',installChecking=false,activityAt=Date.now()
 function blocking(){
   const now=Date.now(),info=updates.info
   return {dirty,jobs:jobs.entries.size,terminals:shells.sessions.size,control:ctrl,lock,review:reviews.pending.size,
-    audio:audio?.pending.size,evolving:evolution.pending||repairs.pending||repairs.sending||accounts.pending,naming:titles?.pending?.size,computer:computer.link,scheduling:timers?.busy,
+    audio:audio?.pending.size,evolving:evolution.pending||patchDesk.busy||repairs.pending||repairs.sending||accounts.pending,naming:titles?.pending?.size,computer:computer.link,scheduling:timers?.busy,
     tabs:web.tabs?.some(t=>t.wc.getURL()!=='about:blank'),soon:timers?.rows.some(r=>r.enabled&&r.next<=now+120000),
     seconds:Math.min(powerMonitor.getSystemIdleTime(),(now-activityAt)/1000),enabled:info.auto,download:info.autoDownload,idle:info.idleInstall,
     deferred:deferredVersion===info.v}
@@ -254,6 +258,18 @@ async function action(op,a={}){
       if(op==='accountStart')return accounts.start(a.id,a.method,a.client,a.secret)
       if(op==='accountFinish')return accounts.finish(a.nonce)
       return accounts.disconnect(a.id,a.confirmed)
+    case 'logicModels':return repairInference?logicModels().catch(()=>[]):[]
+    case 'logicCancel':patchDesk.cancel();return true
+    case 'logicInspect':return patchDesk.inspect(a.id)
+    case 'logicPreview':
+      if(!repairInference)throw Error(logicOffline)
+      return patchDesk.preview(a)
+    case 'logicApply':
+    case 'logicRollback':
+      if(!win.isVisible()||!win.isFocused())throw Error('请重新预览并确认。')
+      if(op==='logicApply')await patchDesk.apply(a)
+      else await patchDesk.rollback(a)
+      return state()
     case 'repairCaps':return {cli:repairs.reporter.available()}
     case 'repairCancel':repairs.cancel();return true
     case 'repairPreview':return repairs.preview(a)
@@ -880,9 +896,10 @@ function overlay(){
 function applyTheme(){
   if(win&&!win.isDestroyed()){if(process.platform!=='darwin')win.setTitleBarOverlay(overlay());win.setBackgroundColor(overlay().color)}
 }
-function start(){
+async function start(){
   first=defaultProject(isolated&&process.env.TECHCODE_TEST_PROJECTS?process.env.LOCALAPPDATA:root)
   store=new Store(dir,first);setLocale(store.prefs.language)
+  await patchDesk.restore()
   safeProject(store.prefs.project)
   if(store.prefs.project===first){
     try{prepareProject(first)}
@@ -959,7 +976,8 @@ function start(){
       info.selectionText?[{label:'复制',role:'copy'}]:[]
     if(items.length)Menu.buildFromTemplate(items).popup({window:win})
   })
-  win.webContents.on('render-process-gone',()=>{shells.close();jobs.stopAll().finally(()=>win.reload())})
+  win.webContents.on('did-start-navigation',()=>patchDesk.cancel())
+  win.webContents.on('render-process-gone',()=>{patchDesk.cancel();shells.close();jobs.stopAll().finally(()=>win.reload())})
   // Reloading replaces the xterm buffers. Never leave unreachable PTYs running.
   win.webContents.on('did-navigate',()=>shells.close())
   ipcMain.handle('local-app',async(event,op,args)=>{
@@ -990,7 +1008,7 @@ function start(){
     if(pet.stay)pet.background()
     else setImmediate(()=>app.quit())
   })
-  win.on('closed',()=>{accounts.close();repairs.cancel();evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
+  win.on('closed',()=>{accounts.close();repairs.cancel();patchDesk.cancel();evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
   win.once('ready-to-show',()=>{
     if(process.argv.includes('--start-hidden'))return
     win.show()

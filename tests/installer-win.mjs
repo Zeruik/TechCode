@@ -1,9 +1,9 @@
 // Isolated Inno Setup 7 lifecycle. Every mutable location (including HKCU)
-// uses a new fixture ID. The test never launches TechCode or creates shortcuts.
+// uses a new fixture ID. Only fixture shortcuts within the isolated install folder are created.
 import fs from 'node:fs'
 import path from 'node:path'
 import {spawnSync} from 'node:child_process'
-import {randomUUID} from 'node:crypto'
+import {randomUUID,createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {setTimeout as wait} from 'node:timers/promises'
 if(process.platform!=='win32')throw Error('Windows and Inno Setup 7 required')
@@ -17,7 +17,7 @@ function run(exe,args){
   const r=spawnSync(exe,args,{windowsHide:true,encoding:'utf8',timeout:90000})
   assert.equal(r.status,0,r.error?.message||r.stderr||r.stdout||exe)
 }
-function build(simulate){
+function build(simulate,legacy=false){
   let src=code.replaceAll('local.techcode.desktop',key)
     .replaceAll('local.claudecodecodex.desktop',key+'-legacy')
     .replaceAll('Software\\TechABJ\\TechCode','Software\\'+key)
@@ -27,15 +27,18 @@ function build(simulate){
     .replaceAll("'E:\\TechCode'","'"+lab+"\\fallback'")
     .replaceAll("ExpandConstant('{localappdata}\\Programs\\TechCode')","'"+lab+"\\fallback'")
     .replace('#include "..\\build\\files.iss"','')
-    .replace(/\[Icons\][\s\S]*?\[Code\]/,'[Code]')
+    .replaceAll('{userprograms}\\TechCode"', '{app}\\fixture-menu"')
+    .replaceAll('{userdesktop}\\TechCode"', '{app}\\fixture-desktop"')
+    .replace(/\[Run\][\s\S]*?\[Code\]/,'[Code]')
     .replace(/  NewExe := ExpandConstant\([\s\S]*?end;\s*$/,'end;\n')
+  if(legacy)src=src.replaceAll('{#ShortcutIcon}', 'techcode.ico')
   if(simulate){
     // Drive the consented branch only in this stripped-down fixture.
     src=src.replace('if UninstallSilent then Exit;', 'ForgetProfile := True;')
       .replace(/  if CurUninstallStep = usUninstall then[\s\S]+?IDNO;/,'')
       .replace(/  if Failed then MsgBox[^\n]+/, '')
   }
-  assert(!/Software\\TechABJ|local\.techcode\.desktop|local\.claudecodecodex\.desktop|\[Icons\]|\[Run\]|\{userdesktop\}|\{userprograms\}|\{localappdata\}|E:\\TechCode'|#include/.test(src))
+  assert(!/Software\\TechABJ|local\.techcode\.desktop|local\.claudecodecodex\.desktop|\[Run\]|\{userdesktop\}|\{userprograms\}|\{localappdata\}|E:\\TechCode'|#include/.test(src))
   const script=path.join(lab,'fixture.iss')
   fs.writeFileSync(script,src)
   run(iscc,[script])
@@ -57,11 +60,27 @@ async function uninstall(){
   assert.ok(!exists('agreement.txt')&&!exists('unins000.exe'))
 }
 try{
+  const links=expected=>{
+    const r=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+      "$shell=New-Object -ComObject WScript.Shell; foreach($name in @('menu','desktop')){"+
+      "$lnk=$shell.CreateShortcut((Join-Path $env:CHECKDIR ('fixture-'+$name+'.lnk')));"+
+      "if($lnk.TargetPath -ne (Join-Path $env:CHECKDIR 'TechCode.exe') -or "+
+      "$lnk.IconLocation -ne ((Join-Path $env:CHECKDIR $env:CHECKICON)+',0')){exit 1}}"
+    ],{windowsHide:true,env:{...process.env,CHECKDIR:folder,CHECKICON:expected}})
+    assert.equal(r.status,0,'Unexpected shortcut target or icon')
+  }
+  build(false,true)
+  install(['/DIR='+folder,'/TASKS=desktopicon,startmenu'])
+  links('techcode.ico')
   build(false)
-  install(['/DIR='+folder])
+  install()
+  const art=fs.readFileSync('assets/techcode.ico'), hash=createHash('sha256').update(art).digest('hex').slice(0,16)
+  links('techcode-'+hash+'.ico')
+  assert(fs.readFileSync(path.join(folder,'techcode-'+hash+'.ico')).equals(art))
+  assert.equal(code.split('IconFilename: "{app}\\{#ShortcutIcon}"').length,3)
   const chat='Data/chats/'+randomUUID()+'/'
   const ticket='Data/chats/.recycle/'+randomUUID()+'/'
-  const data=[ticket+'entry.json',ticket+'records/chat.json','Data/chats/.recycle/auth','Data/chats/.recycle/'+'a'.repeat(64)+'.proof','Data/account-github.json','Data/account-google.json','Data/preferences.json','Data/vault.json','Data/web-logins.json',
+  const data=[ticket+'entry.json',ticket+'records/chat.json','Data/chats/.recycle/auth','Data/chats/.recycle/'+'a'.repeat(64)+'.proof','Data/account-github.json','Data/account-google.json','Data/preferences.json','Data/logic-repairs.json','Data/vault.json','Data/web-logins.json',
     chat+'chat.json',chat+randomUUID()+'.jpeg',chat+randomUUID()+'.txt',
     'Data/timeline/'+'b'.repeat(64)+'/'+randomUUID()+'.gz',
     'Data/Partitions/techcode-personal/Network/Cookies']

@@ -2,6 +2,20 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.1.0
+
+### 简体中文
+
+- **本机代码修复**　用本机 Ollama 在函数副本上修复聊天搜索、IDE 文件名和命令搜索、CSV 列分隔与代码块语言识别。可填写 1 至 4 个样例。原版必须能复现问题。补丁需通过样例和内置测试，你看过差异并同意后才生效。
+- **回滚与升级**　补丁和样例加密保存在本机。可单独撤销，重启时重新测试，升级后自动停用。安装包、密钥、权限和更新程序不向补丁开放。原有 8 个选项保留在「显示调整」。
+- **Windows 图标**　安装器根据图标内容生成文件名并刷新桌面和开始菜单快捷方式，避免升级后一直显示旧图标。
+
+### English
+
+- **Local code repair** uses a downloaded Ollama model to fix chat search, IDE file and command search, CSV delimiters or code block language detection. Supply up to four examples. At least one must reproduce the issue. Approve the diff only after your examples and the built-in tests pass.
+- **Rollback and upgrades** keep approved patches and examples encrypted on this device. Each patch can be rolled back independently. Launching the app reruns the checks. Upgrading disables old patches. Patches cannot access the installer, keys, permissions or updater. All eight display options remain available.
+- **Windows icons** now use filenames derived from the icon contents. Setup refreshes the selected desktop and Start menu shortcuts on upgrade.
+
 ## 2.0.0
 
 ### 简体中文

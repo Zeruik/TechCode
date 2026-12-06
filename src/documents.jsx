@@ -1,3 +1,4 @@
+import {logicKey} from './logic-runtime.mjs'
 import {useState,useEffect,useRef,useMemo,useLayoutEffect} from 'react'
 import {IconBtn,call,basename} from './widgets.jsx'
 import {ArrowLeft,PanelRightClose,X,Paperclip,RefreshCw,FolderOpen,ChevronLeft,ChevronRight,FileText,Maximize2,Minimize2} from 'lucide-react'
@@ -29,7 +30,7 @@ function Papers({blocks,zoom}){
 }
 function Grid({sheets,zoom}){
   const [tab,T]=useState(0),[page,P]=useState(0)
-  const rows=useMemo(()=>{try{return sheets[tab]?.get()}catch{}},[sheets,tab])
+  const rows=useMemo(()=>{try{return sheets[tab]?.get()}catch{}},[sheets,tab,logicKey('table')])
   if(!rows)return <p className="quiet">无法读取这个工作表。</p>
   const header=Array.from({length:Math.max(1,...rows.map(r=>r[1].length))},(_,i)=>column(i))
   return <>
@@ -79,7 +80,7 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
   const node=useRef(),width=useWidth(node)
   useEffect(()=>{
     let live=true;V(null);E('')
-    call('doc',{project,name}).then(bytes=>decode(name.split('.').pop().toLowerCase(),bytes))
+    call('doc',{project,name}).then(bytes=>decode(name.split('.').pop().toLowerCase(),bytes,true))
       .then(v=>live&&V(v)).catch(e=>live&&E(/[\u3400-\u9fff]/.test(e.message)?e.message:'无法读取文件。'))
     return ()=>{live=false}
   },[project,name,seq])

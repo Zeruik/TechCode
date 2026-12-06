@@ -1,4 +1,5 @@
-﻿[Setup]
+﻿#define ShortcutIcon "techcode-" + Copy(GetSHA256OfFile("..\assets\techcode.ico"), 1, 16) + ".ico"
+[Setup]
 AppId={code:InstallId}
 AppName=TechCode
 AppPublisher=TechABJ
@@ -6,8 +7,8 @@ AppPublisherURL=https://github.com/Zeruik/TechCode
 AppSupportURL=https://github.com/Zeruik/TechCode/issues
 AppUpdatesURL=https://github.com/Zeruik/TechCode/releases/latest
 VersionInfoCopyright=Copyright (C) 2026 TechABJ (@Zeruik)
-AppVersion=2.0.0
-AppVerName=TechCode 2.0.0
+AppVersion=2.1.0
+AppVerName=TechCode 2.1.0
 DefaultDirName={code:DefaultTechCodeDir}
 DefaultGroupName=TechCode
 LicenseFile=..\assets\agreement.txt
@@ -19,11 +20,11 @@ UsePreviousTasks=yes
 UsePreviousLanguage=no
 UsePreviousPrivileges=no
 OutputDir=..\out
-OutputBaseFilename=TechCode-2.0.0-x64-Setup
+OutputBaseFilename=TechCode-2.1.0-x64-Setup
 SetupIconFile=..\assets\techcode.ico
 WizardImageFile=..\assets\setup.png
 WizardSmallImageFile=..\assets\installer.png
-UninstallDisplayIcon={app}\techcode.ico
+UninstallDisplayIcon={app}\{#ShortcutIcon}
 #ifdef TechCodeSign
 SignTool=TechCodeSign
 SignedUninstaller=yes
@@ -46,12 +47,13 @@ Name: desktopicon; Description: "创建桌面快捷方式"; GroupDescription: "�
 Name: startmenu; Description: "创建开始菜单快捷方式"; GroupDescription: "快捷方式"
 
 [Files]
+Source: "..\assets\techcode.ico"; DestDir: "{app}"; DestName: "{#ShortcutIcon}"; Flags: ignoreversion
 #include "..\build\files.iss"
 Source: "..\assets\agreement.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\TechCode"; Filename: "{app}\TechCode.exe"; IconFilename: "{app}\techcode.ico"; WorkingDir: "{app}"; AppUserModelID: "local.techcode.desktop"; Tasks: startmenu
-Name: "{userdesktop}\TechCode"; Filename: "{app}\TechCode.exe"; IconFilename: "{app}\techcode.ico"; WorkingDir: "{app}"; AppUserModelID: "local.techcode.desktop"; Tasks: desktopicon
+Name: "{userprograms}\TechCode"; Filename: "{app}\TechCode.exe"; IconFilename: "{app}\{#ShortcutIcon}"; WorkingDir: "{app}"; AppUserModelID: "local.techcode.desktop"; Tasks: startmenu
+Name: "{userdesktop}\TechCode"; Filename: "{app}\TechCode.exe"; IconFilename: "{app}\{#ShortcutIcon}"; WorkingDir: "{app}"; AppUserModelID: "local.techcode.desktop"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\TechCode.exe"; Description: "打开 TechCode"; Flags: nowait postinstall skipifsilent
@@ -196,6 +198,7 @@ begin
        '永久删除个人记录'#13#10'移除聊天、附件副本、密钥、浏览器记录、定时任务及设置。', '保留记录'], 0) = IDNO;
   if (CurUninstallStep <> usPostUninstall) or not ForgetProfile then Exit;
   RemoveRecord(Profile + '\preferences.json');
+  RemoveRecord(Profile + '\logic-repairs.json');
   RemoveRecord(Profile + '\vault.json');
   RemoveRecord(Profile + '\account-github.json');
   RemoveRecord(Profile + '\account-google.json');

@@ -1,3 +1,4 @@
+import {logic} from './logic-runtime.mjs'
 import {runSetup,executable,shellArgs} from './run-profile.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -46,7 +47,7 @@ export async function findIn(p,{q='',content=false}){
         if(hasSecret(row.name))continue
         try{
           inside(p,row.path)
-          if(!content){if(row.path.toLowerCase().includes(needle))list.push({name:row.path});continue}
+          if(!content){if(logic('files',row.path,q.slice(0,250)))list.push({name:row.path});continue}
           const v=preview(p,row.path)
           total+=v.length
           if(hasSecret(v))continue

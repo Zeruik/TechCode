@@ -1,3 +1,4 @@
+import {logic} from './logic-runtime.mjs'
 import {redact} from './providers.mjs'
 const utf=raw=>new TextDecoder().decode(raw)
 function xml(raw){
@@ -123,9 +124,13 @@ function csv(input,sep){
   }
   return rows
 }
-export function decode(ext,bytes){
+export function decode(ext,bytes,interactive=false){
   if(/^(png|jpg|jpeg|webp|gif)$/.test(ext))return {picture:image(bytes,ext==='jpg'?'jpeg':ext),note:'图片'}
-  if(ext==='csv'||ext==='tsv')return {sheets:[{name:ext.toUpperCase(),get:()=>csv(utf(bytes),ext==='csv'?',':'\t')}],note:'表格 · UTF-8'}
+  if(ext==='csv'||ext==='tsv')return {sheets:[{name:ext.toUpperCase(),get:()=>{
+    const text=utf(bytes)
+    const sep=interactive?logic('table',text.slice(0,2048).split(/[\r\n]/,1)[0],ext):(ext==='tsv'?'\t':',')
+    return csv(text,sep)
+  }}],note:'表格 · UTF-8'}
   if(ext==='md')return {markdown:redact(utf(bytes).slice(0,200000)),note:'Markdown · 最多显示 20 万字符'}
   if(ext==='pdf')return {bytes,note:'PDF · 只读'}
   return new Promise((resolve,reject)=>{

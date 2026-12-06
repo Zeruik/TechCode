@@ -23,7 +23,34 @@
 .issueCard{border:1px solid var(--line);padding:14px;border-radius:12px;display:grid;gap:8px;overflow-wrap:anywhere}
 .issueCard pre{white-space:pre-wrap;margin:0;line-height:1.65}
 @media(max-width:610px){.repairChoices,.repairExamples{grid-template-columns:1fr}}
-/* These selectors are the only changes available to the repair system.
+.logicBody,.logicBody fieldset,.logicReview{display:grid;gap:13px;min-width:0}
+.logicBody fieldset{border:0;margin:0;padding:0}
+.logicBody :is(.logicDesc,.logicCase label){min-width:0;display:grid;gap:6px}
+.logicDesc textarea{resize:vertical;min-height:60px;max-height:160px;font:inherit}
+.logicBody :is(input,textarea,select){min-width:0;width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background-color:color-mix(in srgb,var(--bg) 68%,transparent);color:inherit}
+.logicBody :is(input,textarea,select):focus-visible{outline:2px solid var(--warm);outline-offset:-1px}
+.logicModels{display:flex;gap:6px;min-width:0}
+.logicCase{display:flex;gap:10px;padding:12px;background:color-mix(in srgb,var(--sel) 58%,transparent);border-radius:14px;align-items:center;flex-wrap:wrap}
+.logicIndex{font-weight:600;font-variant-numeric:tabular-nums;color:var(--warm)}
+.logicCase label{flex:1 0 100px;font-size:12px}
+.logicCase label:first-of-type{flex:2 0 145px}
+.logicReview{--added:light-dark(#06765f,#6fe2b5);--removed:light-dark(#a33137,#ff9da0)}
+.logicDiff,.logicReview table{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.logicDiff{padding:8px 0}
+.logicDiff pre{margin:0;font:13px/1.65 ui-monospace,Consolas,monospace;white-space:pre-wrap;tab-size:2}
+.logicDiff pre>span{display:flex;align-items:baseline}
+.logicDiff pre b{text-align:center;flex:0 0 32px;user-select:none}
+.logicDiff code{min-width:0;overflow-wrap:anywhere;padding-right:12px;unicode-bidi:plaintext}
+.logicDiff .plus{background:color-mix(in srgb,var(--added) 11%,transparent)}
+.logicDiff .minus{background:color-mix(in srgb,var(--removed) 10%,transparent)}
+.logicReview :is(.plus b,td.plus,.verdict.plus){color:var(--added)}
+.logicReview :is(.minus b,td.minus,.verdict.minus){color:var(--removed)}
+.logicReview table{table-layout:fixed;width:100%;border-spacing:0;text-align:left;font-size:13px}
+.logicReview th:first-child{width:36%}
+.logicReview :is(th,td){padding:8px 10px;overflow-wrap:anywhere}
+.logicReview td{border-top:1px solid var(--line)}
+.repairTabs .seg{max-width:100%;flex-wrap:wrap}
+/* These selectors implement the built-in display adjustments.
    They apply to chat titles and rendered replies, never to approval controls. */
 :is(html[data-repairs~="two-lines"] .sidebar .convo,.repairSample[data-preview="two-lines"]){--title-lines:2}
 :is(html[data-repairs~="three-lines"] .sidebar .convo,.repairSample[data-preview="three-lines"]){--title-lines:3}

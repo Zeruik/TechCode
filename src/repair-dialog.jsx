@@ -3,6 +3,7 @@ import {ArrowLeft,Check,ChevronRight,Eye,ExternalLink,RotateCcw,ShieldCheck,Spar
 import {call,Dialog} from './widgets.jsx'
 import {tr} from './i18n.mjs'
 import {cases,options,occurrence} from './repair-options.mjs'
+import {LogicDialog} from './logic-dialog.jsx'
 import './repair.css'
 
 const selectors={titles:'.sidebar .convo .scrollTitle',code:'.history .markdown pre',tables:'.history .markdown table'}
@@ -16,12 +17,12 @@ function Example({kind,id}){
   return <div className={'repairSample demo-'+kind} data-preview={id||''} translate="no" aria-hidden="true">
     {kind==='titles'?<div className="scrollTitle truncate"><span>{sample}</span></div>:
       <div className="markdown">{kind==='code'?<><p><code>{long}</code></p><pre><code>{'const title = "'+long+'"'}</code></pre></>:
-        kind==='tables'?<table><tbody><tr><th>TechCode</th><th>Agent</th></tr><tr><td>{long}</td><td>2.0</td></tr></tbody></table>:
+        kind==='tables'?<table><tbody><tr><th>TechCode</th><th>Agent</th></tr><tr><td>{long}</td><td>Agent</td></tr></tbody></table>:
         <><p>TechCode</p><p>2026 / Agent</p></>}</div>}
   </div>
 }
 export function RepairDialog({s,act,close,back,mode}){
-  const [page,P]=useState(mode),[kind,K]=useState('titles'),[frequency,F]=useState('sometimes')
+  const [page,P]=useState(mode==='repair'?'logic':mode),[kind,K]=useState('titles'),[frequency,F]=useState('sometimes')
   const [plan,S]=useState(null),[busy,B]=useState(false),[message,M]=useState(''),[direct,D]=useState(false),[cli,C]=useState(false)
   const serial=useRef(0),fix=page==='repair',item=cases[kind],ids=s.repairView?.ids||[]
   const active=item.variants.find(id=>ids.includes(id))
@@ -48,11 +49,13 @@ export function RepairDialog({s,act,close,back,mode}){
   return <Dialog title={tr('快速修复与反馈')} close={close} styleName="repairDesk">
     <div className="split repairTabs">
       <div className="seg mini">
-        <button disabled={busy} className={fix?'current':''} onClick={()=>change('repair')}>快速修复</button>
-        <button disabled={busy} className={!fix?'current':''} onClick={()=>change('report')}>反馈问题</button>
+        <button disabled={busy} className={page==='logic'?'current':''} onClick={()=>change('logic')}>代码修复</button>
+        <button disabled={busy} className={fix?'current':''} onClick={()=>change('repair')}>显示调整</button>
+        <button disabled={busy} className={page==='report'?'current':''} onClick={()=>change('report')}>反馈问题</button>
       </div>
       <button className="inline link" onClick={back}><ArrowLeft size={15}/>返回</button>
     </div>
+    {page==='logic'?<LogicDialog s={s} act={act}/>:<>
     <div className="repairBody">
       <aside className="repairNote"><ShieldCheck size={18}/><span>{tr(fix?
         '仅调整本版的显示方式，可撤销。不会修改程序、权限、项目或升级流程。':
@@ -96,5 +99,6 @@ export function RepairDialog({s,act,close,back,mode}){
         plan?<button className="btn primary inline" disabled={busy} onClick={()=>approve('issueSubmit')}><ExternalLink size={15}/>{tr(direct?'确认公开提交':'打开 GitHub 草稿')}</button>:
         <button className="btn primary inline" disabled={busy} onClick={()=>run('issuePreview',{kind,frequency,direct})}>预览公开反馈<ChevronRight size={16}/></button>}
     </div>
+    </>}
   </Dialog>
 }

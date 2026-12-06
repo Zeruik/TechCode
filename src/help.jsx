@@ -9,7 +9,7 @@ export function Help({s,close,act,go,initial=false}){
   const [guide,G]=useState(initial),u=s.update||{}
   const [desk,repair]=useState(null)
   if(desk)return <RepairDialog s={s} close={close} act={act} mode={desk} back={()=>repair(null)}/>
-  if(guide)return <Guide close={close} go={go} back={()=>G(false)}/>
+  if(guide)return <Guide close={close} go={go} repair={repair} back={()=>G(false)}/>
   const link=(id,label)=><button className="inline link" onClick={()=>act('helpLink',{id})}>{tr(label)}<ArrowUpRight size={14}/></button>
   return <Dialog title="关于 TechCode" close={close} styleName="plans helpPage">
     <div className="aboutBody">

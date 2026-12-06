@@ -1,3 +1,4 @@
+import {activateLogic,logic} from './logic-runtime.mjs'
 import {useEffect,useState,useRef,useLayoutEffect} from 'react'
 import {useWallpaper} from './wallpapers.jsx'
 import {Commands} from './commands.jsx'
@@ -188,7 +189,7 @@ function RecycleDialog({s,act,close}){
 }
 function Archived({s,act,close}){
   const [v,V]=useState('')
-  const rows=s.archive.filter(c=>(c.title+' '+projectName(s,c.project)).toLowerCase().includes(v.trim().toLowerCase()))
+  const rows=s.archive.filter(c=>logic('chats',c.title+' '+projectName(s,c.project),v.trim()))
   return <Dialog title="已归档" close={close} styleName="plans">
     <div className="inputField"><I icon={Search}/><input placeholder="搜索对话标题或项目名称" autoFocus value={v} onChange={e=>V(e.target.value)}/></div>
     <div className="archiveList">
@@ -201,7 +202,11 @@ function Archived({s,act,close}){
 function SearchDialog({s,close,act,workspace}){
   const [v,V]=useState(''),[sel,S]=useState(0)
   const history=workspace?s.history.filter(c=>c.project===workspace):s.history
-  const rows=history.filter(c=>(c.title+' '+projectName(s,c.project)+' '+c.project).toLowerCase().includes(v.toLowerCase())).slice(0,80)
+  const rows=[]
+  for(const c of history){
+    if(logic('chats',c.title+' '+projectName(s,c.project)+' '+c.project,v))rows.push(c)
+    if(rows.length===80)break
+  }
   const results=useRef()
   useEffect(()=>{results.current?.children[sel]?.scrollIntoView({block:'nearest'})},[sel])
   const choose=c=>{close();act('open',{id:c.id,workspace})}
@@ -220,6 +225,11 @@ function SearchDialog({s,close,act,workspace}){
 
 function App(){
   const [s,S]=useState(),[draft,D]=useState(''),[files,F]=useState([])
+  const patchRevision=useRef()
+  if(patchRevision.current!==s?.logicView?.revision){
+    patchRevision.current=s?.logicView?.revision
+    activateLogic(s?.logicView?.rows)
+  }
   const [side,L]=useState(window.innerWidth>900),[panel,R]=useState(false)
   const [modal,M]=useState(null),[pop,P]=useState(null),[toast,T]=useState(''),[bootErr,B]=useState('')
   const area=useRef(),timer=useRef(),ignoreEnter=useRef(false),sending=useRef(false)

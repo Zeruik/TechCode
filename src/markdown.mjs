@@ -1,3 +1,4 @@
+import {logic} from './logic-runtime.mjs'
 import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js/lib/common'
 import katex from 'katex'
@@ -44,7 +45,8 @@ md.renderer.rules.code_block=md.renderer.rules.fence=(tokens,i,options,env)=>{
   const lang=(info||'').trim().split(/\s+/)[0].slice(0,48).toLowerCase()
   const formula=lang==='math'||lang==='latex'&&!content.includes('\\documentclass')
   let code=escape(content)
-  if(!formula&&lang&&hljs.getLanguage(lang)&&content.length<20000)try{code=hljs.highlight(content,{language:lang,ignoreIllegals:true}).value}catch{}
+  const syntax=logic('code',lang)
+  if(!formula&&lang&&hljs.getLanguage(syntax)&&content.length<20000)try{code=hljs.highlight(content,{language:syntax,ignoreIllegals:true}).value}catch{}
   const label=escape(formula?tr('公式'):lang||tr('代码'))
   const copy=escape(formula?tr('复制公式'):tr('复制代码'))
   return '<div class="snippet"><div><button aria-expanded="true" title="'+escape(tr('折叠'))+'">▾</button><span class="snippetName">'+label+'</span><button data-copy="'+copy+'">'+copy+'</button></div>'+

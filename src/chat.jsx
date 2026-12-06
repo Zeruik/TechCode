@@ -1,3 +1,4 @@
+import {logicKey} from './logic-runtime.mjs'
 import {useMemo,useState,useRef,useLayoutEffect,useEffect,memo} from 'react'
 import {I,CopyBtn,IconBtn,basename,call,Logo} from './widgets.jsx'
 import {toolName, displayModel,effortLabels} from './providers.mjs'
@@ -11,7 +12,7 @@ import {language,tr} from './i18n.mjs'
 import {activeAgent,agentKey} from './agent-history.mjs'
 
 export function Markdown(props){
-  return <MarkdownBody {...props} locale={language()}/>
+  return <MarkdownBody {...props} syntax={logicKey('code')} locale={language()}/>
 }
 const MarkdownBody=memo(function MarkdownBody({value,peek}){
   return <div className="markdown" dangerouslySetInnerHTML={{__html:renderMarkdown(value)}} onKeyDown={e=>{

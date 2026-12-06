@@ -77,7 +77,8 @@ const topics=[
     ['回复此任务','用气泡的箭头切换任务，点气泡可插入或排队。展开按钮收起后，点桌宠下方的阴影即可恢复。'],
     ['关闭与退出','开启托盘驻留后，关闭主窗口仍可继续任务。右键桌宠或托盘图标可打开或退出 TechCode。']
   ],'TTS ASR'],
-  ['更新与故障排查',['软件更新','模型连接','常规'],[
+  ['更新与故障排查',['快速修复','软件更新','模型连接','常规'],[
+    ['代码修复','在「帮助与版权 → 快速修复」选择函数和本机模型，填写出错的样例与预期结果。查看测试和代码差异后再同意应用。回到同一处可一键回滚。'],
     ['软件升级',!navigator.platform.includes('Win')?'验证后打开所在文件夹。请退出应用，再手动替换程序。':'默认每天检查。可在「帮助与版权」开启自动下载和空闲五分钟后安装。'],
     ['无法更新','先保存文件，结束任务和终端。检查网络与磁盘空间。校验失败时停止安装，从「发布记录」核对版本后重试。'],
     ['模型不可用','检查服务商、密钥、额度和网络，再刷新模型列表。本机模型需先启动 Ollama 或兼容服务。'],
@@ -95,7 +96,7 @@ const topics=[
   ]]
 ]
 const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[\s+]+/g,'')
-export function Guide({back,close,go}){
+export function Guide({back,close,go,repair}){
   const [q,Q]=useState(''),[key,K]=useState(topics[0][0])
   const search=useRef(null)
   const needle=normalize(q)
@@ -115,7 +116,7 @@ export function Guide({back,close,go}){
         <select value={title} aria-label="选择章节" onChange={e=>K(e.target.value)}>{hits.map(([t])=><option value={t} key={t}>{tr(t)}</option>)}</select>
         <article key={title} aria-label={tr(title)} tabIndex={0}>
           <h2>{tr(title)}</h2>
-          {links.length>0&&<div className="guideLinks">{links.map(k=><button key={k} className="link" onClick={()=>destinations[k]?go(destinations[k]):back()}>{tr(k)}<ArrowRight size={14}/></button>)}</div>}
+          {links.length>0&&<div className="guideLinks">{links.map(k=><button key={k} className="link" onClick={()=>k==='快速修复'&&repair?repair('repair'):destinations[k]?go(destinations[k]):back()}>{tr(k)}<ArrowRight size={14}/></button>)}</div>}
           {entries.map(([head,body])=><section key={head}><h3>{tr(head)}</h3>{Array.isArray(body)?
             <dl>{body.map(([keys,action])=><div key={keys}><dt>{tr(action)}</dt><dd><kbd>{keys}</kbd></dd></div>)}</dl>:<p>{tr(body)}</p>}</section>)}
         </article>

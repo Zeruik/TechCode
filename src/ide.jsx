@@ -1,3 +1,4 @@
+import {logic} from './logic-runtime.mjs'
 import {tr} from './i18n.mjs'
 import {useRef,useState,useEffect,useLayoutEffect} from 'react'
 import {CodeView} from './code-view.jsx'
@@ -80,7 +81,7 @@ function Picker({commands,project,open,mode,close}){
   return <div className="scrim quickPick" onMouseDown={e=>e.target===e.currentTarget&&close()}>
     <section role="dialog" aria-label="快速打开" className="palette">
       <input autoFocus value={q} onChange={e=>{Q(e.target.value);S(0)}} placeholder="按名称搜索文件，输入 > 查找命令" onKeyDown={key}/>
-      <div className="results" ref={list}>{cmd?Object.entries(commands).flatMap(([label,opts])=>opts.map(([name,go,hint])=>[tr(label)+' · '+tr(name),go,hint])).filter(([name])=>name.toLowerCase().includes(q.slice(1).trim().toLowerCase())).map(([name,go,hint],i)=><button key={name} className={sel===i?'focus':''} onClick={()=>{close();go()}}>{name}<kbd>{hint}</kbd></button>):<Results {...{project,q,sel,open,palette:true}}/>}</div>
+      <div className="results" ref={list}>{cmd?Object.entries(commands).flatMap(([label,opts])=>opts.map(([name,go,hint])=>[tr(label)+' · '+tr(name),go,hint])).filter(([name])=>logic('commands',name,q.slice(1).trim())).map(([name,go,hint],i)=><button key={name} className={sel===i?'focus':''} onClick={()=>{close();go()}}>{name}<kbd>{hint}</kbd></button>):<Results {...{project,q,sel,open,palette:true}}/>}</div>
     </section>
   </div>
 }

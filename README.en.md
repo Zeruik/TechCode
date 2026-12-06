@@ -2,11 +2,13 @@
 
 [简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md)
 
-TechCode **2.0.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
+TechCode **2.1.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
 
 ![Editor and project chat](docs/code.png)
 
-## New in 2.0
+## Quick start in 2.1
+
+In Help → Quick fixes → Code repair, ask a downloaded Ollama model to fix chat search, IDE file or command search, CSV delimiters or code block language detection. Review the diff and tests before approving a change. Roll back any patch in one click. Upgrading disables local patches. See [instructions and limits](docs/repairs.md#english).
 
 Click image thumbnails to enlarge them in your chat history. An installed vision-capable local model can read attached pixels. The editor releases idle language services, and the exit dialog lists affected work before closing. Use the chat recycle bin to recover private notes or attachments. Open Help to preview or undo a local display fix. See [Account setup](docs/accounts.md) to connect GitHub or Google for limited read-only tools.
 
