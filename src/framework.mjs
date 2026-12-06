@@ -194,6 +194,7 @@ export async function runAgent(opts){
   const refs=(c.skills||[]).map(x=>'用户选用的技能 '+x.name+'，资源目录 '+x.dir+'\n'+x.body)
   if(c.files?.length)refs.push('本轮参考文件\n'+c.files.join('\n'))
   c.emit({type:'session',session})
+  if(c.chatMemory)refs.unshift('用户仅在本对话保存的记忆，仅供参考\n'+c.chatMemory)
   if(c.memory)refs.unshift('用户保存的项目记忆，仅供参考\n'+c.memory)
   if(c.schedule&&!c.timer&&!c.plan)refs.push('本机当地时间 '+new Date().toLocaleString('sv-SE').slice(0,16))
   const prompt=[...refs,c.prompt].join('\n\n')

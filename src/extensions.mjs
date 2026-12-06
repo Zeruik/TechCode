@@ -6,18 +6,20 @@ import {parse as yaml} from 'yaml'
 import {parse as toml} from 'smol-toml'
 import {parse as jsonc} from 'jsonc-parser'
 import {hasSecret,redact} from './providers.mjs'
+import {safeProject} from './paths.mjs'
 
 const hash=text=>createHash('sha256').update(text).digest('hex')
-const clean=(s,n=80)=>redact(String(s||'')).replace(/\s+/g,' ').trim().slice(0,n)
+export const sensitive=s=>hasSecret(s)||/(?:github_pat_|gh[pousr]_|xox[baprs]-|key_)[\w-]{14,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{35}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]{10,}\.[\w-]+\.[\w-]+|https?:\/\/[^/\s@]+@|\b(?:api[-_]?key|token|secret|password|passwd|authorization)["']?\s*[:=]\s*["']?[\w+/.=-]{8,}|\bbearer\s+[\w+/.=-]{8,}/i.test(s)
+const clean=(s,n=80)=>sensitive(s)?'已隐藏':redact(String(s||'')).replace(/\s+/g,' ').trim().slice(0,n)
 function plainPath(file){
-  if(!/^[A-Z]:\\/i.test(file)||hasSecret(file))return false
-  try{return fs.realpathSync.native(file).toLowerCase()===file.toLowerCase()}catch{return false}
+  if(!/^[A-Z]:\\/i.test(file)||sensitive(file))return false
+  try{safeProject(file);return fs.realpathSync.native(file).toLowerCase()===file.toLowerCase()}catch{return false}
 }
 function fileText(file,limit=320000){
   if(!plainPath(file))return null
   try{
     const s=fs.lstatSync(file)
-    return s.isFile()&&!s.isSymbolicLink()&&s.size<=limit?fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''):null
+    return s.isFile()&&!s.isSymbolicLink()&&s.nlink===1&&s.size<=limit?fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''):null
   }catch{return null}
 }
 const join=path.join
@@ -56,7 +58,7 @@ function mcpConfig(row,root,project){
   if(row.url||row.transport?.url){
     try{
       const u=new URL(row.url||row.transport.url)
-      if(!['127.0.0.1','[::1]'].includes(u.hostname)||u.protocol!=='http:'||u.username||u.password||u.search||u.hash||hasSecret(u.href))return disabled('只接入本机 MCP 服务')
+      if(!['127.0.0.1','[::1]'].includes(u.hostname)||u.protocol!=='http:'||u.username||u.password||u.search||u.hash||sensitive(decodeURIComponent(u.href)))return disabled('只接入本机 MCP 服务')
       if(row.headers||row.http_headers||row.env_http_headers||row.bearer_token_env_var)return disabled('需要单独授权，未导入凭据')
       return {config:{type:row.type==='sse'?'sse':'http',url:u.href,alwaysLoad:true},startup:u.href}
     }catch{return disabled('无法识别服务地址')}
@@ -67,7 +69,7 @@ function mcpConfig(row,root,project){
     (_,k)=>k.endsWith('ROOT')?root:project)
   const name=expand(row.command)
   const args=(row.args||[]).map(expand)
-  if([name,...args].some(s=>hasSecret(s)||/\$\{|api[-_]?key|token|secret|auth(ori(z|s)ation)?[= :]|pass(word|wd)|bearer |[\0-\x1f]|[\u202A-\u202E\u2066-\u2069]/i.test(s))||
+  if([name,...args].some(s=>sensitive(s)||/\$\{|api[-_]?key|token|secret|auth(ori(z|s)ation)?[= :]|pass(word|wd)|bearer |[\0-\x1f]|[\u202A-\u202E\u2066-\u2069]/i.test(s))||
     (row.cwd&&path.resolve(project,expand(row.cwd)).toLowerCase()!==project.toLowerCase()))return disabled('需要凭据、额外目录或专用参数')
   let exe=executable(name,root)
   if(!exe&&/^npx(\.cmd)?$/i.test(name)){
@@ -99,7 +101,7 @@ export function discover(project,extras=[],home=os.homedir(),shared){
     const match=/^---[^\S\r\n]*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/.exec(body)
     if(match)try{front=yaml(match[1],{maxAliasCount:0,logLevel:'silent'})||{}}catch{}
     const name=front.name||path.basename(path.dirname(file))
-    const reason=hasSecret(body)?'可能包含密钥，已停用':body.length>56000?'技能文档过长，暂不加载':''
+    const reason=sensitive(body)?'可能包含密钥，已停用':body.length>56000?'技能文档过长，暂不加载':''
     add({kind:'skill',source,file,name,description:reason||clean(front.description,280),reason,body:reason?'':body},hash(body))
   }
   function skillDir(p,source,depth=2){
@@ -112,7 +114,7 @@ export function discover(project,extras=[],home=os.homedir(),shared){
   function servers(config,file,source,root){
     if(!config||typeof config!=='object')return
     for(const [name,value] of Object.entries(config).slice(0,120)){
-      if(!value||typeof value!=='object'||hasSecret(name))continue
+      if(!value||typeof value!=='object'||sensitive(name))continue
       let prepared
       try{prepared=mcpConfig(value,root,project)}catch{prepared={reason:'配置不受支持'}}
       add({kind:'mcp',source,file,name,...prepared,description:prepared.reason||prepared.startup},JSON.stringify(prepared))
@@ -140,9 +142,9 @@ export function discover(project,extras=[],home=os.homedir(),shared){
       if(typeof item==='object')servers(item?.mcpServers||item,file,source,p)
       else {const dest=relative(p,item);if(dest)mcp(dest,source,p)}
     }
-    const count=rows.length-start
+    const children=rows.slice(start).map(r=>r.id),count=children.length
     add({kind:'plugin',source:scope,name,file,link:source,description:clean(meta.description,200),version:clean(meta.version,36),
-      reason:count?'':'需要来源应用的专用能力',count})
+      reason:count?'':'需要来源应用的专用能力',count,children},JSON.stringify(children))
     return true
   }
   function known(base,scope){
@@ -165,14 +167,17 @@ export function discover(project,extras=[],home=os.homedir(),shared){
     mcp(join(base,'.mcp.json'),scope,base)
     mcp(join(base,'.vscode','mcp.json'),scope+' · VS Code',base)
   }
-  if(shared)skillDir(shared,'TechCode')
-  known(project,'项目')
-  if(!plugin(project,'项目'))skill(join(project,'SKILL.md'),'项目')
-  known(home,'用户')
-  const file=join(home,'.claude.json'),cfg=parseFile(file)
-  servers(cfg.mcpServers,file,'用户 · 兼容目录',home)
-  const rec=Object.entries(cfg.projects||{}).find(([p])=>p.replaceAll('/','\\').toLowerCase()===project.toLowerCase())
-  servers(rec?.[1]?.mcpServers,file,'项目 · 兼容目录',project)
+  // With no home, inspect only the chosen import directory.
+  if(home!==null){
+    if(shared)skillDir(shared,'TechCode')
+    known(project,'项目')
+    if(!plugin(project,'项目'))skill(join(project,'SKILL.md'),'项目')
+    known(home,'用户')
+    const file=join(home,'.claude.json'),cfg=parseFile(file)
+    servers(cfg.mcpServers,file,'用户 · 兼容目录',home)
+    const rec=Object.entries(cfg.projects||{}).find(([p])=>p.replaceAll('/','\\').toLowerCase()===project.toLowerCase())
+    servers(rec?.[1]?.mcpServers,file,'项目 · 兼容目录',project)
+  }
   for(const dir of extras.slice(0,12))if(plainPath(dir)){
     if(plugin(dir,'自定义'))continue
     mcp(join(dir,'.mcp.json'),'自定义',dir);mcp(join(dir,'mcp.json'),'自定义',dir)

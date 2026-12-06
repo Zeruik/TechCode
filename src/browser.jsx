@@ -1,11 +1,16 @@
 import {useState,useEffect,useRef} from 'react'
 import {PanelRightClose} from 'lucide-react'
-import {ArrowLeft,ArrowRight,RotateCw,X,Globe,Lock,ArrowUpRight} from 'lucide-react'
+import {ArrowLeft,ArrowRight,RotateCw,X,Globe,Lock,ArrowUpRight,House,Search,BookOpen,GitFork,Package,ChevronDown} from 'lucide-react'
 import {IconBtn,call} from './widgets.jsx'
+import {engines,engineFor} from './browser.search.mjs'
 import './style.css'
 import './browser.css'
+const engineKey='techcode.searchEngine'
+const links=[[GitFork,'GitHub','https://github.com/'],[BookOpen,'MDN','https://developer.mozilla.org/zh-CN/'],[Package,'npm','https://www.npmjs.com/']]
 export function Web({hide}){
   const [s,S]=useState({}),[text,T]=useState(''),[error,E]=useState(''),input=useRef(),host=useRef()
+  const [engine,setEngine]=useState(()=>{try{return engineFor(localStorage.getItem(engineKey))}catch{return engines[0]}})
+  const [query,Q]=useState(''),homeInput=useRef()
   useEffect(()=>{
     const off=window.desktop.listen(e=>{
       if(e.web)S(e.web)
@@ -16,7 +21,7 @@ export function Web({hide}){
     addEventListener('keydown',keys)
     return ()=>{off();removeEventListener('keydown',keys)}
   },[])
-  useEffect(()=>{T(s.url||'')},[s.url])
+  useEffect(()=>{T(s.url||'');Q('');E('')},[s.url])
   useEffect(()=>{
     let last
     function layout(){
@@ -34,20 +39,43 @@ export function Web({hide}){
     addEventListener('resize',layout)
     return ()=>{size.disconnect();dom.disconnect();removeEventListener('resize',layout);call('web',{kind:'layout',rect:null}).catch(()=>{})}
   },[!!s.url])
-  function go(kind,url){E('');call('web',{kind,url}).catch(e=>E(e.message))}
+  function go(kind,url){E('');call('web',{kind,url,engine:engine.id}).catch(e=>E(e.message))}
+  function submit(e,value){e.preventDefault();if(value.trim())go('address',value)}
+  function home(){T('');Q('');E('');if(s.url||s.busy)go('home');else homeInput.current?.focus()}
+  function choose(id){
+    const next=engineFor(id)
+    setEngine(next)
+    try{localStorage.setItem(engineKey,next.id)}catch{E('未能记住搜索引擎，本次仍可使用。')}
+  }
+  const chooser=<label className="webPicker" title="切换搜索引擎"><Search size={14}/>
+    <select aria-label="搜索引擎" value={engine.id} onChange={e=>choose(e.target.value)}>
+      {engines.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}
+    </select><ChevronDown size={13}/></label>
+  const hint='用'+engine.name+'搜索或输入网址'
   return <section className="webPane">
-    <div className="webHead"><Globe size={15}/><b>浏览器</b><span className="spacer"/>{s.extension?<button onClick={()=>go('marketItem',s.extension)}>在 VS Code 打开</button>:<span title="退出 TechCode 后清除会话"><Lock size={12}/> 临时会话</span>}
+    <div className="webHead"><Globe size={15}/><b>浏览器</b><span className="spacer"/>{s.extension?<button onClick={()=>go('marketItem',s.extension)}>在 VS Code 打开</button>:s.url?chooser:<span title="退出 TechCode 后清除网页会话"><Lock size={12}/> 临时会话</span>}
     <IconBtn label="收起右侧栏" icon={PanelRightClose} onClick={hide}/>
     <IconBtn label="关闭网页" icon={X} onClick={()=>go('close')}/></div>
-    <form className="webBar" onSubmit={e=>{e.preventDefault();const v=text.trim();go('open',v.includes(':')?v:'https://'+v)}}>
+    <form className="webBar" onSubmit={e=>submit(e,text)}>
       <IconBtn type="button" icon={ArrowLeft} label="后退" disabled={!s.back} onClick={()=>go('back')}/>
       <IconBtn type="button" icon={ArrowRight} label="前进" disabled={!s.forward} onClick={()=>go('forward')}/>
-      <IconBtn type="button" icon={s.busy?X:RotateCw} label={s.busy?'停止加载':'刷新'} disabled={!s.url} onClick={()=>go(s.busy?'halt':'reload')}/>
-      <label><Globe size={17}/><input ref={input} value={text} onChange={e=>T(e.target.value)} onFocus={e=>e.target.select()} autoFocus aria-label="网址" placeholder="输入 HTTPS 网址或本机开发地址"/></label>
+      <IconBtn type="button" icon={s.busy?X:RotateCw} label={s.busy?'停止加载':'刷新'} disabled={!s.url&&!s.busy} onClick={()=>go(s.busy?'halt':'reload')}/>
+      <IconBtn type="button" icon={House} label="浏览器首页" onClick={home}/>
+      <label><Globe size={15}/><input ref={input} value={text} onChange={e=>T(e.target.value)} onFocus={e=>e.target.select()} autoComplete="off" spellCheck={false} aria-label="网址" placeholder={hint}/></label>
       <IconBtn type="submit" label="访问" icon={ArrowUpRight}/>
     </form>
-    {(error||s.error)&&<div className="webError">{error||s.error}</div>}
-    <div className="webViewport" ref={host}>{!s.url&&<div className="webWelcome"><Globe size={44}/><h2>TechCode 浏览器</h2><p>在地址栏打开网站，或在对话里让主 Agent 协助浏览。</p><small>收起保留页面，关闭会丢弃当前页。Agent 操作始终需要确认。</small></div>}
+    {(error||s.error)&&<div role="alert" className="webError">{error||s.error}</div>}
+    <div className="webViewport" ref={host}>{s.url===''&&<div className="webWelcome">
+      <div className="webStart">
+        <h2><img alt="" src="techcode.ico"/>TechCode</h2>
+        <form className="webSearch" onSubmit={e=>submit(e,query)}>
+          <input ref={homeInput} aria-label="首页搜索" placeholder={hint} spellCheck={false} autoComplete="off" autoFocus value={query} onChange={e=>Q(e.target.value)}/>
+          <div>{chooser}<span className="spacer"/><IconBtn type="submit" icon={ArrowRight} label="搜索或访问" disabled={!query.trim()}/></div>
+        </form>
+        <nav aria-label="常用开发网站">{links.map(([Icon,name,url])=><button key={name} title={url} onClick={()=>go('open',url)}><Icon size={15}/>{name}</button>)}</nav>
+      </div>
+      <small>收起面板会保留网页。AI 浏览需经你确认。</small>
+    </div>}
     </div>
   </section>
 }

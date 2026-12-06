@@ -33,7 +33,7 @@ export function quickBounds(area,cat){
 // a different conversation, provider, project, permission mode, or turn.
 export function scope(s){
   return {chat:s.chat,project:s.project,provider:s.provider,model:s.models[s.provider],
-    mode:s.mode,effort:effortFor(s).value,last:s.current?.turns.at(-1)?.id??null,
+    mode:s.mode,access:s.access||'default',effort:effortFor(s).value,last:s.current?.turns.at(-1)?.id??null,
     options:JSON.stringify([s.teams?.[teamKey(s)],policyFor(s),leadFor(s)])}
 }
 export function matches(expected,received){
@@ -64,7 +64,7 @@ export function favorites(s){
 }
 export function brief(s){
   const curr=scope(s),turns=s.current?.turns||[],{meta,list}=effortFor(s)
-  return {scope:curr,theme:s.theme,voice:s.voice,lead:leadFor(s),title:s.current?.title||'新对话',engine:!!s.engine,
+  return {scope:curr,projectTitle:s.standalone?'独立对话':s.projectTitles?.[s.project]?.title,theme:s.theme,voice:s.voice,lead:leadFor(s),title:s.current?.title||'新对话',engine:!!s.engine,
     display:displayModel(curr.model,meta),choices:favorites(s),efforts:list,
     connected:curr.provider==='local'?s.local.includes(curr.model):!!s.saved[curr.provider],
     more:turns.length>8,turns:turns.slice(-8).map(briefTurn),pool:quickPool(s.pool,curr.chat)}

@@ -30,6 +30,9 @@ Local State
 tools/package/
 vault.json.*
 chats/
+Chats/
+*.sig
+SHA256SUMS.txt
 *.exe
 *.asar
 assets/mark.*

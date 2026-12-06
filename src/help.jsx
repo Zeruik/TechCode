@@ -21,11 +21,11 @@ export function Help({s,close,act}){
       <section className="aboutUpdate">
         <div className="split"><b>软件更新</b>{link('releases','发布记录')}</div>
         <p>{u.busy?'正在连接或下载，请稍候…':u.error|| (u.available?'可升级至 v'+u.v:u.time?'无需升级 · 最新发布 v'+u.v:'当前安装 v'+s.version)}</p>
-        <label className="toggle"><input type="checkbox" checked={!!u.auto} onChange={e=>act('updateAuto',{value:e.target.checked})}/>每周检查软件更新</label>
-        <p className="fine">使用本机 GitHub CLI 和 Git 登录访问私有仓库。校验发布签名和 SHA-256 后，需你确认才会安装。模型目录在「设置」中单独管理。</p>
+        <label className="toggle"><input type="checkbox" checked={!!u.auto} onChange={e=>act('updateAuto',{value:e.target.checked})}/>启动时和每天检查更新，有新版时提醒</label>
+        <p className="fine">直接连接公开的 GitHub Releases，无需登录。校验发布签名和 SHA-256 后，需你确认才会安装。模型目录在「设置」中单独管理。</p>
         <div className="inline">
           <button className="btn" disabled={u.busy} onClick={()=>act('updateCheck')}><RefreshCw size={14}/>检查更新</button>
-          {u.available&&<button className="btn primary" disabled={u.busy} onClick={()=>act(u.ready?'updateInstall':'updateDownload')}>{u.ready?<ShieldCheck size={15}/>:<Download size={15}/>}{u.ready?'安装已验证的更新':'下载并校验'}</button>}
+          {u.available&&<UpgradeAction u={u} act={act}/>}
         </div>
       </section>
       <button className="inline link" onClick={()=>G(!guide)}><CircleHelp size={15}/>{guide?'收起':'展开'}使用指南</button>
@@ -36,5 +36,28 @@ export function Help({s,close,act}){
         <div className="inline">{link('source','项目仓库')}{link('issues','反馈问题')}<button className="inline link" onClick={()=>act('notices')}>第三方许可 <ExternalLink size={14}/></button></div>
       </div>
     </div>
+  </Dialog>
+}
+
+function UpgradeAction({u,act}){
+  const start=async()=>{
+    const latest=u.ready?u:await act('updateDownload')
+    if(latest?.ready)await act('updateInstall')
+  }
+  return <span className="upgradeButton">
+    {u.busy&&u.progress!=null&&<progress max={100} value={u.progress} aria-label="下载进度"/>}
+    <button className="btn primary" disabled={u.busy||!u.available} onClick={start}>
+      {u.ready?<ShieldCheck size={15}/>:<Download size={15}/>}
+      {u.busy?u.progress==null?'正在校验…':u.progress+'%':u.ready?'安装已验证的更新':'下载并安装'}
+    </button>
+  </span>
+}
+export function Upgrade({s,close,act}){
+  const u=s.update
+  return <Dialog title="TechCode 有新版本" close={close} styleName="choice">
+    <div className="split"><b>v{s.version}　→　v{u.v}</b><button className="inline link" onClick={()=>act('helpLink',{id:'releases'})}>查看更新说明<ArrowUpRight size={15}/></button></div>
+    <p>校验签名与文件完整性后，由你确认退出并安装。会保留工作目录、聊天、密钥和设置，完成后自动重新打开。</p>
+    {u.error&&<p className="warm">{u.error}</p>}
+    <div className="actionrow"><button className="btn" autoFocus onClick={close}>稍后</button><UpgradeAction u={u} act={act}/></div>
   </Dialog>
 }

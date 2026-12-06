@@ -4,8 +4,8 @@ AppName=TechCode
 AppPublisher=TechABJ
 AppPublisherURL=https://github.com/Zeruik
 VersionInfoCopyright=Copyright (C) 2026 TechABJ (@Zeruik)
-AppVersion=1.4.0
-AppVerName=TechCode 1.4.0
+AppVersion=1.5.0
+AppVerName=TechCode 1.5.0
 DefaultDirName={code:DefaultTechCodeDir}
 DefaultGroupName=TechCode
 LicenseFile=..\assets\agreement.txt
@@ -13,10 +13,11 @@ DisableProgramGroupPage=yes
 DisableDirPage=no
 DisableWelcomePage=no
 UsePreviousAppDir=yes
+UsePreviousTasks=yes
 UsePreviousLanguage=no
 UsePreviousPrivileges=no
 OutputDir=..\out
-OutputBaseFilename=TechCode-1.4.0-x64-Setup
+OutputBaseFilename=TechCode-1.5.0-x64-Setup
 SetupIconFile=..\assets\techcode.ico
 WizardSmallImageFile=..\assets\installer.png
 UninstallDisplayIcon={app}\techcode.ico
@@ -48,7 +49,13 @@ Name: "{userdesktop}\TechCode"; Filename: "{app}\TechCode.exe"; IconFilename: "{
 [Run]
 Filename: "{app}\TechCode.exe"; Description: "打开 TechCode"; Flags: nowait postinstall skipifsilent
 
+Filename: "{app}\TechCode.exe"; WorkingDir: "{app}"; Flags: nowait; Check: AppUpgrade
+
 [Code]
+function AppUpgrade: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:TECHCODEUPDATE|0}') = '1');
+end;
 function InstallId(Param: String): String;
 var
   Key: String;

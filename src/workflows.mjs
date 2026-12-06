@@ -9,7 +9,7 @@ const safeEfforts=['enabled','medium','high','xhigh','max']
 export function config(s,a,store){
   const project=a.project||s.project,provider=a.provider||s.provider,mode=a.mode||s.mode,chat=a.chat||null
   const model=validateModel(provider,a.model||s.models[provider])
-  if(!s.projects.includes(project)||!Object.hasOwn(modes,mode))throw Error('请选择有效项目和权限。')
+  if(!(s.projects.includes(project)||s.standalone&&s.project===project||[...store.history.values()].some(c=>c.standalone&&c.project===project))||!Object.hasOwn(modes,mode))throw Error('请选择有效项目和权限。')
   if(chat){
     const row=store.history.get(chat)
     if(row?.provider!==provider||row.project!==project)throw Error('只能续接同一平台、同一项目中的对话。')

@@ -1,18 +1,39 @@
-.webBar{height:46px;display:flex;align-items:center;padding:5px 12px;gap:5px}
-.webBar label,.webBar>span{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px}
-.webBar label{flex:1;border-radius:19px;background:#8882;padding:7px 16px}
-.webBar input{width:100%;min-width:0;border:0;outline:none;background:transparent}
-.webWelcome{text-align:center;padding-top:24vh}.webWelcome p,.webWelcome small{opacity:.68}.webError{font-size:12px;text-align:center;color:#c75f3c}
-
-.webPane{display:flex;flex-direction:column;min-height:0;flex:1;min-width:0;background:var(--card)}
+.webPane{display:flex;flex-direction:column;min-height:0;flex:1;min-width:0;background:var(--card);container:browser / inline-size}
 .webHead{display:flex;align-items:center;gap:8px;padding:4px 10px 4px 16px;border-bottom:1px solid var(--line)}
-.webHead span{color:var(--muted);font-size:12px}
-.webViewport{position:relative;min-height:0;flex:1}
-.webWelcome{font-size:13px;color:var(--sub);padding:0 24px;position:absolute;top:44%;width:100%;transform:translateY(-50%)}
-.webBar{gap:1px;padding:4px 5px;border-bottom:1px solid var(--line);flex:none}
-.webBar label{min-width:0;padding:6px 10px}
+.webHead span{color:var(--mute);font-size:12px}
+.webBar{height:46px;display:flex;align-items:center;gap:1px;padding:4px 5px;border-bottom:1px solid var(--line);flex:none}
+.webBar label{min-width:0;padding:6px 10px;display:flex;align-items:center;gap:8px;flex:1;border-radius:19px;background:var(--nav);color:var(--mute)}
+.webBar label:focus-within{box-shadow:inset 0 0 0 1px var(--orange)}
 .webBar label svg{flex:none}
-.webBar input{font-size:12px}
+.webBar input{font-size:12px;width:100%;min-width:0;color:var(--fg)}
+.webError{font-size:12px;color:var(--red);padding:6px 14px;background:var(--warmBg);overflow-wrap:anywhere}
+.webViewport{position:relative;min-height:0;flex:1}
+.webWelcome{display:flex;flex-direction:column;align-items:center;position:absolute;inset:0;padding:24px clamp(16px,6%,44px) 18px;overflow:auto;background:radial-gradient(ellipse 80% 50% at 50% 35%,var(--warmBg),transparent),var(--bg)}
+.webStart{margin:auto 0;width:100%;max-width:460px}
+.webStart h2{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 24px;font-size:26px;letter-spacing:-.7px}
+.webStart h2 img{width:42px;height:42px}
+.webSearch{padding:15px 13px 11px;border:1px solid var(--line2);border-radius:20px;background:var(--card);box-shadow:var(--shadow)}
+.webSearch:focus-within{border-color:var(--orange)}
+.webSearch input{width:100%;font-size:15px;padding:0 4px}
+.webSearch>div{display:flex;align-items:center;margin-top:15px}
+.webSearch .iconBtn{background:var(--fg);color:var(--card);border-radius:50%}
+.webSearch .iconBtn:not(:disabled):hover{background:var(--warm)}
+.webPicker{position:relative;display:flex;align-items:center;border-radius:8px;color:var(--sub)}
+.webPicker:hover{background:var(--hover)}
+.webPicker svg{pointer-events:none;position:absolute;right:5px}
+.webPicker svg:first-child{left:6px}
+.webPicker select{appearance:none;field-sizing:content;cursor:pointer;padding:5px 22px 5px 25px;font-size:12px}
+.webPicker option{color:var(--fg);background:var(--card)}
+.webStart nav{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:20px}
+.webStart nav button{border:1px solid var(--line);border-radius:20px;padding:7px 12px;background:var(--card);font-size:12px}
+.webStart nav button svg{color:var(--warm)}
+.webWelcome small{margin-top:32px;color:var(--mute);text-align:center}
+@container browser (max-width:380px){
+  .webBar .iconBtn{width:26px}.webBar label svg,.webHead>svg{display:none}
+  .webHead{padding-inline:8px;gap:3px}
+  .webStart nav{gap:6px}.webStart nav button{gap:5px;padding:6px 9px}
+  .webSearch input{font-size:13px}
+}
 .webDock{min-width:min(310px,42%);max-width:calc(100% - 335px);display:flex}
 .divider{position:relative;flex:0 0 1px;background:var(--line);cursor:ew-resize;touch-action:none;z-index:2}
 .divider:before{position:absolute;inset:0 -2px;content:""}

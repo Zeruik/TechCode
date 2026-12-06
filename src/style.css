@@ -162,7 +162,14 @@ h1{font-size:30px;font-weight:600;line-height:1.4;letter-spacing:-.7px;text-alig
 .popTitle,.popNote{font-size:12px;color:var(--mute);padding:6px 10px}
 .pop .picked{background:var(--hover)}
 .modelPop{width:310px}
-.modePop{width:250px}
+.pop.modePop{width:min(322px,96vw);padding:8px}
+.modePop .popOption{height:auto;min-height:55px;border-radius:9px}
+.modePop [aria-pressed="true"]{background:color-mix(in srgb,var(--warm) 8%,transparent);color:var(--warm)}
+.modePop .popOption small{white-space:normal;line-height:1.55}
+.pop.rowPop{width:min(224px,94vw)}
+.looseChats .sRow.convo{padding-left:10px}
+.upgradeButton,.upgradeButton button{display:inline-flex;align-items:center;gap:8px}
+.upgradeButton progress{width:72px;accent-color:var(--warm)}
 .rowPop{width:160px}
 .scrim{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:44px 22px 20px;background:light-dark(#29231c40,#05050575)}
 .dialog{padding:24px;border-radius:20px;width:560px;max-width:100%;max-height:calc(100vh - 64px);animation:appear .15s ease-out}

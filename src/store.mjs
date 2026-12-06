@@ -54,9 +54,16 @@ export class Vault{
 }
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
+// Snapshot foreground choices independently of turns (including /plan and scheduled turns).
+function choices(p){
+  const model=p.models[p.provider],k=p.provider+'/'+model
+  return {model,mode:p.mode,access:p.access,effort:p.effort?.[k],team:p.teams?.[k],lead:p.lead}
+}
 export class Store{
   constructor(dir,firstProject){
     this.file=path.join(dir,'preferences.json')
+    this.loose=path.join(path.dirname(firstProject),'Chats')
+    this.fresh=!fs.existsSync(this.file)
     this.base=path.join(dir,'chats')
     fs.mkdirSync(this.base,{recursive:true})
     this.prefs=read(this.file,{
@@ -85,7 +92,22 @@ export class Store{
     return inside(this.base,id,true)
   }
   get(id){return id?read(path.join(this.dir(id),'chat.json'),null):null}
-  index(c){const {id,title,provider,project,pinned,updated}=c;this.history.set(id,{id,title,provider,project,pinned,updated})}
+  index(c){const {id,title,provider,project,pinned,updated,standalone}=c;this.history.set(id,{id,title,provider,project,pinned,updated,standalone})}
+  workspace(){
+    const dir=this.loose
+    if(!fs.existsSync(dir))fs.mkdirSync(dir)
+    const root=inside(dir,randomUUID(),true)
+    fs.mkdirSync(root)
+    return root
+  }
+  newChat(){
+    const p=this.prefs
+    const reuse=!p.chat&&p.standalone&&fs.existsSync(p.project)&&!fs.readdirSync(inside(p.project,'.')).length&&![...this.history.values()].some(c=>c.project===p.project)
+    this.change({chat:null,project:reuse?p.project:this.workspace(),standalone:true,access:'ask',mode:'review'})
+  }
+  rememberOptions(c=this.get(this.prefs.chat)){
+    if(c&&c.id===this.prefs.chat){c.options=choices(this.prefs);this.save(c)}
+  }
   save(c){put(path.join(this.dir(c.id),'chat.json'),c);this.index(c)}
   change(data){
     const prefs={...this.prefs,...data}
@@ -97,24 +119,31 @@ export class Store{
     safeProject(root)
     if(!/^[a-z]:\\/i.test(root)||root.length<4||!fs.statSync(root).isDirectory())throw Error('请选择本机磁盘上的项目文件夹。')
     const projects=[root,...this.prefs.projects.filter(p=>p!==root)]
-    this.change({project:root,projects,chat:null})
+    if(path.dirname(root).toLowerCase()===this.loose.toLowerCase()&&uuid.test(path.basename(root)))throw Error('此目录属于独立对话，请从对话菜单选择加入项目。')
+    this.change({project:root,projects,chat:null,standalone:false,access:'default'})
   }
   select(id,model){
     validateModel(id,model)
-    this.change({provider:id,models:{...this.prefs.models,[id]:model},chat:id===this.prefs.provider?this.prefs.chat:null})
+    if(id!==this.prefs.provider){
+      if(this.prefs.chat&&this.prefs.standalone)this.newChat()
+      else this.change({access:'default'})
+    }
+    this.change({...(model!==this.prefs.models[id]&&this.prefs.access==='full'?{access:'ask'}:{}),provider:id,models:{...this.prefs.models,[id]:model},chat:id===this.prefs.provider?this.prefs.chat:null})
   }
   open(id){
     const chat=this.get(id)
     if(!chat)throw Error('无法读取此对话。')
-    const provider=chat.provider,model=chat.turns.at(-1).model,project=chat.project
+    const saved=chat.options||chat.turns.findLast(t=>!t.timer)||chat.turns.at(-1)
+    const {provider,project,standalone=false}=chat,{model}=saved,k=provider+'/'+model
     safeProject(project)
-    const projects=this.prefs.projects.includes(project)?this.prefs.projects:[project,...this.prefs.projects]
-    this.change({chat:id,provider,project,projects,mode:chat.turns.at(-1).mode,models:{...this.prefs.models,[provider]:model}})
+    const projects=standalone||this.prefs.projects.includes(project)?this.prefs.projects:[project,...this.prefs.projects]
+    this.change({chat:id,provider,project,projects,standalone,mode:saved.mode,access:chat.options?.access||'default',
+      lead:saved.lead,effort:{...this.prefs.effort,[k]:saved.effort},teams:{...this.prefs.teams,[k]:saved.team},models:{...this.prefs.models,[provider]:model}})
   }
   branch(id,turn){
     const prior=this.get(id),index=prior?.turns.findIndex(t=>t.id===turn)
     if(!prior||index<0||prior.turns[index].status!=='done')throw Error('请从已完成的回复创建分支。')
-    const c={id:randomUUID(),title:prior.title.slice(0,80)+' · 分支',updated:Date.now(),provider:prior.provider,project:prior.project,
+    const c={id:randomUUID(),title:prior.title.slice(0,80)+' · 分支',updated:Date.now(),provider:prior.provider,project:prior.project,standalone:prior.standalone,
       fork:{chat:id,turn},turns:prior.turns.slice(0,index+1)}
     this.save(c);this.open(c.id)
   }
@@ -127,10 +156,12 @@ export class Store{
     if(hasSecret(prompt))throw Error('消息中可能含有 API 密钥，未发送。请在「模型连接」中单独填写。')
     if(!Array.isArray(files)||files.length>16)throw Error('每次最多引用 16 个文件。')
     for(const f of files)if(!fs.statSync(inside(project,f)).isFile())throw Error('引用的文件已不可用。')
-    const c=this.get(chat)||{id:randomUUID(),title:prompt.trim().split('\n')[0].slice(0,64),project,provider,turns:[]}
+    const c=this.get(chat)||{id:randomUUID(),titleSource:extras.timer?'schedule':this.prefs.autoTitles===false?'original':'pending',title:prompt.trim().split('\n')[0].slice(0,64),project,provider,turns:[]}
     if(provider!==c.provider||project!==c.project)throw Error('请新建对话，项目和服务商之间不会自动共享历史。')
     if(background?.consume)c.followups.shift()
     else if(c.followups?.length)c.paused=true
+    if(!chat)c.standalone=background?path.dirname(project)===this.loose:!!this.prefs.standalone
+    if(!background)c.options=choices(this.prefs)
     c.forceCompact=false
     c.updated=Date.now()
     const plan=/^\/(?:plan|规划)(?:\s|$)/i.test(prompt.trim())

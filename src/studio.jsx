@@ -1,11 +1,11 @@
 import {useState,useEffect} from 'react'
 import {Settings,Users,ShieldCheck,Brain,ChartColumn,AudioLines,ArrowUpRight,Plus,CalendarClock,
   Pause,Play,Trash2,History,Clock,Check,Folder,ArrowLeft,ChevronsDown,SlidersHorizontal} from 'lucide-react'
-import {Dialog,IconBtn,I,Logo,basename,call} from './widgets.jsx'
+import {Dialog,IconBtn,I,Logo,projectName,call} from './widgets.jsx'
 import {Preferences} from './settings.jsx'
 import {providers,displayModel,effortFor,effortLabels,modes} from './providers.mjs'
 import {teamFor,teamKey,leadFor,policyFor,avatars,portrait,workerModels,levelsFor,agentStatus} from './team.mjs'
-import {windowFor,estimate} from './context.mjs'
+import {windowFor,estimate,budgets} from './context.mjs'
 import {scope} from './companion-state.mjs'
 import {VoiceSettings} from './voice-ui.jsx'
 
@@ -50,10 +50,10 @@ function Team({s,act,notify}){
 function Policy({s,act}){
   const p=policyFor(s),update=x=>act('policy',{project:s.project,...p,...x})
   return <>
-    <h3>项目权限</h3><p className="pathLine">{s.project}</p>
-    <div className="box"><label className="toggle"><input type="checkbox" checked={p.writes} onChange={e=>update({writes:e.target.checked})}/>始终允许本项目普通文件的写入与修改</label>
+    <h3>{s.standalone?'独立对话权限':'项目权限'}</h3><p className="pathLine">{s.project}</p>
+    <div className="box"><label className="toggle"><input type="checkbox" checked={p.writes} onChange={e=>update({writes:e.target.checked})}/>始终允许此目录普通文件的写入与修改</label>
       <p className="fine">只读模式仍然有效。开启后下一轮生效，关闭立即生效。已有文件可能被覆盖，请备份重要内容。</p>
-      <hr/><p>命令、插件、技能创建、浏览器操作和敏感配置仍需单独确认。权限申请不会因超时而获批。</p>
+      <hr/><p>输入框的权限菜单可单独设置当前对话。完全访问下，主 Agent 命令无需确认。插件、技能创建和浏览器仍需单独确认。权限申请不会因超时获批。</p>
     </div>
     <div className="sectionTop"><h3>方案有歧义时</h3></div>
     <div className="box radioList">{[['auto','等 3 分钟','未回复时按安全可逆的推荐方案继续。'],['none','不提问','直接选择安全方案，有风险的步骤先跳过。'],['wait','等我回复','一直等待你的选择。']].map(([v,a,b])=>
@@ -67,29 +67,56 @@ export function capacity(s,draft=''){
   const used=(c?.actual||c?.used||estimate((s.current?.turns||[]).map(t=>[t.prompt,t.items.map(x=>x.content||'')]))-1)+estimate(draft)
   return {...limit,used,percent:Math.min(100,Math.ceil(1000*used/limit.size)/10),c}
 }
+function Notes({s,act,notify}){
+  const [scope,S]=useState(s.standalone?'chat':'project')
+  const [previous,P]=useState({chat:s.current?.memory||'',project:s.standalone?'':s.memories?.[s.project]||''})
+  const [draft,D]=useState(previous)
+  const single=scope==='chat',text=draft[scope],title=single?s.current?.title:projectName(s)
+  async function save(){
+    const args={text,previous:previous[scope]}
+    const saved=single?await act('chatMemory',{...args,id:s.chat}):await act('memory',{...args,project:s.project,compact:s.compact!==false})
+    if(!saved)return
+    P(prev=>({...prev,[scope]:text.trim()}))
+    D(current=>current[scope]===text?{...current,[scope]:text.trim()}:current)
+    notify(single?'已保存当前对话记忆':'已保存项目共享记忆')
+  }
+  return <>
+    <div className="sectionTop"><h3>长期记忆</h3>
+      {!s.standalone&&<select aria-label="记忆范围" value={scope} onChange={e=>S(e.target.value)}>
+        <option value="project">项目共享{draft.project!==previous.project?' · 未保存':''}</option>
+        <option value="chat">仅当前对话{draft.chat!==previous.chat?' · 未保存':''}</option>
+      </select>}
+    </div>
+    {single&&!s.chat?<p className="fine">发送第一条消息后，就可以保存当前对话专用的记忆。</p>:<>
+      <p className="truncate" title={single?title:s.project}>{single?'仅当前对话':'项目共享'} · {title}</p>
+      <textarea aria-label={single?'对话记忆':'项目记忆'} className="formText" maxLength={4000} value={text}
+        onChange={e=>D({...draft,[scope]:e.target.value})}
+        placeholder={single?'记下这次对话的目标、约束和重要决定':'例如项目规范、常用命令或长期约定'}/>
+      <p className="fine">{single?'这段记忆只用于当前对话，不与其他对话共享。':'本项目中的所有对话都能使用这段记忆。主 Agent 也可以提议追加，经你确认后保存。'}
+        记忆会从下一轮起发给所选模型，压缩历史后仍保留。请勿填写凭据。</p>
+      <div className="actionrow"><small className="minor">{num(text.length)} / 4,000 字</small>
+        <button className="btn primary" onClick={save}>保存</button></div>
+    </>}
+  </>
+}
 function Memory({s,act,notify}){
-  const [text,T]=useState(s.memories?.[s.project]||''),[compact,C]=useState(s.compact!==false)
-  const {used,size,source,percent,c}=capacity(s)
-  const [previous,P]=useState(text)
-  async function save(force){
-    if(await act('memory',{project:s.project,text,compact,force,previous})){P(text.trim());notify(force?'下一轮压缩较早的对话':'已保存上下文设置')}
+  const {used,size,source,percent,c}=capacity(s),compact=s.compact!==false
+  const {history,loop}=budgets(size)
+  async function change(value,force=false){
+    if(await act('memory',{project:s.project,compact:value,force,id:s.chat})&&force)notify('下一轮压缩较早的对话')
   }
   return <>
     <h3>上下文窗口</h3>
-    <div className="box"><div className="split"><b>{displayModel(s.models[s.provider])}</b><span>{percent}%</span></div>
+    <div className="box"><div className="split"><b>{displayModel(s.models[s.provider],effortFor(s).meta)}</b><span>{percent}%</span></div>
       <progress value={used} max={size}/><div className="split muted"><span>{c?.actual?'最近一次输入':'估算用量'} {num(used)}</span><span>{num(size)} · {source}</span></div>
-      <p className="fine">约剩 {num(Math.max(0,size-used))} Token。为输出和工具预留空间，可能提前压缩。</p>
-      <hr/><label className="toggle"><input type="checkbox" checked={compact} onChange={e=>C(e.target.checked)}/>接近容量时自动压缩</label>
-      <p className="fine">保留最近消息，对较早问答和长工具输出做本机摘录。超出容量的旧摘录会省略，完整原文仍留在聊天中。</p>
+      <p className="fine">窗口约剩 {num(Math.max(0,size-used))} Token，包含预留给输出和工具的空间。</p>
+      <hr/><label className="toggle"><input type="checkbox" checked={compact} onChange={e=>change(e.target.checked)}/>接近容量时自动压缩</label>
+      <p className="fine">启用后，历史和本轮输入预计超过 {num(history)} Token 时，优先保留最近问答，在本机摘录早期消息。任务中接近 {num(loop)} Token 时，优先缩短较早的工具结果。超出预算的旧摘录会省略，聊天原文保留。</p>
       <p className="fine">最近一次压缩 {c?.count||0} 轮，省略 {c?.omitted||0} 轮，缩短 {c?.reduced||0} 个工具结果。</p>
       {c?.summary&&<details><summary>查看实际摘录</summary><pre className="summaryBody">{c.summary}</pre></details>}
+      <button className="btn" disabled={!s.chat||s.pool.some(j=>j.id===s.chat)||s.current?.forceCompact} onClick={()=>change(compact,true)}>{s.current?.forceCompact?'已安排压缩':'下一轮压缩'}</button>
     </div>
-    <div className="sectionTop"><h3>项目记忆</h3><small>{text.length} / 4,000</small></div>
-    <textarea className="formText" maxLength={4000} value={text} onChange={e=>T(e.target.value)} placeholder="例如项目规范、常用命令或长期约定"/>
-    <p className="fine">本项目各对话共用这段记忆。可以自行编辑，也可以让主 Agent 提议追加，经你确认后保存。切换平台后也会使用，请勿填写凭据。</p>
-    <div className="actionrow">
-      <button className="btn" disabled={!s.chat||s.pool.some(j=>j.id===s.chat)} onClick={()=>save(true)}>{s.current?.forceCompact?'已安排压缩':'下一轮压缩'}</button>
-      <button className="btn primary" onClick={()=>save(false)}>保存</button></div>
+    <Notes key={[s.project,s.standalone,s.chat].join('|')} s={s} act={act} notify={notify}/>
   </>
 }
 const ymd=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
@@ -137,9 +164,13 @@ const templates=[
 ]
 function Plan({s,act,form,back}){
   const init=form.config||{}
-  const [project,F]=useState(init.project||s.project),[chat,C]=useState(init.chat||'')
+  const [project,F]=useState(init.project||s.project),[chat,C]=useState(init.chat||(!init.project&&s.standalone?s.chat:'')||'')
   const [provider,P]=useState(init.provider||s.provider),[model,M]=useState(init.model||s.models[provider]),[mode,G]=useState(init.mode||s.mode)
-  const config={...s,project,provider,models:{...s.models,[provider]:model}}
+  const independent=new Map()
+  for(const c of s.history)if(c.standalone&&(!independent.has(c.project)||c.id===chat))independent.set(c.project,c)
+  if(s.standalone&&!independent.has(s.project))independent.set(s.project,null)
+  const standalone=independent.has(project)
+  const config={...s,project,standalone,provider,models:{...s.models,[provider]:model}}
   const efforts=effortFor(config)
   const levels=efforts.list.filter(v=>['medium','high','xhigh','max','enabled'].includes(v))
   const preferred=init.model===model?init.effort:efforts.value
@@ -159,7 +190,15 @@ function Plan({s,act,form,back}){
       <input className="planName" name="title" aria-label="任务名称" placeholder="给任务起个名字" required maxLength={56} defaultValue={form.title||''} autoFocus/>
       <textarea name="prompt" aria-label="任务内容" placeholder="描述每次要做什么，以及怎样判断完成…" required maxLength={18000} defaultValue={form.prompt||''}/>
       <section className="planGrid">
-        <label>项目<select value={project} title={project} onChange={e=>{F(e.target.value);C('')}}>{s.projects.map(p=><option key={p} value={p}>{basename(p)}</option>)}</select></label>
+        <label>项目或独立对话<select aria-label="任务位置" value={project} title={project} onChange={e=>{
+          const p=e.target.value,c=independent.get(p)
+          F(p);C(c?.id||'')
+          if(c&&c.provider!==provider)setProvider(c.provider)
+        }}>
+          {s.projects.map(p=><option key={p} value={p} title={p}>{projectName(s,p)}</option>)}
+          {[...independent].map(([p,c])=><option key={p} value={p} title={p}>独立对话 · {c?.title||'新对话'}</option>)}
+          {!standalone&&!s.projects.includes(project)&&<option value={project} disabled>目录已移除，请重新选择</option>}
+        </select></label>
         <label>发送到<select aria-label="目标对话" value={chat} onChange={e=>{
           const id=e.target.value;C(id)
           const p=s.history.find(c=>c.id===id)?.provider
@@ -180,9 +219,9 @@ function Plan({s,act,form,back}){
       {mode==='review'&&policyFor(config).writes&&<label className="toggle"><input name="writes" type="checkbox" defaultChecked={!!init.policy?.writes}/>继承项目对普通文件的写入授权</label>}
       {!levels.length&&<p className="danger">此模型没有安全的思考档位，请更换。</p>}
       <p className="fine wrap">{project}</p>
-      <p className="fine">续接时会使用该对话的历史和项目记忆。跳过方案提问，命令仍需确认。云端按用量计费。</p>
+      <p className="fine">{chat?'续接时会使用这段对话的历史和专用记忆。':'每次在同一目录新建对话。'}{!standalone&&'任务可用项目共享记忆。'}跳过方案提问，命令仍需确认。云端按用量计费。</p>
     </div>
-    <footer><button type="button" className="btn" onClick={back}>取消</button><button className="btn primary" disabled={busy||!levels.length||!models.includes(model)}>{form.id?'保存并启用':'启用任务'}</button></footer>
+    <footer><button type="button" className="btn" onClick={back}>取消</button><button className="btn primary" disabled={busy||!levels.length||!models.includes(model)||(!standalone&&!s.projects.includes(project))}>{form.id?'保存并启用':'启用任务'}</button></footer>
   </form>
 }
 export function Timetable({s,act,close,initial}){
@@ -203,7 +242,7 @@ export function Timetable({s,act,close,initial}){
               {r.next&&<IconBtn icon={r.enabled?Pause:Clock} label={r.enabled?'暂停':'恢复'} onClick={()=>timer(r.id,'toggle')}/>}
               <IconBtn icon={Trash2} label="删除定时任务" onClick={()=>R(r.id)}/></span></div>
           <div className="fine">{rules[r.rule]}　{r.enabled?'下次 '+moment(r.next):r.next?'已暂停':'已结束'}　{displayModel(r.config.model)} · {effortLabels[r.config.effort]}</div>
-          <div className="fine truncate">{basename(r.config.project)}　/　{r.config.chat?s.history.find(c=>c.id===r.config.chat)?.title||'对话已移除':'新对话'}</div>
+          <div className="fine truncate" title={r.config.project}>{projectName(s,r.config.project)}　/　{r.config.chat?s.history.find(c=>c.id===r.config.chat)?.title||'对话已移除':'新对话'}</div>
           {(r.note||r.history[0]?.error)&&<p className="warm">{r.note||r.history[0]?.error}</p>}
           <details><summary>任务说明与记录　{r.history.length}</summary><p className="wrap">{r.prompt}</p>
             {r.history.map((h,i)=><button className="historyLine" disabled={!s.history.some(c=>c.id===h.chat)} key={i} onClick={()=>{act('open',{id:h.chat});close()}}>

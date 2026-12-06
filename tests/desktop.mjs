@@ -172,7 +172,7 @@ async function uiTests(){
   await screenshot('review')
   assert(!fs.existsSync(path.join(root,'result.txt')))
   // Leave a pending approval in chat A. B must wait for the same writable directory.
-  await w.locator('nav button').first().click()
+  await w.locator('.projectLink.active').getByRole('button',{name:'在项目中新建对话'}).click()
   await send('先查看项目目录')
   await w.getByText(/已排队 · /).waitFor()
   let two=(await rpc('init')).value

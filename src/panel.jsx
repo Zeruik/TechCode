@@ -1,5 +1,5 @@
 import {useState,useEffect} from 'react'
-import {I,IconBtn,CopyBtn,basename,call} from './widgets.jsx'
+import {I,IconBtn,CopyBtn,basename,projectName,call} from './widgets.jsx'
 import {ArrowLeft, Plus, X, File, FileText,FileDiff, ChevronRight, Folder, FolderOpen, PanelRightClose,RefreshCw,Search} from 'lucide-react'
 import {Changes} from './chat.jsx'
 export function Panel({s,add,close,act,peek}){
@@ -30,7 +30,7 @@ export function Panel({s,add,close,act,peek}){
     </div>:<>
       <div className="folderhead">
         {(file||folder)?<IconBtn icon={ArrowLeft} label="返回上级" onClick={()=>file?V(''):visit(folder.split('\\').slice(0,-1).join('\\'))}/>:<I icon={Folder}/>}
-        <b className="truncate" title={file||folder||s.project}>{basename(file||folder||s.project)}</b>
+        <b className="truncate" title={file||folder||s.project}>{file||folder?basename(file||folder):projectName(s)}</b>
         {file&&text!=null&&<CopyBtn text={text} label="复制文件内容"/>}
         {file?<IconBtn icon={Plus} label="引用文件" onClick={()=>add([file])}/>:<IconBtn icon={FolderOpen} label="在资源管理器中打开项目" onClick={()=>act('explore')}/>}
         <IconBtn icon={RefreshCw} size={15} label="刷新文件" onClick={()=>refresh(seed+1)}/>

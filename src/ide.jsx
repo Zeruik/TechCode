@@ -4,7 +4,7 @@ import {Web,Split} from './browser.jsx'
 import {newShell,Console} from './tty.jsx'
 import '../node_modules/@vscode/codicons/dist/codicon.css'
 import {Files,Folder,ChevronRight,ChevronDown,CodeXml,Blocks,ExternalLink,FolderOpen,FileCode2,X,Plus,Save,RotateCw,Paperclip,Search,ArrowUpRight,FolderTree,WrapText,Braces} from 'lucide-react'
-import {IconBtn,call,Dialog,basename} from './widgets.jsx'
+import {IconBtn,call,Dialog,basename,projectName} from './widgets.jsx'
 function CodeExtensions({info,close,act,project,refresh}){
   const [q,Q]=useState(''),v=q.trim(),search=v.toLowerCase()
   const rows=info.extensions.filter(e=>(e.id+' '+e.name).toLowerCase().includes(search))
@@ -87,7 +87,7 @@ function width(key,def){
   return [n,v=>{localStorage['ide.'+key]=v;N(v)}]
 }
 const fmt=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})
-export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pane,showPane,webAlive,peek,docPane,modal:dialog}){
+export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:dialog}){
   if(!buffers.has(project))buffers.set(project,{tabs:[],index:0,shells:[],shell:0})
   const b=buffers.get(project),f=b.tabs[b.index],ctrl=useRef(),outer=useRef()
   const [info,I]=useState({tabSize:4,spaces:true,fontSize:14,extensions:[]}),[modal,M]=useState(''),[,N]=useState(0)
@@ -218,7 +218,7 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pan
       <div className="spacer"/>
       <Btn icon="arrow-left" label="上一个标签" disabled={b.index<=0} onClick={()=>select(b.index-1)}/>
       <Btn icon="arrow-right" label="下一个标签" disabled={b.index>=b.tabs.length-1} onClick={()=>select(b.index+1)}/>
-      <button className="centerFind" aria-label="快速打开" onClick={()=>M('pick')}><Glyph name="search"/><span className="truncate">{basename(project)}</span></button>
+      <button title={project} onContextMenu={projectMenu} className="centerFind" aria-label="快速打开" onClick={()=>M('pick')}><Glyph name="search"/><span className="truncate">{projectName(s)}</span></button>
       <div className="spacer"/>
       <button className="backChat" aria-label="对话模式" onClick={chat}><Glyph name="comment-discussion"/> 对话</button>
       <Btn icon={side?'layout-sidebar-left':'layout-sidebar-left-off'} label="切换侧栏" onClick={left}/>
@@ -238,7 +238,7 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pan
         <div className="sideTitle">{side}<span className="spacer"/><Btn icon="ellipsis" label="更多命令" onClick={()=>M('cmd')}/></div>
         {side==='资源管理器'&&<>
           <div className="folderGroup">
-            <button onClick={()=>F(!fold)} title={project}><Glyph name={fold?'chevron-right':'chevron-down'}/><b className="truncate">{basename(project)}</b></button>
+            <button onClick={()=>F(!fold)} title={project} onContextMenu={projectMenu}><Glyph name={fold?'chevron-right':'chevron-down'}/><b className="truncate">{projectName(s)}</b></button>
             <Btn icon="new-file" label="新建文件" onClick={()=>M('file')}/>
             <Btn icon="refresh" label="刷新目录" onClick={()=>R(n=>n+1)}/>
             <Btn icon="folder-opened" label="打开文件夹" onClick={()=>act('project')}/>
@@ -288,7 +288,7 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pan
           <h1>TechCode</h1><span>代码工作台</span>
           <article><section><h3>开始</h3>
             {[['new-file','新建文件…',()=>M('file')],['folder-opened','打开文件夹…',()=>act('project')],['go-to-file','查找项目文件…',()=>M('pick')],['terminal','打开终端',terminal]].map(([icon,name,go])=><button key={icon} onClick={go}><Glyph name={icon}/>{name}</button>)}
-            <h3>最近</h3>{s.projects.slice(0,5).map(p=><button key={p} title={p} onClick={()=>p===project?T('资源管理器'):act('project',{path:p})}><span className="truncate">{basename(p)}</span></button>)}
+            <h3>最近</h3>{s.projects.slice(0,5).map(p=><button key={p} title={p} onClick={()=>p===project?T('资源管理器'):act('project',{path:p})}><span className="truncate">{projectName(s,p)}</span></button>)}
           </section>
           <section><h3>快捷操作</h3>{['命令面板','项目搜索','运行文件或项目','编译或检查','切换底部面板'].map(name=>{
             const op=Object.values(commands).flat().find(o=>o[0]===name)

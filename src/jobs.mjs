@@ -176,8 +176,9 @@ export class Scheduler{
       entry.job=job;active.push(entry)
       const t=chat.turns.at(-1)
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,
-        allowWrite:()=>t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true,
-        memory:this.store.prefs.memories?.[chat.project]||''},this.agent)
+        allowFull:()=>t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
+        allowWrite:()=>!['ask','full'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
+        chatMemory:chat.memory||'',memory:chat.standalone?'':this.store.prefs.memories?.[chat.project]||''},this.agent)
       entry.key=undefined
       job.done.finally(()=>{
         this.entries.delete(chat.id)
@@ -185,13 +186,14 @@ export class Scheduler{
         if(!this.closing&&t.status==='done'&&chat.followups?.length&&!chat.paused){
           try{
             const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
-            const next=this.store.begin(chat.followups[0].text,[],{palette,effort,modelName,lead,team,policy,window,compact},
+            const next=this.store.begin(chat.followups[0].text,[],{palette,effort,modelName,lead,team,policy,window,compact,access:t.access},
               {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode,consume:true})
             this.enqueue(next,key,{})
             this.send({type:'reload'})
           }catch{this.send({type:'queue-error'})}
         }
         this.drain()
+        if(!this.closing&&t.status==='done'&&t===chat.turns[0]&&!t.timer)this.nameChat?.(chat.id,key)
       })
     }
     this.announce()

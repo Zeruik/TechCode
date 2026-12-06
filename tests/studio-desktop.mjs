@@ -12,7 +12,7 @@ fs.mkdirSync('qa',{recursive:true})
 const base=fs.mkdtempSync(path.resolve('qa/studio-')),project=path.join(base,'示例项目')
 fs.mkdirSync(project)
 fs.writeFileSync(path.join(project,'hello.py'),'def welcome(name):\n    return "你好，" + name\n')
-new Store(path.join(base,'TechCode'),project).change({autoModels:false})
+new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false})
 const dev=process.argv.includes('--dev')
 const executablePath=dev?path.resolve('node_modules/electron/dist/electron.exe'):process.argv.includes('--install')?path.resolve('../TechCode.exe'):path.resolve('out/TechCode/TechCode.exe')
 const e=await _electron.launch({executablePath,args:[...(dev?[path.resolve('build/app')]:[]),'--start-hidden','--use-fake-device-for-media-stream'],

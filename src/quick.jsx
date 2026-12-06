@@ -93,9 +93,9 @@ function Quick(){
   return <div className="qCard">
     <header className="qBar drag">
       <img width="24" height="24" alt="" src={portrait(s.lead.avatar)}/><b className="truncate">{s.lead.name}</b>
-      <span className="qProject" title={project}><Folder size={13}/><span className="truncate">{basename(project)}</span></span>
+      <span className="qProject" title={project}><Folder size={13}/><span className="truncate">{s.projectTitle||basename(project)}</span></span>
       <div className="spacer"/>
-      <IconBtn icon={SquarePen} size={16} label="新对话" onClick={()=>scope.chat?act('fresh',{scope}):focus()}/>
+      <IconBtn icon={SquarePen} size={16} label="新对话" onClick={()=>act('fresh',{scope})}/>
       <IconBtn icon={ArrowUpRight} size={19} label="回到主窗口" onClick={expand}/>
       <IconBtn icon={X} label="收起快捷对话" onClick={()=>act('collapse')}/>
     </header>
@@ -162,7 +162,7 @@ function Quick(){
           </div>}
         </div>
       </div>
-      <div className="qFoot"><ShieldCheck size={13}/>{modes[mode]} <span>·</span> {provider==='local'?'本机运行':providers[provider].brand+' API'}
+      <div className="qFoot"><ShieldCheck size={13}/>{mode==='read'?modes.read:scope.access==='full'?'完全访问':scope.access==='auto'?'允许修改':modes[mode]} <span>·</span> {provider==='local'?'本机运行':providers[provider].brand+' API'}
         <div className="spacer"/>Enter 发送</div>
     </footer>
   </div>

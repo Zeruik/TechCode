@@ -29,7 +29,7 @@ export function responsesBody(msg,model,reasoning=new Map(),effort='auto') {
   const tools=(msg.tools||[]).filter(t=>t.input_schema).map(t=>({type:'function',name:t.name,description:t.description||'',parameters:t.input_schema,strict:false}))
   return {model,store:false,stream:true,instructions:systemText(msg.system),input,include:['reasoning.encrypted_content'],
     ...(effort!=='auto'?{reasoning:{effort}}:{}),
-    max_output_tokens:Math.max(1024,Math.min(msg.max_tokens || (['xhigh','max'].includes(effort)?32768:8192),32768)),
+    max_output_tokens:Math.max(msg.tools?.length?1024:128,Math.min(msg.max_tokens || (['xhigh','max'].includes(effort)?32768:8192),32768)),
     ...(tools.length?{tools,parallel_tool_calls:false,tool_choice:msg.tool_choice?.type==='tool'?{type:'function',name:msg.tool_choice.name}:'auto'}:{})}
 }
 
@@ -169,7 +169,7 @@ export function localBody(req,model,effort='none'){
   })
   for(const t of req.tools||[])if(!Object.hasOwn(localFields,t.name)&&t.input_schema)tools.push({type:'function',function:{name:t.name,description:t.description,parameters:t.input_schema}})
   const think=effort==='enabled'?true:effort==='none'?false:effort
-  return {model,messages,tools,stream:true,think,options:{num_ctx:16384,num_predict:think?8192:4096,temperature:0.25}}
+  return {model,messages,tools,stream:true,think,options:{num_ctx:16384,num_predict:req.max_tokens&&req.max_tokens<512?req.max_tokens:think?8192:4096,temperature:0.25}}
 }
 
 export async function ollama(req,res,{model,signal,effort='none'}) {

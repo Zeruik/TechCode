@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import {execFile} from 'node:child_process'
-import {createHash,createPublicKey,randomUUID,verify} from 'node:crypto'
+import {createHash,createPublicKey,verify} from 'node:crypto'
 import {inside} from './paths.mjs'
 import {read,put} from './store.mjs'
 export const publicKey='MCowBQYDK2VwAyEAnac6zbeWmM/tshXuFuKgeb5FLt3u5egSr7QHKHRVk8I='
@@ -18,95 +17,202 @@ export function verifyRelease(v,hash,signature,key=publicKey){
   if(!sem.test(v)||!/^[\da-f]{64}$/.test(hash)||!/^[a-zA-Z0-9+/]{86}==$/.test(signature))return false
   return verify(null,payload(v,hash),createPublicKey({key:Buffer.from(key,'base64'),type:'spki',format:'der'}),Buffer.from(signature,'base64'))
 }
-const base='repos/'+repo+'/releases/'
+const base='https://api.github.com/repos/'+repo+'/releases/'
 const max=280*1024*1024
+const positive=n=>Number.isSafeInteger(n)&&n>0
+const filename=v=>'TechCode-'+v+'-x64-Setup.exe'
+function stable(r){
+  const v=typeof r?.tag_name==='string'&&r.tag_name.slice(1)
+  if(!v||r.tag_name!=='v'+v||r.draft||r.prerelease||!sem.test(v)||!Array.isArray(r.assets))throw Error('没有有效的稳定版。')
+  return v
+}
 export function release(r){
-  const v=r?.tag_name?.slice(1)
-  if(r?.tag_name!=='v'+v||r.draft||r.prerelease||!sem.test(v)||!Array.isArray(r.assets))throw Error('没有有效的稳定版。')
-  const name='TechCode-'+v+'-x64-Setup.exe'
-  const exe=r.assets.find(a=>a.name===name),sig=r.assets.find(a=>a.name===name+'.sig')
+  const v=stable(r),name=filename(v)
+  const exe=r.assets.find(a=>a?.name===name),sig=r.assets.find(a=>a?.name===name+'.sig')
   const hash=/^sha256:([0-9a-f]{64})$/.exec(exe?.digest)?.[1]
-  if(!hash||!Number.isSafeInteger(exe.id)||!Number.isSafeInteger(sig?.id)||!(exe.size>0&&exe.size<max&&sig.size>=88&&sig.size<160))throw Error('缺少可验证的安装包或签名。请查看发布页面。')
+  if(!hash||!positive(exe.id)||!positive(sig?.id)||!positive(exe.size)||!(exe.size<max&&sig.size>=88&&sig.size<160))throw Error('缺少可验证的安装包或签名。请查看发布页面。')
   return {v,name,hash,exe:exe.id,size:exe.size,sig:sig.id}
 }
-// Never invoke a command in the open project. Use the local GitHub login only for
-// the fixed repository. No token or release URL from a project reaches the renderer.
-function command(bin,args,env,input='',maxBuffer=1048576){
-  return new Promise((resolve,reject)=>{
-    const out=execFile(bin,args,{cwd:path.dirname(bin),env,encoding:'buffer',maxBuffer,windowsHide:true,timeout:maxBuffer>1048576?600000:40000},(err,stdout)=>{
-      if(err)reject(Error('无法连接私有版本库。请检查网络和本机 GitHub 登录。'))
-      else resolve(stdout)
-    })
-    out.stdin?.on('error',()=>{});out.stdin?.end(input)
-  })
+// Use anonymous transport only. Never read Git configuration, credentials, or
+// release-provided URLs. Asset IDs come from this exact repository's release.
+function assetHost(target){
+  try{
+    const u=new URL(target)
+    return !u.username&&!u.password&&[
+      'https://release-assets.githubusercontent.com','https://objects.githubusercontent.com'
+    ].includes(u.origin)
+  }catch{return false}
 }
-export async function client(){
-  const base=process.env.ProgramFiles
-  const gh=path.join(base,'GitHub CLI','gh.exe')
-  if(!fs.existsSync(gh))throw Error('请安装 GitHub CLI 并登录有权访问仓库的账户，也可以手动下载。')
-  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(GH_|GIT_|GCM_|GITHUB_)|KEY|TOKEN|SECRET|PASSWORD/i.test(k)))
-  Object.assign(env,{GH_HOST:'github.com',GH_PROMPT_DISABLED:'1',GH_NO_UPDATE_NOTIFIER:'1',GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never'})
-  const git=path.join(base,'Git','cmd','git.exe')
-  if(fs.existsSync(git)){
-    try{
-      const info=await command(git,['-c','credential.interactive=false','credential','fill'],env,'protocol=https\nhost=github.com\nusername=Zeruik\n\n')
-      const token=/^password=([^\r\n]+)/m.exec(info.toString())?.[1]
-      if(token)env.GH_TOKEN=token
-    }catch{}
+function status(code){
+  if(code===403||code===429)throw Error('版本服务限制了请求，请稍后重试。')
+  if(code===404)throw Error('找不到公开版本，请检查发布页面。')
+  if(code!==200)throw Error('无法连接版本服务，请检查网络后重试。')
+}
+export async function client(net){
+  return async (id,limit=1048576,consume)=>{
+    if(id!==undefined&&!positive(id)||!positive(limit)||limit>max)throw Error('版本附件无效。')
+    const url=base+(id?'assets/'+id:'latest')
+    const headers={Accept:id?'application/octet-stream':'application/vnd.github+json','User-Agent':'TechCode-Updates','Cache-Control':'no-cache'}
+    const opts={headers,credentials:'omit',redirect:'manual'}
+    const timeout=limit>1048576?600000:45000
+    let total=0,redirects=0
+    const chunks=[]
+    const chunk=buf=>{
+      total+=buf.length
+      if(total>limit)throw Error('更新文件超过预期大小，已停止下载。')
+      if(consume)consume(buf,total)
+      else chunks.push(buf)
+    }
+    const redirect=target=>{
+      if(!id||++redirects>3||!assetHost(target))throw Error('已阻止未授权的下载地址。')
+    }
+    if(net){
+      // Electron's network stack uses the system proxy. Validate each redirect
+      // synchronously before Chromium follows it.
+      await new Promise((resolve,reject)=>{
+        const req=net.request({...opts,url,partition:'techcode-release'})
+        let done=false
+        const fail=err=>{
+          if(done)return
+          done=true;clearTimeout(timer);reject(err);req.abort()
+        }
+        const timer=setTimeout(()=>fail(Error('检查或下载更新超时，请重试。')),timeout)
+        req.on('error',fail)
+        req.on('redirect',(_status,_method,target)=>{
+          try{redirect(target);req.followRedirect()}catch(e){fail(e)}
+        })
+        req.on('response',res=>{
+          res.on('error',fail)
+          res.on('close',()=>fail(Error('更新连接中断。')))
+          res.on('aborted',()=>fail(Error('下载中断。')))
+          try{status(res.statusCode)}catch(e){fail(e);return}
+          res.on('data',buf=>{if(!done)try{chunk(buf)}catch(e){fail(e)}})
+          res.on('end',()=>{if(!done){done=true;clearTimeout(timer);resolve()}})
+        })
+        req.end()
+      })
+    }else{
+      let target=url
+      const signal=AbortSignal.timeout(timeout)
+      while(true){
+        const res=await fetch(target,{...opts,signal})
+        if([301,302,303,307,308].includes(res.status)){
+          await res.body?.cancel()
+          target=res.headers.get('location');redirect(target);continue
+        }
+        status(res.status)
+        for await(const buf of res.body)chunk(buf)
+        break
+      }
+    }
+    return consume?total:Buffer.concat(chunks,total)
   }
-  return (id,limit)=>command(gh,['api','--hostname','github.com',...(id?['-H','Accept: application/octet-stream']:[]),'repos/'+repo+'/releases/'+(id?'assets/'+id:'latest')],env,'',limit)
 }
-export async function checkedAssets(api,meta){
+async function signature(api,meta){
   const sig=(await api(meta.sig,256)).toString().trim()
   if(!verifyRelease(meta.v,meta.hash,sig))throw Error('发布签名未通过校验，已阻止下载。')
-  const bytes=await api(meta.exe,meta.size+1)
+  return sig
+}
+export async function checkedAssets(api,meta){
+  const sig=await signature(api,meta)
+  const bytes=await api(meta.exe,meta.size)
   if(bytes.length!==meta.size||createHash('sha256').update(bytes).digest('hex')!==meta.hash)throw Error('文件校验失败。未安装。')
   return {bytes,sig}
 }
+function digest(file){
+  const hash=createHash('sha256'),buf=Buffer.allocUnsafe(1024*1024),fd=fs.openSync(file,'r')
+  try{
+    let n
+    while((n=fs.readSync(fd,buf))>0)hash.update(buf.subarray(0,n))
+    return hash.digest('hex')
+  }finally{fs.closeSync(fd)}
+}
+const day=86400000
 export class Updates{
-  constructor(dir,version,send){
-    this.dir=dir;this.version=version;this.send=send;this.file=inside(dir,'update-state.json',true)
-    try{this.info=read(this.file,{})}catch{this.info={}}
+  constructor(dir,version,send,net){
+    this.dir=dir;this.version=version;this.send=send;this.net=net
+    this.file=inside(dir,'update-state.json',true)
+    let saved
+    try{saved=read(this.file,{})}catch{}
+    this.info={auto:saved?.auto!==false}
     this.ready=null
   }
-  view(){return {...this.info,busy:!!this.busy,ready:!!this.ready,available:newer(this.info.v,this.version)}}
+  view(){
+    return {...this.info,busy:!!this.busy,ready:!!this.ready,progress:this.progress??null,available:newer(this.info.v,this.version)}
+  }
   emit(){this.send({type:'updater',update:this.view()})}
-  setting(value){this.info.auto=!!value;put(this.file,this.info);this.emit();this.auto()}
+  setting(value){
+    put(this.file,{auto:!!value});this.info.auto=!!value;this.emit();this.auto()
+  }
   auto(){
-    if(this.info.auto&&Date.now()-(this.info.time||0)>=(this.info.error?1:7)*86400000)this.check().catch(()=>{})
+    const elapsed=Date.now()-(this.info.time||0)
+    if(!this.busy&&this.info.auto&&(elapsed<0||elapsed>=(this.info.error?day/4:day)))return this.check().catch(()=>{})
+  }
+  async download(api,meta,sig){
+    const folder=inside(this.dir,'updates/'+meta.hash,true)
+    fs.mkdirSync(folder,{recursive:true})
+    const file=inside(this.dir,path.join(folder,meta.name),true)
+    // Reuse a previously completed download after restart, but only after
+    // reverifying its content against the current signed release.
+    if(!fs.existsSync(file)||fs.statSync(file).size!==meta.size||digest(file)!==meta.hash){
+      const part=inside(this.dir,path.join(folder,'installer.part'),true)
+      // Only one update can run per profile. Clear incomplete downloads after a crash.
+      if(fs.existsSync(part))fs.unlinkSync(part)
+      const hash=createHash('sha256'),fd=fs.openSync(part,'wx')
+      try{
+        let total
+        try{
+          total=await api(meta.exe,meta.size,(buf,n)=>{
+            if(fs.writeSync(fd,buf)!==buf.length)throw Error('写入不完整，请检查剩余磁盘空间。')
+            hash.update(buf)
+            const percent=Math.floor(n/meta.size*100)
+            if(this.progress!==percent){this.progress=percent;this.emit()}
+          })
+        }finally{fs.closeSync(fd)}
+        if(total!==meta.size||hash.digest('hex')!==meta.hash)throw Error('文件校验失败。未安装。')
+        fs.renameSync(inside(this.dir,part),inside(this.dir,file,true))
+      }finally{
+        if(fs.existsSync(inside(this.dir,part,true)))fs.unlinkSync(part)
+      }
+    }
+    this.ready={...meta,sig,file}
   }
   async check(download=false){
     if(this.busy)throw Error('正在检查或下载新版本。')
-    this.busy=true;this.emit()
+    this.busy=true;this.progress=download?0:null;this.emit()
     try{
-      const api=await client()
-      const r=JSON.parse(await api()),v=String(r.tag_name).slice(1)
-      if(!sem.test(v))throw Error('无有效版本。')
+      const api=await client(this.net)
+      const r=JSON.parse(await api()),v=stable(r),prior=this.info.v
+      if(v!==this.ready?.v)this.ready=null
       if(newer(v,this.version)){
         const meta=release(r)
+        if(meta.hash!==this.ready?.hash)this.ready=null
+        const sig=await signature(api,meta)
+        this.info.v=v
         if(download){
-          if(meta.v!==this.info.v)throw Error('发布已变化，请重新检查。')
-          const {bytes,sig}=await checkedAssets(api,meta)
-          const file=inside(this.dir,'updates/'+randomUUID()+'/'+meta.name,true)
-          fs.mkdirSync(path.dirname(file),{recursive:true})
-          fs.writeFileSync(file,bytes,{flag:'wx'})
-          this.ready={...meta,sig,file}
+          if(v!==prior)throw Error('已发现更新的版本，请核对版本号后再点下载。')
+          await this.download(api,meta,sig)
         }
-      }
-      if(v!==this.ready?.v)this.ready=null
-      Object.assign(this.info,{time:Date.now(),v,error:null})
+      }else this.info.v=v
+      this.info.error=null
     }catch(e){
-      this.info.error=/^[\u3400-\u9fff]/.test(e.message)?e.message:'检查失败，请稍后重试。'
-      this.info.time=Date.now()
+      this.info.error=/^[\u3400-\u9fff]/.test(e.message)?e.message:'检查或下载失败，请核对网络与磁盘空间后重试。'
       throw Error(this.info.error)
-    }finally{this.busy=false;put(this.file,this.info);this.emit()}
+    }finally{
+      this.info.time=Date.now();this.busy=false;this.progress=null;this.emit()
+    }
     return this.view()
   }
   installer(){
     const r=this.ready
     if(!r||this.busy||!newer(r.v,this.version))throw Error('请重新下载新版。')
-    const file=inside(this.dir,r.file)
-    if(fs.statSync(file).size!==r.size||!verifyRelease(r.v,createHash('sha256').update(fs.readFileSync(file)).digest('hex'),r.sig))throw Error('下载后文件已改变，已阻止安装。')
-    return file
+    try{
+      const file=inside(this.dir,r.file)
+      if(fs.statSync(file).size!==r.size||!verifyRelease(r.v,digest(file),r.sig))throw Error()
+      return file
+    }catch{
+      this.ready=null;this.info.error='下载文件已变更或丢失，请重新下载。';this.emit()
+      throw Error(this.info.error)
+    }
   }
 }

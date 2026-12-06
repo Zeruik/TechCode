@@ -128,6 +128,9 @@ export function Preferences({s,close,theme,connect,notify,act}){
     <div className="box">
       <Parallel s={s} act={act}/>
       <hr/>
+      <label className="toggle"><input type="checkbox" checked={s.autoTitles!==false} onChange={e=>act('autoTitles',{value:e.target.checked})}/>自动命名对话和项目</label>
+      <p className="fine">根据第一条消息，用本轮模型为新对话和未命名的项目起标题。会额外使用少量 Token，云端按用量计费。手动命名或右键重命名后，AI 不会再改名。项目路径保持不变。</p>
+      <hr/>
       <label className="toggle"><input type="checkbox" checked={s.autoModels} onChange={e=>act('auto',{value:e.target.checked})}/>自动更新云端模型目录</label>
       <p className="fine">每周核对已配置账户，错过后下次启动补查。失败会保留列表并重试。可随时手动刷新，不会切换当前模型。</p>
     </div>
