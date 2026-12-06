@@ -1,6 +1,6 @@
 import {efforts,effortFor,validateModel,hasSecret} from './providers.mjs'
 import {windowFor} from './context.mjs'
-export const version='1.3.0'
+export const version='1.4.0'
 export const avatars=['小橘','青蛙','企鹅','小熊','白兔','狐狸','考拉','章鱼','熊猫','小猪','小鸡','猫头鹰','恐龙','雪犬','瓢虫','蜜蜂','鲸鱼']
 export const portrait=i=>Number.isInteger(i)&&i>0&&i<avatars.length?'./agent-'+i+'.webp':'./xiaoju.webp'
 export function agentName(name){
@@ -42,7 +42,7 @@ export function validateTeam(s,opt=teamFor(s)){
 }
 export function taskOptions(s){
   const {value,meta}=effortFor(s)
-  return {lead:leadFor(s),team:validateTeam(s),policy:policyFor(s),effort:value,
+  return {palette:s.palette||'red',lead:leadFor(s),team:validateTeam(s),policy:policyFor(s),effort:value,
     compact:s.compact!==false,forceCompact:!!s.current?.forceCompact,window:windowFor(s.provider,s.models[s.provider],meta)}
 }
 export function pickFace(wanted,used){

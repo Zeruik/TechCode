@@ -1,8 +1,11 @@
 ﻿[Setup]
 AppId={code:InstallId}
 AppName=TechCode
-AppVersion=1.3.0
-AppVerName=TechCode 1.3.0
+AppPublisher=TechABJ
+AppPublisherURL=https://github.com/Zeruik
+VersionInfoCopyright=Copyright (C) 2026 TechABJ (@Zeruik)
+AppVersion=1.4.0
+AppVerName=TechCode 1.4.0
 DefaultDirName={code:DefaultTechCodeDir}
 DefaultGroupName=TechCode
 LicenseFile=..\assets\agreement.txt
@@ -13,7 +16,7 @@ UsePreviousAppDir=yes
 UsePreviousLanguage=no
 UsePreviousPrivileges=no
 OutputDir=..\out
-OutputBaseFilename=TechCode-1.3.0-x64-Setup
+OutputBaseFilename=TechCode-1.4.0-x64-Setup
 SetupIconFile=..\assets\techcode.ico
 WizardSmallImageFile=..\assets\installer.png
 UninstallDisplayIcon={app}\techcode.ico

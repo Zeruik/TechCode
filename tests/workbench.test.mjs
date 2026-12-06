@@ -1,0 +1,87 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import os from 'node:os'
+import fs from 'node:fs'
+import path from 'node:path'
+import {generateKeyPairSync,sign} from 'node:crypto'
+import {Timeline,findIn,presets} from '../src/workbench.mjs'
+import {propose,config,shareRows,accept,newProject,saveWorkflow} from '../src/workflows.mjs'
+import {Store} from '../src/store.mjs'
+import {Timers} from '../src/timers.mjs'
+import {due} from '../src/catalog.mjs'
+import {newer,release,verifyRelease,payload,checkedAssets} from '../src/update.mjs'
+import {identity,expectedFileTool} from '../src/framework.mjs'
+const fixture=t=>{
+  const base=fs.mkdtempSync(path.join(os.tmpdir(),'techcode-suite-'))
+  t.after(()=>fs.rmSync(base,{force:true,recursive:true}))
+  const p=newProject(base,'示例')
+  return {p,base,store:new Store(base,p)}
+}
+test('Weekly catalog, retry cooldown and clock rollback',()=>{
+  const now=Date.now(),time=now-7*86400000
+  assert(due(null,now));assert(due({time},now))
+  assert(!due({time:time+100},now))
+  assert(!due({time,error:'retry',failedAt:now-300},now))
+  assert(due({time:now+1000},now))
+})
+test('History is scoped and snapshots and searches exclude protected material',async t=>{
+  const {p,base}=fixture(t),db=new Timeline(base,()=>{}),name="a'b.py"
+  fs.writeFileSync(path.join(p,name),'ok')
+  fs.writeFileSync(path.join(p,'.env'),'ok')
+  assert.deepEqual(await findIn(p,{q:'ok',content:true}),[{name,line:1,text:'ok'}])
+  assert.match(presets(p,name).build[0],/a''b/)
+  db.add(p,name,null,'ok','Agent')
+  db.add(p,name,'ok','sk-'+'b'.repeat(45),'Editor')
+  const list=db.rows(p)
+  assert.equal(list.length,1);assert.equal(db.get(p,list[0].id).after,'ok')
+  assert.throws(()=>db.get(base,list[0].id))
+  assert.throws(()=>newProject(base,'../escape'))
+})
+test('Only stable releases with valid signatures may be installed',async()=>{
+  const hash='f'.repeat(64),v='1.4.0',name='TechCode-1.4.0-x64-Setup.exe'
+  const r={tag_name:'v'+v,assets:[{name,id:1,size:20,digest:'sha256:'+hash},{name:name+'.sig',size:89,id:2}]}
+  assert.equal(release(r).v,v)
+  assert.throws(()=>release({...r,assets:r.assets.slice(0,1)}))
+  assert.throws(()=>release({...r,prerelease:true}))
+  const k=generateKeyPairSync('ed25519'),pub=k.publicKey.export({type:'spki',format:'der'}).toString('base64')
+  const sig=sign(null,payload(v,hash),k.privateKey).toString('base64')
+  assert(verifyRelease(v,hash,sig,pub))
+  assert(!verifyRelease('1.4.1',hash,sig,pub));assert(!verifyRelease(v,hash,sig))
+  assert(newer('1.10.0','1.9.0'));assert(!newer(v,v));assert(!newer('1.5/0',v))
+  let calls=0
+  await assert.rejects(()=>checkedAssets(async()=>{calls++;return sig},release(r)),/签名/)
+  assert.equal(calls,1)
+})
+test('Only selected text is shared. Plans, forks and skill copies respect task boundaries',t=>{
+  const {p,store}=fixture(t),c=store.begin('/plan demo',[])
+  assert.equal(c.turns[0].mode,'read');assert.throws(()=>accept(c,c.turns[0].id))
+  c.turns[0].status='done'
+  c.turns[0].items=[{kind:'text',content:p},{kind:'tool',text:'never'}]
+  accept(c,c.turns[0].id);store.save(c);store.branch(c.id,c.turns[0].id)
+  assert.notEqual(store.prefs.chat,c.id)
+  assert(!shareRows(c)[0].text.includes(p));assert(!shareRows(c)[0].text.includes('never'))
+  const skill={name:'sample',description:'demo',body:'test'}
+  saveWorkflow(p,skill)
+  assert.throws(()=>saveWorkflow(p,skill));assert.throws(()=>saveWorkflow(p,{...skill,name:'../escape'}))
+  assert.match(identity({worker:{name:'子'},provider:'local',palette:'gold'}),/金白/)
+})
+test('Schedules require valid target and thinking. Agent proposals cannot raise privileges',async t=>{
+  const {base,store}=fixture(t),timers=new Timers(base,()=>{},()=>{})
+  store.select('openai','gpt-6.2-astra')
+  const c=store.begin('plan',[]),s={...store.prefs,saved:{openai:true,deepseek:true},catalog:{}}
+  assert.throws(()=>config(s,{chat:c.id,provider:'deepseek'},store))
+  assert.throws(()=>config(s,{chat:c.id,effort:'none'},store))
+  const args={title:'title',prompt:'inspect',rule:'day',target:'current',time:new Date(Date.now()+86400000).toLocaleString('sv-SE').slice(0,16).replace(' ','T')}
+  const call=fn=>propose({...c,chatId:c.id,...c.turns[0],signal:new AbortController().signal},args,fn,store,timers,()=>s)
+  await assert.rejects(()=>call(()=>{throw Error('denied')}))
+  assert.equal(timers.rows.length,0)
+  await call(()=>{})
+  const cfg=timers.rows[0].config
+  assert.equal(cfg.chat,c.id);assert(!cfg.team.enabled);assert(!cfg.policy.writes);assert.equal(cfg.effort,'medium')
+})
+
+test('A local model must issue the explicitly requested file operation',()=>{
+  const c={provider:'local',mode:'review',prompt:'请调用 Write 工具写入文件'}
+  assert.equal(expectedFileTool(c),'Write')
+  for(const change of [{mode:'read'},{provider:'openai'},{worker:{}},{prompt:'请用 Write 工具，如果文件存在就跳过'}])assert.equal(expectedFileTool({...c,...change}),null)
+})

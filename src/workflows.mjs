@@ -1,0 +1,69 @@
+import {hasSecret,redact,validateModel,effortFor,effortLabels,modes,providers} from './providers.mjs'
+import {taskOptions} from './team.mjs'
+import {future} from './timers.mjs'
+import {inside} from './paths.mjs'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const safeEfforts=['enabled','medium','high','xhigh','max']
+export function config(s,a,store){
+  const project=a.project||s.project,provider=a.provider||s.provider,mode=a.mode||s.mode,chat=a.chat||null
+  const model=validateModel(provider,a.model||s.models[provider])
+  if(!s.projects.includes(project)||!Object.hasOwn(modes,mode))throw Error('请选择有效项目和权限。')
+  if(chat){
+    const row=store.history.get(chat)
+    if(row?.provider!==provider||row.project!==project)throw Error('只能续接同一平台、同一项目中的对话。')
+  }
+  if(provider!=='local'&&!s.saved[provider])throw Error('请先配置模型密钥。')
+  if(model!==s.models[provider]&&!s.catalog[provider]?.items?.some(m=>m.id===model))throw Error('模型不在此账户目录中，请先更新列表。')
+  const next={...s,project,provider,models:{[provider]:model},current:null}
+  const list=effortFor(next).list.filter(e=>safeEfforts.includes(e))
+  const effort=a.effort||list[0]
+  if(!list.includes(effort))throw Error('定时任务需要开启思考。请选支持该档位的模型。')
+  return {...taskOptions(next),project,provider,model,mode,effort,chat}
+}
+export async function propose(c,args,ask,store,timers,view){
+  const {project,model,mode,provider}=c
+  const {title,prompt,rule,target}=args
+  const label={once:'仅一次',hour:'每小时',day:'每天',work:'周一至周五',week:'每周'}
+  let time=Date.parse(args.time)
+  if(!['current','new'].includes(target)||!Object.hasOwn(label,rule)||!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(args.time)||!(time>Date.now())||!title?.trim()||!prompt?.trim()||title.length>56||prompt.length>18000||hasSecret(title+prompt))throw Error('请检查名称、内容、本机时间和频率。')
+  if(rule==='work'&&[0,6].includes(new Date(time).getDay()))time=future(rule,time,time)
+  const chat=target==='current'?c.chatId:null
+  if(target==='current'&&!chat)throw Error('没有可续接的对话。')
+  const cfg=config(view(),{project,provider,model,mode,effort:safeEfforts.includes(c.effort)?c.effort:undefined,chat},store)
+  // An agent cannot grant additional write or delegation privileges to a schedule.
+  cfg.team={enabled:false};cfg.policy={writes:false,questions:'none'}
+  await ask([title,label[rule]+' · '+new Date(time).toLocaleString('zh-CN'),project,chat?'继续本对话':'每次新建对话',providers[provider].brand+' · '+model+' · 思考 '+effortLabels[cfg.effort],modes[mode]+' · 单 Agent · 云端按用量计费','',prompt].join('\n'))
+  c.signal.throwIfAborted()
+  timers.create({title,prompt,rule,time},cfg)
+  return '定时任务已启用。可在「定时任务」中修改或暂停。'
+}
+export function newProject(parent,name){
+  if(typeof name!=='string'||!name.trim()||!(/^[\p{L}\p{M}\p{N} _.-]{1,70}$/u.test(name))||name.startsWith('.')||hasSecret(name))throw Error('请输入普通项目名称。')
+  const root=inside(parent,name.trim(),true)
+  if(fs.existsSync(root))throw Error('同名目录已存在，请打开已有项目。')
+  fs.mkdirSync(root)
+  return root
+}
+export function shareRows(chat){
+  return (chat?.turns||[]).filter(t=>t.status==='done').slice(-100).reverse().map(t=>{
+    const answer=t.items.filter(i=>i.kind==='text').map(i=>i.content).join('\n')
+    const clean=value=>redact(value).replace(/\b(?:gh[pousr]_\w{12,}|github_pat_[\w]+|key_[\w-]{12,})\b/g,'[已隐藏]').replaceAll(chat.project,'[项目]')
+    const v=clean('用户\n'+t.prompt+'\n助手\n'+answer)
+    return {id:t.id,at:t.at,title:clean(t.prompt).slice(0,75),text:v.slice(0,22000),cut:v.length>22000}
+  })
+}
+export function accept(chat,turn){
+  const t=chat.turns.find(t=>t.id===turn)
+  if(!t||t.status!=='done')throw Error('仅可验收已完成的任务。')
+  t.accepted=Date.now()
+  return t
+}
+export function saveWorkflow(root,{name,description,body}){
+  if(!/^[a-z][a-z0-9-]{0,62}$/.test(name||'')||!description?.trim()||!body?.trim()||body.length>48000||description.length>280||hasSecret(description+body+name))throw Error('请检查技能名称、说明和步骤，避免包含密钥。')
+  const file=inside(root,name+'/SKILL.md',true)
+  if(fs.existsSync(file))throw Error('技能已存在，请使用新名称保存新版本。')
+  fs.mkdirSync(path.dirname(file),{recursive:true})
+  fs.writeFileSync(inside(root,file,true),'---\nname: '+name+'\ndescription: '+JSON.stringify(description)+'\n---\n\n'+body.trim()+'\n',{flag:'wx'})
+}

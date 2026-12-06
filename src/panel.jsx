@@ -2,7 +2,7 @@ import {useState,useEffect} from 'react'
 import {I,IconBtn,CopyBtn,basename,call} from './widgets.jsx'
 import {ArrowLeft, Plus, X, File, FileText,FileDiff, ChevronRight, Folder, FolderOpen, PanelRightClose,RefreshCw,Search} from 'lucide-react'
 import {Changes} from './chat.jsx'
-export function Panel({s,add,close,act}){
+export function Panel({s,add,close,act,peek}){
   const [tab,T]=useState('files'),[folder,F]=useState(''),[file,V]=useState(''),[query,Q]=useState('')
   const [list,L]=useState(),[text,W]=useState(),[error,E]=useState(),[seed,refresh]=useState(0)
   const changes=(s.current?.turns||[]).flatMap(t=>t.items.filter(i=>i.patch&&i.done&&!i.failed)).reverse()
@@ -39,7 +39,7 @@ export function Panel({s,add,close,act}){
       <div className="filebody">
         {error?<p className="fine">{error}</p>:file?text!=null&&<pre className="preview">{text||'（空文件）'}</pre>:list?<>
           {items.map(f=><div key={f.path} className="entry">
-            <button onClick={()=>f.dir?visit(f.path):V(f.path)}><I icon={f.dir?Folder:FileText} size={16}/><span className="truncate">{f.name}</span></button>
+            <button onClick={()=>f.dir?visit(f.path):peek(f.path)||V(f.path)}><I icon={f.dir?Folder:FileText} size={16}/><span className="truncate">{f.name}</span></button>
             {!f.dir&&<IconBtn label={'引用 '+f.name} icon={Plus} size={15} onClick={()=>add([f.path])}/>}
           </div>)}
           {!items.length&&<p className="empty">{query?'没有匹配的文件':'这个文件夹还没有可显示的文件'}</p>}

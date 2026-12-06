@@ -103,6 +103,9 @@ export function Preferences({s,close,theme,connect,notify,act}){
   return <>
     <div className="fieldTitle">外观</div>
     <div className="seg">{[['light','浅色',Sun],['dark','深色',Moon],['system','跟随系统',Monitor]].map(([key,label,icon])=><button key={key} className={s.theme===key?'current':''} onClick={()=>theme(key)}><I icon={icon} size={16}/>{label}</button>)}</div>
+    <div className="fieldTitle">主题与视觉产出</div>
+    <div className="seg">{[['red','红白'],['gold','金白']].map(([value,label])=><button key={value} className={value===(s.palette||'red')?'current':''} onClick={()=>act('palette',{value})}><i className={'swatch '+value}/>{label}</button>)}</div>
+    <p className="fine">新任务的主 Agent 和子 Agent 会参考所选配色。未指定颜色时默认红白，明确要求和项目规范优先。</p>
     <div className="fieldTitle">桌宠</div>
     <div className="box">
       <div className="split">
@@ -126,7 +129,7 @@ export function Preferences({s,close,theme,connect,notify,act}){
       <Parallel s={s} act={act}/>
       <hr/>
       <label className="toggle"><input type="checkbox" checked={s.autoModels} onChange={e=>act('auto',{value:e.target.checked})}/>自动更新云端模型目录</label>
-      <p className="fine">启动时及运行期间每 6 小时查询已配置的账户。不会切换当前模型。</p>
+      <p className="fine">每周核对已配置账户，错过后下次启动补查。失败会保留列表并重试。可随时手动刷新，不会切换当前模型。</p>
     </div>
     <div className="fieldTitle">运行环境</div>
     <div className="box">

@@ -1,7 +1,7 @@
 import {useMemo,useState,useRef,useLayoutEffect,useEffect,memo} from 'react'
 import {I,CopyBtn,IconBtn,basename,call,Logo} from './widgets.jsx'
 import {toolName, displayModel,effortLabels} from './providers.mjs'
-import {FilePenLine,FileText, Search, Terminal, FilePlus, ShieldCheck, Check, X, LoaderCircle, ChevronRight,ArrowDown,Timer, RotateCcw, SquarePen, CircleAlert, CircleStop, FileDiff,Puzzle} from 'lucide-react'
+import {GitFork,FilePenLine,FileText, Search, Terminal, FilePlus, ShieldCheck, Check, X, LoaderCircle, ChevronRight,ArrowDown,Timer, RotateCcw, SquarePen, CircleAlert, CircleStop, FileDiff,Puzzle} from 'lucide-react'
 import {diffLines} from 'diff'
 import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js/lib/common'
@@ -19,10 +19,16 @@ md.renderer.rules.fence=(tokens,ix)=>{
 }
 // Never render remote images, local file embeds, or active links from model output.
 md.renderer.rules.image=(tok,idx)=>escape(tok[idx].content||'图片')
-md.renderer.rules.link_open=(tok,idx)=>'<span title="'+escape(tok[idx].attrGet('href')||'')+'">'
+md.renderer.rules.link_open=(tok,idx)=>{
+  let href=tok[idx].attrGet('href')||''
+  try{href=decodeURIComponent(href)}catch{}
+  const local=/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif)$/i.test(href)&&!/^([a-z]{2,}:|\/\/)/i.test(href)
+  return '<span '+(local?'class="docRef" ':'')+'title="'+escape(href)+'">'
+}
 md.renderer.rules.link_close=()=>'</span>'
-export const Markdown=memo(function Markdown({value}){
+export const Markdown=memo(function Markdown({value,peek}){
   return <div className="markdown" dangerouslySetInnerHTML={{__html:md.render(value)}} onClick={e=>{
+    const doc=e.target.closest('span.docRef');if(doc)peek?.(doc.title)
     const button=e.target.closest('.snippet button')
     if(button)call('copy',{text:button.closest('.snippet').querySelector('code').textContent}).then(()=>{
       button.textContent='已复制';setTimeout(()=>button.textContent='复制代码',1300)
@@ -53,17 +59,17 @@ export function Approval({q,act,more,chat,turn}){
   }
   if(q.tool==='AskUser')return <div className="approval">
     <div className="split"><b>方案选择</b><small>{q.until?Math.max(0,Math.ceil((q.until-now)/1000))+' 秒后选择推荐项':'等待选择'}</small></div>
-    <p className="wrap">{q.summary}</p>
+    <div className="reviewScroll"><p className="wrap">{q.summary}</p>
     {q.options.map((name,i)=><button key={i} className="answerBtn" onClick={()=>act('permission',{chat,turn,id:q.callId,choice:i})}>{name}{!i&&<small>推荐</small>}</button>)}
-    <button className="link" onClick={()=>act('stop',{id:chat})}>停止任务</button>
+    </div><button className="link" onClick={()=>act('stop',{id:chat})}>停止任务</button>
   </div>
   return <div className="approval" role="region" aria-label="等待确认">
     <div className="inline"><I icon={ShieldCheck}/><b>是否允许{q.worker?q.worker+' · ':''}{toolName(q.tool)}？</b>{more>0&&<span className="minor">另有 {more} 项</span>}</div>
-    <pre className="subject">{q.summary}</pre>
+    <div className="reviewScroll" tabIndex={0}><pre className="subject">{q.summary}</pre>
     {q.patch&&<Changes patch={q.patch}/>}
     {q.tool==='Bash'&&<p className="fine">命令将以当前 Windows 账户权限运行，可能访问项目外的文件或网络。</p>}
     {q.tool.startsWith('mcp__')&&<p className="fine">参数将传递给插件。请确认该操作及它涉及的数据。</p>}
-    <div className="actionrow">
+    </div><div className="actionrow">
       <button className="link" onClick={()=>act('stop',{id:chat})}>停止任务</button>
       <button className="btn" disabled={wait} onClick={()=>answer(false)}>拒绝</button>
       <button className="btn primary" disabled={wait} onClick={()=>answer(true)}>允许一次</button>
@@ -95,7 +101,7 @@ function Elapsed({since}){
   useEffect(()=>{const id=setInterval(()=>setTime(Date.now()),1000);return()=>clearInterval(id)},[])
   return <span className="elapsed">{clock(time-since)}</span>
 }
-function Turn({s,t,provider,edit,locked,pending,job,act,notify}){
+function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify}){
   const queued=t.status==='queued'
   const running=t.status==='running'||queued
   const reply=t.items.filter(i=>i.kind==='text').map(i=>i.content).join('\n\n')
@@ -104,7 +110,7 @@ function Turn({s,t,provider,edit,locked,pending,job,act,notify}){
   const files=new Set(t.items.filter(i=>i.patch&&i.done&&!i.failed).map(i=>i.summary))
   return <article>
     <div className="user">
-      {!!t.files.length&&<div className="fileTags">{t.files.map(f=><span className="fileTag" title={f} key={f}><I icon={FileText} size={14}/>{basename(f)}</span>)}</div>}
+      {!!t.files.length&&<div className="fileTags">{t.files.map(f=><span className="fileTag" title={f} key={f} onClick={()=>{if(!t.originProject||t.originProject===s.project)peek?.(f)}}><I icon={FileText} size={14}/>{basename(f)}</span>)}</div>}
       {!!t.extensions?.length&&<div className="fileTags">{t.extensions.map(x=><span className="fileTag" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span></span>)}</div>}
       <div className="bubble">{t.prompt}</div>
       <div className="userTools">
@@ -125,19 +131,22 @@ function Turn({s,t,provider,edit,locked,pending,job,act,notify}){
           {running&&['approval','running','queued'].includes(w.status)&&<button className="link" onClick={()=>act('stopWorker',{chat:s.chat,round:w.round})}>停止此子 Agent</button>}</div>
       </details>)}
     </section>}
-    {t.items.map((item,i)=>item.kind==='tool'?<Tool item={item} running={running} key={i}/>:<Markdown value={item.content} key={i}/>)}
+    {t.items.map((item,i)=>item.kind==='tool'?<Tool item={item} running={running} key={i}/>:<Markdown value={item.content} peek={!t.originProject||t.originProject===s.project?peek:null} key={i}/>)}
     {t.status==='error'&&<div className="notice bad"><I icon={CircleAlert}/>{t.error}</div>}
     {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>已停止任务</p>}
     {running?<div className="working"><span className="pulseDot"/>{work}<Elapsed since={t.start||t.at}/></div>:
       <div className="turnFoot">{reply&&<CopyBtn text={reply} label="复制回复"/>}
         {reply&&<Speak text={reply} s={s} notify={notify}/>}
+        {t.status==='done'&&<IconBtn icon={GitFork} size={15} label="从这轮创建对话分支" onClick={()=>act('branch',{id:s.chat,turn:t.id})}/>}
+        {t.plan&&t.status==='done'&&s.current.turns.at(-1)===t&&<button className="reviewTask" disabled={locked} title="切到项目修改权限，起草执行指令" onClick={onPlan}>按方案继续…</button>}
+        {learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
         {t.tokens&&<small title={'输入 '+t.tokens.input+' · 输出 '+t.tokens.output}>{(t.tokens.input+t.tokens.output).toLocaleString()} Token</small>}
         {files.size>0&&<span className="inline"><I icon={FileDiff} size={15}/>已写入 {files.size} 个文件</span>}
         {t.status==='error'&&<button className="link" disabled={locked} onClick={()=>edit(t)}><I icon={RotateCcw} size={14}/>编辑并重试</button>}
       </div>}
   </article>
 }
-export function Chat({s,edit,locked,act,notify}){
+export function Chat({s,learn,peek,onPlan,edit,locked,act,notify}){
   const pane=useRef(),inner=useRef(),stick=useRef(true)
   const [jump,setJump]=useState(false)
   const bottom=()=>{stick.current=true;setJump(false);pane.current.scrollTop=pane.current.scrollHeight}
@@ -151,7 +160,7 @@ export function Chat({s,edit,locked,act,notify}){
     <div className="history" ref={pane} onScroll={()=>{
       const p=pane.current,dist=p.scrollHeight-p.scrollTop-p.clientHeight
       stick.current=dist<50;setJump(dist>180)
-    }}><div ref={inner} className="width">{s.current.turns.map(t=><Turn key={t.id} s={s} t={t} act={act} notify={notify} provider={s.provider} edit={edit} locked={locked} pending={s.pending.length>0} job={s.pool.find(j=>j.id===s.chat)}/>)}</div></div>
+    }}><div ref={inner} className="width">{s.current.turns.map(t=><Turn onPlan={onPlan} peek={peek} learn={learn} key={t.id} s={s} t={t} act={act} notify={notify} provider={s.provider} edit={edit} locked={locked} pending={s.pending.length>0} job={s.pool.find(j=>j.id===s.chat)}/>)}</div></div>
     {jump&&<IconBtn label="回到最新回复" icon={ArrowDown} className="jump" onClick={bottom}/>}
   </div>
 }

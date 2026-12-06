@@ -70,7 +70,10 @@ export function capacity(s,draft=''){
 function Memory({s,act,notify}){
   const [text,T]=useState(s.memories?.[s.project]||''),[compact,C]=useState(s.compact!==false)
   const {used,size,source,percent,c}=capacity(s)
-  async function save(force){if(await act('memory',{project:s.project,text,compact,force}))notify(force?'下一轮压缩较早的对话':'已保存上下文设置')}
+  const [previous,P]=useState(text)
+  async function save(force){
+    if(await act('memory',{project:s.project,text,compact,force,previous})){P(text.trim());notify(force?'下一轮压缩较早的对话':'已保存上下文设置')}
+  }
   return <>
     <h3>上下文窗口</h3>
     <div className="box"><div className="split"><b>{displayModel(s.models[s.provider])}</b><span>{percent}%</span></div>
@@ -83,7 +86,7 @@ function Memory({s,act,notify}){
     </div>
     <div className="sectionTop"><h3>项目记忆</h3><small>{text.length} / 4,000</small></div>
     <textarea className="formText" maxLength={4000} value={text} onChange={e=>T(e.target.value)} placeholder="例如项目规范、常用命令或长期约定"/>
-    <p className="fine">这段文字由你维护，仅随当前项目的主 Agent 请求发送。切换平台后也会使用，请勿填写凭据。</p>
+    <p className="fine">本项目各对话共用这段记忆。可以自行编辑，也可以让主 Agent 提议追加，经你确认后保存。切换平台后也会使用，请勿填写凭据。</p>
     <div className="actionrow">
       <button className="btn" disabled={!s.chat||s.pool.some(j=>j.id===s.chat)} onClick={()=>save(true)}>{s.current?.forceCompact?'已安排压缩':'下一轮压缩'}</button>
       <button className="btn primary" onClick={()=>save(false)}>保存</button></div>
@@ -127,45 +130,92 @@ export function Studio(props){
   </Dialog>
 }
 const rules={once:'一次',day:'每天',work:'周一至周五',hour:'每小时',week:'每周'}
-export function Timetable({s,act,close}){
-  const [form,F]=useState(false),[remove,R]=useState(null)
-  const timer=(id,op)=>act('timer',{id,op})
-  const list=effortFor(s).list.filter(v=>['medium','high','xhigh','max','enabled'].includes(v))
-  async function submit(e){
+const templates=[
+  ['项目巡检','检查项目的主要模块和待办，列出风险和建议。只读检查，不修改文件。','work'],
+  ['每周回顾','回顾本项目的进展、待解决问题和下周优先事项，不确定的内容单独列出。','week'],
+  ['一次提醒','请提醒我核对项目的待办和完成情况。','once']
+]
+function Plan({s,act,form,back}){
+  const init=form.config||{}
+  const [project,F]=useState(init.project||s.project),[chat,C]=useState(init.chat||'')
+  const [provider,P]=useState(init.provider||s.provider),[model,M]=useState(init.model||s.models[provider]),[mode,G]=useState(init.mode||s.mode)
+  const config={...s,project,provider,models:{...s.models,[provider]:model}}
+  const efforts=effortFor(config)
+  const levels=efforts.list.filter(v=>['medium','high','xhigh','max','enabled'].includes(v))
+  const preferred=init.model===model?init.effort:efforts.value
+  const models=[...new Set([s.models[provider],...(s.catalog[provider]?.items||[]).map(r=>r.id)])]
+  const setProvider=p=>{P(p);M(s.models[p])}
+  const [busy,A]=useState(false)
+  const [date]=useState(()=>{const d=new Date(form.next>Date.now()?form.next:Date.now()+3600000);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)})
+  return <form className="plan" onSubmit={async e=>{
     e.preventDefault()
-    const a=Object.fromEntries(new FormData(e.currentTarget))
-    if(await act('schedule',{...a,time:Date.parse(a.time),scope:scope(s)}))F(false)
-  }
-  const next=new Date(Date.now()+3600000);next.setSeconds(0,0)
-  return <Dialog title="定时任务" close={close} styleName="timed">
-    <p className="intro">按本机时间运行。托盘驻留时继续，完全退出、休眠或上轮未结束时跳过，不补跑。</p>
-    {form?<form className="timerForm" onSubmit={submit}>
-      <label>任务名称<input required maxLength={56} name="title" autoFocus/></label>
-      <label>任务内容<textarea required name="prompt" maxLength={18000} className="formText"/></label>
-      <div className="split"><label>首次执行<input required name="time" type="datetime-local" defaultValue={new Date(next-next.getTimezoneOffset()*60000).toISOString().slice(0,16)}/></label>
-        <label>频率<select name="rule">{Object.entries(rules).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label>
-        <label>思考<select name="effort" defaultValue={list.includes(effortFor(s).value)?effortFor(s).value:list[0]}>{list.map(v=><option value={v} key={v}>{effortLabels[v]}</option>)}</select></label></div>
-      <div className="box"><b>{displayModel(s.models[s.provider])} · {modes[s.mode]} · 协作{teamFor(s).enabled?'开启':'关闭'}</b><div className="pathLine">{s.project}</div>
-        <p className="fine">创建时固定以上配置，不询问方案。写入{policyFor(s).writes?'按项目授权':'需确认'}。命令始终需确认。云端按用量计费。</p></div>
-      {!list.length&&<p className="danger">此模型没有安全的思考档位，请切换模型。</p>}
-      <div className="actionrow"><button type="button" className="btn" onClick={()=>F(false)}>取消</button><button className="btn primary" disabled={!list.length}>启用任务</button></div>
-    </form>:<>
-      <div className="timerList">
-        {!s.timers.length&&<div className="empty"><I icon={CalendarClock} size={28}/><p>还没有定时任务</p></div>}
-        {s.timers.map(r=><div className="box" key={r.id}>
-          <div className="split"><b className="truncate">{r.title}</b><span className="inline">
-            <button className="link" onClick={()=>timer(r.id,'run')}>立即运行</button>
-            {r.next&&<IconBtn icon={r.enabled?Pause:Play} label={r.enabled?'暂停':'恢复'} onClick={()=>timer(r.id,'toggle')}/>}
-            <IconBtn icon={Trash2} label="删除定时任务" onClick={()=>R(r.id)}/></span></div>
-          {remove===r.id&&<div className="actionrow"><small>已生成的对话会保留</small><button className="link" onClick={()=>R(null)}>取消</button><button className="btn danger" onClick={()=>timer(r.id,'remove')}>移除计划</button></div>}
-          <p>{rules[r.rule]} · {r.enabled?moment(r.next):r.next?'已暂停':'已结束'} · {displayModel(r.config.model)}</p>
-          <small>{basename(r.config.project)}{r.note?' · '+r.note:''}</small>
-          <details><summary>内容和执行记录 ({r.history.length})</summary><p className="wrap">{r.prompt}</p>
+    const data=Object.fromEntries(new FormData(e.currentTarget))
+    A(true)
+    try{
+      if(await act('schedule',{...data,project,provider,model,mode,chat,id:form.id,time:Date.parse(data.time),scope:scope(s)}))back()
+    }finally{A(false)}
+  }}>
+    <div className="planBody">
+      <input className="planName" name="title" aria-label="任务名称" placeholder="给任务起个名字" required maxLength={56} defaultValue={form.title||''} autoFocus/>
+      <textarea name="prompt" aria-label="任务内容" placeholder="描述每次要做什么，以及怎样判断完成…" required maxLength={18000} defaultValue={form.prompt||''}/>
+      <section className="planGrid">
+        <label>项目<select value={project} title={project} onChange={e=>{F(e.target.value);C('')}}>{s.projects.map(p=><option key={p} value={p}>{basename(p)}</option>)}</select></label>
+        <label>发送到<select aria-label="目标对话" value={chat} onChange={e=>{
+          const id=e.target.value;C(id)
+          const p=s.history.find(c=>c.id===id)?.provider
+          if(p&&p!==provider)setProvider(p)
+        }}><option value="">每次新建对话</option>
+          {s.history.filter(r=>r.project===project).map(r=><option key={r.id} value={r.id}>{r.id===s.chat?'当前 · ':''}{r.title} · {providers[r.provider].brand}</option>)}</select></label>
+        <label>频率<select name="rule" defaultValue={form.rule||'once'}>{Object.entries(rules).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label>
+        <label>首次执行 · 本机时间<input required name="time" type="datetime-local" defaultValue={date}/></label>
+      </section>
+      <section className="planGrid">
+        <label>平台{chat?' · 跟随对话':''}<select name="provider" value={provider} disabled={!!chat} onChange={e=>setProvider(e.target.value)}>
+          {Object.entries(providers).map(([k,p])=><option value={k} key={k}>{p.brand}</option>)}</select></label>
+        <label>模型<select aria-label="任务模型" value={model} onChange={e=>M(e.target.value)}>{models.map(k=><option value={k} key={k}>{displayModel(k)}</option>)}</select></label>
+        <label>权限<select aria-label="计划权限" value={mode} onChange={e=>G(e.target.value)}>{Object.entries(modes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+        <label>思考<select name="effort" key={provider+model} defaultValue={levels.includes(preferred)?preferred:levels[0]}>{levels.map(v=><option value={v} key={v}>{effortLabels[v]}</option>)}</select></label>
+      </section>
+      {teamFor(config).enabled&&<label className="toggle"><input name="collab" type="checkbox" defaultChecked={!!init.team?.enabled}/>使用该模型的协作配置</label>}
+      {mode==='review'&&policyFor(config).writes&&<label className="toggle"><input name="writes" type="checkbox" defaultChecked={!!init.policy?.writes}/>继承项目对普通文件的写入授权</label>}
+      {!levels.length&&<p className="danger">此模型没有安全的思考档位，请更换。</p>}
+      <p className="fine wrap">{project}</p>
+      <p className="fine">续接时会使用该对话的历史和项目记忆。跳过方案提问，命令仍需确认。云端按用量计费。</p>
+    </div>
+    <footer><button type="button" className="btn" onClick={back}>取消</button><button className="btn primary" disabled={busy||!levels.length||!models.includes(model)}>{form.id?'保存并启用':'启用任务'}</button></footer>
+  </form>
+}
+export function Timetable({s,act,close,initial}){
+  const [form,F]=useState(initial||null),[remove,R]=useState(null),[filter,T]=useState('全部')
+  const timer=(id,op)=>act('timer',{id,op})
+  const rows=s.timers.filter(r=>filter==='全部'||(filter==='已启用'?r.enabled:!r.enabled))
+  return <Dialog title={form?form.id?'编辑定时任务':'新建定时任务':'定时任务'} close={close} styleName="plans">
+    {form?<Plan {...{s,act,form}} back={()=>{T('全部');F(null)}}/>:<>
+      <div className="planToolbar">
+        {['全部','已启用','未启用'].map(t=><button key={t} className={filter===t?'sel':''} onClick={()=>T(t)}>{t}</button>)}
+        <div className="spacer"/><button className="btn primary" aria-label="添加定时任务" onClick={()=>F({})}><Plus size={16}/>新建任务</button>
+      </div>
+      <div className="planList">
+        {rows.map(r=><article key={r.id}>
+          <div className="split"><div className="inline"><i className={'dot '+(r.enabled?'on':'')}/><b className="truncate">{r.title}</b></div>
+            <span className="inline"><button className="link" onClick={()=>F(r)}>编辑</button>
+              <IconBtn icon={Play} label="立即运行" onClick={()=>timer(r.id,'run')}/>
+              {r.next&&<IconBtn icon={r.enabled?Pause:Clock} label={r.enabled?'暂停':'恢复'} onClick={()=>timer(r.id,'toggle')}/>}
+              <IconBtn icon={Trash2} label="删除定时任务" onClick={()=>R(r.id)}/></span></div>
+          <div className="fine">{rules[r.rule]}　{r.enabled?'下次 '+moment(r.next):r.next?'已暂停':'已结束'}　{displayModel(r.config.model)} · {effortLabels[r.config.effort]}</div>
+          <div className="fine truncate">{basename(r.config.project)}　/　{r.config.chat?s.history.find(c=>c.id===r.config.chat)?.title||'对话已移除':'新对话'}</div>
+          {(r.note||r.history[0]?.error)&&<p className="warm">{r.note||r.history[0]?.error}</p>}
+          <details><summary>任务说明与记录　{r.history.length}</summary><p className="wrap">{r.prompt}</p>
             {r.history.map((h,i)=><button className="historyLine" disabled={!s.history.some(c=>c.id===h.chat)} key={i} onClick={()=>{act('open',{id:h.chat});close()}}>
               {moment(h.time)} · {agentStatus[h.status]} {h.error||''}<ArrowUpRight size={14}/></button>)}</details>
-        </div>)}
+          {remove===r.id&&<div className="split"><small>保留已生成的对话。</small><button className="link" onClick={()=>R(null)}>取消</button><button className="btn danger" onClick={()=>timer(r.id,'remove')}>移除计划</button></div>}
+        </article>)}
+        {!rows.length&&<div className="planEmpty"><CalendarClock size={30} strokeWidth={1.5}/><h3>{filter==='全部'?'让 Agent 定期处理任务':'没有'+filter+'的任务'}</h3>
+          <p className="fine">从模板开始，或直接在对话中描述时间和要做的事。</p>
+          <div>{templates.map(([title,prompt,rule])=><button className="btn" key={title} onClick={()=>F({title,prompt,rule,config:{mode:'read'}})}>{title}</button>)}</div>
+        </div>}
       </div>
-      <div className="actionrow"><button className="btn primary" onClick={()=>F(true)}><Plus size={16}/>添加定时任务</button></div>
+      <p className="fine">按本机时间运行。托盘驻留时继续，退出、休眠或上轮未结束时跳过，不补跑。</p>
     </>}
   </Dialog>
 }

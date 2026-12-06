@@ -38,3 +38,9 @@ assets/xiaoju*.png
 tools/icon.py
 tests/profile-desktop.mjs
 tests/live.mjs
+
+*.dpapi
+timeline/
+updates/
+update-state.json
+design-qa.md

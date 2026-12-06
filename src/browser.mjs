@@ -1,5 +1,4 @@
-import {app, BrowserWindow, WebContentsView,session} from 'electron'
-import path from 'node:path'
+import {WebContentsView,session} from 'electron'
 import {randomUUID} from 'node:crypto'
 import {checkedUrl,webPage} from './web-actions.mjs'
 import {redact,hasSecret} from './providers.mjs'
@@ -8,9 +7,33 @@ const allowed=url=>{try{checkedUrl(url);return true}catch{return false}}
 const titles={open:'打开网址',read:'发送网页可见文字和控件给当前模型',click:'点击',fill:'填写',scroll:'滚动',back:'返回上一页'}
 const prefs={sandbox:true,nodeIntegration:false,contextIsolation:true,webviewTag:false,devTools:false,spellcheck:false}
 export class WebPanel{
-  constructor(icon){this.icon=icon;this.file=path.join(app.getAppPath(),'browser.html');this.revision=0}
+  constructor(){this.revision=0}
+  bind(win){this.win=win}
+  notice(type){if(this.win&&!this.win.isDestroyed())this.win.webContents.send('change',{type,web:this.state()})}
+  layout(rect){
+    const w=this.win,view=this.view
+    if(!view)return false
+    const z=w.webContents.getZoomFactor()
+    const [width,height]=w.getContentSize()
+    const coords=['x','y','width','height'].map(k=>Math.round(rect?.[k]*z))
+    const [x,y,a,b]=coords
+    const visible=!!rect&&coords.every(Number.isFinite)&&x>=0&&y>=70&&x<width&&y<height&&a>0&&b>0
+    if(visible)view.setBounds({x,y,width:Math.min(width-x,a),height:Math.min(height-y,b)})
+    if(!visible&&this.wc.isFocused())w.webContents.focus()
+    view.setVisible(visible)
+    return visible
+  }
+  close(){
+    const wc=this.wc
+    if(!wc)return
+    if(!this.win.isDestroyed())this.win.contentView.removeChildView(this.view)
+    this.wc=null;this.view=null;this.changed()
+    if(!wc.isDestroyed())wc.close()
+    this.notice('web-close')
+  }
   show(agent=false){
-    if(!this.win){
+    const first=!this.wc
+    if(first){
       const sessionWeb=session.fromPartition('techcode-web',{cache:false})
       if(!this.configured){
         sessionWeb.setPermissionCheckHandler(()=>false)
@@ -23,46 +46,48 @@ export class WebPanel{
         })
         this.configured=true
       }
-      const w=this.win=new BrowserWindow({width:1060,height:750,minWidth:560,minHeight:400,show:false,icon:this.icon,
-        webPreferences:{...prefs,preload:path.join(app.getAppPath(),'preload.cjs')}})
+      const w=this.win
       const view=this.view=new WebContentsView({webPreferences:{...prefs,session:sessionWeb,disableDialogs:true}})
       const wc=this.wc=view.webContents
-      w.contentView.addChildView(view);view.setVisible(false)
-      const size=()=>{const [width,height]=w.getContentSize();view.setBounds({x:0,y:66,width,height:Math.max(1,height-66)})}
-      w.on('resize',size);size()
-      w.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+      view.setVisible(false);view.setBounds({x:0,y:120,width:500,height:600})
+      w.contentView.addChildView(view)
+      wc.on('before-input-event',(e,input)=>{
+        if(input.control&&input.type==='keyDown'&&['l','j'].includes(input.key.toLowerCase())){
+          e.preventDefault();w.webContents.focus()
+          this.notice(input.key.toLowerCase()==='l'?'web-focus':'web-hide')
+        }
+      })
       wc.setWindowOpenHandler(({url})=>{
         if(allowed(url)&&new URL(url).origin==='https://marketplace.visualstudio.com'&&wc.getURL().startsWith('https://marketplace.visualstudio.com/'))
           this.bar('open',{url}).catch(()=>{})
         return {action:'deny'}
       })
-      w.webContents.on('will-navigate',e=>e.preventDefault())
+      wc.on('render-process-gone',()=>{if(this.wc===wc)this.close()})
       for(const event of ['will-frame-navigate','will-redirect'])wc.on(event,e=>{if(!allowed(e.url))e.preventDefault()})
       wc.on('did-start-navigation',(_e,_url,_inPlace,main)=>{if(main)this.changed()})
       for(const event of ['did-navigate','did-navigate-in-page','did-stop-loading','did-start-loading'])wc.on(event,()=>this.sync())
       wc.on('did-fail-load',(_e,code,_description,_url,main)=>{if(main&&code!==-3){this.error='无法载入网页 · '+code;this.sync()}})
-      w.on('closed',()=>{this.win=null;this.wc=null;this.changed();if(!wc.isDestroyed())wc.close()})
-      w.loadFile(this.file)
     }
-    if(!process.argv.includes('--start-hidden')){
-      if(agent){if(!this.win.isVisible())this.win.showInactive()}
-      else{this.win.show();this.win.focus()}
-    }
+    if(!agent||first)this.notice('web-show')
     return true
   }
   changed(){this.revision++;this.refs=null;this.error=''}
   state(){
+    if(!this.wc||this.wc.isDestroyed())return null
     const wc=this.wc,h=wc.navigationHistory
     const url=wc.getURL(),item=url.startsWith('https://marketplace.visualstudio.com/items?')&&new URL(url).searchParams.get('itemName')
     return {url,extension:extensionId(item)?item:null,back:h.canGoBack(),forward:h.canGoForward(),busy:wc.isLoadingMainFrame(),error:this.error}
   }
-  sync(){if(this.win&&!this.win.isDestroyed())this.win.webContents.send('change',this.state())}
+  sync(){this.notice('web-state')}
   async bar(op,a={}){
-    const wc=this.wc,h=wc.navigationHistory
     if(op==='webState')return this.state()
+    if(op==='layout')return this.layout(a.rect)
+    if(op==='close'){this.close();return true}
+    if(!this.wc)throw Error('网页已关闭。')
+    const wc=this.wc,h=wc.navigationHistory
     if(op==='open'){
       const url=checkedUrl(a.url)
-      this.changed();this.view.setVisible(true)
+      this.changed()
       await wc.loadURL(url)
     }else if(op==='back'&&h.canGoBack())h.goBack()
     else if(op==='forward'&&h.canGoForward())h.goForward()

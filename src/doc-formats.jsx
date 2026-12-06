@@ -1,0 +1,149 @@
+import {redact} from './providers.mjs'
+const utf=raw=>new TextDecoder().decode(raw)
+function xml(raw){
+  const s=raw?utf(raw):'<none/>'
+  if(/<!DOCTYPE|<!ENTITY/i.test(s)||s.length>12500000)throw Error('文件超出预览范围。')
+  const d=new DOMParser().parseFromString(s,'application/xml')
+  if(d.querySelector('parsererror'))throw Error('文档格式不正确。')
+  return d.documentElement
+}
+const all=(el,tag)=>Array.from(el?.getElementsByTagNameNS('*',tag)||[])
+const sub=(el,tag)=>Array.from(el?.children||[]).find(e=>e.localName===tag)
+const field=(el,key)=>sub(el,key)?.getAttribute('w:val')
+const text=n=>redact(all(n,'t').map(t=>t.textContent).join(''))
+const rels=raw=>new Map(all(xml(raw),'Relationship').filter(r=>r.getAttribute('TargetMode')!=='External').map(r=>[r.getAttribute('Id'),r.getAttribute('Target')]))
+function image(raw,type){
+  if(!raw||raw.length>15000000)return
+  let encoded=''
+  for(let i=0;i<raw.length;i+=24576)encoded+=btoa(String.fromCharCode(...raw.subarray(i,i+24576)))
+  return 'data:image/'+type+';base64,'+encoded
+}
+const size=(v,def,max=64)=>+v>0?Math.min(+v,max):def
+
+function docx(data){
+  const body=sub(xml(data['word/document.xml']),'body')
+  if(!body)throw Error('未找到 Word 正文。')
+  const links=rels(data['word/_rels/document.xml.rels'])
+  const styles=new Map(all(xml(data['word/styles.xml']),'style').map(s=>[s.getAttribute('w:styleId'),s]))
+  let total=0,images=0
+  function format(r){
+    if(!r)return {}
+    const s={},color=field(r,'color'),font=field(r,'sz')
+    if(/^[a-f\d]{6}$/i.test(color))s.color='#'+color
+    if(font)s.fontSize=size(font*2/3,16)
+    if(sub(r,'b'))s.fontWeight=field(r,'b')==='0'?400:700
+    if(sub(r,'i'))s.fontStyle='italic'
+    if(sub(r,'u'))s.textDecoration='underline'
+    return s
+  }
+  function para(el,k){
+    const props=sub(el,'pPr'),sty=styles.get(field(props,'pStyle')),align=field(props,'jc')||field(sub(sty,'pPr'),'jc')
+    const spacing=sub(props,'spacing')
+    const style={...format(sub(sty,'rPr')),textAlign:({left:'left',right:'right',center:'center',both:'justify'})[align],
+      textIndent:size(sub(props,'ind')?.getAttribute('w:firstLine')/15,0,128),marginTop:size(spacing?.getAttribute('w:before')/15,0,96),marginBottom:size(spacing?.getAttribute('w:after')/15,5,96)}
+    return <p key={k} style={style}>{sub(props,'numPr')&&'•　'}{all(el,'r').slice(0,900).map((r,i)=>{
+      if(++total>18000)return null
+      const nodes=Array.from(r.children)
+      return <span key={i} style={format(sub(r,'rPr'))}>{nodes.map((n,j)=>{
+        if(n.localName==='t')return redact(n.textContent)
+        if(n.localName==='tab')return '\t'
+        if(n.localName==='br')return <br key={j}/>
+        if(n.localName==='drawing'&&++images<=60){
+          const key=links.get(all(n,'blip')[0]?.getAttribute('r:embed'))||''
+          const raw=data['word/'+key]
+          if(raw&&/^media\//.test(key)){
+            const src=image(raw,/png$/i.test(key)?'png':'jpeg')
+            if(src)return <img key={j} src={src} width={size(all(n,'extent')[0]?.getAttribute('cx')/9525,460,606)} alt="插图"/>
+          }
+        }
+      })}</span>
+    })}</p>
+  }
+  function table(el,key){
+    return <table key={key}><tbody>{Array.from(el.children).filter(n=>n.localName==='tr').slice(0,350).map((r,i)=><tr key={i}>{Array.from(r.children).filter(t=>t.localName==='tc').slice(0,70).map((c,k)=><td key={k} colSpan={size(field(sub(c,'tcPr'),'gridSpan'),1)}>{all(c,'p').slice(0,70).map(para)}</td>)}</tr>)}</tbody></table>
+  }
+  const blocks=[];let pos=0
+  for(const el of body.children){
+    if(++pos>5000||total>18000){blocks.push(<p key="end">后续内容已省略</p>);break}
+    if(sub(sub(el,'pPr'),'pageBreakBefore'))blocks.push(null)
+    if(el.localName==='p')blocks.push(para(el,pos))
+    if(el.localName==='tbl')blocks.push(table(el,pos))
+    if(all(el,'br').some(b=>b.getAttribute('w:type')==='page'))blocks.push(null)
+  }
+  return {blocks,note:'Word · 简化排版，分页与原件可能不同'}
+}
+export function column(n){
+  let label=''
+  for(n++;n;n=Math.floor((n-1)/26))label=String.fromCharCode(65+(n-1)%26)+label
+  return label
+}
+function xlsx(data){
+  const links=rels(data['xl/_rels/workbook.xml.rels'])
+  const strings=all(xml(data['xl/sharedStrings.xml']),'si').map(text)
+  const wb=xml(data['xl/workbook.xml']),d1904=sub(wb,'workbookPr')?.getAttribute('date1904')==='1'
+  const xfs=sub(xml(data['xl/styles.xml']),'cellXfs')
+  const sheets=all(wb,'sheet').filter(n=>!['hidden','veryHidden'].includes(n.getAttribute('state'))).slice(0,100).map(el=>{
+    const name=redact(el.getAttribute('name')),file=links.get(el.getAttribute('r:id'))||''
+    return {name,get(){
+      const raw=data[file.startsWith('/')?file.slice(1):'xl/'+file]
+      const rows=[]
+      let count=0
+      for(const row of all(xml(raw),'row')){
+        if(rows.length>=500||count>16000)break
+        const cells=[]
+        for(const c of all(row,'c')){
+          const col=c.getAttribute('r')?.match(/^[A-Z]+/)?.[0]
+          const ix=col?Array.from(col).reduce((n,t)=>n*26+t.charCodeAt(0)-64,0)-1:cells.length
+          if(ix>=100)continue
+          count++
+          const v=sub(c,'v')?.textContent||'',t=c.getAttribute('t'),f=sub(c,'f')?.textContent
+          const fmt=+xfs?.children[+c.getAttribute('s')]?.getAttribute('numFmtId')
+          let value=t==='s'?strings[+v]||'':t==='inlineStr'?text(c):t==='b'?v==='1'?'TRUE':'FALSE':v|| (f?'='+f:'')
+          if((!t||t==='n')&&v&&+v>60&&+v<2900000&&[14,15,16,17,22].includes(fmt))value=new Date((+v-(d1904?24107:25569))*86400000).toISOString().slice(0,fmt===22?16:10).replace('T',' ')
+          cells[ix]=redact(value).slice(0,3000)
+        }
+        rows.push([row.getAttribute('r')||rows.length+1,cells])
+      }
+      return rows
+    }}
+  })
+  return {sheets,note:'Excel · 显示缓存值，不计算公式或载入外部数据'}
+}
+function csv(input,sep){
+  const rows=[];let cells=[],text='',quote=false
+  for(let i=0;i<=input.length;i++){
+    const c=input[i]
+    if(c==='"'){
+      if(quote&&input[i+1]==='"'){text+='"';i++}else quote=!quote
+    }else if(!c||!quote&&(c===sep||c==='\n')){
+      if(cells.length<100)cells.push(redact(text.replace(/\r$/,'')).slice(0,3000))
+      text=''
+      if(c!==sep){rows.push([rows.length+1,cells]);cells=[];if(rows.length>=500)break}
+    }else text+=c
+  }
+  return rows
+}
+export function decode(ext,bytes){
+  if(/^(png|jpg|jpeg|webp|gif)$/.test(ext))return {picture:image(bytes,ext==='jpg'?'jpeg':ext),note:'图片'}
+  if(ext==='csv'||ext==='tsv')return {sheets:[{name:ext.toUpperCase(),get:()=>csv(utf(bytes),ext==='csv'?',':'\t')}],note:'表格 · UTF-8'}
+  if(ext==='md')return {markdown:redact(utf(bytes).slice(0,200000)),note:'Markdown · 最多显示 20 万字符'}
+  if(ext==='pdf')return {bytes,note:'PDF · 只读'}
+  return new Promise((resolve,reject)=>{
+    const worker=new Worker('./worker-office.js')
+    const timer=setTimeout(()=>{worker.terminate();reject(Error('预览超时。'))},12000)
+    worker.onmessage=({data:{error,data,legacy}})=>{
+      worker.terminate();clearTimeout(timer)
+      try{
+        if(error)throw Error('文件过大、加密或格式不支持。')
+        if(ext==='docx')resolve(docx(data))
+        else if(ext==='doc')resolve({blocks:redact(legacy).split('\r').slice(0,5000).map((v,i)=><p key={i}>{v}</p>),note:'Word 97–2003 · 正文预览'})
+        else if(ext==='xlsx')resolve(xlsx(data))
+        else if(ext==='pptx'){
+          const keys=Object.keys(data).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).slice(0,240)
+          resolve({blocks:keys.flatMap((k,i)=>[null,<div key={k}>{all(xml(data[k]),'p').map((p,j)=><p key={j}>{text(p)}</p>)}</div>]),note:'幻灯片 · 文字预览'})
+        }else throw Error('此格式无法预览。')
+      }catch(e){reject(e)}
+    }
+    worker.postMessage({ext,bytes})
+  })
+}

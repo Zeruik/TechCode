@@ -1,0 +1,23 @@
+
+.documents{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--bg)}
+.documents.fullDoc{position:fixed;inset:51px 0 0;z-index:6}
+.coding .documents.fullDoc{inset:35px 0 23px 48px}
+.documents>header,.docTabs,.docTabs>div,.sheetTabs,.pageNav{display:flex;align-items:center}
+.documents>header{flex:none;padding:6px 10px;gap:4px;border-bottom:1px solid var(--line);background:var(--card);font-size:13px}
+.docTabs,.sheetTabs{min-width:0;overflow:auto;scrollbar-width:thin}
+.docTabs{flex:1}.docTabs>div{padding:1px 2px 1px 10px;border-radius:9px}
+.docTabs button span{max-width:186px}
+.docTabs .sel{background:var(--sel)}.documents select{background:var(--bg);border-radius:15px;padding:4px 8px;border:1px solid var(--line2)}
+.paperWell,.sheetBody{flex:1;min-height:0;overflow:auto;user-select:text;background:var(--nav)}
+.paperWell{padding:20px 11px}.paperWell canvas,.paperWell>img{display:block;margin:auto}
+.paper{width:794px;min-height:1123px;padding:90px 94px;margin:6px auto 20px;background:#fff;color:#171717;position:relative;box-shadow:0 3px 18px #0002;font:16px/1.65 "Times New Roman",SimSun,serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.paper p{min-height:1.2em}.paper td{border:1px solid #888;padding:4px 8px}.paper table{border-collapse:collapse;width:100%;table-layout:fixed}
+.paper img{max-width:100%}.paper .folio{position:absolute;bottom:36px;left:50%;color:#808080}
+.mdDoc{background:var(--card);padding:25px}.pageNav{justify-content:center;gap:6px;padding-inline:10px}
+.sheetBody{background:var(--card)}.sheetBody table{border-spacing:0;font:13px var(--sans);color:var(--fg)}
+.sheetBody th,.sheetBody td{border:solid var(--line);border-width:0 1px 1px 0;padding:5px 9px;min-width:45px}
+.sheetBody td{white-space:nowrap;max-width:290px;min-width:95px;overflow:hidden;text-overflow:ellipsis}
+.sheetBody th{position:sticky;left:0;background:var(--nav);font-weight:500}.sheetBody thead th{top:0;z-index:1}
+.sheetTabs{padding:6px;border-block:1px solid var(--line);flex:none}
+.sheetTabs button{padding:6px 13px;white-space:nowrap}.sheetTabs .sel{color:var(--green);border-bottom:2px solid}
+.docNote{color:var(--mute);padding:6px 10px;font-size:12px}.docRef{cursor:pointer;text-decoration:underline;color:light-dark(#14508a,#81bcee)}

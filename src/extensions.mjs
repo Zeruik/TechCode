@@ -146,7 +146,7 @@ export function discover(project,extras=[],home=os.homedir(),shared){
     return true
   }
   function known(base,scope){
-    const types={'.techcode':'TechCode','.claude':'兼容目录','.codex':'Codex','.agents':'Agents','.cursor':'Cursor','.github':'GitHub','.gemini':'Gemini','.windsurf':'Windsurf'}
+    const types={'.techcode':'TechCode','.dsh':'DeepSeek Harness','.claude':'兼容目录','.codex':'Codex','.agents':'Agents','.cursor':'Cursor','.github':'GitHub','.gemini':'Gemini','.windsurf':'Windsurf'}
     for(const [d,label] of Object.entries(types)){
       const root=join(base,d),source=scope+' · '+label
       skillDir(join(root,'skills'),source)

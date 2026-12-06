@@ -100,7 +100,7 @@ export class Jobs{
       inside(chat.project,'.')
       this.store.save(chat)
       const pending=()=>t.inserts?.filter(i=>!i.used)||[]
-      return agent({...chat,...t,...attachments,controller,key,emit,ask,request:this.request,controls:this.controls,
+      return agent({...chat,chatId:chat.id,...t,...attachments,controller,key,emit,ask,request:this.request,controls:this.controls,
         hasInserts:()=>pending().length>0,steer:()=>{
           const active=pending()
           active.forEach(x=>x.used=true)
@@ -184,8 +184,8 @@ export class Scheduler{
         this.send({type:'finished',id:chat.id,title:chat.title,status:t.status})
         if(!this.closing&&t.status==='done'&&chat.followups?.length&&!chat.paused){
           try{
-            const {model,effort,modelName,lead,team,policy,window,compact,mode}=t
-            const next=this.store.begin(chat.followups[0].text,[],{effort,modelName,lead,team,policy,window,compact},
+            const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
+            const next=this.store.begin(chat.followups[0].text,[],{palette,effort,modelName,lead,team,policy,window,compact},
               {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode,consume:true})
             this.enqueue(next,key,{})
             this.send({type:'reload'})

@@ -14,27 +14,31 @@ fs.writeFileSync(root+'/package.json',JSON.stringify({name,productName,version,m
 for(const f of ['index.html','preload.cjs'])fs.copyFileSync('src/'+f,root+'/'+f)
 const art=['techcode.ico','xiaoju.webp','xiaoju-sleep.webp','xiaoju-work.webp',...Array.from({length:16},(_,i)=>'agent-'+(i+1)+'.webp')]
 for(const f of art)fs.copyFileSync('assets/'+f,root+'/'+f)
-for(const id of ['pet','quick','browser'])fs.writeFileSync(root+'/'+id+'.html',fs.readFileSync('src/companion.html','utf8').replaceAll('ROLE',id).replace('小橘',id==='browser'?'浏览器':'小橘'))
+for(const id of ['pet','quick'])fs.writeFileSync(root+'/'+id+'.html',fs.readFileSync('src/companion.html','utf8').replaceAll('ROLE',id).replace('小橘',id==='browser'?'浏览器':'小橘'))
 for(const [k,f] of Object.entries({local:'ollama',openai:'openai',deepseek:'deepseek-color'}))
   fs.copyFileSync('node_modules/@lobehub/icons-static-svg/icons/'+f+'.svg',root+'/'+k+'.svg')
 const common={bundle:true,metafile:true,logLevel:'info',legalComments:'eof',charset:'utf8'}
+const vs='node_modules/monaco-editor/esm/vs/'
+fs.copyFileSync(vs+'nls/lang/zh-cn.js',root+'/locale.js')
+for(const [k,v] of [['pdf','pdf'],['worker-pdf','pdf.worker']])fs.copyFileSync('node_modules/pdfjs-dist/build/'+v+'.min.mjs',root+'/'+k+'.js')
+const workers={'worker-office':'src/office-worker.mjs','worker-editor':vs+'editor/editor.worker.js',...Object.fromEntries(['ts','json','css','html'].map(k=>['worker-'+k,vs+'languages/features/'+(k==='ts'?'typescript':k)+'/'+k+'.worker.js']))}
 const results=await Promise.all([
   esbuild.build({...common,entryPoints:['src/main.mjs'],alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
     banner:{js:"import {createRequire as _cr} from 'node:module';const require=_cr(import.meta.url);"}}),
-  esbuild.build({...common,entryPoints:{ui:'src/app.jsx',quick:'src/quick.jsx',pet:'src/pet.jsx',browser:'src/browser.jsx'},outdir:root,jsx:'automatic',target:'chrome135',minify:true,
+  esbuild.build({...common,entryPoints:{ui:'src/app.jsx',quick:'src/quick.jsx',pet:'src/pet.jsx',monaco:'src/monaco.mjs',...workers},outdir:root,loader:{'.ttf':'dataurl'},jsx:'automatic',target:'chrome135',minify:true,
     define:{'process.env.NODE_ENV':'"production"'}})
 ])
 checkParser(results[0])
 fs.writeFileSync(root+'/main.mjs',results[0].outputFiles[0].contents)
-const used=new Set(['node_modules/@lobehub/icons-static-svg'])
+const used=new Set(['node_modules/@lobehub/icons-static-svg','node_modules/node-pty','node_modules/@vscode/codicons','node_modules/monaco-editor','node_modules/pdfjs-dist'])
 for(const r of results) for(const file of Object.keys(r.metafile.inputs)){
   const dir=file.match(/^(.?[^:]*node_modules\/(?:@[^/]+\/)?[^/]+)\//)?.[1]
   if(dir)used.add(dir)
 }
-let legal=''
+let legal='TechCode © 2026 TechABJ (@Zeruik). Third-party components retain their own licenses.\nVS Code Codicons by Microsoft, unmodified. https://github.com/microsoft/vscode-codicons | CC BY 4.0 https://creativecommons.org/licenses/by/4.0/\n'
 for(const dir of used){
   if(!fs.existsSync(dir))continue
-  const files=fs.readdirSync(dir).filter(k=>/^(LICENSE|LICENCE|COPYING|NOTICE)(\..*)?$/i.test(k))
+  const files=fs.readdirSync(dir).filter(k=>/^(LICENSE|LICENSE-CODE|LICENCE|COPYING|NOTICE|ThirdPartyNotices)(\..*)?$/i.test(k))
   legal+=dir.split('node_modules/').pop()+'\n'
   for(const file of files)legal+=fs.readFileSync(path.join(dir,file),'utf8')+'\n'
 }
@@ -42,7 +46,7 @@ if(fs.existsSync('assets/lobehub-license.txt'))legal+=fs.readFileSync('assets/lo
 fs.writeFileSync(root+'/NOTICE.txt',legal)
 if(process.argv.includes('--package')){
   const allowed=['NOTICE.txt','index.html','main.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
-    'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','browser.html','browser.css','browser.js']
+    'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','pdf.js','worker-pdf.js','monaco.js','monaco.css','locale.js',...Object.keys(workers).map(x=>x+'.js')]
   for(const f of fs.readdirSync(root)){
     if(!allowed.includes(f))throw Error('Unexpected packaged file')
     if(/sk-(?:proj-)?[a-zA-Z0-9_-]{24,}/.test(fs.readFileSync(path.join(root,f),'utf8')))throw Error('Potential credential in build')
@@ -62,7 +66,7 @@ if(process.argv.includes('--package')){
   for(const group of Resource.IconGroupEntry.fromEntries(res.entries))Resource.IconGroupEntry.replaceIconsForResource(res.entries,group.id,group.lang,icon)
   const ver=Resource.VersionInfo.fromEntries(res.entries)[0]
   for(const lang of ver.getAllLanguagesForStringValues()){
-    ver.setStringValues(lang,{FileDescription:productName,ProductName:productName,OriginalFilename:productName+'.exe',CompanyName:productName,InternalName:productName})
+    ver.setStringValues(lang,{FileDescription:productName,ProductName:productName,OriginalFilename:productName+'.exe',CompanyName:'TechABJ',LegalCopyright:'Copyright © 2026 TechABJ (@Zeruik) and third-party authors',InternalName:productName})
   }
   ver.setFileVersion(version);ver.setProductVersion(version)
   ver.outputToResourceEntries(res.entries)
@@ -75,6 +79,12 @@ if(process.argv.includes('--package')){
     'snapshot_blob.bin','v8_context_snapshot.bin','vk_swiftshader_icd.json',
     'd3dcompiler_47.dll','dxcompiler.dll','electron_wer.dll','ffmpeg.dll','vk_swiftshader.dll','vulkan-1.dll',
     'locales/en-US.pak','locales/zh-CN.pak','resources/app.asar']
+  for(const f of [...'index terminal types interfaces eventEmitter2 shared/conout utils windowsTerminal windowsPtyAgent windowsConoutConnection worker/conoutSocketWorker conpty_console_list_agent'.split(' ').map(s=>'lib/'+s+'.js'),'prebuilds/win32-x64/conpty.node','prebuilds/win32-x64/conpty_console_list.node']){
+    const rel='resources/terminal/'+f
+    fs.mkdirSync(path.dirname(out+'/'+rel),{recursive:true})
+    fs.copyFileSync('node_modules/node-pty/'+f,out+'/'+rel)
+    shipped.push(rel)
+  }
   const lines=shipped.map(f=>{
     if(!fs.lstatSync(path.join(out,f)).isFile())throw Error('Invalid distribution file')
     const dir=path.posix.dirname(f)

@@ -59,3 +59,58 @@
  .toolsbar .model span,.control.model svg:last-child,.control.effort>svg:first-child{display:none}
  .toolsbar .model{min-width:24px}.width{width:calc(100% - 22px)}
 }
+
+/* Keep decisions visible even with a very large patch or command. */
+.stage .approval,.approval{display:flex;flex-direction:column;max-height:min(44vh,490px);overflow:hidden;padding:13px 15px}
+.approval>.inline,.approval>.split,.approval>.actionrow,.approval>.link{flex:none}
+.approval>.inline b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.approval .reviewScroll{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;margin-top:5px}
+.approval .subject,.approval .changes pre{overflow:visible;max-height:none}
+.approval .actionrow{border-top:1px solid var(--line);padding-top:9px;margin-top:4px}
+.approval .actionrow .btn{padding:6px 10px}
+.composerWrap:has(.approval) .followList,.composerWrap:has(.approval) .fileTags{max-height:32px}
+.composerWrap:has(.approval) textarea{max-height:8vh}
+.dialog>header,.dialog .actionrow{position:sticky;background:var(--card);z-index:2}
+.dialog>header{top:0;box-shadow:0 -15px var(--card),0 6px var(--card)}
+.dialog .actionrow{bottom:0;padding-block:7px;box-shadow:0 16px var(--card)}
+@media(max-height:650px){.composerWrap:has(.approval) .context,.composerWrap:has(.approval) .followList{display:none}.stage .approval{max-height:calc(100vh - 275px);min-height:125px}.approval>.actionrow{gap:5px}.dock:has(.approval){padding-bottom:6px}}
+
+.dialog.plans{width:718px;display:flex;flex-direction:column;overflow:hidden;gap:12px;padding:19px 23px}
+.plans>header,.planToolbar,.plans>p{flex:none}.plans>header{box-shadow:none}
+.planToolbar,.plan footer,.planEmpty div,.quotes label{display:flex;align-items:center;gap:8px}
+.planToolbar>button:not(.btn){border-radius:8px;padding:6px 11px;color:var(--mute)}
+.planToolbar .sel,.planToolbar button:hover:not(.btn),.quotes label:hover{background:var(--sel);color:var(--fg)}
+.planEmpty{text-align:center;padding:clamp(20px,8vh,80px) 0;color:var(--sub)}
+.planEmpty h3{margin:11px 0 5px}.planEmpty div{justify-content:center;margin-top:24px}
+.planBody,.planList,.quotes{min-height:0;overflow:auto;padding:2px 6px 3px 1px}
+.planList{border-block:1px solid var(--line)}
+.planList article{padding:13px 3px}
+.planList article+article{border-top:1px solid var(--line)}
+.planList .split>div{min-width:0}
+.planList .split>span{flex:none}
+.planList summary{cursor:pointer;margin-top:8px;color:var(--mute);font-size:12px}
+.planList details p{margin:8px 0;color:var(--sub);font-size:13px;white-space:pre-wrap}
+.plan{min-height:0;display:flex;flex-direction:column}
+.planBody>input,.planBody>textarea{width:100%;border:none;border-radius:0;background:none;padding:8px 1px}
+.planBody>.planName{font-size:17px;font-weight:550}
+.planBody>textarea{height:91px;min-height:65px}
+.planGrid{display:grid;grid-template-columns:1fr 1fr;gap:13px 18px;border-top:1px solid var(--line);padding:14px 0}
+.planGrid label,.choice>label{min-width:0;color:var(--mute);font-size:12px;display:grid;gap:4px}
+.planGrid input,.planGrid select,.choice input:not([type=checkbox]),.choice select,.choice textarea{width:100%;min-width:0;color:var(--fg);font:14px/1.5 var(--sans);background:var(--card);border:1px solid var(--line2);border-radius:9px;padding:6px 9px}
+.plan footer{border-top:1px solid var(--line);padding-top:14px;margin-top:12px;justify-content:flex-end;flex:none}
+.quotes{max-height:20vh;min-height:32px}
+.quotes input{flex:none}.quotes label{font-size:13px;padding:6px;cursor:pointer}
+.choice .actionrow{flex:none;margin-top:5px}.choice textarea{height:min(190px,28vh);resize:vertical;min-height:42px}
+.choice>label,.choice>p,.choice>.split{margin-block:10px}
+.reviewTask{font-size:12px;color:var(--mute);padding:4px 7px;border-radius:6px}.reviewTask:hover{background:var(--hover)}
+.turnFoot{flex-wrap:wrap}
+
+.dialog.helpPage{width:610px}.aboutBody{overflow:auto;padding:4px 5px 5px 1px;min-height:0}
+.aboutBody>header{display:flex;align-items:center;gap:14px;margin:5px 0 23px}
+.aboutBody small,.aboutBody>header span{font-size:13px;font-weight:400;color:var(--mute)}
+.aboutUpdate{border:1px solid var(--line2);border-radius:13px;padding:14px 17px;margin:17px 0}
+.aboutUpdate p,.aboutUpdate label{margin:8px 0 10px}
+.aboutBody .link{font-size:13px}
+.how,.copyright{margin-top:17px;border-top:1px solid var(--line);padding-top:13px;font-size:13px}
+.how p,.copyright p{margin:4px 0 10px;color:var(--mute);line-height:1.75}
+.copyright>.inline{gap:18px}

@@ -1,4 +1,4 @@
-import {app, BrowserWindow, Menu, safeStorage, shell, ipcMain, net, dialog, nativeTheme,clipboard} from 'electron'
+import {app, BrowserWindow, Menu, safeStorage, shell, ipcMain, net, dialog, nativeTheme,clipboard,protocol} from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import {Store,Vault} from './store.mjs'
@@ -11,10 +11,14 @@ import {providers,modes,hasSecret,validateModel,redact,effortFor} from './provid
 import {gitBash} from './actions.mjs'
 import {version,avatars,agentName,policyFor,taskOptions,teamKey,validateTeam} from './team.mjs'
 import {Metrics} from './metrics.mjs'
+import {config,propose,accept,newProject,saveWorkflow,shareRows} from './workflows.mjs'
 import {Timers} from './timers.mjs'
 import {AudioService} from './voice.mjs'
 import {voiceOptions} from './audio.mjs'
 import {Companion,from} from './companion.mjs'
+import {Timeline,Shells,presets,findIn} from './workbench.mjs'
+import {spawn} from 'node:child_process'
+import {Updates} from './update.mjs'
 import {WebPanel} from './browser.mjs'
 import {editorFile,codeInfo,openCode} from './editor.mjs'
 import {matches,scope} from './companion-state.mjs'
@@ -37,11 +41,16 @@ try{
   dialog.showErrorBox('无法打开 TechCode 的用户目录','请先退出旧版，确认安装位置可写，且 Data 和 Skills 未被占用。')
   app.exit(1)
 }
-const homePage=path.join(app.getAppPath(),'index.html')
+protocol.registerSchemesAsPrivileged([{scheme:'techcode',privileges:{standard:true,secure:true,supportFetchAPI:true}}])
+const homePage='techcode://desktop/index.html'
+let skin=process.argv.includes('--ide')?'dark':''
 const icon=path.join(app.isPackaged?path.dirname(process.execPath):app.getAppPath(),'techcode.ico')
 let win,store,vault,jobs,engine='',catalog,lock=false,ctrl=false,pet,first
 const web=new WebPanel(icon)
 let dirty=0
+const updates=new Updates(dir,app.getVersion(),event=>emit(event))
+const timeline=new Timeline(dir,e=>emit(e))
+const shells=new Shells(app.isPackaged,e=>{if(win&&!win.isDestroyed())win.webContents.send('change',e)})
 const request=(url,opts)=>net.fetch(url,{...opts,bypassCustomProtocolHandlers:true})
 const emit=obj=>{
   if(obj.type==='finished')timers?.done(obj.id,obj.status)
@@ -55,7 +64,7 @@ function view(){
     engine,...catalog.view(),pending:active?.job?.requests||[],pool:jobs.summary(),used:jobs.slots.used}
 }
 function state(){
-  return {...view(),history:[...store.history.values()].sort((a,b)=>b.updated-a.updated),pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
+  return {...view(),update:updates.view(),history:[...store.history.values()].sort((a,b)=>b.updated-a.updated),pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }
 async function refresh(){
   engine=version
@@ -68,9 +77,14 @@ async function timed(row){
   if(!effortFor(s).list.includes(effort)||['none','minimal','low','auto'].includes(effort))throw Error('任务的思考档位已不可用。')
   validateTeam(s,cfg.team)
   const key=await vault.key(provider)
-  jobs.capacity(null)
-  const chat=store.begin(row.prompt,[],{...cfg,timer:row.id,policy:{...cfg.policy,questions:'none'}},{project,provider,mode,models:s.models})
-  chat.title=row.title
+  if(cfg.chat){
+    const c=store.get(cfg.chat)
+    if(!c||c.project!==project||c.provider!==provider)throw Error('绑定对话已移除或更换项目。请编辑计划重新绑定。')
+    if(jobs.get(cfg.chat)||c.followups?.length)throw Error('对话正在运行或有待发消息，本次已跳过。')
+  }
+  jobs.capacity(cfg.chat)
+  const chat=store.begin(row.prompt,[],{...cfg,timer:row.id,policy:{...cfg.policy,questions:'none'}},{project,provider,mode,models:s.models,chat:cfg.chat})
+  if(!cfg.chat)chat.title=row.title
   store.save(chat);jobs.enqueue(chat,key,{})
   emit({type:'reload'})
   return chat.id
@@ -86,9 +100,41 @@ async function guard(fn){
 async function action(op,a={}){
   const p=store.prefs
   switch(op){
-    case 'init':return state()
+    case 'notices':
+      if(await shell.openPath(path.join(app.isPackaged?root:app.getAppPath(),'NOTICE.txt')))throw Error('无法打开安装目录下的 NOTICE.txt。')
+      return true
+    case 'helpLink':{
+      const url={profile:'',source:'/TechCode',issues:'/TechCode/issues',releases:'/TechCode/releases'}
+      if(!Object.hasOwn(url,a.id))throw Error()
+      await shell.openExternal('https://github.com/Zeruik'+url[a.id]);return true
+    }
+    case 'updateAuto':updates.setting(a.value);return true
+    case 'updateCheck':case 'updateDownload':return updates.check(op==='updateDownload')
+    case 'updateInstall':{
+      if(!app.isPackaged||isolated)throw Error('请在已安装的应用中升级。')
+      if(dirty||jobs.running||shells.sessions.size||ctrl||lock)throw Error('请先保存修改、结束任务及终端，再安装更新。')
+      if(dialog.showMessageBoxSync(win,{title:'安装新版',message:'退出并打开 TechCode '+updates.ready?.v+' 安装向导？',detail:'请保留当前安装目录以继续使用已有资料。',buttons:['稍后','退出并安装'],defaultId:0,cancelId:0})!==1)return
+      const file=updates.installer()
+      const child=spawn(file,['/DIR='+root],{cwd:path.dirname(file),detached:true,shell:false,stdio:'ignore'})
+      ctrl=true
+      child.once('error',()=>{ctrl=false;dialog.showErrorBox('未能启动','请从发布记录手动安装。')})
+      child.once('spawn',()=>{child.unref();app.quit()})
+      return true
+    }
+    case 'shared':return shareRows(store.get(a.id))
+    case 'init':return {...state(),ide:!!skin,web:!!web.wc}
+    case 'skin':skin=['dark','light'].includes(a.theme)?a.theme:'';applyTheme();return true
+    case 'web':
+      if(a.kind==='marketItem'&&a.url&&a.url===web.state()?.extension)return openCode(store.prefs.project,a.url)
+      return web.bar(a.kind,a)
     case 'browser':return web.show()
     case 'editDirty':dirty=+a.count||0;return true
+    case 'tty':case 'presets':case 'timeline':case 'searchFiles':
+      if(a.project!==p.project)throw Error('项目已改变，请重新打开。')
+      if(op==='tty')return shells.handle(p.project,a)
+      if(op==='presets')return presets(p.project,a.name)
+      if(op==='searchFiles')return findIn(p.project,a)
+      return a.id?timeline.get(p.project,a.id):timeline.rows(p.project)
     case 'codeInfo':return codeInfo(p.project)
     case 'openCode':
       if(p.project!==a.project)throw Error('当前项目已改变。')
@@ -98,7 +144,7 @@ async function action(op,a={}){
       web.show()
       return web.bar('open',{url:'https://marketplace.visualstudio.com/search?target=VSCode&term='+encodeURIComponent(a.q)})
     }
-    case 'editOpen':case 'editSave':return editorFile(p.project,op,a)
+    case 'editOpen':case 'editSave':return editorFile(p.project,op,a,timeline)
     case 'discard':return dialog.showMessageBoxSync(win,{type:'warning',title:'文件未保存',message:'放弃当前文件的修改？',buttons:['继续编辑','放弃修改'],cancelId:0,defaultId:0})===1
     case 'metrics':return metrics.rows
     case 'stopWorker':jobs.get(a.chat)?.job?.controls.get(a.round)?.abort();return true
@@ -123,6 +169,14 @@ async function action(op,a={}){
     }
     case 'skillFolder':{
       await shell.openPath(prepareProject(skillRoot));return true
+    }
+    case 'doc':case 'reveal':{
+      if(p.project!==a.project||!/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif)$/i.test(a.name))throw Error('项目已切换或格式不支持。')
+      const path=inside(p.project,a.name)
+      if(op==='reveal'){shell.showItemInFolder(path);return true}
+      const st=fs.statSync(path)
+      if(!st.isFile()||st.size>28000000)throw Error('仅支持 28 MB 以内的本机文件。')
+      return new Uint8Array(fs.readFileSync(path))
     }
     case 'view':return redact(preview(p.project,a.name))
     case 'list':return listing(p.project,a.name||'.')
@@ -157,6 +211,7 @@ async function action(op,a={}){
         store.change({policies:{...p.policies,[p.project]:{writes:!!a.writes,questions:a.questions}}});break
       case 'memory':{
         if(a.project!==p.project||typeof a.text!=='string'||a.text.length>4000||hasSecret(a.text))throw Error('请检查记忆内容，不能写入密钥。')
+        if(typeof a.previous==='string'&&a.previous!==(p.memories?.[p.project]||''))throw Error('记忆刚刚被更新，请重新打开后再保存。')
         store.change({compact:!!a.compact,memories:{...p.memories,[p.project]:a.text.trim()}})
         if(a.force&&p.chat&&!jobs.get(p.chat)){const c=store.get(p.chat);c.forceCompact=true;store.save(c)}
         break
@@ -167,10 +222,45 @@ async function action(op,a={}){
       case 'schedule':{
         const current=view()
         if(!matches(scope(current),a.scope))throw Error('当前项目或模型已更改。')
-        const cfg={...taskOptions(current),project:p.project,provider:p.provider,model:p.models[p.provider],mode:p.mode,effort:a.effort}
-        if(!effortFor(current).list.includes(a.effort)||!['enabled','medium','high','xhigh','max'].includes(a.effort))throw Error('定时任务需要开启思考。')
-        if(p.provider!=='local'&&!vault.status()[p.provider])throw Error('请先配置模型密钥。')
+        const cfg=config(current,a,store)
+        if(!a.collab)cfg.team={enabled:false}
+        if(!a.writes)cfg.policy={...cfg.policy,writes:false}
         timers.create(a,cfg);break
+      }
+      case 'palette':
+        if(!['red','gold'].includes(a.value))throw Error()
+        store.change({palette:a.value});break
+      case 'branch':
+        if(a.id!==p.chat)throw Error('当前对话已变化。')
+        store.branch(a.id,a.turn);break
+      case 'pinProject':
+        if(!p.projects.includes(a.path))throw Error()
+        store.change({pins:{...p.pins,[a.path]:!p.pins?.[a.path]}});break
+      case 'group':{
+        const c=a.id&&store.get(a.id)
+        if(a.id&&(!c||jobs.get(a.id)||c.followups?.length))throw Error('先完成对话和排队消息，再调整项目。')
+        if(c&&timers.rows.some(t=>t.config.chat===c.id&&t.enabled))throw Error('请先暂停或解绑关联的定时任务。')
+        let target=a.path
+        if(!target)target=newProject(prepareProject(first),a.name)
+        else if(!p.projects.includes(target))throw Error('请先打开目标项目。')
+        inside(target,'.');safeProject(target)
+        if(c){
+          for(const t of c.turns)t.originProject??=c.project
+          c.project=target;store.save(c);store.open(c.id)
+        }else store.project(target)
+        break
+      }
+      case 'accept':case 'learn':{
+        if(a.chat!==p.chat||!p.chat||jobs.get(a.chat))throw Error('请等待当前任务完成。')
+        const c=store.get(a.chat)
+        if(op==='accept')accept(c,a.turn)
+        else{
+          const t=c.turns.find(t=>t.id===a.turn)
+          if(!t?.accepted)throw Error('请先验收任务。')
+          saveWorkflow(skillRoot,a)
+          t.workflow=a.name
+        }
+        store.save(c);break
       }
       case 'timer':
         if(a.op==='run')await timers.tick(Date.now(),false,a.id)
@@ -262,7 +352,7 @@ async function action(op,a={}){
       case 'send':{
         if(!matches(scope(view()),a))throw Error('项目、模型、权限或对话已改变，请核对后重发。')
         jobs.capacity(p.chat)
-        const attachments=selectExtensions(a.extensions?.length?scan():[],a.extensions||[],p.mode)
+        const attachments=selectExtensions(a.extensions?.length?scan():[],a.extensions||[],/^\/(?:plan|规划)(?:\s|$)/i.test(a.prompt?.trim())?'read':p.mode)
         for(const s of attachments.services){
           const result=await dialog.showMessageBox(win,{type:'warning',title:'启用 MCP 插件',message:'允许本轮连接「'+s.name+'」？',
             detail:'插件启动即可执行程序或访问网络，权限等同当前账户。请确认来源可信。每次工具调用还会单独询问。\n\n'+s.file+'\n\n'+s.startup+'\n\n工作目录\n'+p.project,
@@ -282,13 +372,14 @@ async function action(op,a={}){
   })
 }
 function overlay(){
+  if(skin)return {color:skin==='dark'?'#181818':'#f1f1f1',symbolColor:skin==='dark'?'#cccccc':'#333333',height:34}
   return {color:nativeTheme.shouldUseDarkColors?'#20201f':'#fbfbfa',symbolColor:nativeTheme.shouldUseDarkColors?'#ebeae5':'#2c2b28',height:40}
 }
 function applyTheme(){
   if(win&&!win.isDestroyed()){win.setTitleBarOverlay(overlay());win.setBackgroundColor(overlay().color)}
 }
 function start(){
-  first=defaultProject(root)
+  first=defaultProject(isolated&&process.env.TECHCODE_TEST_PROJECTS?process.env.LOCALAPPDATA:root)
   store=new Store(dir,first)
   safeProject(store.prefs.project)
   if(store.prefs.project===first){
@@ -303,8 +394,16 @@ function start(){
   catalog=new Catalog(dir,store,vault,request,emit)
   jobs=new Scheduler(store,emit,request)
   metrics=new Metrics(dir)
-  jobs.runtime={installRoot:root,skillRoot,web,record:u=>metrics.add(u)}
-  timers=new Timers(dir,timed,emit,id=>!id?null:jobs.get(id)?'running':store.get(id)?.turns[0]?.status)
+  jobs.runtime={installRoot:root,skillRoot,web,timeline,
+    remember:(project,text)=>{
+      const memories={...store.prefs.memories},value=memories[project]||''
+      if(value.split('\n').includes(text))return
+      const next=[value,text].filter(Boolean).join('\n')
+      if(next.length>4000||hasSecret(next))throw Error('请先在设置中整理记忆，最多 4,000 字。')
+      store.change({memories:{...memories,[project]:next}});emit({type:'reload'})
+    },
+    schedule:(c,args,ask)=>propose(c,args,ask,store,timers,view),record:u=>metrics.add(u)}
+  timers=new Timers(dir,timed,emit,id=>!id?null:jobs.get(id)?'running':store.get(id)?.turns.at(-1)?.status)
   const tick=startup=>{if(!lock&&!ctrl)guard(()=>timers.tick(Date.now(),startup)).catch(()=>emit({type:'queue-error'}))}
   tick(true)
   setInterval(()=>{if(timers.rows.some(r=>r.enabled&&r.next<=Date.now()))tick(false)},4000).unref()
@@ -316,6 +415,7 @@ function start(){
     icon,
     webPreferences:{preload:path.join(app.getAppPath(),'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webviewTag:false,spellcheck:false,devTools:!app.isPackaged}
   })
+  web.bind(win)
   pet=new Companion(win,{dir,view,action,jobs,icon})
   nativeTheme.on('updated',applyTheme)
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
@@ -334,10 +434,6 @@ function start(){
   win.webContents.on('render-process-gone',()=>{jobs.stopAll().finally(()=>win.reload())})
   ipcMain.handle('local-app',async(event,op,args)=>{
     try{
-      if(from(event,web.win,web.file)){
-        if(op==='marketItem'&&args?.url&&args.url===web.state().extension)return {value:await openCode(store.prefs.project,args.url)}
-        return {value:await web.bar(op,args)}
-      }
       if(op==='audio'&&(from(event,win,homePage)||(pet.open&&from(event,pet.quick,path.join(app.getAppPath(),'quick.html')))))
         return {value:await audio.handle(event.sender.id,args.kind,args,store.prefs.voice)}
       if(!from(event,win,homePage))return {value:await pet.handle(event,op,args)}
@@ -357,6 +453,7 @@ function start(){
       pet.main()
       if(dialog.showMessageBoxSync(win,{title:'代码尚未保存',message:'代码模式有 '+dirty+' 个未保存文件。退出后会丢失修改。',buttons:['返回编辑','放弃修改并退出'],cancelId:0,defaultId:0})!==1){e.preventDefault();return}
     }
+    if(!ctrl&&shells.sessions.size&&dialog.showMessageBoxSync(win,{title:'终端仍在运行',message:'退出将结束所有集成终端，是否继续？',buttons:['返回','结束并退出'],defaultId:0,cancelId:0})!==1){e.preventDefault();return}
     if(ctrl||!jobs.running){pet.quitting=true;return}
     e.preventDefault()
     pet.main()
@@ -369,7 +466,7 @@ function start(){
     if(pet.stay)pet.background()
     else setImmediate(()=>app.quit())
   })
-  win.on('closed',()=>pet.close())
+  win.on('closed',()=>{shells.close();web.close();pet.close()})
   win.once('ready-to-show',()=>{
     if(process.argv.includes('--start-hidden'))return
     win.show()
@@ -378,14 +475,20 @@ function start(){
       if(process.argv.includes('--pet'))pet.showQuick()
     }catch{emit({type:'pet-error'})}
   })
-  win.loadFile(homePage)
+  protocol.handle('techcode',req=>{
+    const u=new URL(req.url),f=u.pathname.slice(1)
+    if(req.method!=='GET'||u.host!=='desktop'||!(/^(index\.html|(ui|monaco|locale|pdf|worker-(ts|css|html|json|editor|office|pdf))\.(js|css)|(openai|deepseek|local)\.svg|(xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
+    const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp',ico:'image/x-icon'}[path.extname(f).slice(1)]
+    return new Response(fs.readFileSync(path.join(app.getAppPath(),f)),{headers:{'content-type':type,'x-content-type-options':'nosniff',...(f.startsWith('worker')?{'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'none'"}:{})}})
+  })
+  win.loadURL(homePage)
   refresh()
-  catalog.auto()
-  setInterval(()=>catalog.auto(),6*3600*1000).unref()
+  catalog.auto();updates.auto()
+  setInterval(()=>{catalog.auto();updates.auto()},6*3600*1000).unref()
 }
 if(!app.requestSingleInstanceLock())app.quit()
 else{
-  app.on('second-instance',(_e,argv)=>{if(argv.includes('--pet'))pet?.showQuick();else pet?.main()})
+  app.on('second-instance',(_e,argv)=>{if(argv.includes('--pet'))pet?.showQuick();else {pet?.main();if(argv.includes('--ide'))emit({type:'ide'})}})
   app.on('window-all-closed',()=>app.quit())
   app.whenReady().then(start).catch(()=>{dialog.showErrorBox('无法启动','请检查本地应用目录和历史文件是否可读。');app.quit()})
 }

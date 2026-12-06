@@ -11,7 +11,7 @@ const post=(w,event)=>{if(live(w)&&!w.webContents.isDestroyed())w.webContents.se
 const hidden=process.argv.includes('--start-hidden')
 export function from(event,w,url){
   return live(w)&&event.sender===w.webContents&&event.senderFrame===w.webContents.mainFrame&&
-    event.senderFrame?.url===pathToFileURL(url).href
+    event.senderFrame?.url===(url.startsWith('techcode://')?url:pathToFileURL(url).href)
 }
 export class Companion{
   constructor(win,{dir,view,action,jobs,icon}){

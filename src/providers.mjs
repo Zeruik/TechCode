@@ -18,6 +18,7 @@ export const effortLabels={auto:'默认',none:'关闭',enabled:'开启',minimal:
 export function efforts(provider,model,meta){
   if(provider==='deepseek')return ['none',...(meta?.levels?.length?meta.levels:['low','high','max'])]
   if(provider==='local')return meta?.levels?.length?meta.levels:['none']
+  if(meta?.levels?.length)return ['auto',...meta.levels.filter(v=>v!=='auto')]
   if(/^gpt-6/.test(model))return ['auto','low','medium','high','xhigh',...(/^gpt-6\.[12]-(astra|sol)/.test(model)?['max']:[])]
   if(/^gpt-5\.[1-6]/.test(model)&&!/pro|codex/.test(model))return ['auto','none','low','medium','high']
   if(/^(o[134]|gpt-5($|-|\.))/.test(model)&&!/pro/.test(model))return ['auto','low','medium','high']
@@ -29,7 +30,7 @@ export function effortFor(s,provider=s.provider,model=s.models[provider]){
   const pref=s.effort?.[provider+'/'+model] || (provider==='deepseek'?(meta?.default||'high'):provider==='local'?'none':'auto')
   return {meta,list,value:list.includes(pref)?pref:list[0]}
 }
-export function toolName(id){return id?.startsWith('mcp__')?'调用插件':({CreateSkill:'创建技能',Browser:'操作浏览器'})[id]||toolLabels[id]||id}
+export function toolName(id){return id?.startsWith('mcp__')?'调用插件':({Remember:'保存项目记忆',Schedule:'创建定时任务',CreateSkill:'创建技能',Browser:'操作浏览器'})[id]||toolLabels[id]||id}
 export const redact=s=>String(s??'').replace(/sk-[\w-]{16,}/gi,'[密钥已隐藏]')
 export const hasSecret = s => /sk-[\w-]{16,}/i.test(s)
 export function validateModel(provider, id) {

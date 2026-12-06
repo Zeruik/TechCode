@@ -1,6 +1,7 @@
 // Full desktop test with disposable data, fake audio, scripted cloud responses and a loopback website.
 import {_electron} from 'playwright-core'
 import {Store} from '../src/store.mjs'
+import {workflowTests} from './workbench-desktop.mjs'
 import {capture} from './capture.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -12,9 +13,10 @@ const base=fs.mkdtempSync(path.resolve('qa/studio-')),project=path.join(base,'�
 fs.mkdirSync(project)
 fs.writeFileSync(path.join(project,'hello.py'),'def welcome(name):\n    return "你好，" + name\n')
 new Store(path.join(base,'TechCode'),project).change({autoModels:false})
-const executablePath=process.argv.includes('--install')?path.resolve('../TechCode.exe'):path.resolve('out/TechCode/TechCode.exe')
-const e=await _electron.launch({executablePath,args:['--start-hidden','--use-fake-device-for-media-stream'],
-  env:{...process.env,TECHCODE_TEST:'1',LOCALAPPDATA:base}})
+const dev=process.argv.includes('--dev')
+const executablePath=dev?path.resolve('node_modules/electron/dist/electron.exe'):process.argv.includes('--install')?path.resolve('../TechCode.exe'):path.resolve('out/TechCode/TechCode.exe')
+const e=await _electron.launch({executablePath,args:[...(dev?[path.resolve('build/app')]:[]),'--start-hidden','--use-fake-device-for-media-stream'],
+  env:{...process.env,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1',LOCALAPPDATA:base}})
 const w=await e.firstWindow(),win=await e.browserWindow(w),errors=[]
 w.setDefaultTimeout(14000)
 w.on('pageerror',err=>{console.error(err.message);errors.push(err.message)})
@@ -71,19 +73,44 @@ try{
   await rpc('save',{id:'openai',key:'sk-'+'A'.repeat(40),model:'gpt-6.2-astra',use:true})
   await rpc('check',{id:'openai'})
   await w.reload()
+  if(!process.argv.includes('--workflows')){
   await click('代码模式')
-  await click('hello.py')
-  const cm=w.locator('.cm-content')
+  await snap('welcome')
+  await w.locator('.codeTree button').filter({hasText:'hello.py'}).click()
+  const cm=w.locator('.monaco-editor .view-lines')
   await cm.click();await w.keyboard.press('Control+End')
   await w.keyboard.insertText('print(welcome("TechCode"))')
-  await click('对话模式');await click('代码模式')
+  for(let i=0;i<5;i++){
+    await click('对话模式');assert.equal(await w.locator('.workbench').count(),0)
+    await click('代码模式');await cm.waitFor()
+    assert.equal(await w.locator('.workbench').count(),1)
+    assert.equal(await w.locator('.editTabs>div').count(),1)
+  }
   assert.match(await cm.innerText(),/TechCode/)
   await cm.click();await w.keyboard.press('Control+s')
-  await w.getByText('已保存到项目',{exact:true}).waitFor()
+  await w.waitForFunction(()=>document.querySelector('[aria-label=保存文件]').disabled)
   assert.match(fs.readFileSync(path.join(project,'hello.py'),'utf8'),/TechCode/)
   await cm.click();await w.keyboard.press('Control+f')
-  await w.locator('.cm-search').waitFor();await w.keyboard.press('Escape')
+  await w.locator('.find-widget.visible').waitFor();await w.keyboard.press('Escape')
+  await w.waitForTimeout(3800)
   await snap('code')
+  await click('更改记录')
+  await w.locator('.results button').filter({hasText:'hello.py'}).click()
+  await w.locator('.monaco-diff-editor').waitFor()
+  await snap('diff')
+  await click('退出对比')
+  await click('文件目录')
+  await click('编译或检查')
+  assert.match(await w.getByLabel('执行命令').inputValue(),/py_compile/)
+  await click('在终端执行')
+  await wait(()=>fs.existsSync(path.join(project,'__pycache__')))
+  await click('结束此终端')
+  await click('运行文件或项目')
+  await w.getByLabel('执行命令').fill("python hello.py | Out-File 'result.txt' -Encoding utf8")
+  await click('在终端执行')
+  await wait(()=>fs.existsSync(path.join(project,'result.txt'))&&fs.readFileSync(path.join(project,'result.txt'),'utf8').includes('TechCode'))
+  await click('结束此终端')
+  console.log('Diff, real ConPTY compilation and execution OK')
   await click('VS Code 扩展')
   const info=await rpc('codeInfo')
   if(info.extensions.length){
@@ -150,6 +177,7 @@ try{
   for(const action of actions){
     const q=(await wait(v=>v.pending[0]?.tool==='Browser'&&v.pending[0].callId!==previous)).pending[0]
     assert(q.summary.includes(url))
+    if(action.op==='fill')await click('收起右侧栏')
     previous=q.callId
     await click('允许一次')
   }
@@ -159,6 +187,12 @@ try{
   assert(!JSON.stringify(web).includes('PRIVATE_TEXT'))
   assert.match(web.at(-1).text,/已查到结果/)
   assert.doesNotMatch(web[1].text,/unsafe/)
+  assert(!(await w.locator('.webPane').count()))
+  await click('TechCode 浏览器')
+  await w.waitForFunction(()=>!!document.querySelector('.webBar input')?.value)
+  assert.equal((await rpc('web',{kind:'webState'})).url,url)
+  await click('关闭网页')
+  assert.equal(await rpc('web',{kind:'webState'}),null)
   console.log('Agent-controlled isolated browser open, read, fill, click, read back and credential exclusion OK')
   await click('定时任务')
   await click('添加定时任务')
@@ -181,6 +215,8 @@ try{
   await w.waitForFunction(()=>document.querySelector('textarea').value==='测试语音')
   assert.equal((await sent('asr')).length,1)
   console.log('Timed run, manual TTS, microphone cancellation and draft-only ASR OK')
+  }
+  await workflowTests({project,base,w,win,e,state,send,click,btn,snap,rpc,mock,wait,sent})
   assert.deepEqual(errors,[])
 }finally{
   server.closeAllConnections();server.close()

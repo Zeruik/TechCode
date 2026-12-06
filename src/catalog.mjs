@@ -2,13 +2,18 @@ import path from 'node:path'
 import {put,read} from './store.mjs'
 import {localItems,verifyLocal,checkCloud} from './models.mjs'
 import {hasSecret,providers} from './providers.mjs'
+const week=7*86400000
+export function due(row,now=Date.now()){
+  if(row?.error&&row.failedAt&&now>=row.failedAt&&now-row.failedAt<6*3600000)return false
+  return !!row?.error||!row?.time||now<row.time||now-row.time>=week
+}
 export class Catalog{
   constructor(dir,store,vault,request,emit){
     this.store=store;this.vault=vault;this.request=request;this.emit=emit
     this.file=path.join(dir,'catalog.json')
     this.busy=new Map();this.localLevels=new Map();this.epochs={}
     try{this.catalog=read(this.file,{})}catch{this.catalog={}}
-    this.verified={}
+    this.verified=Object.fromEntries(Object.entries(this.catalog).filter(([,v])=>v.time&&!v.error).map(([id])=>[id,true]))
   }
   view(){
     const list=id=>(this.catalog[id]?.items||[]).map(x=>x.id)
@@ -53,7 +58,7 @@ export class Catalog{
       if(epoch!==this.epochs[id])return
       const error=/[\u4e00-\u9fa5]/.test(e.message)&&!hasSecret(e.message)?e.message:'无法连接 '+providers[id].brand+'。'
       this.verified[id]=false
-      this.catalog[id]={items:[],...(id==='local'?{}:this.catalog[id]),error}
+      this.catalog[id]={items:[],...(id==='local'?{}:this.catalog[id]),error,failedAt:Date.now()}
       throw Error(error)
     }finally{
       if(epoch===this.epochs[id])this.publish()
@@ -61,7 +66,7 @@ export class Catalog{
   }
   auto(){
     const ids=['local']
-    if(this.store.prefs.autoModels)ids.push(...Object.entries(this.vault.status()).filter(([,state])=>state).map(([k])=>k))
+    if(this.store.prefs.autoModels)ids.push(...Object.entries(this.vault.status()).filter(([id,state])=>state&&due(this.catalog[id])).map(([k])=>k))
     return Promise.allSettled(ids.map(k=>this.refresh(k)))
   }
 }

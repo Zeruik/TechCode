@@ -15,6 +15,11 @@ import {policyFor,teamFor,portrait,leadFor} from './team.mjs'
 import {MicButton} from './voice-ui.jsx'
 import {Chat,Approval} from './chat.jsx'
 import {Panel} from './panel.jsx'
+import {Documents,previewable} from './documents.jsx'
+import {Group,Share,Learn} from './learn.jsx'
+import {Help} from './help.jsx'
+import {UserRound,CircleHelp,MessagesSquare,FolderInput} from 'lucide-react'
+import {Web,Split} from './browser.jsx'
 import {Editor} from './ide.jsx'
 import './style.css'
 import './studio.css'
@@ -35,7 +40,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
   useEffect(()=>F(old=>({...old,[s.project]:false})),[s.project,s.chat])
   function chats(list,group){
     return <>
-      {(all[group]?list:list.slice(0,8)).map(c=><div key={c.id} className={'sRow convo '+(s.chat===c.id?'current':'')}>
+      {(all[group]?list:list.slice(0,8)).map(c=><div key={c.id} onContextMenu={e=>{e.preventDefault();menu('row',{c})(e)}} className={'sRow convo '+(s.chat===c.id?'current':'')}>
         <button className="mainLink" title={c.title} onClick={()=>act('open',{id:c.id})}><span className="truncate">{c.title}</span></button>
         <span className={'age '+(s.pool.some(j=>j.id===c.id)?'warm':'')}>{jobName[s.pool.find(j=>j.id===c.id)?.status]||ago(c.updated)}</span>
         <IconBtn icon={MoreHorizontal} size={15} label="对话选项" onClick={menu('row',{c})}/>
@@ -49,22 +54,29 @@ function Sidebar({s,act,modal,menu,hide,connect}){
     <nav>
       <button className={!s.current?'sel':''} onClick={()=>act('new')}><I icon={SquarePen}/>新对话<kbd>Ctrl N</kbd></button>
       <button onClick={()=>modal({type:'search'})}><I icon={Search}/>搜索<kbd>Ctrl K</kbd></button>
-      <button onClick={()=>connect()}><I icon={Layers3}/>模型连接</button>
-      <button onClick={()=>modal({type:'ext'})}><I icon={Puzzle}/>插件与技能</button>
-      <button onClick={()=>modal({type:'pref',tab:'team'})}><I icon={Users}/>Agent 协作{teamFor(s).enabled&&<span className="dot on"/>}</button>
-      <button onClick={()=>modal({type:'queue'})}><I icon={ListChecks}/>任务队列{s.pool.length>0&&<kbd className="count">{s.pool.length}</kbd>}</button>
-      <button onClick={()=>modal({type:'timed'})}><I icon={CalendarClock}/>定时任务</button>
+      <button onClick={()=>modal({type:'pref',tab:'memory'})}><I icon={Brain}/>项目记忆</button>
+      <div className="rail">
+      <button className="sel" title="对话" onClick={()=>modal({type:'search'})}><I icon={MessageCircle}/>全部对话</button>
+      <button title="新建项目" onClick={()=>modal({type:'group'})}><I icon={FolderPlus}/>新建项目</button>
+      <button title="模型连接" onClick={()=>connect()}><I icon={Layers3}/>模型连接</button>
+      <button title="插件与技能" onClick={()=>modal({type:'ext'})}><I icon={Puzzle}/>插件与技能</button>
+      <button title="Agent 协作" onClick={()=>modal({type:'pref',tab:'team'})}><I icon={Users}/>Agent 协作{teamFor(s).enabled&&<span className="dot on"/>}</button>
+      <button title="任务队列" onClick={()=>modal({type:'queue'})}><I icon={ListChecks}/>任务队列{s.pool.length>0&&<kbd className="count">{s.pool.length}</kbd>}</button>
+      <button title="定时任务" onClick={()=>modal({type:'timed'})}><I icon={CalendarClock}/>定时任务</button>
+      <div className="spacer"/>
+      <button title="个人与版权信息" onClick={()=>modal({type:'help'})}><I icon={UserRound}/>个人与版权信息</button>
+      </div>
     </nav>
     <div className="groups">
       {pinned.length>0&&<div className="pinned"><div className="groupLabel">置顶</div>{chats(pinned,'pin')}</div>}
-      <div className="groupLabel">项目<IconBtn icon={FolderPlus} label="添加项目" size={16} onClick={()=>act('project')}/></div>
-      {s.projects.map(p=>{
-        const active=s.project===p,open=fold[p]===undefined?active:!fold[p]
+      <div className="groupLabel">项目<span className="spacer"/><IconBtn icon={Plus} label="创建项目" size={16} onClick={()=>modal({type:'group'})}/><IconBtn icon={FolderPlus} label="添加项目" size={16} onClick={()=>act('project')}/></div>
+      {[...s.projects].sort((a,b)=>Number(!!s.pins?.[b])-Number(!!s.pins?.[a])).map(p=>{
+        const active=s.project===p,pinnedFolder=s.pins?.[p],open=fold[p]===undefined?(active||pinnedFolder):!fold[p]
         const recent=s.history.filter(c=>c.project===p&&!c.pinned)
         return <div key={p} className="projectGroup">
-          <div className={'sRow projectLink '+(active?'active':'')}>
+          <div className={'sRow projectLink '+(pinnedFolder?'pinnedFolder ':'')+(active?'active':'')} onContextMenu={e=>{e.preventDefault();menu('actions',{project:p})(e)}}>
             <button className="mainLink" title={p} onClick={()=>active?F({...fold,[p]:open}):act('project',{path:p})}>
-              <I icon={open?FolderOpen:Folder} size={18}/><span className="truncate">{basename(p)}</span>
+              <I icon={pinnedFolder?Pin:open?FolderOpen:Folder} size={17}/><span className="truncate">{basename(p)}</span>
             </button>
             <IconBtn icon={MoreHorizontal} label="项目选项" size={16} onClick={menu('actions',{project:p})}/>
             <IconBtn icon={SquarePen} label="在项目中新建对话" size={15} onClick={()=>{F({...fold,[p]:false});act('project',{path:p})}}/>
@@ -75,6 +87,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
     </div>
     <div className="sidefoot">
       <button className="btnSettings" onClick={()=>modal({type:'pref'})}><I icon={Settings}/>设置</button>
+      <IconBtn icon={CircleHelp} label="帮助与版权" className={s.update?.available?'liveWeb':''} onClick={()=>modal({type:'help'})}/>
       <IconBtn icon={ChartColumn} label="用量统计" onClick={()=>modal({type:'pref',tab:'usage'})}/>
       <button title={'TechCode 框架 '+s.engine} className="engine" onClick={()=>modal({type:'pref'})}><span className={s.engine?'dot on':'dot'}/>{s.engine?'v'+s.engine:'检查框架'}</button>
     </div>
@@ -105,7 +118,16 @@ function App(){
   const area=useRef(),timer=useRef(),ignoreEnter=useRef(false),sending=useRef(false)
   const [chosen,C]=useState([]),drafts=useRef(new Map()),chatRef=useRef()
   const [code,codeMode]=useState(false),[unsaved,dirty]=useState(0)
-  function showCode(v){codeMode(v);L(!v);R(false);P(null)}
+  const [pane,AUX]=useState(''),[webAlive,live]=useState(false),[webWidth,WW]=useState(480)
+  const [docs,DOC]=useState([]),[doc,Doc]=useState('')
+  useLayoutEffect(()=>{DOC([]);Doc('');AUX(old=>old==='docs'?'':old)},[s?.project])
+  function peek(name){
+    if(!previewable(name))return false
+    DOC(old=>old.includes(name)?old:[...old.slice(-11),name]);Doc(name)
+    showPane('docs');return true
+  }
+  function showPane(id){R(false);AUX(id)}
+  function showCode(v){codeMode(v);showPane(v?'agent':'');P(null)}
   const locked=['running','queued'].includes(s?.current?.turns.at(-1)?.status)
   const draftKey=s?(s.chat||s.project+'/'+s.provider):null
   chatRef.current=s?.chat
@@ -117,8 +139,9 @@ function App(){
     if(draftKey)drafts.current.set(draftKey,{draft,files,chosen})
   },[draftKey,draft,files,chosen])
   useLayoutEffect(()=>{
+    document.documentElement.dataset.palette=s?.palette||'red'
     document.documentElement.dataset.theme=s?.theme||'system'
-  },[s?.theme])
+  },[s?.theme,s?.palette])
   const notify=m=>{clearTimeout(timer.current);T(m);timer.current=setTimeout(()=>T(''),3600)}
   const focus=()=>requestAnimationFrame(()=>area.current?.focus())
   const closeModal=()=>M(null)
@@ -141,6 +164,7 @@ function App(){
       if(op==='attach')add(data)
       if(op==='theme')S(prev=>({...prev,theme:data}))
       if(data.history){
+        if(op==='group'&&a.id){drafts.current.delete(a.id);F([]);C([])}
         if(op==='send'||(op==='new'&&!s.chat)){drafts.current.delete(draftKey);D('');F([]);C([])}
         S(data)
         if(['send','open','project','new'].includes(op)||s.project!==data.project)focus()
@@ -164,6 +188,11 @@ function App(){
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{
+      if(e.type==='ide')showCode(true)
+      if(e.type==='web-show'){live(true);showPane('web')}
+      if(e.type==='web-close'){live(false);AUX(k=>k==='web'?'':k)}
+      if(e.type==='web-hide')AUX('')
+      if(e.type==='tty')return
       if(e.type==='finished'&&e.id!==chatRef.current)notify((e.status==='done'?'已完成':e.status==='error'?'任务失败':'已停止')+' · '+dots(e.title,22))
       if(e.type==='pet-error')notify('桌宠暂时不可用，请在设置中重新开启。')
       if(e.type==='route'){
@@ -179,6 +208,7 @@ function App(){
         if(e.type==='timers')return {...prev,timers:e.timers}
         if(e.type==='capacity')return {...prev,used:e.used}
         if(e.type==='status')return {...prev,engine:e.engine}
+        if(e.type==='updater')return {...prev,update:e.update}
         if(e.type==='catalog')return {...prev,...e.info}
         if(e.type==='pool')return {...prev,pool:e.pool}
         if(e.type==='turn'&&e.chatId===prev.chat)
@@ -186,7 +216,7 @@ function App(){
         return prev
       })
     })
-    call('init').then(v=>{S(v);focus()}).catch(e=>B(e.message))
+    call('init').then(v=>{S(v);live(v.web);if(v.ide)showCode(true);else focus()}).catch(e=>B(e.message))
     return stop
   },[])
   useLayoutEffect(()=>{
@@ -195,10 +225,10 @@ function App(){
     const size=()=>{el.style.height='auto';el.style.height=Math.min(window.innerHeight*0.22,Math.max(40,el.scrollHeight))+'px'}
     size();addEventListener('resize',size)
     return()=>removeEventListener('resize',size)
-  },[draft,side,panel,s?.chat,Boolean(s?.pending.length)])
+  },[draft,side,panel,code,pane,s?.chat,Boolean(s?.pending.length)])
   useEffect(()=>{
     function key(e){
-      if(e.isComposing||e.defaultPrevented||!s||e.target.closest?.('.codeSpace')&&e.key==='Escape')return
+      if(e.isComposing||e.defaultPrevented||!s||code&&e.target.closest?.('.codeSurface,.terminalView')&&!pop&&!modal)return
       if(e.key==='Escape'){
         if(pop){pop.anchor.focus();P(null)}
         else if(modal)closeModal()
@@ -206,7 +236,7 @@ function App(){
         else if(!locked)focus()
       }
       if(e.ctrlKey&&!modal){
-        const actions={'n':()=>act('new'),k:()=>M({type:'search'}),o:()=>act('project'),b:()=>L(!side),j:()=>R(!panel),',':()=>M({type:'pref'}),q:()=>act('quit')}
+        const actions={'n':()=>act('new'),k:()=>M({type:'search'}),o:()=>act('project'),b:()=>L(!side),j:()=>{if(pane)AUX('');else if(webAlive&&!panel)act('browser');else R(!panel)},',':()=>M({type:'pref'}),q:()=>act('quit')}
         if(actions[e.key.toLowerCase()]){e.preventDefault();P(null);actions[e.key.toLowerCase()]()}
       }
     }
@@ -222,7 +252,16 @@ function App(){
   const settings=tab=>{P(null);M({type:'pref',tab})}
   const theme=t=>act('theme',{theme:t})
   const menuAction=(icon,title,fn,attrs={})=><button onClick={fn} {...attrs}><I icon={icon} size={16}/>{title}</button>
-  const edit=t=>{D(t.prompt);F(t.files);C(t.extensions||[]);focus()}
+  const edit=t=>{D(t.prompt);const same=!t.originProject||t.originProject===s.project;F(same?t.files:[]);C(same?t.extensions||[]:[]);focus()}
+  const append=text=>{
+    if(text.length+draft.length+1>64000){notify('草稿已达到字数限制');return false}
+    D(v=>v?v+'\n'+text:text);if(code)showPane('agent');focus();return true
+  }
+  const backFiles=()=>{AUX(code?'agent':'');if(!code)R(true)}
+  const docPane=doc&&<Documents {...{s,name:doc,files:docs,act,select:peek,hide:()=>showPane(''),back:backFiles,
+    append,notify,add:files=>{if(code)showPane('agent');add(files)},remove:name=>{const list=docs.filter(f=>f!==name);DOC(list)
+      if(!list.length){Doc('');backFiles()}else if(doc===name)Doc(list.at(-1))
+    }}}/>
   const compose=<div className={'composerWrap width '+(!current?'welcomeBox':'')}>
     {current?.followups?.length>0&&<div className="followList">{current.followups.map((q,i)=><div key={q.id}>
       <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.text}</span>
@@ -232,7 +271,7 @@ function App(){
     {s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act}/>}
     <>
       <div className="composer">
-        {!!files.length&&<div className="fileTags">{files.map(f=><span className="fileTag" key={f} title={f}><I icon={FileText} size={14}/><span className="truncate">{basename(f)}</span><IconBtn icon={X} size={13} label={'取消引用 '+f} onClick={()=>F(files.filter(v=>v!==f))}/></span>)}</div>}
+        {!!files.length&&<div className="fileTags">{files.map(f=><span className="fileTag" key={f} title={f}><I icon={FileText} size={14}/><span className={previewable(f)?"truncate docRef":"truncate"} onClick={()=>peek(f)}>{basename(f)}</span><IconBtn icon={X} size={13} label={'取消引用 '+f} onClick={()=>F(files.filter(v=>v!==f))}/></span>)}</div>}
         {!!chosen.length&&<div className="fileTags">{chosen.map(x=><span className="fileTag warm" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span><IconBtn icon={X} size={13} label={'移除 '+x.name} onClick={()=>C(chosen.filter(v=>v.id!==x.id))}/></span>)}</div>}
         <textarea ref={area} value={draft} rows={1} onChange={e=>D(e.target.value)}
           aria-label="输入任务" maxLength={64000} spellCheck={false}
@@ -263,6 +302,7 @@ function App(){
         <i/>
         <button className={'control '+(!connected?'warm':'')} disabled={locked} title={providers[provider].endpoint} onClick={()=>connect(provider)}><I icon={local?Monitor:Cloud} size={15}/>{connected?(local?'本机运行':providers[provider].brand+' API'):status(s,provider)}</button>
         <span className="spacer"/>
+        <IconBtn icon={MessagesSquare} label="引用其他对话" size={15} onClick={()=>M({type:'share'})}/>
         {team.enabled&&!locked&&<button className={'control '+(draft.startsWith('/分工 ')?'warm':'')} title="要求主 Agent 先分派子任务"
           onClick={()=>{D(v=>v.startsWith('/分工 ')?v.slice(4):'/分工 '+v);focus()}}>先分工</button>}
         <button className={'control '+(team.enabled?'warm':'')} title="Agent 协作" onClick={()=>settings('team')}><I icon={Users} size={15}/><span className="hideTiny">{team.enabled?'协作 · '+team.limit:'协作'}</span></button>
@@ -270,7 +310,19 @@ function App(){
       </div>
     </>
   </div>
+  const agent=<div className="stage">
+          {current?<><Chat onPlan={async()=>{if(await act('mode',{id:'review'}))append('按上面的方案执行，完成后核对验收标准。')}} peek={peek} learn={t=>M({type:'learn',t})} s={s} locked={locked} edit={edit} act={act} settings={settings} notify={notify}/><div className="dock">{compose}</div></>:
+            code?<><div className="agentWelcome"><MessageCircle size={26} strokeWidth={1.35}/><h3>项目助手</h3><p>询问代码、规划改动或交给 Agent 执行。</p>
+              {suggestions.map(([Icon,t,text])=><button key={t} onClick={()=>{D(text);focus()}}><Icon size={15}/>{t}</button>)}
+            </div><div className="dock">{compose}</div></>:<section className="welcome"><div className="start">
+              <button className="heroCat" aria-label={'与'+leadFor(s).name+'对话'} title={'与'+leadFor(s).name+'对话'} onClick={()=>act('quick')}><img className="heroMark" alt="" src={portrait(leadFor(s).avatar)}/></button><h1>今天想做点什么？</h1>
+              {compose}
+              <div className="suggestions">{suggestions.map(([icon,title,text],i)=>
+                <button key={i} onClick={()=>{D(text);focus()}}><I icon={icon} size={16}/>{title}</button>)}</div>
+            </div></section>}
+        </div>
   return <div className={'shell '+(side?'hasSide ':'')+(panel?'hasPanel ':'')+(code?'coding':'')}>
+    {code?<Editor key={project} {...{s,project,act,add,notify,dirty,locked,agent,showCode,pane,showPane,webAlive,peek,docPane,modal:M}}/>:<>
     {side&&<Sidebar {...{s,act,modal:M,menu,connect,hide:()=>{P(null);L(false)}}}/>}
     <main>
       <header className="topbar drag">
@@ -283,24 +335,17 @@ function App(){
         <div className="spacer"/>
         {s.pool.length>0&&<button className={'queueFlag '+(approvals.length?'warm':'')} onClick={()=>M({type:'queue'})}><I icon={approvals.length?ShieldCheck:ListChecks} size={15}/>{approvals.length?approvals.length+' 项待确认':s.pool.length+' 个任务'}</button>}
         <IconBtn icon={PawPrint} label="打开快捷对话" onClick={()=>act('quick')}/>
-        <IconBtn icon={Globe} label="TechCode 浏览器" onClick={()=>act('browser')}/>
+        {doc&&<IconBtn icon={FileText} label="最近预览" onClick={()=>showPane(pane==='docs'?'':'docs')}/>}
+        <IconBtn icon={Globe} label="TechCode 浏览器" className={pane==='web'?'sel':webAlive?'liveWeb':''} onClick={()=>pane==='web'?AUX(''):act('browser')}/>
         <IconBtn icon={FolderOpen} label="在资源管理器中打开" onClick={()=>act('explore')}/>
-        <IconBtn icon={PanelRight} label="项目文件与改动" className={panel?'sel':''} onClick={()=>R(!panel)}/>
+        <IconBtn icon={PanelRight} label="项目文件与改动" className={panel?'sel':''} onClick={()=>{AUX('');R(!panel)}}/>
       </header>
       <div className="body">
-        {code&&<Editor key={project} {...{project,act,add,notify,dirty}} theme={s.theme} locked={locked}/>}
-        <div className="stage">
-          {current?<><Chat s={s} locked={locked} edit={edit} act={act} settings={settings} notify={notify}/><div className="dock">{compose}</div></>:
-            <section className="welcome"><div className="start">
-              <button className="heroCat" aria-label={'与'+leadFor(s).name+'对话'} title={'与'+leadFor(s).name+'对话'} onClick={()=>act('quick')}><img className="heroMark" alt="" src={portrait(leadFor(s).avatar)}/></button><h1>今天想做点什么？</h1>
-              {compose}
-              <div className="suggestions">{suggestions.map(([icon,title,text],i)=>
-                <button key={i} onClick={()=>{D(text);focus()}}><I icon={icon} size={16}/>{title}</button>)}</div>
-            </div></section>}
-        </div>
-        {panel&&<Panel key={project} s={s} add={add} close={()=>R(false)} act={act}/>}
+        {agent}
+        {['web','docs'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:<Web hide={()=>AUX('')}/>}</aside></>}
+        {panel&&<Panel key={project} s={s} peek={peek} add={add} close={()=>R(false)} act={act}/>}
       </div>
-    </main>
+    </main></>}
     {pop&&<Pop item={pop} close={()=>P(null)}>
       {pop.type==='model'&&(pop.pick?<ModelList s={s} id={pop.pick} choose={changeModel} back={()=>P({...pop,pick:null})}/>:<>
         <div className="popTitle">切换模型</div>
@@ -319,28 +364,39 @@ function App(){
       {pop.type==='mode'&&<><div className="popTitle">任务权限</div>
         {Object.entries(modes).map(([id,name])=><button className="popOption" key={id} onClick={()=>act('mode',{id})}>
           <I icon={id==='review'?ShieldCheck:BookOpen}/><span><b>{id==='review'&&policy.writes?'允许修改':name}</b><small>{id==='review'?'按当前项目的权限设置执行':'只允许读取与搜索项目文件'}</small></span>{mode===id&&<I icon={Check} size={15}/>}
-        </button>)}<hr/>{menuAction(SlidersHorizontal,'始终允许与提问选项',()=>settings('policy'))}</>}
+        </button>)}{menuAction(BookOpen,'本轮只读规划  /plan',()=>{P(null);D(v=>v.startsWith('/plan ')?v:'/plan '+v);focus()})}
+        <hr/>{menuAction(SlidersHorizontal,'始终允许与提问选项',()=>settings('policy'))}</>}
       {pop.type==='folder'&&<>
         <div className="popTitle">当前项目</div>
         {[s.defaultProject,...s.projects.filter(p=>p!==s.defaultProject)].map(p=><button key={p} onClick={()=>project===p?P(null):act('project',{path:p})} title={p}>
           <I icon={Folder} size={16}/><span className="truncate">{basename(p)}</span>{p===s.defaultProject&&<small>默认</small>}{project===p&&<I icon={Check} size={15}/>}
         </button>)}
-        <hr/>{menuAction(FolderPlus,'打开其他项目',()=>act('project'))}
+        <hr/>{menuAction(Plus,'创建项目',()=>{P(null);M({type:'group'})})}
+        {menuAction(FolderPlus,'打开其他项目',()=>act('project'))}
       </>}
       {pop.type==='actions'&&<>
         <div className="popNote wrap">{pop.project}</div>
         {menuAction(SquarePen,'新对话',()=>act('project',{path:pop.project}))}
+        {menuAction(Pin,s.pins?.[pop.project]?'取消置顶项目':'置顶项目',()=>act('pinProject',{path:pop.project}))}
+        {menuAction(Brain,'项目记忆',async()=>{const path=pop.project;if(project===path||await act('project',{path}))settings('memory')})}
         {menuAction(FolderMinus,'从侧栏移除',()=>act('hideProject',{path:pop.project}),{disabled:s.projects.length<2})}
       </>}
       {pop.type==='row'&&<>
         {menuAction(pop.c.pinned?PinOff:Pin,pop.c.pinned?'取消置顶':'置顶',()=>act('manage',{type:'pin',id:pop.c.id}))}
+        {menuAction(FolderInput,'加入项目或新建项目',()=>{M({type:'group',c:pop.c});P(null)})}
+        {menuAction(CalendarClock,'为此对话定时',()=>{M({type:'timed',initial:{config:{chat:pop.c.id,project:pop.c.project,provider:pop.c.provider}}});P(null)})}
+        {pop.c.id!==s.chat&&menuAction(MessagesSquare,'引用到当前对话',()=>{M({type:'share',c:pop.c});P(null)})}
         {menuAction(Pencil,'重命名',()=>{M({type:'rename',c:pop.c});P(null)})}
         <hr/>{menuAction(Trash2,'移到回收站',()=>act('manage',{type:'delete',id:pop.c.id}),{className:'danger'})}
       </>}
     </Pop>}
     {modal?.type==='connect'&&<Connections s={s} initial={modal.id} close={closeModal} sync={S} notify={notify}/>}
     {modal?.type==='pref'&&<Studio tab={modal.tab} s={s} close={closeModal} theme={theme} connect={connect} notify={notify} act={act}/>}
-    {modal?.type==='timed'&&<Timetable s={s} act={act} close={closeModal}/>}
+    {modal?.type==='help'&&<Help s={s} close={closeModal} act={act}/>}
+    {modal?.type==='learn'&&<Learn {...{s,act,append,notify,close:closeModal,t:modal.t}}/>}
+    {modal?.type==='share'&&<Share {...{s,act,append,notify,close:closeModal,c:modal.c}}/>}
+    {modal?.type==='group'&&<Group {...{s,act,close:closeModal,c:modal.c}}/>}
+    {modal?.type==='timed'&&<Timetable initial={modal.initial} s={s} act={act} close={closeModal}/>}
     {modal?.type==='ext'&&<Extensions s={s} act={act} chosen={chosen} onChange={C} close={closeModal} notify={notify}/>}
     {modal?.type==='queue'&&<Queue s={s} act={act} close={closeModal}/>}
     {modal?.type==='search'&&<SearchDialog s={s} close={closeModal} act={act}/>}

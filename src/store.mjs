@@ -111,6 +111,13 @@ export class Store{
     const projects=this.prefs.projects.includes(project)?this.prefs.projects:[project,...this.prefs.projects]
     this.change({chat:id,provider,project,projects,mode:chat.turns.at(-1).mode,models:{...this.prefs.models,[provider]:model}})
   }
+  branch(id,turn){
+    const prior=this.get(id),index=prior?.turns.findIndex(t=>t.id===turn)
+    if(!prior||index<0||prior.turns[index].status!=='done')throw Error('请从已完成的回复创建分支。')
+    const c={id:randomUUID(),title:prior.title.slice(0,80)+' · 分支',updated:Date.now(),provider:prior.provider,project:prior.project,
+      fork:{chat:id,turn},turns:prior.turns.slice(0,index+1)}
+    this.save(c);this.open(c.id)
+  }
   begin(prompt,files,extras={},background=null){
     const {project,chat,provider,mode,models}=background||this.prefs
     const model=validateModel(provider,models[provider])
@@ -126,7 +133,8 @@ export class Store{
     else if(c.followups?.length)c.paused=true
     c.forceCompact=false
     c.updated=Date.now()
-    c.turns.push({...extras,prompt,files,model,mode,id:randomUUID(),at:c.updated,status:'queued',items:[]})
+    const plan=/^\/(?:plan|规划)(?:\s|$)/i.test(prompt.trim())
+    c.turns.push({...extras,prompt,files,model,mode:plan?'read':mode,plan,id:randomUUID(),at:c.updated,status:'queued',items:[]})
     this.save(c)
     if(!background)this.change({chat:c.id})
     return c

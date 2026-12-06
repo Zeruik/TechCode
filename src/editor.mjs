@@ -9,7 +9,7 @@ import {hasSecret} from './providers.mjs'
 
 const digest=s=>createHash('sha256').update(s).digest('hex')
 const maxSize=1800000
-export function editorFile(project,op,a){
+export function editorFile(project,op,a,timeline){
   if(project!==a.project||!a.name?.trim())throw Error('请核对当前项目和文件名。')
   const file=inside(project,a.name,true),name=path.relative(project,file)
   const prior=fs.existsSync(file)?preview(project,file,maxSize):null
@@ -34,6 +34,7 @@ export function editorFile(project,op,a){
       fs.renameSync(tmp,file)
     }
   }finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}
+  timeline?.add(project,name,prior,a.content,'编辑器')
   return {hash:digest(a.content)}
 }
 function json(file){
