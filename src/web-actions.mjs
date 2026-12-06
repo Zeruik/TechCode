@@ -10,7 +10,7 @@ export function checkedUrl(text){
 export function webPage({op,ref,text,mark,at}){
   if(location.href!==at)throw Error('位置已变更')
   const visible=e=>e?.isConnected&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
-  if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],iframe[src*="captcha"],iframe[src*="challenges.cloudflare.com"],[id*="captcha"],[class*="captcha"]')].some(visible)){
+  if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],#challenge-running,#cf-challenge-running,iframe[src*="captcha"],iframe[src*="challenges.cloudflare.com"],[id*="captcha"],[class*="captcha"]')].some(visible)){
     globalThis.tcRefs=null
     return {manual:true}
   }

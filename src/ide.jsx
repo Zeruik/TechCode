@@ -365,7 +365,7 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
               <b className="truncate" translate="no">{f.name}</b>{f.dirty&&<small>未保存</small>}
             </button>}
           </div>}
-          {pane==='web'?<Web hide={()=>showPane('')}/>:pane==='docs'?docPane:pane==='workers'?agentPanel:agent}
+          {pane==='web'?<Web hide={()=>showPane('')} connect={s.computerEnabled?()=>dialog({type:'computer'}):null}/>:pane==='docs'?docPane:pane==='workers'?agentPanel:agent}
         </aside></>}
     </div>
     <footer className="vsStatus">

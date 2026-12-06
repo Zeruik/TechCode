@@ -1,0 +1,35 @@
+.webPane .webTools{gap:4px;padding:3px 8px}
+.webTools .iconBtn{width:29px;height:28px}
+.webTools .chosen,.webPane .isStarred{color:var(--warm)}
+.webPane .isStarred svg{fill:currentColor}
+.webPane .webLoading{height:2px}
+.loginAssist{padding:10px 12px 12px;margin:8px 8px 6px;background:color-mix(in srgb,var(--warm) 5%,var(--nav));border-radius:12px;border:1px solid color-mix(in srgb,var(--warm) 16%,var(--line));font-size:13px;overflow:auto;flex-shrink:0;max-height:46%;overflow-wrap:anywhere}
+.loginAssist p{margin:6px 0;line-height:1.55}
+.loginAssist strong{font-size:14px;color:var(--warm)}
+.loginAssist bdi,.loginAssist small{font-size:12px;color:var(--sub)}
+.loginActions,.libraryActions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px}
+.loginActions .btn,.historyConfirm .btn{font-size:12px;gap:5px;padding:7px 10px;white-space:normal;height:auto}
+.webLibrary{box-sizing:border-box;margin:0 auto;max-width:750px;height:100%;padding:12px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.webFilter{border-radius:11px;border:1px solid var(--line);display:flex;align-items:center;gap:9px;padding:9px 10px;background:color-mix(in srgb,var(--nav) 72%,transparent);color:var(--sub)}
+.webFilter:focus-within{border-color:var(--warm)}
+.webFilter input{flex:1;min-width:0;color:var(--fg);font-size:13px}
+.webLibrary>small{color:var(--sub);line-height:1.45}
+.libraryActions{margin:0;justify-content:space-between;font-size:12px;color:var(--sub)}
+.libraryActions input{accent-color:var(--warm)}
+.historyConfirm{border-radius:10px;padding:12px;background:var(--warmBg);display:flex;flex-wrap:wrap;align-items:center;justify-content:end;gap:6px;font-size:12px}
+.historyConfirm span{width:100%}
+.webRecords{flex:1;min-height:76px;overflow:auto;scrollbar-width:thin}
+.webDay{display:block;color:var(--sub);font-size:12px;margin:12px 6px 5px}
+.webRecord{display:flex;align-items:center;border-radius:12px;padding-right:4px}
+.webRecord:hover,.webRecord:focus-within{background:var(--nav)}
+.webRecord .openRecord{min-width:0;flex:1;display:flex;gap:10px;text-align:start;justify-content:start;align-items:center;padding:9px 6px;background:none}
+.webRecord .iconBtn{color:var(--sub);flex:none}
+.webRecord .iconBtn:hover{color:var(--warm)}
+.webInitial{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:10px;font-weight:600;font-size:14px;color:var(--warm);background:color-mix(in srgb,var(--warm) 9%,transparent)}
+.recordName{min-width:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr);gap:3px;font-size:13px;color:var(--fg)}
+.recordName small{display:flex;align-items:center;gap:5px;color:var(--sub)}
+.recordName small svg{vertical-align:middle}
+.recordName time{margin-left:auto;white-space:nowrap}
+.webEmpty{height:90%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--sub);font-size:13px}
+.webLibrary .seg{max-width:calc(100% - 34px);flex-wrap:wrap}
+@container browser (max-width:490px){.webTools .webPicker,.webTools>.spacer{display:none}.webPane .webTools{justify-content:space-between}.webLibrary{padding:9px}}

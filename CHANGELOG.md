@@ -2,6 +2,20 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.2.0
+
+### 简体中文
+
+- **网站登录**　登录弹窗保留原标签页的会话与回传通道，支持先开空白窗口再跳转。验证时由用户接手，AI 暂停操作。交回后需重新核实页面。
+- **Google 与可画**　遇到 Google 登录可打开系统浏览器中的原网站。显示 Canva 国际版与可画中国版的区别。两种浏览器不交换登录信息。Windows 可在登录后单独连接应用窗口。
+- **收藏和浏览历史**　地址栏新增星标，支持搜索、单项删除、暂停和清空历史。收藏与个人历史加密保存在本机，临时历史随最后一个临时页关闭而清除。常见授权链接不会写入记录。
+
+### English
+
+- Sign-in pop-ups retain their opening page and session, including blank-window redirects. The agent pauses for verification and checks the page again after the user returns control.
+- Google sign-in can continue on the original site in your default browser. Canva China and Canva International are distinguished. Sessions are separate. On Windows you can share the selected browser window after signing in.
+- Star and search bookmarks, revisit pages, pause recording or clear browsing history. Bookmarks and personal history use local encrypted storage. Temporary visits stay in memory and clear when all temporary tabs close.
+
 ## 2.1.0
 
 ### 简体中文

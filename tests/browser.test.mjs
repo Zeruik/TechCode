@@ -42,7 +42,7 @@ test('unsafe or malformed addresses, credentials and local paths cannot become s
 test('returning home immediately invalidates pending agent approvals and the old page',async()=>{
   // Stub Electron only for this isolated unit test. Exercise real WebPanel.control.
   const hooks=registerHooks({resolve(id,ctx,next){
-    if(id==='electron')return {url:'data:text/javascript,export let WebContentsView,session',shortCircuit:true}
+    if(id==='electron')return {url:'data:text/javascript,export let WebContentsView,session,BrowserWindow,shell',shortCircuit:true}
     return next(id,ctx)
   }})
   let web

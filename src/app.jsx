@@ -557,7 +557,7 @@ function App(){
       </header>
       <div className="body">
         {agent}
-        {['web','docs','workers','terminal'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:pane==='terminal'?<TerminalPane key={project} s={s} notify={notify} hide={()=>AUX('')}/>:<Web hide={()=>AUX('')}/>}</aside></>}
+        {['web','docs','workers','terminal'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:pane==='terminal'?<TerminalPane key={project} s={s} notify={notify} hide={()=>AUX('')}/>:<Web hide={()=>AUX('')} connect={s.computerEnabled?()=>M({type:'computer'}):null}/>}</aside></>}
         {panel&&<Panel key={project} s={s} peek={peek} add={add} close={()=>R(false)} act={act}/>}
       </div>
     </main></>}

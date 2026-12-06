@@ -29,6 +29,20 @@ try{
   const rejected=await w.evaluate(()=>window.desktop.call('logicApply',{nonce:'unreviewed',confirmed:true}))
   assert.ok(rejected.error)
   assert(!fs.existsSync(path.join(s.dir,'logic-repairs.json')))
+  // Check the same restricted OAuth path on native macOS and Linux.
+  const page='https://www.canva.com/design/synthetic'
+  await app.evaluate(({session})=>session.fromPartition('techcode-web',{cache:false}).protocol.handle('https',
+    ()=>new Response('<p>Example</p>',{headers:{'content-type':'text/html'}})))
+  await call('browser')
+  await call('web',{kind:'open',url:page})
+  await app.evaluate(({webContents},page)=>webContents.getAllWebContents().find(w=>w.getURL()===page)
+    .executeJavaScript('window.open("https://accounts.google.com/o/oauth2/auth?state=FAKE");true',true),page)
+  const h=(await call('web',{kind:'webState'})).handoff
+  assert.equal(h?.kind,'google')
+  assert.equal(h.external,'https://www.canva.com/login/')
+  assert.deepEqual(await call('web',{kind:'libraryList',list:'bookmarks'}),[])
+  await call('web',{kind:'close'})
+  assert(!fs.existsSync(path.join(s.dir,'web-library.json')))
   await call('language',{id:'en'})
   await call('wallpaper',{value:'shanshui'})
   assert.equal((await call('init')).wallpaper,'shanshui')

@@ -7,8 +7,8 @@ AppPublisherURL=https://github.com/Zeruik/TechCode
 AppSupportURL=https://github.com/Zeruik/TechCode/issues
 AppUpdatesURL=https://github.com/Zeruik/TechCode/releases/latest
 VersionInfoCopyright=Copyright (C) 2026 TechABJ (@Zeruik)
-AppVersion=2.1.0
-AppVerName=TechCode 2.1.0
+AppVersion=2.2.0
+AppVerName=TechCode 2.2.0
 DefaultDirName={code:DefaultTechCodeDir}
 DefaultGroupName=TechCode
 LicenseFile=..\assets\agreement.txt
@@ -20,7 +20,7 @@ UsePreviousTasks=yes
 UsePreviousLanguage=no
 UsePreviousPrivileges=no
 OutputDir=..\out
-OutputBaseFilename=TechCode-2.1.0-x64-Setup
+OutputBaseFilename=TechCode-2.2.0-x64-Setup
 SetupIconFile=..\assets\techcode.ico
 WizardImageFile=..\assets\setup.png
 WizardSmallImageFile=..\assets\installer.png
@@ -204,6 +204,7 @@ begin
   RemoveRecord(Profile + '\account-google.json');
   RemoveRecord(Profile + '\update-state.json');
   RemoveRecord(Profile + '\web-logins.json');
+  RemoveRecord(Profile + '\web-library.json');
   RemoveRecord(Profile + '\catalog.json');
   RemoveRecord(Profile + '\schedules.json');
   RemoveRecord(Profile + '\usage.json');

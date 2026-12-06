@@ -1,3 +1,5 @@
+import {Library,LoginAssist} from './web-panels.jsx'
+import {Star,History,BookMarked,ShieldCheck} from 'lucide-react'
 import {tr,language} from './i18n.mjs'
 import {useState,useEffect,useRef,useLayoutEffect} from 'react'
 import {PanelRightClose,Maximize2,Minimize2,Plus,Settings as Gear} from 'lucide-react'
@@ -34,13 +36,18 @@ function Personal({s,go,reading}){
   </div>
 }
 const links=[[GitFork,'GitHub','https://github.com/'],[BookOpen,'MDN','https://developer.mozilla.org/zh-CN/'],[Package,'npm','https://www.npmjs.com/']]
-export function Web({hide}){
+export function Web({hide,connect}){
   const [s,S]=useState({}),[text,T]=useState(''),[error,E]=useState(''),input=useRef(),host=useRef()
   const [engine,setEngine]=useState(()=>{try{return engineFor(localStorage.getItem(engineKey))}catch{return engines[0]}})
   const [query,Q]=useState(''),homeInput=useRef(),composing=useRef(false)
   const [prefs,P]=useState(false),[focus,F]=useState(false),actions=useRef()
+  const [library,Y]=useState('')
+  const openList=list=>{P(false);Y(list)}
+  const canStar=s.library?.eligible&&!s.busy
   const reading=useReading(s),reader=reading.value.status==='ready'
   actions.current=kind=>{
+    if(kind==='web-star'&&canStar)go('star')
+    if(kind==='web-history')openList('history')
     if(kind==='web-new')go('create')
     if(kind==='web-remove')go('remove',{id:s.id})
     if(kind==='web-next'&&s.tabs?.length>1)go('switch',{id:s.tabs[(s.tabs.findIndex(t=>t.id===s.id)+1)%s.tabs.length].id})
@@ -55,7 +62,7 @@ export function Web({hide}){
     const keys=e=>{
       if(!(e.ctrlKey||e.metaKey)||e.defaultPrevented||document.querySelector('.scrim'))return
       if(e.key==='l'){e.preventDefault();input.current.select()}
-      const kind=({t:'web-new',w:'web-remove',Tab:'web-next'})[e.key]
+      const kind=({d:'web-star',h:'web-history',t:'web-new',w:'web-remove',Tab:'web-next'})[e.key]
       if(kind&&e.target.closest?.('.webPane')){e.preventDefault();actions.current(kind)}
     }
     addEventListener('keydown',keys)
@@ -64,9 +71,10 @@ export function Web({hide}){
   const [last,L]=useState(''),[slow,H]=useState(false)
   useLayoutEffect(()=>{T(s.pending||s.url||'')},[s.id,s.pending,s.url])
   useLayoutEffect(()=>{
-    P(false);Q('');L('');E('')
+    P(false);Y('');Q('');L('');E('')
     document.querySelector('.webTabs .picked')?.scrollIntoView({block:'nearest',inline:'nearest'})
   },[s.id])
+  useEffect(()=>{if(s.handoff){P(false);Y('')}},[s.handoff?.key])
   useEffect(()=>{
     H(false)
     if(s.busy){const id=setTimeout(()=>H(true),8000);return ()=>clearTimeout(id)}
@@ -76,7 +84,7 @@ export function Web({hide}){
     function layout(){
       if(!host.current)return
       const r=host.current.getBoundingClientRect()
-      const rect=(!s.url||document.querySelector('.scrim,.pop,.ideMenu,.palette,.dividing'))?null:r.toJSON()
+      const rect=(library||!s.url||document.querySelector('.scrim,.pop,.ideMenu,.palette,.dividing'))?null:r.toJSON()
       const key=JSON.stringify(rect)
       if(last===key)return
       last=key
@@ -87,10 +95,11 @@ export function Web({hide}){
     size.observe(host.current);dom.observe(document.body,{childList:true,subtree:true})
     addEventListener('resize',layout)
     return ()=>{size.disconnect();dom.disconnect();removeEventListener('resize',layout)}
-  },[!!s.url,s.id,focus,prefs,reader])
+  },[!!s.url,s.id,focus,prefs,reader,library])
   useEffect(()=>()=>{if(s.id)call('web',{kind:'layout',rect:null,tab:s.id}).catch(()=>{})},[s.id])
   function go(kind,url){
-    E('')
+    if(['address','home','open','assist','back','forward','reload'].includes(kind))Y('')
+    if(kind!=='libraryList')E('')
     return call('web',{kind,tab:s.id,origin:s.origin,revision:s.revision,engine:engine.id,...(typeof url==='object'?url:{url})}).then(ok=>{
       if(kind==='fillLogin')P(false)
       return ok
@@ -101,7 +110,7 @@ export function Web({hide}){
     if(!composing.current&&value.trim()){L(value);go('address',value)}
   }
   const challenge=searchChallenge(s.url)
-  function home(){T('');Q('');L('');E('');if(s.url||s.busy)go('home');else homeInput.current?.focus()}
+  function home(){Y('');T('');Q('');L('');E('');if(s.url||s.busy)go('home');else homeInput.current?.focus()}
   function choose(id){
     const next=engineFor(id)
     setEngine(next)
@@ -130,9 +139,12 @@ export function Web({hide}){
     <IconBtn label="收起右侧栏" icon={PanelRightClose} onClick={hide}/>
     <IconBtn label="关闭网页" icon={X} onClick={()=>go('close')}/></div>
     <div className="webTools">
-      <button onClick={()=>P(!prefs)} title="浏览器设置" aria-label="浏览器设置"><Gear size={14}/><span>{tr(s.personal?'个人会话':'临时会话')}</span></button>
+      <button onClick={()=>{Y('');P(!prefs)}} title="浏览器设置" aria-label="浏览器设置"><Gear size={14}/><span>{tr(s.personal?'个人会话':'临时会话')}</span></button>
       <span className="spacer"/>
-      {!prefs&&s.url&&!s.personal&&<ReadingButton r={reading}/>}
+      <IconBtn size={15} icon={BookMarked} label="网页收藏" className={library==='bookmarks'?'chosen':''} onClick={()=>openList(library==='bookmarks'?'':'bookmarks')}/>
+      <IconBtn size={16} icon={History} label="浏览历史" className={library==='history'?'chosen':''} onClick={()=>openList(library==='history'?'':'history')}/>
+      {s.url&&<IconBtn size={16} icon={ShieldCheck} label="登录协助" className={s.handoff?'chosen':''} onClick={()=>{P(false);go('assist')}}/>}
+      {!prefs&&!library&&!s.handoff&&s.url&&!s.personal&&<ReadingButton r={reading}/>}
       <select aria-label="网页缩放" value={s.zoom??1} onChange={e=>go('zoom',{value:Number(e.target.value)})}>
         <option value={0}>适应宽度</option>
         {[65,80,100,125,150].map(n=><option value={n/100} key={n}>{n}%</option>)}
@@ -147,6 +159,7 @@ export function Web({hide}){
       <IconBtn type="button" icon={s.busy?X:RotateCw} label={s.busy?'停止加载':'刷新'} disabled={!s.url&&!s.busy} onClick={()=>go(s.busy?'halt':'reload')}/>
       <IconBtn type="button" icon={House} label="浏览器首页" onClick={home}/>
       <label><Globe size={15}/><input ref={input} value={text} onChange={e=>T(e.target.value)} onFocus={e=>e.target.select()} autoComplete="off" spellCheck={false} aria-label="网址" placeholder={hint}/></label>
+      {s.url&&<IconBtn icon={Star} className={s.library?.starred?'isStarred':''} disabled={!canStar} label={tr(s.library?.starred?'取消收藏':'收藏网页')} onClick={()=>go('star')}/>}
       <IconBtn type="submit" label="访问" icon={ArrowUpRight}/>
     </form>
     {s.busy&&<progress className="webLoading" aria-label="正在加载"/>}
@@ -154,8 +167,11 @@ export function Web({hide}){
       {tr(error||s.error||(challenge?'搜索引擎要求验证。请在网页中完成验证，或切换引擎后重试。':'加载较慢，可以重试或切换搜索引擎。'))}
       {last&&<button className="btn" onClick={()=>go('address',last)}>重试</button>}
     </div>}
-    <ReadingNotice r={reading}/>
-    <div className="webViewport" ref={host}>{reader&&<ReadingArticle v={reading.value}/>}{s.url===''&&<div className="webWelcome">
+    {!library&&!prefs&&<LoginAssist s={s} go={go} connect={connect}/>}
+    {!library&&s.library?.notice&&<div role="alert" className="webError">{tr(s.library.notice)}</div>}
+    {!library&&!s.handoff&&<ReadingNotice r={reading}/>}
+    <div className="webViewport" ref={host}>{library&&<Library key={library} s={s} go={go} kind={library} select={Y}/>}
+      {!library&&reader&&<ReadingArticle v={reading.value}/>}{!library&&s.url===''&&<div className="webWelcome">
       <div className="webStart">
         <h2><img alt="" src="techcode.ico"/>TechCode</h2>
         <form className="webSearch" onSubmit={e=>submit(e,homeInput.current.value)}>

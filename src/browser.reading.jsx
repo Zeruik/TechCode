@@ -9,7 +9,7 @@ const notes={private:'仅翻译公开的无登录正文。此页保持原文。'
 export function useReading(s){
   const [auto,A]=useState(()=>saved(key)==='1'),[model,M]=useState(()=>saved(choice)),[manual,V]=useState({}),[seq,Q]=useState(0),[result,R]=useState({}),[visible,B]=useState(()=>!document.hidden)
   const token=JSON.stringify([s.id,s.url,s.revision,language(),model]),override=manual.token===token?manual.enabled:null
-  const enabled=override??auto,eligible=!!s.id&&!!s.url&&!s.personal&&!s.busy&&!s.error
+  const enabled=override??auto,eligible=!!s.id&&!!s.url&&!s.personal&&!s.handoff&&!s.busy&&!s.error
   useEffect(()=>{const f=()=>B(!document.hidden);document.addEventListener('visibilitychange',f);return ()=>document.removeEventListener('visibilitychange',f)},[])
   useEffect(()=>{
     if(!enabled||!eligible){R({});return}

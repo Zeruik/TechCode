@@ -187,8 +187,12 @@ try{
     },url)
     if(action.op==='fill')await click('收起右侧栏')
     previous=q.callId
+    if(action===loginRead)assert(!(await w.locator('.webPane').count()))
     await click('允许一次')
   }
+  // The pane stays hidden until a page needs a manual login. Cancel it.
+  await w.locator('.loginAssist').getByRole('button',{name:'取消'}).click()
+  await click('收起右侧栏')
   const web=(await wait(s=>!s.pool.length)).current.turns.at(-1).items.filter(x=>x.kind==='tool')
   assert.equal(web.length,7)
   assert(!web.slice(0,6).some(x=>x.failed),JSON.stringify(web))

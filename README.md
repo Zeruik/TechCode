@@ -2,13 +2,15 @@
 
 [English](README.en.md) · [下载最新稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [版本记录](CHANGELOG.md)
 
-TechCode **2.1.0** 是支持 Windows、macOS 和 Linux 的桌面编程工作台。你可以在 Monaco 编辑器里编辑文件，让主 Agent 分派任务、核对结果，也可以用内置浏览器查资料、点击桌宠小红回复消息。支持 8 家云端平台、HTTPS 中转站和本机模型，详见[模型与语音连接指南](docs/models.md)。
+TechCode **2.2.0** 是支持 Windows、macOS 和 Linux 的桌面编程工作台。你可以在 Monaco 编辑器里编辑文件，让主 Agent 分派任务、核对结果，也可以用内置浏览器查资料、点击桌宠小红回复消息。支持 8 家云端平台、HTTPS 中转站和本机模型，详见[模型与语音连接指南](docs/models.md)。
 
 ![代码编辑与项目对话](docs/code.png)
 
 [版本规则与发布验证](docs/versioning.md)
 
-## 2.1 快速上手
+## 2.2 快速上手
+
+- **浏览器登录、收藏与历史**　支持普通登录弹窗与原网页回传。Google 登录可转到系统浏览器。浏览器中用星标或 Ctrl + D 收藏，用 Ctrl + H 搜索和管理历史。见[登录操作和隐私说明](docs/browser.md)。
 
 - **看图与聊天。** 粘贴或选择图片后，先确认所选模型支持视觉。发送后聊天记录会保留可放大的缩略图。
 - **本机代码修复。** 进入「帮助与版权 → 快速修复 → 代码修复」。让本机 Ollama 在函数副本上修复聊天搜索、IDE 文件名与命令搜索、CSV 列分隔或代码高亮问题。先看差异和测试结果，再决定是否应用。一键回滚或升级后恢复官方逻辑。详见[使用说明与限制](docs/repairs.md)。
