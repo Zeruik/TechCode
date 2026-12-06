@@ -109,7 +109,7 @@ Suggestions use local keywords and usage history. You must explicitly attach a r
 
 ### Task permissions
 
-The default is per-action confirmation. For planning questions, you can wait for a reply, adopt the recommendation after three minutes or skip questions. A timeout cannot approve a pending tool request.
+Fresh installations automatically approve ordinary text writes in the current workspace. Existing installations keep their prior choice. You can change approval settings for each chat. For planning questions, you can wait for a reply, adopt the recommendation after three minutes or skip questions. A timeout cannot approve a pending tool request.
 
 Choose **Write my own answer** to pause the timer and enter up to 2,000 characters. Click **Send answer** or press Ctrl / ⌘ + Enter. **Back to choices** keeps the draft and resumes the timer where it left off. Leave out API keys and other credentials. Answering a question grants no tool permissions.
 
