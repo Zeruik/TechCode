@@ -9,7 +9,7 @@ import {Catalog} from './catalog.mjs'
 import {discover,selectExtensions,publicRows} from './extensions.mjs'
 import {ExtensionReview,reviewItems} from './extension-review.mjs'
 import {inside,listing,preview,safeProject,protectData} from './paths.mjs'
-import {providers,modes,hasSecret,validateModel,redact,effortFor} from './providers.mjs'
+import {providers,modes,hasSecret,relayURL,validateModel,redact,effortFor} from './providers.mjs'
 import {historyFor,occupancy,windowFor} from './context.mjs'
 import {wallAssets,validWall,wallLevel} from './wallpapers.mjs'
 import {editorAssets} from './editor-locales.mjs'
@@ -33,6 +33,10 @@ import {byTime,reorder} from './sidebar-state.mjs'
 import {languages,setLocale,tr} from './i18n.mjs'
 import {Updates} from './update.mjs'
 import {WebPanel} from './browser.mjs'
+import {Computer} from './desktop.mjs'
+import {globalShortcut,powerMonitor,nativeImage} from 'electron'
+import {visionFor} from './providers.mjs'
+import {sites,checkMedia,noVision} from './attachments.mjs'
 import {editorFile,editorContext,codeInfo,openCode} from './editor.mjs'
 import {EditorPacks,registry,marketQuery} from './editor-packs.mjs'
 import {matches,scope} from './companion-state.mjs'
@@ -62,7 +66,10 @@ const homePage='techcode://desktop/index.html'
 let skin=process.argv.includes('--ide')?'dark':''
 const icon=!windows?path.join(app.getAppPath(),'techcode.png'):path.join(app.isPackaged?path.dirname(process.execPath):app.getAppPath(),'techcode.ico')
 let win,store,vault,jobs,engine='',catalog,lock=false,ctrl=false,pet,first
-const web=new WebPanel(icon)
+const web=new WebPanel(dir,safeStorage)
+const computer=new Computer(globalShortcut,message=>{
+  if(win&&!win.isDestroyed())win.webContents.send('change',{type:'computer',info:computer.state(),message})
+},chat=>jobs.stop(chat))
 let trashPreview
 let dirty=0,titles
 let dirtyFiles=new Set()
@@ -72,6 +79,8 @@ const timeline=new Timeline(dir,e=>emit(e))
 const shells=new Shells(app.isPackaged,e=>{if(win&&!win.isDestroyed())win.webContents.send('change',e)})
 const request=(url,opts)=>net.fetch(url,{...opts,bypassCustomProtocolHandlers:true})
 const emit=obj=>{
+  if(obj.type==='finished')web.revoke(obj.id)
+  if(obj.type==='finished'&&computer.link?.chat===obj.id)computer.stop()
   if(obj.type==='finished')timers?.done(obj.id,obj.status)
   if(obj.type==='reload'){obj={type:'resync',info:state()};pet?.sync()}
   if(win&&!win.isDestroyed())win.webContents.send('change',obj)
@@ -83,9 +92,13 @@ function view(){
     engine,...catalog.view(),pending:active?.job?.requests||[],pool:jobs.summary(),used:jobs.slots.used}
 }
 function state(){
+  const link=computer.link
+  if(link?.scope&&(link.turn?store.prefs.chat!==link.chat:!matches(scope(view()),link.scope)))computer.stop(true)
+  if(web.grant&&(web.grant.chat!==store.prefs.chat||store.prefs.access!=='full'))web.revoke()
   const rows=[...store.history.values()]
+  const connection=computer.state()
   return {...view(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
-    archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
+    ...connection,archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
     pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }
 async function refresh(){
@@ -111,7 +124,7 @@ async function review(a,read){
   const s=view()
   function same(){
     const p=store.prefs
-    if(p.project!==a.project||p.provider!==a.provider||p.models[p.provider]!==a.model||p.provider==='local'&&localStamp(p)!==a.localStamp)
+    if(p.project!==a.project||p.provider!==a.provider||p.models[p.provider]!==a.model||p.provider==='relay'&&p.relay!==a.relay||p.provider==='local'&&localStamp(p)!==a.localStamp)
       throw Error('项目或模型已切换，请重新审核。')
   }
   same()
@@ -123,14 +136,15 @@ async function review(a,read){
 }
 async function timed(row){
   const cfg=row.config,{project,provider,model,mode,effort}=cfg
-  const s={...store.prefs,...catalog.view(),project,provider,models:{[provider]:model}}
+  const s={...store.prefs,...catalog.view(),project,provider,models:{...store.prefs.models,[provider]:model}}
   if(provider==='local'){
     s.localService=localProfile(cfg.localService,model)
     s.catalog.local={items:await catalog.localData(s.localService,model)}
   }
   if(!effortFor(s).list.includes(effort)||['none','minimal','low','auto'].includes(effort))throw Error('任务的思考档位已不可用。')
+  if(provider==='relay'&&cfg.relay!==s.relay)throw Error('接口已更改，请新建对话。')
   validateTeam(s,cfg.team)
-  const key=await vault.key(provider)
+  const key=await vault.key(provider,cfg.relay)
   if(cfg.chat){
     const c=store.get(cfg.chat)
     if(!c||c.project!==project||c.provider!==provider)throw Error('绑定对话已移除或更换项目。请编辑计划重新绑定。')
@@ -139,12 +153,21 @@ async function timed(row){
   jobs.capacity(cfg.chat)
   const chat=store.begin(row.prompt,[],{...cfg,timer:row.id,policy:{...cfg.policy,questions:'none'}},{project,provider,mode,models:s.models,chat:cfg.chat})
   if(!cfg.chat)chat.title=row.title
-  store.save(chat);jobs.enqueue(chat,key,{})
+  store.save(chat);jobs.enqueue(chat,key,{workerKey:workerKey(chat)})
   emit({type:'reload'})
   return chat.id
 }
+function workerKey(chat){
+  const team=chat.turns.at(-1)?.team
+  if(!team?.enabled||team.cross!==true||team.provider===chat.provider)return
+  const {provider,relay}=team
+  return (id,url)=>{
+    if(id!==provider||url!==relay)throw Error('未知服务商。')
+    return vault.key(id,url)
+  }
+}
 function checkKeyIdle(provider){
-  if(jobs.summary().some(e=>e.provider===provider))throw Error('该服务商仍有任务，请完成或停止后再改密钥。')
+  if(jobs.summary().some(e=>e.provider===provider||jobs.get(e.id)?.chat.turns.at(-1)?.team?.provider===provider))throw Error('该服务商仍有任务，请完成或停止后再改密钥。')
 }
 async function guard(fn){
   if(lock||ctrl)throw Error('正在处理上一个操作，请稍后重试。')
@@ -163,7 +186,7 @@ async function action(op,a={}){
       if(await shell.openPath(path.join(app.isPackaged?(windows?root:process.resourcesPath):app.getAppPath(),'NOTICE.txt')))throw Error('无法打开安装目录下的 NOTICE.txt。')
       return true
     case 'helpLink':{
-      const url={profile:'',source:'/TechCode',issues:'/TechCode/issues',releases:'/TechCode/releases'}
+      const url={profile:'',source:'/TechCode',privacy:'/TechCode/blob/v'+version+'/assets/agreement.txt',issues:'/TechCode/issues',releases:'/TechCode/releases'}
       if(!Object.hasOwn(url,a.id))throw Error()
       await shell.openExternal('https://github.com/Zeruik'+url[a.id]);return true
     }
@@ -188,6 +211,17 @@ async function action(op,a={}){
       if(a.kind==='marketItem'&&a.url&&a.url===web.state()?.extension)return openCode(store.prefs.project,a.url)
       return web.bar(a.kind,a)
     case 'browser':return web.show()
+    case 'computer':{
+      if(!windows)throw Error()
+      if(a.kind==='stop'){computer.stop(true);return state()}
+      if(a.kind==='leave'){if(!computer.link?.registered)computer.stop();return true}
+      if(a.kind==='list')return computer.list()
+      if(a.kind!=='select'||jobs.get(p.chat)||!win.isVisible())throw Error()
+      const expected=scope(view())
+      if(!visionFor(expected.provider,expected.model,effortFor(view()).meta))throw Error('请选择支持图片的模型。')
+      await computer.select(a,expected,()=>matches(scope(view()),a.scope)&&matches(expected,a.scope))
+      return state()
+    }
     case 'editDirty':
       dirtyFiles=new Set((a.files||[]).map(([root,name])=>dirtyKey(path.resolve(root,name))))
       dirty=+a.count||0;return true
@@ -220,6 +254,11 @@ async function action(op,a={}){
     case 'replyQuestion':
       jobs.replyQuestion(a.chat,a.turn,a.id,a.kind,a.text)
       return true
+    case 'approveWeb':{
+      const {question,answer}=jobs.activeRequest(a.chat,a.turn,a.id)
+      if(question.tool!=='Browser'||!question.webOrigin||store.prefs.access!=='full')throw Error()
+      answer({web:true});return true
+    }
     case 'permission':
       if(a.text!=null)throw Error('该操作需要明确授权。')
       if(a.grant!=null&&(!matches(scope(view()),a.scope)||a.grant==='full'&&a.trust!==true))throw Error('对话或权限已改变，请重新确认。')
@@ -251,12 +290,18 @@ async function action(op,a={}){
     case 'extDetail':{
       const row=scan().find(r=>r.id===a.id)
       if(!row)throw Error('扩展已更改，请刷新。')
-      if(a.folder){shell.showItemInFolder(row.file);return true}
+      if(a.folder&&!row.builtin){shell.showItemInFolder(row.file);return true}
       return row.body||row.description
     }
     case 'skillFolder':{
       await shell.openPath(prepareProject(skillRoot));return true
     }
+    case 'softwareSite':
+      if(!Object.hasOwn(sites,a.id))throw Error()
+      await shell.openExternal(sites[a.id]);return true
+    case 'mediaPreview':
+      if(!p.chat||a.chat!==p.chat)throw Error()
+      return store.mediaPreview(p.chat,a.turn,a.id)
     case 'doc':case 'reveal':{
       if(p.project!==a.project||!/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif)$/i.test(a.name))throw Error('项目已切换或格式不支持。')
       const path=inside(p.project,a.name)
@@ -274,7 +319,7 @@ async function action(op,a={}){
       if(await shell.openPath(p.project))throw Error('打开项目失败。')
       return true
     case 'console':
-      if(!['openai','deepseek'].includes(a.id))throw Error()
+      if(!Object.hasOwn(providers,a.id)||!providers[a.id].keys)throw Error()
       await shell.openExternal(providers[a.id].keys)
       return true
     case 'copy':
@@ -322,7 +367,7 @@ async function action(op,a={}){
         if(a.reset===true)c.compression=null
         else{
           const limit=windowFor(p.provider,model,effortFor({...p,...catalog.view()}).meta)
-          const {fixed,compression}=occupancy(c,model,c.standalone?'':p.memories?.[p.project])
+          const {fixed,compression}=occupancy(c,model,c.standalone?'':p.memories?.[p.project],'',p.persona)
           const result=historyFor([...c.turns,null],limit,fixed,true,true,compression)
           if(result.compression===compression)throw Error('历史已经很简短，继续压缩不会节省空间。')
           c.compression=result.compression
@@ -342,7 +387,7 @@ async function action(op,a={}){
       }
       case 'follow':jobs.follow(a.id,a.turn,a.kind,a.text,a.item,editorContext(p.project,a.editor));break
       case 'voice':
-        store.change({voice:voiceOptions(a)});break
+        store.change({voice:voiceOptions({...store.prefs.voice,...a})});break
       case 'schedule':{
         const current=view()
         if(!matches(scope(current),a.scope))throw Error('当前项目或模型已更改。')
@@ -357,6 +402,16 @@ async function action(op,a={}){
       case 'wallpaper':
         if(!validWall(a.value))throw Error()
         store.change({wallpaper:a.value});break
+      case 'glass':store.change({glass:a.value===true});break
+      case 'persona':{
+        const {name,bio}=a
+        if(typeof name!=='string'||name.length>32||typeof bio!=='string'||bio.length>1800||hasSecret(name+' '+bio))throw Error('请检查记忆内容，不能写入密钥。')
+        store.change({persona:{name:name.trim(),bio:bio.trim()}});break
+      }
+      case 'petStyle':
+        if(!Number.isInteger(a.avatar)||!avatars[a.avatar])throw Error('请重新选择头像。')
+        store.change({petStyle:{name:a.name?.trim()?agentName(a.name):'',avatar:a.avatar}})
+        pet.signal();break
       case 'palette':
         if(!['red','gold'].includes(a.value))throw Error()
         store.change({palette:a.value});break
@@ -413,7 +468,7 @@ async function action(op,a={}){
             else if(c.turns[0]?.status==='done'&&!c.turns[0].timer){
               reserve(store,c)
               titles.pending.get(c.id)?.abort()
-              vault.key(c.provider).then(k=>jobs.nameChat(c.id,k)).catch(()=>{})
+              vault.key(c.provider,c.turns[0]?.relay).then(k=>jobs.nameChat(c.id,k)).catch(()=>{})
             }
           }
         }else store.project(target)
@@ -539,7 +594,19 @@ async function action(op,a={}){
           const c=jobs.get(p.chat)?.chat||store.get(p.chat)
           if(c?.grants?.length){delete c.grants;store.save(c)}
         }
-        store.change({mode:a.id,access:a.access||'ask'});break
+        store.change({mode:a.id,access:a.access||'ask'})
+        if(p.chat&&jobs.get(p.chat)){
+          const {chat,job}=jobs.get(p.chat),t=chat.turns.at(-1)
+          if(!t.plan&&!t.timer){
+            t.access=a.access||'ask'
+            store.rememberOptions(chat)
+            for(const {question,answer} of job?.pending.values()||[]){
+              if(a.id==='read'&&question.tool!=='AskUser')answer(false)
+              else if(a.access==='full'&&question.rememberable&&!question.linked&&question.tool!=='Search')answer(true)
+            }
+          }
+        }
+        break
       case 'localSelect':
         await catalog.activate(a.service,validateModel('local',a.model))
         break
@@ -548,15 +615,25 @@ async function action(op,a={}){
         if(a.id==='local')catalog.refresh(a.id).catch(()=>{})
         break
       case 'removeKey':
-        if(!['openai','deepseek'].includes(a.id))throw Error()
-        checkKeyIdle(a.id);vault.remove(a.id);catalog.invalidate(a.id);break
+        if(!Object.hasOwn(providers,a.id)||a.id==='local')throw Error()
+        checkKeyIdle(a.id);audio.voices.delete(a.id);vault.remove(a.id,a.relay||p.relay);catalog.invalidate(a.id);break
       case 'save':{
-        const model=validateModel(a.id,a.model?.trim())
-        const saved=vault.status()[a.id]
+        const relay=a.id==='relay'?relayURL(a.relay):undefined
+        const model=!a.use&&!a.model?.trim()&&relay?'':validateModel(a.id,a.model?.trim())
+        const saved=vault.status(relay)[a.id]
+        if(relay&&!saved&&!a.key?.trim())throw Error('请填写此平台的 API 密钥。')
         if(a.key?.trim()||saved&&typeof a.remember==='boolean'&&(saved==='stored')!==a.remember){
           checkKeyIdle(a.id)
-          await vault.set(a.id,a.key?.trim()||await vault.key(a.id),a.remember!==false)
+          audio.voices.delete(a.id)
+          await vault.set(a.id,a.key?.trim()||await vault.key(a.id,relay),a.remember!==false,relay)
           catalog.invalidate(a.id)
+        }
+        if(relay){
+          if(p.relay!==relay){
+            if(p.provider==='relay'){if(p.standalone)store.newChat();else store.newInWorkspace(p.project)}
+            store.change({relay});catalog.invalidate('relay')
+          }
+          if(model)store.change({vision:{...p.vision,['relay/'+relay+'#'+model]:a.vision===true}})
         }
         if(!a.use)store.change({...(a.id===p.provider&&p.access==='full'&&p.models[a.id]!==model?{access:'ask'}:{}),models:{...store.prefs.models,[a.id]:model}})
         if(a.use){
@@ -604,14 +681,20 @@ async function action(op,a={}){
         }
         const {value:effort,meta}=effortFor({...p,...catalog.view()})
         if(a.effort!==effort)throw Error('思考档位已刷新，请核对后重发。')
-        const key=await vault.key(p.provider)
+        if(p.provider==='local'&&!catalog.view().local.includes(p.models.local))throw Error('没有可用的本机模型。')
+        const key=await vault.key(p.provider,p.relay)
         if(!p.standalone&&p.autoTitles!==false&&!p.projectTitles?.[p.project]&&![...store.history.values()].some(c=>c.project===p.project))
           projectTitle(store,p.project,{title:path.basename(p.project),source:'pending'})
         const goal=a.goal?startGoal(a.goal,store.get(p.chat)):undefined
         const editor=editorContext(p.project,a.editor)
-        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions})
+        const link=computer.verify(a.computer,scope(view()),/^\/(?:plan|规划)(?:\s|$)/i.test(a.prompt?.trim()))
+        const mediaInput=checkMedia(a.media||[],a.files.length)
+        if(mediaInput.some(m=>m.image)&&!visionFor(p.provider,p.models[p.provider],meta))throw Error(noVision)
+        attachments.mediaInput=mediaInput
+        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput})
         if(p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
-        jobs.enqueue(chat,key,attachments)
+        if(link){computer.attach(link,chat);attachments.computer=computer}
+        jobs.enqueue(chat,key,{...attachments,workerKey:workerKey(chat)})
         break
       }
       default:throw Error()
@@ -649,7 +732,7 @@ function start(){
   titles=new Titles(store,jobs,request,metrics,emit)
   jobs.nameChat=(id,key)=>titles.run(id,key).catch(()=>{})
 
-  jobs.runtime={installRoot:windows?root:path.dirname(process.execPath),skillRoot,web,timeline,
+  jobs.runtime={discover:project=>discover(project,store.prefs.extraRoots,undefined,skillRoot),installRoot:windows?root:path.dirname(process.execPath),skillRoot,web,timeline,
     isDirty:full=>dirtyFiles.has(dirtyKey(full)),
     remember:(project,text,chatId)=>{
       if(chatId){
@@ -680,6 +763,14 @@ function start(){
     webPreferences:{preload:path.join(app.getAppPath(),'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webviewTag:false,spellcheck:false,devTools:!app.isPackaged}
   })
   web.bind(win)
+  if(windows){
+    const badge=nativeImage.createFromPath(path.join(app.getAppPath(),'techcode.png'))
+    if(!badge.isEmpty())computer.badge=badge.resize({width:32,height:32}).toPNG().toString('base64')
+  }
+  for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>{computer.stop(true);web.revoke()})
+  win.on('hide',()=>computer.stop(true))
+  win.webContents.on('render-process-gone',()=>computer.stop(true))
+  win.on('closed',()=>computer.stop(true))
   pet=new Companion(win,{dir,view,action,jobs,icon})
   nativeTheme.on('updated',applyTheme)
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))

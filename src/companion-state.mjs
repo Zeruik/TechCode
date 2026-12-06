@@ -34,7 +34,7 @@ export function quickBounds(area,cat){
 // a different conversation, provider, project, permission mode, or turn.
 export function scope(s){
   return {chat:s.chat,project:s.project,provider:s.provider,model:s.models[s.provider],
-    ...(s.provider==='local'?{localStamp:localStamp(s)}:{}),
+    ...(s.provider==='relay'?{relay:s.relay}:{}),...(s.provider==='local'?{localStamp:localStamp(s)}:{}),
     mode:s.mode,access:s.access||'default',effort:effortFor(s).value,last:s.current?.turns.at(-1)?.id??null,
     options:JSON.stringify([s.teams?.[teamKey(s)],policyFor(s),leadFor(s)])}
 }
@@ -68,7 +68,7 @@ export function clockText(start,end=Date.now()){
 export function favorites(s){
   return Object.keys(providers).flatMap(id=>{
     const current=s.models[id],items=s.catalog?.[id]?.items||[]
-    if(!current)return []
+    if(!current||id!=='local'&&s.provider!==id&&!s.saved?.[id]&&!['openai','deepseek'].includes(id))return []
     const extra=id==='deepseek'&&s.saved?.[id]?items.slice(0,3).map(m=>m.id):[]
     return [...new Set([current,...extra])].map(model=>({id,model,
       ready:id==='local'?s.local.includes(model):!!s.saved?.[id],

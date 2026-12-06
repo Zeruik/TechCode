@@ -46,6 +46,7 @@ test('Goal continuation has a budget; only the user can accept',()=>{
 test('Restart pauses unfinished goals and stops their workers without losing saved evidence',()=>{
   const {project,base}=fixture(),dir=path.join(base,'profile')
   const store=new Store(dir,project)
+  store.select('local','test-model')
   const records=['queued','running','done'].map(status=>{
     store.project(project)
     const goal=makeGoal()

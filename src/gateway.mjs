@@ -1,9 +1,10 @@
 import {createServer} from 'node:http'
 import {randomBytes,timingSafeEqual} from 'node:crypto'
-import {responses,localStep,systemText,lines,MessageSink} from './convert.mjs'
-import {failure, validateModel, validateKey, providers,hasSecret} from './providers.mjs'
+import {responses,localStep,compatible,systemText,lines,MessageSink} from './convert.mjs'
+import {failure, validateModel, validateKey, providers,hasSecret,cloudBase} from './providers.mjs'
 
-async function deepseek(msg,res,{request,key,model,signal,effort='none',reasoning}){
+async function messagesStep(msg,res,{provider,request,key,model,signal,effort=provider==='deepseek'?'none':'auto',reasoning=new Map()}){
+  const ds=provider==='deepseek'
   const think=effort!=='none'
   // Restore complete provider blocks for this tool loop without storing reasoning in desktop transcripts.
   const messages=msg.messages.map(m=>{
@@ -12,21 +13,23 @@ async function deepseek(msg,res,{request,key,model,signal,effort='none',reasonin
     return full ? {...m,content:full} : m
   })
   const body={model,system:systemText(msg.system),messages,stream:true,
-    max_tokens:Math.min(32768,msg.max_tokens||(effort==='max'?32768:8192)),thinking:{type:think?'enabled':'disabled'},
-    ...(think?{output_config:{effort}}:{})}
+    max_tokens:Math.min(32768,msg.max_tokens||(effort==='max'?32768:8192)),
+    ...(effort==='auto'?{}:{thinking:{type:think?(ds?'enabled':'adaptive'):'disabled'}}),
+    ...(think&&effort!=='auto'&&effort!=='enabled'?{output_config:{effort}}:{})}
   if(msg.tools?.length)body.tools=msg.tools.map(({name,description,input_schema})=>({name,description,input_schema}))
   if(msg.tool_choice)body.tool_choice=msg.tool_choice
-  const reply=await request('https://api.deepseek.com/anthropic/v1/messages',{method:'POST',redirect:'error',credentials:'omit',
-    headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01'},body:JSON.stringify(body),signal})
+  const reply=await request(cloudBase(provider)+(ds?'/anthropic/v1':'')+'/messages',{method:'POST',redirect:'error',credentials:'omit',
+    headers:{'content-type':'application/json',...(provider==='minimax'?{Authorization:'Bearer '+key}:{'x-api-key':key}),'anthropic-version':'2023-06-01'},body:JSON.stringify(body),signal})
   if(!reply.ok)throw Error(failure(reply.status))
   const sink=new MessageSink(res,msg),content=[],arg=new Map(),usage={}
-  let reason
+  let reason,size=0
   for await(const line of lines(reply.body)){
+    if((size+=line.length)>24000000)throw Error('服务商返回的数据过大。')
     if(!line.startsWith('data:'))continue
     const ev=JSON.parse(line.slice(5)),d=ev.delta,i=ev.index
     if(ev.type==='message_start')Object.assign(usage,ev.message.usage)
     if(ev.type==='message_delta'){reason=d.stop_reason;Object.assign(usage,ev.usage)}
-    if(ev.type==='error')throw Error('DeepSeek 中断了响应，未执行本次工具。')
+    if(ev.type==='error')throw Error('模型响应不完整或工具参数无效。')
     if(ev.type==='content_block_start'){
       content[i]=ev.content_block
       if(content[i].type==='text')sink.text(content[i].text)
@@ -39,7 +42,7 @@ async function deepseek(msg,res,{request,key,model,signal,effort='none',reasonin
       if(d.type==='input_json_delta')arg.set(i,(arg.get(i)||'')+d.partial_json)
     }
     if(ev.type==='message_stop'){
-      if(!['end_turn','tool_use','stop_sequence'].includes(reason))throw Error('DeepSeek 未完成输出，请拆分任务或降低思考强度。')
+      if(!['end_turn','tool_use','stop_sequence'].includes(reason))throw Error('回复未完成，没有执行工具。')
       for(const [i,s] of arg)content[i].input=JSON.parse(s||'{}')
       const calls=content.filter(b=>b.type==='tool_use')
       if(think&&calls.length)reasoning.set(calls[0].id,content)
@@ -48,15 +51,32 @@ async function deepseek(msg,res,{request,key,model,signal,effort='none',reasonin
       return
     }
   }
-  throw Error('DeepSeek 的响应流中断，未执行本次工具。')
+  throw Error('回复未完成，没有执行工具。')
 }
-const translate={openai:responses,deepseek,local:localStep}
+const translate={openai:responses,deepseek:messagesStep,anthropic:messagesStep,minimax:messagesStep,local:localStep,
+  glm:compatible,kimi:compatible,grok:compatible,mimo:compatible,relay:compatible}
+function checkInput(msg,key){
+  let images=0
+  function check(parts){
+    if(!Array.isArray(parts))return
+    for(const block of parts){
+      if(block.type==='tool_result')check(block.content)
+      if(block.type!=='image')continue
+      const p=block.source
+      if(p?.type!=='base64'||!['image/png','image/webp','image/gif','image/jpeg'].includes(p.media_type)||
+        typeof p.data!=='string'||(images+=p.data.length)>27962028||!/^[A-Za-z0-9+/]+={0,2}$/.test(p.data))
+        throw Error('图片格式或大小无效。')
+    }
+  }
+  for(const m of msg.messages||[])check(m.content)
+  const raw=JSON.stringify(msg)
+  if(hasSecret(raw)||key&&raw.includes(key))throw Error('上下文可能包含密钥，请移除后重试。')
+  if(raw.length-images>2200000)throw Error('上下文过长，请拆分任务。')
+}
 export async function modelStep(msg,opts,onText){
   validateModel(opts.provider,opts.model)
   if(opts.provider!=='local')validateKey(opts.provider,opts.key)
-  const raw=JSON.stringify(msg)
-  if(hasSecret(raw))throw Error('上下文可能包含密钥，请移除后重试。')
-  if(raw.length>2200000)throw Error('上下文过长，请拆分任务。')
+  checkInput(msg,opts.key)
   let reply
   const result={onText,usage:opts.usage,writeHead(){},end(value){reply=JSON.parse(value)}}
   const signal=AbortSignal.any([opts.signal,AbortSignal.timeout(420000)])
@@ -69,7 +89,7 @@ const json=(res,status,obj)=>{
   res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'})
   res.end(JSON.stringify(obj))
 }
-export async function gateway({provider,model,effort,key,localService,request=fetch,signal,onError=()=>{}}) {
+export async function gateway({provider,model,effort,key,relay,localService,request=fetch,signal,onError=()=>{}}) {
   validateModel(provider,model)
   if(provider!=='local')validateKey(provider,key)
   const token=randomBytes(32).toString('hex'), reasoning=new Map(), closing=new AbortController()
@@ -95,7 +115,8 @@ export async function gateway({provider,model,effort,key,localService,request=fe
       const msg=JSON.parse(raw)
       if(path.endsWith('/count_tokens'))return json(res,200,{input_tokens:Math.ceil(size/3)})
       msg.system=systemText(msg.system)+'\n当前应用框架是 TechCode，推理模型是 '+model+'，由 '+providers[provider].brand+' 提供。'
-      await translate[provider](msg,res,{request,key,model,effort,signal:linked,reasoning,localService})
+      checkInput(msg,key)
+      await translate[provider](msg,res,{request,key,model,provider,relay,effort,signal:linked,reasoning,localService})
     }catch(e){
       if(signal.aborted||closing.signal.aborted||gone.signal.aborted){res.destroy();return}
       const message=linked.aborted?'请求超时，请重试。':

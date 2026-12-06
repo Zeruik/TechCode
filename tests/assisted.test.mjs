@@ -13,7 +13,7 @@ test('local approvals cover small note changes only',()=>{
   assert.ok(edit('Edit','abcdefghXY'))
   assert.ok(!edit('Edit','XX'))
   assert.ok(!edit('Write','abcdefghij'))
-  const chat={id:'a'},q={summary:'pwd',tool:'Bash'},turn={mode:'review'}
+  const chat={id:'a',provider:'local'},q={summary:'pwd',tool:'Bash'},turn={mode:'review',model:'fixture'}
   assert.notEqual(grantKey(chat,turn,q),grantKey(chat,{...turn,access:'assist'},q))
 })
 test('daily wallpaper samples each tile and rejects unknown assets',()=>{

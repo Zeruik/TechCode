@@ -1,10 +1,12 @@
 import {LocalService} from './local-service.jsx'
+import {PetStyle} from './personal.jsx'
+import {portrait,avatars} from './team.mjs'
 import {WallShortcut} from './wallpapers.jsx'
 import {languages,tr} from './i18n.mjs'
 import {useState} from 'react'
 import {Check, CheckCircle2, ChevronDown, CircleAlert, Sun, Moon, Monitor, RefreshCw, ExternalLink, LockKeyhole, KeyRound, TerminalSquare, ArrowUpRight, ArrowRight, CircleDot, LoaderCircle} from 'lucide-react'
 import {Dialog,Logo,I,call,CopyBtn} from './widgets.jsx'
-import {providers,displayModel,flashAlias} from './providers.mjs'
+import {providers,displayModel,flashAlias,relayURL} from './providers.mjs'
 import {Parallel} from './workspace.jsx'
 import {petLabels} from './companion-state.mjs'
 export function status(s,id){
@@ -18,18 +20,26 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
   const [model,setModel]=useState(s.models[id]),[secret,setSecret]=useState(''),[msg,setMsg]=useState(null)
   const [confirm,setConfirm]=useState(false)
   const [remember,R]=useState(s.saved[id]!=='session')
-  const info=s.catalog[id],meta=info?.items.find(m=>m.id===model)
-  const p=providers[id],can=Boolean(s.saved[id]||secret.trim())
-  const list=(s.cloudLists[id]?.length?s.cloudLists[id]:p.models)
+  const custom=id==='relay'
+  const [url,U]=useState(s.relay||'')
+  const [vision,V]=useState({})
+  let relay=''
+  if(custom)try{relay=relayURL(url)}catch{}
+  const vk='relay/'+relay+'#'+model,visionEnabled=(vision[vk]??s.vision?.[vk])===true
+  const same=!custom||relay===s.relay
+  const stored=same?s.saved[id]:s.relayStates?.[relay]
+  const info=same?s.catalog[id]:null,meta=info?.items.find(m=>m.id===model)
+  const p=providers[id],can=(!custom||!!relay)&&Boolean(stored||secret.trim())
+  const list=(same&&s.cloudLists[id]?.length?s.cloudLists[id]:p.models)
   async function process(op){
     setBusy(true);setMsg(null)
     try{
       if(op==='remove'){
-        sync(await call('removeKey',{id}))
+        sync(await call('removeKey',{id,relay}))
         setSecret('');setConfirm(false);notify('已清除本机保存的密钥')
       }else{
         const use=op==='use'
-        const next=await call('save',{id,model,key:secret,use,remember})
+        const next=await call('save',{id,model,key:secret,use,remember,relay,vision:visionEnabled})
         setSecret('');sync(next)
         if(use){
           close()
@@ -37,7 +47,8 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
         }else{
           const res=await call('check',{id})
           sync(res)
-          const found=res.cloudLists[id]?.includes(model.trim())
+          if(!model.trim()&&res.cloudLists[id]?.length)setModel(res.cloudLists[id][0])
+          const found=!model.trim()||res.cloudLists[id]?.includes(model.trim())
           setMsg({good:true,text:found?'密钥验证通过，模型在账户列表中。':'密钥验证通过。当前名称不在账户列表中，可从下拉列表重新选择。'})
         }
       }
@@ -49,13 +60,24 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
       <h3>{p.profile}</h3><span className="tiny"><I icon={LockKeyhole} size={14}/>{p.endpoint}</span>
     </div>
     <>
-      <div className="fieldTitle"><label htmlFor="key">API 密钥</label><button className="link" onClick={()=>call('console',{id})}>管理密钥<I icon={ExternalLink} size={13}/></button></div>
+      {custom&&<>
+        <label className="fieldTitle" htmlFor="relayURL">接口地址</label>
+        <div className="inputField"><input id="relayURL" list="relayList" placeholder="https://example.com/v1" autoComplete="off" spellCheck={false} value={url}
+          onChange={e=>{
+            const next=e.target.value.trim()
+            try{R(s.relayStates?.[relayURL(next)]!=='session')}catch{}
+            U(next);setSecret('');setModel('');setMsg(null);setConfirm(false)
+          }}/></div>
+        <datalist id="relayList">{s.relays?.map(u=><option key={u} value={u}/>)}</datalist>
+        <p className="fine warm">{url&&!relay?'请输入不含密钥的 HTTPS 基础地址。':'中转站可读取发送的内容。请确认地址可信，只使用该站的专用密钥。'}</p>
+      </>}
+      <div className="fieldTitle"><label htmlFor="key">API 密钥</label>{p.keys&&<button className="link" onClick={()=>call('console',{id})}>管理密钥<I icon={ExternalLink} size={13}/></button>}</div>
       <div className="inputField">
         <I icon={KeyRound} size={16}/>
-        <input id="key" type="password" autoComplete="off" spellCheck={false} placeholder={s.saved[id]?(s.saved[id]==='session'?'仅本次有效 · 留空保持密钥':'已加密保存 · 留空保持密钥'):'粘贴 '+p.brand+' 密钥（sk-…）'} value={secret} onChange={e=>{setSecret(e.target.value);setMsg(null)}}/>
+        <input id="key" type="password" autoComplete="off" spellCheck={false} placeholder={stored?(stored==='session'?'仅本次有效 · 留空保持密钥':'已加密保存 · 留空保持密钥'):'请填写此平台的 API 密钥。'} value={secret} onChange={e=>{setSecret(e.target.value);setMsg(null)}}/>
       </div>
-      <div className="subrow"><label className="toggle"><input type="checkbox" checked={remember} onChange={e=>R(e.target.checked)}/>在此 Windows 账户加密记住</label>
-        {s.saved[id]&&(confirm?<span className="inline"><button className="link" onClick={()=>setConfirm(false)}>取消</button><button disabled={busy} className="link danger" onClick={()=>process('remove')}>确认清除</button></span>:<button className="link" onClick={()=>setConfirm(true)}>清除</button>)}</div>
+      <div className="subrow"><label className="toggle"><input type="checkbox" checked={remember} onChange={e=>R(e.target.checked)}/>在此账户加密记住</label>
+        {stored&&(confirm?<span className="inline"><button className="link" onClick={()=>setConfirm(false)}>取消</button><button disabled={busy} className="link danger" onClick={()=>process('remove')}>确认清除</button></span>:<button className="link" onClick={()=>setConfirm(true)}>清除</button>)}</div>
         {!remember&&<p className="fine warm">应用后仅本次有效，退出即忘记此密钥，已保存的副本会清除。</p>}
     </>
     <div className="fieldTitle"><label htmlFor="model">模型名称</label>
@@ -67,7 +89,8 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
         {list.map(m=><option key={m} value={m}>{id==='deepseek'?displayModel(m,info?.items.find(k=>k.id===m))+'  ·  '+m:m}</option>)}
       </select></span>
     </div>
-    <p className="fine">{id==='openai'?'使用 OpenAI Responses。账户列表不保证每个模型都支持工具或所有思考档位。':displayModel(model,meta)+(model==='deepseek-flash'||flashAlias(model)?' · deepseek-v4-flash 是旧名称，官方使用 deepseek-flash。':' · 通过 DeepSeek 官方兼容接口调用。')}</p>
+    {custom&&<label className="toggle"><input type="checkbox" checked={visionEnabled} onChange={e=>V({...vision,[vk]:e.target.checked})}/>此模型支持图片</label>}
+    <p className="fine">{p.protocol?p.protocol+' · '+tr('若目录不可用，可手填模型名称。'):id==='openai'?'使用 OpenAI Responses。账户列表不保证每个模型都支持工具或所有思考档位。':displayModel(model,meta)+(model==='deepseek-flash'||flashAlias(model)?' · deepseek-v4-flash 是旧名称，官方使用 deepseek-flash。':' · 通过 DeepSeek 官方兼容接口调用。')}</p>
     {info?.time&&<div className="subrow"><span>{info.error?'上次成功更新':'模型目录已更新'} · {new Date(info.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>
       <span>{info.items.length} 个候选模型</span></div>}
     {!msg&&info?.error&&<p className="fine danger">{info.error}</p>}
@@ -76,16 +99,16 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
     <div className="actionrow">
       <span className="minor">云端请求按服务商规则计费</span>
       <button className="btn" onClick={()=>process('test')} disabled={busy||!can}>{busy?<I icon={LoaderCircle} className="spin" size={15}/>:null}{secret.trim()?'保存并验证':'验证并刷新'}</button>
-      <button className="btn primary" disabled={busy||!can} onClick={()=>process('use')}>{secret.trim()?'保存并使用':'使用此模型'}</button>
+      <button className="btn primary" disabled={busy||!can||!model.trim()} onClick={()=>process('use')}>{secret.trim()?'保存并使用':'使用此模型'}</button>
     </div>
   </div>
 }
 
 export function Connections({s,initial,close,sync,notify}){
   const [id,setId]=useState(initial||s.provider),[busy,setBusy]=useState(false)
-  return <Dialog title="模型连接" close={close} styleName="settings">
+  return <Dialog title="模型连接" close={close} styleName="settings connections">
     <p className="intro">切换服务商会新建对话，历史内容留在原对话中。</p>
-    <div className="tabs">
+    <div className="tabs vendors">
       {Object.keys(providers).map(k=><button key={k} disabled={busy} aria-selected={id===k} role="tab" className={'providerTab '+(k===id?'current':'')} onClick={()=>setId(k)}>
         <Logo id={k} large/><span><b>{providers[k].title}</b><small>{status(s,k)}</small></span>{k===s.provider&&<I icon={Check} size={14}/>}
       </button>)}
@@ -107,14 +130,16 @@ export function Preferences({s,tabTo,close,theme,connect,notify,act}){
     <div className="fieldTitle">主题与视觉产出</div>
     <div className="seg">{[['red','红白'],['gold','金白']].map(([value,label])=><button key={value} className={value===(s.palette||'red')?'current':''} onClick={()=>act('palette',{value})}><i className={'swatch '+value}/>{label}</button>)}</div>
     <p className="fine">新任务的主 Agent 和子 Agent 会参考所选配色。未指定颜色时默认红白，明确要求和项目规范优先。</p>
+    <div className="visualSwitch seg"><button className={!s.glass?'current':''} onClick={()=>act('glass',{value:false})}>TechCode</button><button className={s.glass?'current':''} onClick={()=>act('glass',{value:true})}>毛玻璃</button></div>
     <WallShortcut s={s} onClick={()=>tabTo('wall')}/>
     <div className="fieldTitle">桌宠</div>
     <div className="box">
       <div className="split">
-        <span className="inline"><img width="32" height="32" alt="" src="./xiaoju.webp"/><b>小橘</b></span>
+        <span className="inline"><img width="32" height="32" alt="" src={portrait(s.petStyle?.avatar)}/><b>{s.petStyle?.name||tr(avatars[s.petStyle?.avatar||0])}</b></span>
         <label className="toggle"><input type="checkbox" checked={s.pet.enabled} onChange={e=>act('pet',{enabled:e.target.checked})}/>显示桌宠</label>
       </div>
       <p className="fine">单击打开快捷对话，拖动可挪位置。主窗口顶部的猫爪也能打开对话。</p>
+      <PetStyle s={s} act={act}/>
       {s.pet.enabled&&<>
         <hr/>
         <div className="split"><div className="inline">大小

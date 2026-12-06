@@ -1,0 +1,129 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import {Store,Vault} from '../src/store.mjs'
+import {providers,relayURL,validateKey,cloudBase,visionFor} from '../src/providers.mjs'
+import {checkCloud} from '../src/models.mjs'
+import {modelStep} from '../src/gateway.mjs'
+import {localProfile} from '../src/local-profile.mjs'
+import {tuneLocal} from '../src/local-transport.mjs'
+import {leadFor,validateTeam} from '../src/team.mjs'
+import {wave,voices} from '../src/audio.mjs'
+import {asr,speak,listVoices} from '../src/voice.mjs'
+const signal=new AbortController().signal
+const key='synthetic-only-000000000'
+const relay='https://relay.example/v1'
+const picture={type:'image',source:{type:'base64',media_type:'image/jpeg',data:'QUJD'}}
+function message(){return {system:'fixture',messages:[{role:'user',content:[{type:'text',text:'Inspect'},picture]}],
+  tools:[{name:'Read',description:'Read a file',input_schema:{type:'object'}}]}}
+const stream=events=>new Response(events.map(v=>'data: '+JSON.stringify(v)+'\n\n').join(''))
+test('Relay addresses, keys, chats, and dialogs remain distinct',async t=>{
+  assert.equal(relayURL('https://Relay.example:443/v1/'),relay)
+  for(const bad of ['http://relay.example','https://u:p@relay.example','https://127.0.0.1','https://[::1]','https://relay.example?key=x','https://relay.example/%2e%2e','https://relay.example/x/../v1','https://relay.example/#a','https://relay.example:65536','https://host.local','https://relay.example/chat/completions'])assert.throws(()=>relayURL(bad))
+  assert.throws(()=>validateKey('relay','sk-proj-'+'o'.repeat(32)))
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'provider-test-'))
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const store=new Store(path.join(root,'Data'),root),vault=new Vault(root)
+  assert.equal(store.prefs.models.local,'')
+  assert.equal(leadFor(store.prefs).automatic,true)
+  const other=relay+'/v2'
+  await vault.set('relay',key,false,relay)
+  await assert.rejects(vault.key('relay',other))
+  await assert.rejects(vault.key('kimi'))
+  assert.equal(await vault.key('relay',relay),key)
+  assert.equal(vault.status(other).relay,false)
+  store.change({relay});store.select('relay','custom')
+  const chat=store.begin('hello',[])
+  store.change({relay:other})
+  assert.throws(()=>store.begin('no',[]),/接口/)
+  store.open(chat.id)
+  assert.equal(store.prefs.relay,relay)
+})
+test('Cloud discovery sorts Astra first, deduplicates, filters speech and uses dates',async()=>{
+  const rows=await checkCloud('openai','sk-'+'a'.repeat(40),async ()=>Response.json({data:[
+    {id:'gpt-6.1-sol',created:100},{id:'gpt-6.2-astra',created:40},{id:'gpt-6.2-sol',created:120},{id:'gpt-tts'},{id:'gpt-6.1-sol'}]}))
+  assert.deepEqual(rows.map(r=>r.id),['gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-sol'])
+  assert(visionFor('deepseek','deepseek-flash'))
+  assert(!visionFor('deepseek','deepseek-v4-pro'))
+  assert(!visionFor('local','gpt-6.2-astra'))
+})
+test('Mixed teams require explicit selection, availability and safe effort',()=>{
+  const s={models:{openai:'gpt-6.2-astra',deepseek:'deepseek-flash'},provider:'openai',saved:{deepseek:'session'}}
+  const c={provider:'deepseek',model:'deepseek-flash',effort:'high',limit:2,enabled:true}
+  assert.throws(()=>validateTeam(s,c))
+  assert(validateTeam(s,{...c,cross:true}).enabled)
+  assert.throws(()=>validateTeam(s,{...c,cross:true,effort:'low'}))
+  assert.throws(()=>validateTeam({...s,saved:{}},{...c,cross:true}))
+})
+test('Ollama tuning is optional, bounded, with driver-controlled placement by default',()=>{
+  const profile=localProfile({kind:'ollama',url:'http://127.0.0.1:11434',tune:true})
+  const sys={ram:8*2**30,free:2**30,cpus:8}
+  const result=tuneLocal(profile,1e9,sys)
+  assert.equal(result.window,8192)
+  assert(!('num_gpu' in result.options))
+  assert.equal(tuneLocal({...profile,layers:0},1e9,sys).options.num_gpu,0)
+  assert.equal(tuneLocal({...profile,tune:false},1e9,sys),undefined)
+  assert.throws(()=>localProfile({...profile,layers:-3}))
+})
+for(const provider of ['glm','mimo','grok','kimi','relay','anthropic','minimax'])test(provider+' tool and image loop, fixed endpoint and transient reasoning',async()=>{
+  const model=providers[provider].models[0]||'custom',msg=message(),native=['anthropic','minimax'].includes(provider)
+  const opts={provider,model,key,relay,signal,effort:provider==='mimo'?'enabled':'high',reasoning:new Map()}
+  let calls=0
+  opts.request=async (url,o)=>{
+    assert.equal(url,cloudBase(provider,relay)+(native?'/messages':'/chat/completions'))
+    assert.equal(o.redirect,'error')
+    assert.equal(o.credentials,'omit')
+    const b=JSON.parse(o.body)
+    assert.match(o.body,/QUJD/)
+    if(calls++){
+      assert.match(o.body,/transient/)
+      assert.match(o.body,/answer-id/)
+      assert.match(o.body,/RUVF/)
+      return native?stream([{type:'content_block_start',index:0,content_block:{type:'text',text:'done'}},{type:'message_delta',delta:{stop_reason:'end_turn'}},{type:'message_stop'}]):
+        Response.json({choices:[{message:{content:'done'},finish_reason:'stop'}]})
+    }
+    if(native){
+      if(provider==='minimax')assert.equal(o.headers.Authorization,'Bearer '+key)
+      else assert.equal(o.headers['x-api-key'],key)
+      assert.equal(b.output_config.effort,'high')
+      assert.equal(b.thinking.type,'adaptive')
+      return stream([{type:'content_block_start',index:0,content_block:{type:'thinking',thinking:'transient'}},
+        {type:'content_block_delta',index:0,delta:{type:'signature_delta',signature:'sig'}},
+        {type:'content_block_start',index:1,content_block:{type:'tool_use',id:'answer-id',name:'Read',input:{}}},
+        {type:'message_delta',delta:{stop_reason:'tool_use'}},{type:'message_stop'}])
+    }
+    if(provider==='mimo')assert.equal(b.thinking.type,'enabled')
+    else assert.equal(b.reasoning_effort,'high')
+    return Response.json({choices:[{message:{tool_calls:[{id:'answer-id',type:'function',function:{name:'Read',arguments:'{}'}}],reasoning_content:'transient'},finish_reason:'tool_calls'}]})
+  }
+  const content=await modelStep(msg,opts,()=>{})
+  assert.equal(content[0].type,'tool_use')
+  assert.doesNotMatch(JSON.stringify(content),/transient/)
+  msg.messages.push({role:'assistant',content},{role:'user',content:[{type:'tool_result',tool_use_id:content[0].id,content:[{...picture,source:{...picture.source,data:'RUVF'}}]}]})
+  assert.equal((await modelStep(msg,opts,()=>{}))[0].text,'done')
+  msg.messages.push({role:'user',content:[{type:'image',source:{type:'url',url:'https://blocked.example'}}]})
+  await assert.rejects(modelStep(msg,opts,()=>{}),/图片/)
+  assert.equal(calls,2)
+})
+for(const provider of ['glm','mimo','minimax','grok'])test(provider+' audio routing and dynamic voice filtering',async()=>{
+  let n=0
+  const bytes=wave(Buffer.from([1,2]),16000)
+  const request=async(url,o)=>{
+    assert.equal(o.redirect,'error')
+    assert.equal(new URL(url).host,providers[provider].endpoint)
+    if(n++===0)return Response.json(provider==='mimo'?{choices:[{message:{content:'hello'}}]}:{text:'hello'})
+    if(n===2){
+      const raw=Buffer.from(bytes)
+      return provider==='minimax'?Response.json({data:{audio:raw.toString('hex')}}):
+        provider==='mimo'?Response.json({choices:[{message:{audio:{data:raw.toString('base64')}}}]}):new Response(bytes)
+    }
+    return Response.json({[provider==='minimax'?'system_voice':'voices']:[{voice_id:'narrator'},{voice_id:'../not-valid'}]})
+  }
+  assert.equal(await asr(provider,key,bytes,request,signal),'hello')
+  assert.deepEqual(await speak(provider,voices[provider][0],key,'hello',request,signal),bytes)
+  if(['grok','minimax'].includes(provider))assert.deepEqual(await listVoices(provider,key,request,signal),[['narrator','narrator']])
+  await assert.rejects(asr('anthropic',key,bytes,request,signal))
+  await assert.rejects(speak('relay','',key,'hello',request,signal))
+})

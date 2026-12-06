@@ -2,6 +2,28 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 1.8.0
+
+### 简体中文
+
+- **模型连接与分工**　新增智谱、Kimi、MiniMax、MiMo、Claude、Grok 及 HTTPS 兼容接口。中转站按地址隔离密钥。默认在同平台分工，可指定另一平台承接子任务。新增语音适配和可关闭的 Ollama 调优。未检测到本机模型时不再显示虚构的可用型号。
+- **附件与文档**　粘贴文件和图片，长于 5,000 字的粘贴自动转为文本附件。发送前可预览。对话支持公式与代码的折叠和复制。主 Agent 可新建简单的 DOCX 和单工作表 XLSX，点击文件卡在右侧查看。
+- **网页和窗口**　右侧支持多标签页、宽度适配和个人登录。模型只能操作临时页。Windows 可连接指定窗口，按需截图并操作，有红框、光标标记和 Ctrl + Alt + F8 急停。登录与验证码由用户处理。
+- **对话与技能**　任务中可直接切换权限、编辑排队消息或插入本轮。分支复制当前对话记忆，后续各自更新。新的独立工作目录在 Project 下按日期命名。五项内置技能随版本更新，个人技能单独保留。
+- **外观与更新**　可选昵称、背景偏好、毛玻璃和桌宠形象。更新页标明当前版本和最近成功检查的结果。红色 Windows 安装向导支持直接覆盖升级，卸载默认保留个人资料。
+
+上传和共享前请检查内容。截图不会自动遮挡隐私。跨平台子任务、云端模型与语音可能另行计费。安装包有 TechCode 的 Ed25519 签名和 SHA-256 校验值。Windows 未签 Authenticode，macOS 未公证。
+
+### English
+
+- Connect six more providers and HTTPS relays. Use separate relay credentials and opt into cross-provider delegation. New speech adapters and optional Ollama tuning are available.
+- Paste files, images and long text. Review attachments, fold or copy formulas and code, and create and preview basic Word documents and single-sheet Excel files.
+- Separate temporary AI browser tabs from personal sign-ins. Windows can share a selected window on demand. Press Ctrl + Alt + F8 to stop.
+- Change permissions during work, edit queued messages or steer the active turn. Branches copy chat memory. Five built-in skills update separately from personal skills.
+- Customize your profile, companion and frosted glass theme. Update checks label cached results. Windows allows in-place upgrades and retains personal records by default.
+
+Check screenshots and attached content before sharing. Cross-provider tasks and cloud services may incur additional charges. Packages have detached TechCode signatures and SHA-256 digests. Windows packages lack Authenticode signatures and macOS builds are not notarized.
+
 ## 1.7.0
 
 ### 简体中文

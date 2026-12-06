@@ -3,45 +3,37 @@ import {I,CopyBtn,IconBtn,basename,call,Logo} from './widgets.jsx'
 import {toolName, displayModel,effortLabels} from './providers.mjs'
 import {GitFork,FilePenLine,FileText, Search, Terminal, FilePlus, ShieldCheck, Check, X, LoaderCircle, ChevronRight,ArrowDown,Timer, RotateCcw, SquarePen, CircleAlert, CircleStop, FileDiff,Puzzle} from 'lucide-react'
 import {diffLines} from 'diff'
-import MarkdownIt from 'markdown-it'
-import hljs from 'highlight.js/lib/common'
+import {renderMarkdown} from './markdown.mjs'
 import {portrait,agentStatus} from './team.mjs'
+import {MediaTags} from './media.jsx'
 import {Speak} from './voice-ui.jsx'
 import {language,tr} from './i18n.mjs'
 import {activeAgent,agentKey} from './agent-history.mjs'
 
-const md=new MarkdownIt({html:false,breaks:true,linkify:false})
-const escape=md.utils.escapeHtml
-md.renderer.rules.fence=(tokens,ix)=>{
-  const {content,info}=tokens[ix]
-  const lang=info.trim().split(/\s+/)[0].toLowerCase()
-  let code=escape(content)
-  if(hljs.getLanguage(lang)&&content.length<20000)try{code=hljs.highlight(content,{language:lang,ignoreIllegals:true}).value}catch{}
-  return '<div class="snippet"><div><span>'+escape(lang||tr('代码'))+'</span><button>'+escape(tr('复制代码'))+'</button></div><pre><code>'+code+'</code></pre></div>'
-}
-// Never render remote images, local file embeds, or active links from model output.
-md.renderer.rules.image=(tok,idx)=>escape(tok[idx].content||tr('图片'))
-md.renderer.rules.link_open=(tok,idx)=>{
-  let href=tok[idx].attrGet('href')||''
-  try{href=decodeURIComponent(href)}catch{}
-  const local=/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif)$/i.test(href)&&!/^([a-z]{2,}:|\/\/)/i.test(href)
-  return '<span '+(local?'class="docRef" ':'')+'title="'+escape(href)+'">'
-}
-md.renderer.rules.link_close=()=>'</span>'
 export function Markdown(props){
   return <MarkdownBody {...props} locale={language()}/>
 }
 const MarkdownBody=memo(function MarkdownBody({value,peek}){
-  return <div className="markdown" dangerouslySetInnerHTML={{__html:md.render(value)}} onClick={e=>{
+  return <div className="markdown" dangerouslySetInnerHTML={{__html:renderMarkdown(value)}} onKeyDown={e=>{
+    if(e.target.matches('span.docRef')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click()}
+  }} onClick={e=>{
     const doc=e.target.closest('span.docRef');if(doc)peek?.(doc.title)
     const button=e.target.closest('.snippet button')
+    if(button?.hasAttribute('aria-expanded')){
+      const box=button.closest('.snippet').lastElementChild
+      box.hidden=!box.hidden
+      button.setAttribute('aria-expanded',String(!box.hidden))
+      button.title=tr(box.hidden?'展开':'折叠')
+      button.textContent=box.hidden?'▸':'▾'
+      return
+    }
     if(button)call('copy',{text:button.closest('.snippet').querySelector('code').textContent}).then(()=>{
-      button.textContent=tr('已复制');setTimeout(()=>button.textContent=tr('复制代码'),1300)
+      button.textContent=tr('已复制');setTimeout(()=>button.textContent=button.dataset.copy,1300)
     })
   }}/>
 })
 
-const ico={Write:FilePlus,Edit:FilePenLine,Bash:Terminal,Glob:Search,Grep:Search,Read:FileText}
+const ico={Write:FilePlus,Edit:FilePenLine,Bash:Terminal,Glob:Search,Grep:Search,Read:FileText,CreateOffice:FileText}
 export function Changes({patch}){
   const {before,after,replaceAll}=patch
   const diff=useMemo(()=>diffLines(before||'',after,{timeout:150})||[{removed:true,value:before||''},{added:true,value:after}],[before,after])
@@ -106,13 +98,15 @@ export function Approval({q,act,more,chat,turn,grant,replies}){
     <div className="reviewScroll" tabIndex={0}>
     {q.requestedBy&&<p className="fine wrap">{tr('主 Agent {lead} 代 {agent} 申请授权').replace('{lead}',()=>q.lead).replace('{agent}',()=>q.requestedBy)}</p>}
     <pre className="subject">{q.summary}</pre>
+    {q.webOrigin&&<p className="fine wrap"><b>{q.webOrigin}</b>{' · '}本轮授权允许主 Agent 在当前标签页读取、填写、点击和提交。可随时撤销。</p>}
     {q.patch&&<Changes patch={q.patch}/>}
     {q.tool==='Bash'&&<p className="fine">命令将以当前 Windows 账户权限运行，可能访问项目外的文件或网络。</p>}
     {q.tool.startsWith('mcp__')&&<p className="fine">参数将传递给插件。请确认该操作及它涉及的数据。</p>}
     </div><div className="actionrow">
       <button className="link" title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:chat})}>停止任务</button>
       <button className="btn" disabled={wait} onClick={()=>answer(false)}>拒绝</button>
-      {q.rememberable&&<button className="btn" disabled={wait} onClick={()=>grant({chat,turn,id:q.callId,summary:q.summary,tool:q.tool})}>始终允许…</button>}
+      {q.webOrigin&&<button className="btn" disabled={wait} onClick={()=>act('approveWeb',{chat,turn,id:q.callId})}>本轮允许此网站</button>}
+      {q.rememberable&&<button className="btn" disabled={wait} onClick={()=>grant({chat,turn,id:q.callId,summary:q.summary,tool:q.tool,linked:q.linked,roots:q.roots})}>始终允许…</button>}
       <button className="btn primary" disabled={wait} onClick={()=>answer(true)}>允许一次</button>
     </div>
   </div>
@@ -176,7 +170,7 @@ function Activity({t,running,peek,showAgents}){
     {reply&&<Markdown value={reply.content} peek={peek}/>}
   </>
 }
-function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify,showAgents}){
+function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify,showAgents}){
   const queued=t.status==='queued'
   const running=t.status==='running'||queued
   const reply=t.items.filter(i=>i.kind==='text').map(i=>i.content).join('\n\n')
@@ -187,6 +181,7 @@ function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify
   const files=new Set(t.items.filter(i=>i.patch&&i.done&&!i.failed).map(i=>i.summary))
   return <article>
     <div className="user">
+      <MediaTags media={t.media} preview={m=>previewMedia?.(m,t)}/>
       {!!t.files.length&&<div className="fileTags">{t.files.map(f=><span className="fileTag" title={f} key={f} onClick={()=>{if(!t.originProject||t.originProject===s.project)peek?.(f)}}><I icon={FileText} size={14}/>{basename(f)}</span>)}</div>}
       {!!t.extensions?.length&&<div className="fileTags">{t.extensions.map(x=><span className="fileTag" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span></span>)}</div>}
       {t.editor?.name&&!t.files.includes(t.editor.name)&&<span className="tabSnapshot" title={t.editor.project+' · '+t.editor.name}>
@@ -202,6 +197,8 @@ function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify
     {!!t.context?.count&&<small>已压缩 {t.context.count} 轮历史 · 可在上下文中查看</small>}
     {t.inserts?.map(item=><div className="steer" key={item.id}><small>{item.used?'已插入':running?'等待插入':'未执行'}</small> {item.editor?.name&&<small title={item.editor.name}>{basename(item.editor.name)}</small>} {item.text}</div>)}
     <Activity t={t} running={running} showAgents={showAgents} peek={!t.originProject||t.originProject===s.project?peek:null}/>
+    {(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name)}
+      media={t.items.filter(i=>i.tool==='CreateOffice'&&i.done&&!i.failed&&i.patch).map(i=>({id:i.id,name:i.summary}))}/>}
     {t.status==='error'&&<div className="notice bad"><I icon={CircleAlert}/>{t.error}</div>}
     {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>已停止任务</p>}
     {running?<div className="working"><span className="pulseDot"/>{work}<Elapsed since={t.start||t.at}/></div>:
@@ -216,7 +213,7 @@ function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify
       </div>}
   </article>
 }
-export function Chat({showAgents,s,learn,peek,onPlan,edit,locked,act,notify}){
+export function Chat({previewMedia,showAgents,s,learn,peek,onPlan,edit,locked,act,notify}){
   const pane=useRef(),inner=useRef(),stick=useRef(true)
   const [jump,setJump]=useState(false)
   const bottom=()=>{stick.current=true;setJump(false);pane.current.scrollTop=pane.current.scrollHeight}
@@ -230,7 +227,7 @@ export function Chat({showAgents,s,learn,peek,onPlan,edit,locked,act,notify}){
     <div className="history" ref={pane} onScroll={()=>{
       const p=pane.current,dist=p.scrollHeight-p.scrollTop-p.clientHeight
       stick.current=dist<50;setJump(dist>180)
-    }}><div ref={inner} className="width">{s.current.turns.map(t=><Turn showAgents={showAgents} onPlan={onPlan} peek={peek} learn={learn} key={t.id} s={s} t={t} act={act} notify={notify} provider={s.provider} edit={edit} locked={locked} pending={s.pending.length>0} job={s.pool.find(j=>j.id===s.chat)}/>)}</div></div>
+    }}><div ref={inner} className="width">{s.current.turns.map(t=><Turn previewMedia={previewMedia} showAgents={showAgents} onPlan={onPlan} peek={peek} learn={learn} key={t.id} s={s} t={t} act={act} notify={notify} provider={s.provider} edit={edit} locked={locked} pending={s.pending.length>0} job={s.pool.find(j=>j.id===s.chat)}/>)}</div></div>
     {jump&&<IconBtn label="回到最新回复" icon={ArrowDown} className="jump" onClick={bottom}/>}
   </div>
 }

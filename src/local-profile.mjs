@@ -25,13 +25,16 @@ export function localProfile(service,model=service?.model){
   if(!Number.isInteger(context)||context!==0&&(context<4096||context>2097152))
     throw Error('上下文上限需为 4096 至 2097152 之间的整数。')
   const compatible=endpoint.kind==='compatible'
-  return {...endpoint,model,context,manual:compatible&&settings?.manual===true,
+  const tune=!compatible&&settings?.tune===true,layers=settings?.layers
+  if(tune&&layers!=null&&(!Number.isInteger(layers)||layers<0||layers>512))throw Error('GPU 层数必须在 0 至 512 之间。')
+  return {...endpoint,model,context,...(tune?{tune,...(layers!=null?{layers}:{})}:{}),...(compatible&&settings?.vision?{vision:true}:{}),manual:compatible&&settings?.manual===true,
     chatOnly:compatible&&settings?.chatOnly===true}
 }
 export const endpointKey=service=>JSON.stringify(localEndpoint(service))
 export const localStamp=s=>JSON.stringify(localProfile(s.localService,s.models.local))
 export const chatLocal=chat=>chat?.options?.localService||chat?.turns?.at(-1)?.localService
 export function modelKey(s,provider=s.provider,model=s.models[provider]){
+  if(provider==='relay')return 'relay/'+s.relay+'#'+model
   const e=provider==='local'&&localEndpoint(s.localService)
   // Preserve old Ollama preferences in place.
   return e&&(e.kind!=='ollama'||e.url!==localPresets[0].url)?

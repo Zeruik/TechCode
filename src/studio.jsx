@@ -6,6 +6,7 @@ import {Settings,Users,ShieldCheck,Brain,ChartColumn,AudioLines,ArrowUpRight,Plu
 import {Dialog,IconBtn,I,Logo,projectName,call} from './widgets.jsx'
 import {Image as Photo} from 'lucide-react'
 import {WallpaperGallery} from './wallpapers.jsx'
+import {Personal} from './personal.jsx'
 import {Preferences} from './settings.jsx'
 import {providers,displayModel,effortFor,effortLabels,modes} from './providers.mjs'
 import {teamFor,teamKey,leadFor,policyFor,avatars,portrait,workerModels,levelsFor,agentStatus} from './team.mjs'
@@ -24,7 +25,11 @@ export function Level({value,list,set,label='思考档位'}){
 function Team({s,act,notify}){
   const [lead,L]=useState(leadFor(s)),[t,T]=useState(teamFor(s))
   const [power,Q]=useState(effortFor(s).value)
-  const choices=workerModels(s),levels=levelsFor(s,t.model)
+  const ws={...s,provider:t.provider},choices=workerModels(ws),levels=levelsFor(ws,t.model)
+  function selectVendor(provider){
+    const defaults=teamFor({...s,provider,teams:{},current:null})
+    T({...defaults,enabled:true,cross:provider!==s.provider,limit:t.limit,faces:t.faces,localService:s.localService,relay:s.relay})
+  }
   const faces=t.faces||[]
   const set=change=>T({...t,...change})
   const apply=async()=>{
@@ -40,7 +45,11 @@ function Team({s,act,notify}){
     </div>
     <div className="sectionTop"><h3>子 Agent</h3><label className="toggle"><input type="checkbox" checked={t.enabled} onChange={e=>set({enabled:e.target.checked})}/>允许主 Agent 分派任务</label></div>
     <div className="box">
-      <div className="lineChoice"><span>执行模型</span><select aria-label="子 Agent 模型" disabled={s.provider==='local'} value={t.model} onChange={e=>set({model:e.target.value,effort:levelsFor(s,e.target.value)[0]})}>
+      <div className="lineChoice"><span>平台</span><select aria-label="子 Agent 平台" value={t.provider} onChange={e=>selectVendor(e.target.value)}>
+        {Object.keys(providers).map(id=><option key={id} value={id} disabled={id!==s.provider&&(!workerModels({...s,provider:id}).length||id!=='local'&&!s.saved?.[id])}>{tr(providers[id].title)}{s.provider===id?' · '+tr('默认'):''}</option>)}
+      </select></div>
+      {t.cross&&<p className="fine warm">{tr('保存后，分派内容、项目路径和子任务读取的资料会发送给所选平台。云端另计费。')}<br/>{t.provider==='relay'?s.relay:t.provider==='local'?localEndpoint(s.localService).url:providers[t.provider].endpoint}</p>}
+      <div className="lineChoice"><span>执行模型</span><select aria-label="子 Agent 模型" disabled={t.provider==='local'} value={t.model} onChange={e=>set({model:e.target.value,effort:levelsFor(ws,e.target.value)[0]})}>
         {!choices.some(m=>m.id===t.model)&&<option value={t.model}>请刷新模型目录</option>}
         {choices.map(m=><option key={m.id} value={m.id}>{displayModel(m.id,m)}</option>)}
       </select></div>
@@ -57,18 +66,23 @@ function Team({s,act,notify}){
           </button>
         })}</div>
       </details>
-      <hr/><p className="fine">{s.provider==='local'?'锁定同一个本机模型。只有开关时强制开启思考，无法继续降档。':'仅使用当前服务商。主 Agent 可再次分派任务，云端按全部请求计费。'} 同一任务头像不重复，子 Agent 只能修改明确分配的文件。</p>
+      <hr/><p className="fine">{t.cross?'':s.provider==='local'?'锁定同一个本机模型。只有开关时强制开启思考，无法继续降档。':'仅使用当前服务商。主 Agent 可再次分派任务，云端按全部请求计费。'} 同一任务头像不重复，子 Agent 只能修改明确分配的文件。</p>
       <p className="fine">开启后由主 Agent 判断是否需要分工。点击输入框下的「先分工」或用 /分工 开头，可要求先分派再执行。</p>
       {!levels.length&&<p className="fine danger">没有可用的安全思考档位，协作暂不可用。</p>}
     </div>
     <div className="actionrow"><small>协作设置按主模型保存</small><button className="btn primary" disabled={t.enabled&&!levels.includes(t.effort)} onClick={apply}>保存协作设置</button></div>
   </div>
 }
-function Policy({s,act}){
+function Policy({s,act,levels,access,trust}){
   const p=policyFor(s),update=x=>act('policy',{project:s.project,...p,...x})
   const grants=s.current?.grants||[]
   const revoke=hash=>act('revokeGrant',{id:s.chat,project:s.project,hash})
   return <>
+    <div className="lineChoice"><b>任务权限</b><select aria-label="任务权限" value={access} onChange={e=>{
+      const v=e.target.value
+      if(v==='full')trust()
+      else act('mode',{id:v==='read'?'read':'review',access:v==='read'?'ask':v})
+    }}>{levels.map(([id,,n])=><option key={id} value={id}>{tr(n)}</option>)}</select></div>
     {s.chat&&(grants.length>0||s.access==='full'||s.access==='assist')&&<div className="box savedGrants">
       <div className="sectionTop"><h3>当前对话的权限</h3>
         <button className="link danger" onClick={()=>revoke('')}>撤销全部授权</button></div>
@@ -90,10 +104,11 @@ function Policy({s,act}){
       <label className="toggle" key={v}><input type="radio" name="questions" checked={p.questions===v} onChange={()=>update({questions:v})}/><span>{a}<small>{b}</small></span></label>)}</div>
   </>
 }
-export function capacity(s,draft=''){
+export function capacity(s,draft='',extra=0){
   const model=s.models[s.provider]
   const limit=windowFor(s.provider,model,effortFor(s).meta)
-  const usage=occupancy(s.current,model,s.standalone?'':s.memories?.[s.project],draft)
+  const usage=occupancy(s.current,model,s.standalone?'':s.memories?.[s.project],draft,s.persona)
+  usage.used+=extra;usage.delta+=extra
   return {...limit,...usage,percent:Math.min(100,Math.ceil(1000*usage.used/limit.size)/10)}
 }
 function Notes({s,act,notify}){
@@ -191,13 +206,14 @@ function Usage(){
     <p className="fine">按本机日期统计此版本起模型返回的聊天用量。缓存包含在输入中，思考包含在输出中。语音和未返回用量的请求不计入 Token 合计。</p>
   </>
 }
-const tabs=[['general','常规',Settings,Preferences],['wall','对话壁纸',Photo,WallpaperGallery],['team','Agent 协作',Users,Team],['policy','项目权限',ShieldCheck,Policy],['memory','记忆与上下文',Brain,Memory],['voice','语音',AudioLines,VoiceSettings],['usage','用量统计',ChartColumn,Usage]]
+const tabs=[['general','常规',Settings,Preferences],['profile','个人资料',Users,Personal],['wall','对话壁纸',Photo,WallpaperGallery],['team','Agent 协作',Users,Team],['policy','项目权限',ShieldCheck,Policy],['memory','记忆与上下文',Brain,Memory],['voice','语音',AudioLines,VoiceSettings],['usage','用量统计',ChartColumn,Usage]]
 export function Studio(props){
   const [tab,T]=useState(props.tab||'general')
   const Body=tabs.find(t=>t[0]===tab)[3]
-  return <Dialog title="设置" close={props.close} styleName="studio pref">
+  const single=['team','usage','memory','voice','policy'].includes(props.tab)
+  return <Dialog title={single?tr(tabs.find(t=>t[0]===tab)[1]):tr('设置')} close={props.close} styleName={single?'studio pref single':'studio pref'}>
     <div className="studioLayout">
-      <div className="studioNav">{tabs.map(([k,n,Icon])=><button key={k} className={tab===k?'sel':''} onClick={()=>T(k)}><I icon={Icon}/>{n}</button>)}</div>
+      {!single&&<div className="studioNav">{tabs.map(([k,n,Icon])=><button key={k} className={tab===k?'sel':''} onClick={()=>T(k)}><I icon={Icon}/>{n}</button>)}</div>}
       <div className="studioPane" key={tab+props.s.project+teamKey(props.s)}><Body {...props} tabTo={T}/></div>
     </div>
   </Dialog>
@@ -262,6 +278,7 @@ function Plan({s,act,form,back}){
         <label>思考<select name="effort" key={provider+model} defaultValue={levels.includes(preferred)?preferred:levels[0]}>{levels.map(v=><option value={v} key={v}>{effortLabels[v]}</option>)}</select></label>
       </section>
       {teamFor(config).enabled&&<label className="toggle"><input name="collab" type="checkbox" defaultChecked={!!init.team?.enabled}/>使用该模型的协作配置</label>}
+      {provider==='relay'&&<div className="fine"><code>{s.relay}</code></div>}
       {provider==='local'&&<div className="fine">本机接口 <code>{localEndpoint(s.localService).url}</code></div>}
       {mode==='review'&&policyFor(config).writes&&<label className="toggle"><input name="writes" type="checkbox" defaultChecked={!!init.policy?.writes}/>继承项目对普通文件的写入授权</label>}
       {!levels.length&&<p className="danger">此模型没有安全的思考档位，请更换。</p>}

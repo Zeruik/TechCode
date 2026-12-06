@@ -14,11 +14,12 @@ export function config(s,a,store){
   if(chat){
     const row=store.history.get(chat)
     if(row?.provider!==provider||row.project!==project)throw Error('只能续接同一平台、同一项目中的对话。')
+    if(provider==='relay'&&s.relay!==store.get(chat)?.turns.at(-1)?.relay)throw Error('接口已更改，请新建对话。')
     if(provider==='local'&&endpointKey(s.localService)!==endpointKey(chatLocal(store.get(chat))))throw Error('本机服务已更改，请新建对话。')
   }
   if(provider!=='local'&&!s.saved[provider])throw Error('请先配置模型密钥。')
   if(model!==s.models[provider]&&!s.catalog[provider]?.items?.some(m=>m.id===model))throw Error('模型不在此账户目录中，请先更新列表。')
-  const next={...s,project,provider,models:{[provider]:model},current:null}
+  const next={...s,project,provider,models:{...s.models,[provider]:model},current:null}
   const list=effortFor(next).list.filter(e=>safeEfforts.includes(e))
   const effort=a.effort||list[0]
   if(!list.includes(effort))throw Error('定时任务需要开启思考。请选支持该档位的模型。')
@@ -32,6 +33,7 @@ export async function propose(c,args,ask,store,timers,view){
   if(!['current','new'].includes(target)||!Object.hasOwn(label,rule)||!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(args.time)||!(time>Date.now())||!title?.trim()||!prompt?.trim()||title.length>56||prompt.length>18000||hasSecret(title+prompt))throw Error('请检查名称、内容、本机时间和频率。')
   if(rule==='work'&&[0,6].includes(new Date(time).getDay()))time=future(rule,time,time)
   const chat=target==='current'?c.chatId:null
+  if(provider==='relay'&&c.relay!==view().relay)throw Error('接口已更改，请新建对话。')
   if(provider==='local'&&endpointKey(c.localService)!==endpointKey(view().localService))throw Error('本机服务已更改，请新建对话。')
   if(target==='current'&&!chat)throw Error('没有可续接的对话。')
   const cfg=config(view(),{project,provider,model,mode,effort:safeEfforts.includes(c.effort)?c.effort:undefined,chat},store)

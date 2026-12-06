@@ -37,7 +37,9 @@ test('existing project pins migrate once, archives stay closed and pending worke
   const project=path.join(dir,'a')
   fs.mkdirSync(project)
   const boot=()=>new Store(path.join(dir,'data'),project)
-  const s=boot(),c=s.begin('hello',[])
+  const s=boot()
+  s.select('local','test-model')
+  const c=s.begin('hello',[])
   c.pinned=true
   Object.assign(c.turns[0],{workers:[{status:'approval'},{status:'done',end:1}],items:[{kind:'tool'}]})
   s.save(c)

@@ -6,6 +6,7 @@ export function safeSuggestion(raw){
   const text=raw.trim()
   if(!/^[\p{L}¿¡][\p{L}\p{M}\p{N} ,.!?、。，！？'’“”()-]*$/u.test(text)||
     /sk-|\w{26}|[a-z0-9]\.[a-z]{2,}\b|\p{Default_Ignorable_Code_Point}/iu.test(text))return ''
+  if(/用户|您|需要我|我可以帮|我能帮|要我|我来帮|我建议你|你(?:可以|应该|想让|希望我|需要我)|\b(the user|you can|you might|would you like|shall I|should I|I can help|do you want me)\b/i.test(text))return ''
   return text
 }
 export function suggestionStream(emit){

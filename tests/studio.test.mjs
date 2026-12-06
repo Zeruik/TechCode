@@ -63,6 +63,7 @@ test('write authorizations are revocable and never imply consent to an executabl
 })
 test('question deadline accepts only a proposal, never tool permissions',async()=>{
   const project=temp(),store=new Store(path.join(project,'test'),project)
+  store.select('local','test-model')
   const chat=store.begin('测试',[]),out=[]
   const jobs=new Scheduler(store,()=>{},null,async({ask,controller})=>{
     for(const tool of ['AskUser','Bash'])out.push(await ask({tool,callId:tool,until:Date.now()+12,options:['safe','other']},controller.signal))
@@ -79,6 +80,7 @@ test('question deadline accepts only a proposal, never tool permissions',async()
 })
 test('a custom answer holds the deadline, validates text and can never grant permissions',async()=>{
   const project=temp(),store=new Store(path.join(project,'test'),project)
+  store.select('local','test-model')
   const chat=store.begin('测试',[]),out=[],ids=[chat.id,chat.turns[0].id]
   const jobs=new Scheduler(store,()=>{},null,async({ask,controller})=>{
     for(const [tool,callId] of [['AskUser','1'],['AskUser','2'],['Bash','3']])

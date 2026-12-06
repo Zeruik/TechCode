@@ -1,3 +1,4 @@
+import {providers} from './providers.mjs'
 import {tr} from './i18n.mjs'
 import {app, BrowserWindow, screen, Menu, Tray,nativeImage} from 'electron'
 import path from 'node:path'
@@ -153,7 +154,7 @@ export class Companion{
     const pool=this.jobs.summary().map(j=>({...j,turn:this.jobs.get(j.id)?.chat.turns.at(-1)?.id}))
     const prefs=this.jobs.store.prefs,last=this.last,record=last&&this.jobs.store.history.get(last.id)
     const notices=taskNotices(pool,record&&!record.archived?last:null,this.prefs.preview)
-    return {language:prefs.language,theme:prefs.theme,palette:prefs.palette,forward:process.platform==='darwin',
+    return {look:prefs.petStyle,language:prefs.language,theme:prefs.theme,palette:prefs.palette,forward:process.platform==='darwin',
       open:this.open,bar:this.prefs.bar,count:pool.length,confirm:pool.filter(j=>j.status==='approval').length,notices,notice:notices[0]||null}
   }
   signal(finished){
@@ -233,7 +234,7 @@ export class Companion{
       if(op==='collapse'){this.hideQuick();return true}
       if(op==='expand'){
         if(a.models&&this.jobs.get(this.jobs.store.prefs.chat))throw Error('请先打开新对话，再切换模型。')
-        this.main(a.models?'models':'chat',['openai','local','deepseek'].includes(a.id)?a.id:undefined)
+        this.main(a.models?'models':'chat',Object.hasOwn(providers,a.id)?a.id:undefined)
         return true
       }
       if(op==='copy')return this.action('copy',{text:a.text})

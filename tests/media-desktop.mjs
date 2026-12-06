@@ -1,0 +1,163 @@
+// A disposable Electron profile, synthetic paste events and a mocked Responses API.
+import {_electron} from 'playwright-core'
+import {Store} from '../src/store.mjs'
+import fs from 'node:fs'
+import path from 'node:path'
+import assert from 'node:assert/strict'
+
+fs.mkdirSync('qa',{recursive:true})
+const base=fs.mkdtempSync(path.resolve('qa/media-')),project=path.join(base,'Project')
+fs.mkdirSync(project)
+new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false})
+const dev=process.argv.includes('--dev')
+const executablePath=path.resolve(dev?'node_modules/electron/dist/electron.exe':process.argv.includes('--install')?'../TechCode.exe':'out/TechCode/TechCode.exe')
+const app=await _electron.launch({executablePath,args:[...(dev?[path.resolve('build/app')]:[]),'--start-hidden'],
+  env:{...process.env,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1',LOCALAPPDATA:base}})
+const w=await app.firstWindow(),errors=[]
+await (await app.browserWindow(w)).evaluate(x=>x.webContents.setBackgroundThrottling(false))
+await w.emulateMedia({reducedMotion:'reduce'})
+w.setDefaultTimeout(12000)
+w.on('pageerror',e=>errors.push(e.message))
+async function call(op,args){
+  const result=await w.evaluate(([op,args])=>window.desktop.call(op,args),[op,args])
+  assert.ok(!result.error,result.error)
+  return result.value
+}
+async function wait(predicate){
+  for(let i=0;i<180;i++){
+    const s=await call('init')
+    if(predicate(s))return s
+    if(last(s)?.status==='error')throw Error(last(s).error)
+    await w.waitForTimeout(60)
+  }
+  throw Error('Timed out: '+predicate)
+}
+const last=s=>s.current?.turns.at(-1)
+const done=prompt=>wait(s=>last(s)?.prompt===prompt&&last(s).status==='done'&&!s.pool.length)
+const button=name=>w.getByRole('button',{name,exact:true})
+
+import {zipSync,strToU8} from 'fflate'
+import {capture} from './capture.mjs'
+const doc=name=>path.join(project,name)
+const docx='sample.docx',xlsx='sample.xlsx'
+const pack=(name,entries)=>fs.writeFileSync(doc(name),zipSync(Object.fromEntries(Object.entries(entries).map(([k,v])=>[k,strToU8(v)]))))
+pack(docx,{'word/document.xml':'<w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t>Word private text</w:t></w:r></w:p></w:body></w:document>'})
+pack(xlsx,{
+  'xl/workbook.xml':'<workbook xmlns:r="urn:r"><sheets><sheet name="Data" r:id="s1"/><sheet name="Hidden" state="hidden" r:id="s2"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels':'<Relationships><Relationship Id="s1" Target="worksheets/sheet1.xml"/><Relationship Id="s2" Target="worksheets/sheet2.xml"/></Relationships>',
+  'xl/worksheets/sheet1.xml':'<worksheet><row r="2"><c r="B2"><f>40+2</f><v>42</v></c></row></worksheet>',
+  'xl/worksheets/sheet2.xml':'<worksheet><row r="1"><c r="A1"><v>hiddenMarker</v></c></row></worksheet>'
+})
+const draft=w.locator('.composer'),area=w.getByLabel('输入任务')
+const paste=text=>area.evaluate((el,text)=>{
+  const data=new DataTransfer()
+  if(text)data.setData('text/plain',text)
+  else{
+    const canvas=document.createElement('canvas')
+    canvas.width=canvas.height=20
+    canvas.getContext('2d').fillRect(0,0,20,20)
+    data.items.add(new File([Uint8Array.fromBase64(canvas.toDataURL().split(',')[1])],'photo.png',{type:'image/png'}))
+  }
+  return !el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+},text)
+const posted=()=>app.evaluate(()=>globalThis.payloads)
+try{
+  await draft.waitFor()
+  await app.evaluate(({net,clipboard,shell})=>{
+    globalThis.payloads=[]
+    clipboard.writeText=text=>{globalThis.copied=text}
+    shell.openExternal=async url=>{globalThis.site=url}
+    net.fetch=async(url,opts)=>{
+      if(String(url)==='https://api.openai.com/v1/models')return Response.json({data:[{id:'gpt-6.2-astra'}]})
+      if(String(url)!=='https://api.openai.com/v1/responses')throw Error('Unexpected request')
+      globalThis.payloads.push(opts.body)
+      const ticks=String.fromCharCode(96).repeat(3)
+      const text=['[Word](sample.docx)','$$x^2$$',ticks+'js','const a = 1',ticks].join('\n')
+      const args=globalThis.office?.shift()
+      const output=args?[{type:'function_call',name:'CreateOffice',arguments:JSON.stringify(args),call_id:crypto.randomUUID()}]:
+        [{type:'message',content:[{type:'output_text',text}]}]
+      return new Response('data: '+JSON.stringify({type:'response.completed',response:{output}})+'\n\n')
+    }
+  })
+  await call('save',{id:'openai',model:'gpt-6.2-astra',key:'sk-'+'A'.repeat(40),use:true,remember:false})
+  await call('check',{id:'openai'})
+  await w.reload()
+  await button('添加附件').click()
+  await button('在线应用').click()
+  await button('Canva').click()
+  assert.equal(await app.evaluate(()=>globalThis.site),'https://www.canva.com/')
+  assert.equal(await paste('😃'.repeat(5000)),false)
+  assert(await paste('sk-'+'x'.repeat(50)))
+  assert.equal(await draft.locator('.mediaChip').count(),0)
+  const long='中'.repeat(5001)
+  assert(await paste(long))
+  await draft.locator('.mediaChip').first().waitFor()
+  await draft.locator('.mediaChip button').last().click()
+  assert(await paste(long))
+  assert(await paste(''))
+  await button('photo.png').waitFor()
+  await draft.locator('input[type=file]').setInputFiles([doc(docx),doc(xlsx)])
+  await button(xlsx).click()
+  assert.equal(await w.locator('.mediaDialog pre').textContent(),'[Data]\n2\t\t42')
+  await w.keyboard.press('Escape')
+  assert.equal((await posted()).length,0)
+  await capture(app,w,'attachments')
+  await area.fill('Review the files')
+  await button('发送').click()
+  const s=await done('Review the files')
+  const first=(await posted())[0]
+  assert(first.includes(long)&&first.includes('Word private text')&&first.includes('2\\t\\t42')&&!first.includes('hiddenMarker'))
+  assert(first.includes('input_image')&&first.includes('data:image/jpeg;base64,'))
+  assert(!first.includes(JSON.stringify(doc(xlsx)).slice(1,-1)))
+  assert.equal(last(s).media.length,4)
+  assert.equal(await draft.locator('.mediaChip').count(),0)
+  await w.reload()
+  await button('photo.png').click()
+  assert(await w.locator('.mediaDialog img').evaluate(x=>x.src.startsWith('data:image/jpeg;base64,')))
+  await button('重新添加').click()
+  await draft.getByRole('button',{name:/^移除/}).click()
+  await button('复制公式').click()
+  await w.locator('.snippet [data-copy]').filter({hasText:'已复制'}).waitFor()
+  assert.equal(await app.evaluate(()=>globalThis.copied),'x^2')
+  await capture(app,w,'formulas')
+  const snip=w.locator('.snippet').last()
+  await snip.locator('[aria-expanded=true]').click()
+  assert(!await snip.locator('pre').isVisible())
+  await w.locator('span.docRef[title="sample.docx"]').click()
+  await w.getByText('Word private text',{exact:true}).first().waitFor()
+  await area.fill('Continue')
+  await button('发送').click()
+  await done('Continue')
+  const next=(await posted()).at(-1)
+  assert(!next.includes('input_image')&&!next.includes(long)&&!next.includes('Word private text'))
+  await app.evaluate(()=>{globalThis.office=[
+    {file_path:'result.docx',paragraphs:['# 正文 <花> & 草','Hello']},
+    {file_path:'result.xlsx',rows:[['序号','花'],['003',42],['=1+1','']]}
+  ]})
+  await area.fill('Create documents')
+  await button('发送').click()
+  for(const name of ['result.docx','result.xlsx']){
+    const pending=await wait(s=>s.pending?.[0]?.summary===name)
+    assert(pending.pending[0].patch.after.includes('花'))
+    assert(!fs.existsSync(doc(name)))
+    await button('允许一次').click()
+  }
+  await done('Create documents')
+  await button('result.docx').click()
+  await w.getByText('正文 <花> & 草',{exact:true}).first().waitFor()
+  await button('result.xlsx').click()
+  for(const label of ['003','42','=1+1'])await w.getByText(label,{exact:true}).first().waitFor()
+  await call('new')
+  await call('select',{id:'openai',model:'gpt-text-only'})
+  await w.reload()
+  await draft.waitFor()
+  assert(await paste(''))
+  await draft.getByText(/未启用图片输入/).waitFor()
+  await area.fill('Read photo')
+  await button('发送').click()
+  await w.locator('.toast').filter({hasText:'未启用图片输入'}).waitFor()
+  assert.equal((await posted()).length,5)
+  await button('photo.png').waitFor()
+  assert.deepEqual(errors,[])
+  console.log('Media passed · mock models, isolated profile')
+}finally{await app.close();fs.rmSync(base,{recursive:true,force:true,maxRetries:5,retryDelay:150})}

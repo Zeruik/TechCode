@@ -1,3 +1,4 @@
+import {totalmem,freemem,availableParallelism} from 'node:os'
 import http from 'node:http'
 import https from 'node:https'
 import {statSync} from 'node:fs'
@@ -55,8 +56,19 @@ function knownLevels(options){
   return [...new Set(options.map(x=>x===true||x==='on'?'enabled':x===false||x==='off'?'none':x)
     .filter(x=>strengths.includes(x)))]
 }
+// Ollama places layers across available GPUs / system memory. Don't force
+// an unavailable GPU or assume free RAM equals dedicated VRAM.
+export function tuneLocal(profile,bytes,{ram=totalmem(),free=freemem(),cpus=availableParallelism()}={}){
+  if(!profile.tune||profile.kind!=='ollama')return
+  const GiB=2**30,pressure=ram<10*GiB||bytes>0.55*ram,busy=pressure||free<3*GiB
+  return {window:pressure?8192:16384,options:{num_batch:busy?64:256,
+    num_thread:Math.min(16,Math.max(1,Math.ceil(cpus/2))),
+    ...(profile.layers==null?{}:{num_gpu:profile.layers})}}
+}
 function item(id,service,x){
-  const {kind,context,manual,chatOnly}=localProfile(service,id)
+  const profile=localProfile(service,id)
+  const {kind,context,manual,chatOnly}=profile
+  const bytes=Number.isSafeInteger(x.size)?x.size:0,tuning=tuneLocal(profile,bytes)
   const ollama=kind==='ollama',caps=x.capabilities
   const allowed=knownLevels(ollama?x.thinking?.values:
     caps?.reasoning?.allowed_options??x.reasoning?.allowed_options??x.effort?.supported_levels)
@@ -68,10 +80,11 @@ function item(id,service,x){
     x.loaded_instances?.[0]?.config?.context_length,...Object.entries(x.model_info||{}).filter(([k])=>k.endsWith('.context_length')).map(([,n])=>n)]
     .filter(n=>Number.isSafeInteger(n)&&n>0)
   const max=limits.length?Math.min(2097152,...limits):null
-  const size=Math.min(context||(!ollama&&max)||16384,max||2097152)
+  const size=Math.min(context||tuning?.window||(!ollama&&max)||16384,max||2097152)
   const textOnly=chatOnly||caps?.trained_for_tool_use===false||caps?.tools===false
   const workerSafe=!textOnly&&caps?.reasoning!==false&&report.some(x=>['enabled','medium','high','xhigh','max'].includes(x))
-  return {id,levels,workerSafe,textOnly,localContext:size,maxContext:max}
+  const vision=!!profile.vision||(Array.isArray(caps)?caps.includes('vision'):caps?.vision===true)
+  return {id,levels,workerSafe,textOnly,localContext:size,maxContext:max,...(vision?{vision}:{}),...(bytes?{bytes}:{}),...(tuning?{tuning}:{})}
 }
 export async function localItems(service,signal=AbortSignal.timeout(5000)){
   const {kind,url}=localEndpoint(service),ollama=kind==='ollama'
@@ -112,7 +125,7 @@ export async function inspectModel(model,service,signal,items){
   if(meta.details?.format!=='gguf'||meta.remote_host||meta.remote_model||!files?.length||!files.every(localFile))
     throw Error('无法确认模型文件在本机，已停止连接。')
   if(!meta.capabilities?.includes('tools'))throw Error('本机模型不支持工具调用。')
-  return item(model,service,meta)
+  return item(model,service,{...meta,size:found.bytes})
 }
 export async function discoverLocal(current){
   const candidates=[...localPresets]

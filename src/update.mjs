@@ -140,18 +140,25 @@ export class Updates{
     let saved
     try{saved=read(this.file,{})}catch{}
     this.info={auto:saved?.auto!==false}
+    const last=saved?.last
+    if(last&&typeof last.v==='string'&&sem.test(last.v)&&positive(last.at)&&last.at<=Date.now()&&
+      (last.v===version||newer(last.v,version)&&verifyRelease(last.v,last.hash,last.sig))){
+      this.last=last
+      Object.assign(this.info,{v:last.v,verifiedAt:last.at,cached:true})
+    }
     this.ready=null
   }
+  save(){put(this.file,{auto:this.info.auto,last:this.last})}
   view(){
     return {...this.info,manual:process.platform!=='win32',busy:!!this.busy,ready:!!this.ready,progress:this.progress??null,available:newer(this.info.v,this.version)}
   }
   emit(){this.send({type:'updater',update:this.view()})}
   setting(value){
-    put(this.file,{auto:!!value});this.info.auto=!!value;this.emit();this.auto()
+    this.info.auto=!!value;this.save();this.emit();this.auto(true)
   }
-  auto(){
+  auto(startup=false){
     const elapsed=Date.now()-(this.info.time||0)
-    if(!this.busy&&this.info.auto&&(elapsed<0||elapsed>=(this.info.error?day/4:day)))return this.check().catch(()=>{})
+    if(!this.busy&&this.info.auto&&(startup||elapsed<0||elapsed>=(this.info.error?day/4:day)))return this.check().catch(()=>{})
   }
   async download(api,meta,sig){
     const folder=inside(this.dir,'updates/'+meta.hash,true)
@@ -188,19 +195,25 @@ export class Updates{
     try{
       const api=await client(this.net)
       const r=JSON.parse(await api()),v=stable(r),prior=this.info.v
+      if(newer(this.version,v)||newer(prior,v))throw Error('版本服务暂未同步，请稍后重试。')
       if(v!==this.ready?.v)this.ready=null
       if(newer(v,this.version)){
         const meta=release(r)
         if(meta.hash!==this.ready?.hash)this.ready=null
         const sig=await signature(api,meta)
-        this.info.v=v
+        this.last={v,hash:meta.hash,sig,at:Date.now()};this.save()
+        Object.assign(this.info,{v,verifiedAt:this.last.at,cached:false})
         if(download){
           if(v!==prior)throw Error('已发现更新的版本，请核对版本号后再点下载。')
           await this.download(api,meta,sig)
         }
-      }else this.info.v=v
+      }else{
+        this.last={v,at:Date.now()};this.save()
+        Object.assign(this.info,{v,verifiedAt:this.last.at,cached:false})
+      }
       this.info.error=null
     }catch(e){
+      this.info.cached=!!this.last
       this.info.error=/^[\u3400-\u9fff]/.test(e.message)?e.message:'检查或下载失败，请核对网络与磁盘空间后重试。'
       throw Error(this.info.error)
     }finally{

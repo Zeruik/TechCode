@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md)
 
-TechCode **1.7.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. The app includes its own task engine, a browser and a desktop companion. Connect your OpenAI or DeepSeek account, or run a model on your computer.
+TechCode **1.8.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
 
 ![Editor and project chat](docs/code.png)
 
@@ -36,7 +36,9 @@ Closing the window keeps tasks running by default when the system tray is availa
 - In chat mode, use **Ctrl + N** for an independent chat or the pencil beside a project for a chat inside it. Right-click a chat to join, move to or leave a project. Existing files stay where they are. Pause linked schedules and edit them after a move. Sending a chat to the recycle bin requires confirmation and leaves the workspace intact.
 - Pin a project with its chats, or pin an independent chat. Collapse groups or hide navigation labels. Recent activity determines the default order. Drag within a group or press **Alt + ↑ / ↓** to persist a manual order. Mark chats unread, archive and restore them, or branch from a finished reply.
 - Automatic titles use the first message after the first successful turn. A manually named chat or project keeps its name. Naming may use an extra model request and can be disabled. Changing the displayed name preserves the folder path.
-- Chats keep their own history, model and agent settings. Switching providers or local endpoints starts a separate chat. To share selected completed turns, insert just their question and reply text into another draft. Check the recipient and text before sending.
+- Chats keep their own history, model and agent settings. Switching providers, local servers or relay addresses starts a separate chat. A relay sees your requests and the key you send it. Choose a trusted service and a dedicated key.
+- Use **＋** to add a file, reference a project file or quote another chat. Click an attachment to preview it before sending. Images require a vision model. Extracted Office text may be incomplete. Quotes include only the selected questions and replies.
+- The optional nickname and background in your profile go to the selected model in every chat from the next turn. Use chat or project memory for more limited sharing. You can name the desktop companion and choose its avatar separately.
 - Project settings can link up to eight extra folders. Commands start in the primary folder. Each lead-agent file write in a linked folder requires approval. Sub-agents have read-only file access there. Review shell commands separately.
 - Click the model name in the composer to switch models. Open the effort control and drag the slider, use the arrow keys or reset to the model's default. Available levels depend on the model. Higher levels may use more tokens.
 
@@ -61,7 +63,8 @@ Choose light, dark or system appearance and red or gold accents. Agents can use 
 Use `/plan` for a read-only planning turn. The follow-up action prepares a draft for you to send. In goal mode, set acceptance criteria and a limit of 0–10 automatic continuations. The lead records progress, blockers and evidence. It pauses when interrupted or when the limit is reached. **You decide whether to accept the result.** Tool calls are counted separately, and repeated requests may incur charges.
 
 - Choose a name and avatar for the lead. Each turn can have up to 10 distinct sub-agents with unique avatars. The lead can delegate repeatedly and cannot assign the same file to two writers in one batch.
-- Workers use models from the same provider. Disabled, minimum and low reasoning modes are excluded for workers. Local teams use the same model and keep thinking enabled when only an on/off control is available.
+- When an eligible model is available, the lead can delegate on the same platform by default. To use a different platform for workers, select and save it in Agent settings. It will receive the task, project path and relevant data and may charge separately. The lead cannot change your selection.
+- Workers cannot use disabled, minimum or low reasoning. Local workers use the selected local model and keep thinking enabled when only an on/off control is available.
 - The right panel lists active and past assignments, tools, results and elapsed time. Stop an individual worker or return to the lead chat for approvals. The queue defaults to 50 shared slots, adjustable from 1 to 100. Independent jobs with overlapping writable folders wait their turn. Throughput depends on provider limits and local hardware.
 - A schedule can start a chat or continue a compatible one with a chosen project, model, effort and permissions. It can run once, hourly, daily, on weekdays or weekly. The lead can propose schedules for your approval. Triggers use local time and skip missed, busy or overlapping runs. The app must remain running. You can run a missed task manually.
 
@@ -85,11 +88,19 @@ Suggestions use local keywords and usage history. You must explicitly attach a r
 | File timeline | Keeps snapshots of editor saves and agent file writes, up to 500 records or 96 MB per project. External editors, commands and plugins may bypass the timeline. |
 | Extensions | Reuse local VS Code font, indent and wrap preferences. Microsoft Marketplace extensions install and run in VS Code. TechCode can import supported Open VSX color themes as data without executing extension code. |
 | Offline preview | View DOCX, legacy DOC text, XLSX, CSV, TSV, PPTX text, PDF, Markdown and common images. Zoom, switch tabs and extract selections. Layout is simplified. Limits are 28 MB and 500 rows by 100 columns for tables. Macros, formulas and external resources do not run. |
-| Browser | The right panel stays alive when hidden. Click × to close the page. The temporary session is cleared at exit. Search the web or open HTTPS sites and local HTTP development servers. Lead-agent navigation, reading and interaction require approval. |
+| Browser | Open up to 16 tabs in the right panel. Switch search engines, expand the panel or fit the page to its width. Open HTTPS sites and local HTTP development servers. Tabs remain open when hidden. |
 | Plugins and skills | Scan standard or user-selected folders without starting plugins. Attach supported local MCP tools or SKILL.md instructions. Optional model review sends the skill text or a summary of the plugin launch configuration. It cannot inspect binaries or dependencies and never grants permission to execute. Automatic review is off by default. |
 | Voice | Choose a platform and reuse its key. Start and stop recording to transcribe into the draft. Cancelling recording discards it. Speech playback starts on click. A local Chinese voice is an option when installed. |
 
 ## Permissions and private data
+
+### Browser and app windows
+
+- **Temporary tabs** clear session data at exit. Each lead-agent action needs confirmation by default. In full access, **Allow this site for this turn** permits reading, clicking, filling and submitting on the current tab's HTTPS origin, even with the panel hidden. Switching tabs, leaving the origin or finishing the turn revokes access. You can also revoke it manually. Page scripts can still send requests to other sites.
+- **Personal tabs** keep site data locally and block the AI browser tool. Open one in browser settings. You can save one encrypted login per HTTPS origin. Click to fill it only on the matching host and port in a supported form. Complete login and verification yourself. Clearing the personal session and deleting passwords are separate actions.
+- **Windows app control** starts with **＋ → Connect app window** before sending. Run both apps without administrator privileges and select a vision model. Hide private information first. The lead model receives screenshots of the outlined window on request for this turn. Confirm each screenshot, click or keystroke, or explicitly opt in to skip confirmations in full access. Press **Ctrl + Alt + F8** to stop sharing and cancel the task. Some apps ignore input. Third-party desktop plugins are outside this window restriction.
+
+### Task permissions
 
 The default is per-action confirmation. For planning questions, you can wait for a reply, adopt the recommendation after three minutes or skip questions. A timeout cannot approve a pending tool request.
 
@@ -97,7 +108,11 @@ Choose **Write my own answer** to pause the timer and enter up to 2,000 characte
 
 **Approve for me** uses local rules with no extra model requests. In an interactive turn, the lead can automatically create or make small edits to plain `.md` or `.txt` notes in the primary folder up to eight times. Review the changes in the tool history. Denying an action stops automatic note approvals for the rest of the turn. The rules exclude code, commands, linked folders, workers and schedules. This mode keeps its own exact grants and ignores those from other modes.
 
-You can remember an exact command or an identical file change for the current chat, primary folder, platform and model. Inspect and revoke grants in project permissions. An identical command may behave differently as files or the environment change. Project write access covers ordinary files. Full access permits the lead to run commands and write primary-folder files in the current chat. Workers and schedules do not inherit full access. Browser, plugin, skill, memory, scheduling and linked-folder write tools still require separate approval.
+You can remember an exact command or identical file change for this chat, primary folder, platform and model. Review and revoke grants in project permissions. The same command can have different effects as files or the environment change.
+
+Project write access covers ordinary files. Full access permits the lead to write primary-folder files, run commands and search DuckDuckGo or GitHub with public keywords for this chat. Workers and schedules do not inherit full access. Plugins, skill creation, memory, scheduling and linked-folder writes require separate approval.
+
+To import a skill or MCP configuration from GitHub, specify the full commit hash. Approve fetching the file for model review, then check the contents and digest before approving the save. Importing does not launch plugins.
 
 **Commands and plugins are unsandboxed.** They run with your OS account privileges and can affect files outside the workspace. Stopping a task does not undo changes. On Windows the agent's command tool requires Git Bash.
 
@@ -107,12 +122,14 @@ Windows stores work data in the chosen installation directory, suggesting `E:\Te
 
 | Folder | Contents |
 | --- | --- |
-| `Project` | Default location for new projects |
-| `Chats` | Independent chat workspaces |
+| `Project` | Default location for new projects and independent chats. Each independent chat gets its own dated folder without joining a project. |
+| `Chats` | Existing independent chat workspaces from earlier versions |
 | `Skills` | Personal skills, each with a SKILL.md |
 | `Data` | Preferences, encrypted credentials, chats, tool logs, schedules, snapshots and usage |
 
-Ordinary files and records remain readable locally. Back up your work and protect old profiles. The Windows app attempts migration from earlier data locations. Uninstalling keeps user data.
+Chats, attachment copies, memory and file snapshots remain readable locally. Leave private records, keys and `Data` out of bug reports.
+
+Windows attempts migration from earlier data locations. Setup can find a previous installation with retained data. **Uninstall keeps your records by default**, including on silent uninstall. Interactive uninstall offers to delete the listed personal records permanently. Back them up first. Projects, chat workspaces, skills and legacy profiles remain intact. If the publisher signing key is present, the entire `Data` folder is retained.
 
 ## Updates
 

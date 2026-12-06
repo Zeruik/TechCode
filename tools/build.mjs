@@ -37,8 +37,9 @@ if(JSON.parse(fs.readFileSync('node_modules/monaco-editor/package.json')).versio
 fs.appendFileSync(root+'/'+editorPacks.get('pt-br'),'\nglobalThis._VSCODE_NLS_MESSAGES='+JSON.stringify(pt.messages)+';\n')
 for(const [k,v] of [['pdf','pdf'],['worker-pdf','pdf.worker']])fs.copyFileSync('node_modules/pdfjs-dist/build/'+v+'.min.mjs',root+'/'+k+'.js')
 const workers={'worker-office':'src/office-worker.mjs','worker-editor':vs+'editor/editor.worker.js',...Object.fromEntries(['ts','json','css','html'].map(k=>['worker-'+k,vs+'languages/features/'+(k==='ts'?'typescript':k)+'/'+k+'.worker.js']))}
+const skillDocs=["techcode-environment","techcode-research","techcode-github","techcode-documents","techcode-extensions"].map(id=>fs.readFileSync('assets/builtin/'+id+'/SKILL.md','utf8'))
 const results=await Promise.all([
-  esbuild.build({...common,entryPoints:['src/main.mjs'],alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
+  esbuild.build({...common,entryPoints:['src/main.mjs'],define:{TECHCODE_SKILLS:JSON.stringify(skillDocs)},alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
     banner:{js:"import {createRequire as _cr} from 'node:module';const require=_cr(import.meta.url);"}}),
   esbuild.build({...common,entryPoints:{ui:'src/app.jsx',quick:'src/quick.jsx',pet:'src/pet.jsx',monaco:'src/monaco.mjs',...workers},outdir:root,loader:{'.ttf':'dataurl'},jsx:'automatic',target:'chrome135',minify:true,
     define:{'process.env.NODE_ENV':'"production"'}})

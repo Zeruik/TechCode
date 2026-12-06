@@ -42,7 +42,7 @@ async function send(msg){
 }
 const server=createServer((_,res)=>{
   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
-  res.end('<p id="display">示例页面</p><input name="query"><button onclick="display.innerText=document.querySelector(\'input\').value">搜索</button><input type="password" value="PRIVATE_TEXT"><script>if(window.desktop)display.innerText="unsafe"</script>')
+  res.end('<p id="display">示例页面</p><input name="query"><button onclick="display.innerText=document.querySelector(\'input\').value">搜索</button><input hidden type="password" value="PRIVATE_TEXT"><script>if(window.desktop)display.innerText="unsafe"</script>')
 })
 await new Promise(r=>server.listen(0,'127.0.0.1',r))
 try{
@@ -131,11 +131,12 @@ try{
   await snap('team')
   await click('保存协作设置')
   await wait(v=>v.lead?.name==='小满')
-  await click('语音')
+  assert.equal(await w.locator('.studioNav').count(),0)
+  await click('关闭');await click('设置');await click('语音')
   await w.getByLabel('语音输入服务商').selectOption('deepseek')
   await wait(v=>v.voice.asr==='deepseek')
   await w.getByLabel('朗读服务商').selectOption('deepseek')
-  await wait(v=>v.voice.tts==='deepseek')
+  assert.equal((await wait(v=>v.voice.tts==='deepseek')).voice.asr,'deepseek')
   await click('关闭')
   await mock({lead:[['Delegate',{tasks:[{name:'校对',avatar:4,task:'核对函数'},{name:'测试',avatar:4,task:'检查输出'}]}]]})
   await w.getByLabel('输入任务').fill('请检查示例代码。')
@@ -172,21 +173,29 @@ try{
   console.log('Steering, follow-up queue, 3-minute question and TechCode skill creation OK')
   const url='http://127.0.0.1:'+server.address().port+'/'
   const actions=[{op:'open',url},{op:'read'},{op:'fill',ref:1,text:'已查到结果'},{op:'read'},{op:'click',ref:2},{op:'read'}]
+  const loginRead={op:'read'}
+  actions.push(loginRead)
   await mock({lead:actions.map(a=>['Browser',a])})
   await send('打开本机网站，填写并检索。')
   let previous
   for(const action of actions){
     const q=(await wait(v=>v.pending[0]?.tool==='Browser'&&v.pending[0].callId!==previous)).pending[0]
     assert(q.summary.includes(url))
+    if(action===loginRead)await e.evaluate(({webContents},url)=>{
+      const wc=webContents.getAllWebContents().find(v=>v.getURL()===url)
+      return wc.executeJavaScript('document.querySelector("input[type=password]").hidden=false')
+    },url)
     if(action.op==='fill')await click('收起右侧栏')
     previous=q.callId
     await click('允许一次')
   }
   const web=(await wait(s=>!s.pool.length)).current.turns.at(-1).items.filter(x=>x.kind==='tool')
-  assert.equal(web.length,6)
-  assert(!web.some(x=>x.failed),JSON.stringify(web))
+  assert.equal(web.length,7)
+  assert(!web.slice(0,6).some(x=>x.failed),JSON.stringify(web))
+  assert.ok(web[6].failed)
+  assert.match(web[6].text,/手动登录或验证/)
   assert(!JSON.stringify(web).includes('PRIVATE_TEXT'))
-  assert.match(web.at(-1).text,/已查到结果/)
+  assert.match(web[5].text,/已查到结果/)
   assert.doesNotMatch(web[1].text,/unsafe/)
   assert(!(await w.locator('.webPane').count()))
   await click('TechCode 浏览器')

@@ -15,6 +15,7 @@ const store=new Store(data,project)
 fs.writeFileSync(path.join(data,'pet.json'),JSON.stringify({enabled:false}))
 store.project(project)
 const text='设置'
+store.select('local','test-model')
 store.change({autoModels:false,autoTitles:false,theme:'light',language:'zh-CN',
   projectTitles:{[project]:{source:'manual',title:text}}})
 const chat=store.begin(text,[])

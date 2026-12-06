@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import {localProfile,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
-import {providers,validateModel,validateKey,hasSecret} from './providers.mjs'
+import {providers,relayURL,validateModel,validateKey,hasSecret} from './providers.mjs'
 import {inside,safeProject} from './paths.mjs'
+import {checkMedia,invalid} from './attachments.mjs'
 
 export function read(file,def){
   if(!fs.existsSync(file))return def
@@ -26,42 +27,53 @@ export function put(file,obj){
     }
   }
 }
+const slot=(id,relay)=>id==='relay'?id+'#'+relayURL(relay):id
 export class Vault{
   constructor(data,protect){
     this.file=path.join(data,'vault.json')
     this.protect=protect
     this.once=new Map()
   }
-  async key(id){
+  async key(id,relay){
+    const bind=slot(id,relay)
     if(id==='local')return ''
-    if(this.once.has(id))return this.once.get(id)
-    const ciphertext=read(this.file,{})[id]
+    if(this.once.has(bind))return this.once.get(bind)
+    const ciphertext=read(this.file,{})[bind]
     if(!ciphertext)throw Error('请在「模型连接」中填写此服务的 API 密钥。')
     try{
       const {result}=await this.protect.decryptStringAsync(Buffer.from(ciphertext,'base64'))
       const data=JSON.parse(result)
-      if(data.id!==id)throw Error()
+      if(data.id!==bind)throw Error()
       validateKey(id,data.key)
       return data.key
     }catch{throw Error('当前 Windows 账户无法解密密钥，请重新填写。')}
   }
-  async set(id,key,remember=true){
+  async set(id,key,remember=true,relay){
+    const bind=slot(id,relay)
     validateKey(id,key)
-    if(!remember){this.remove(id);this.once.set(id,key);return}
+    if(!remember){this.remove(id,relay);this.once.set(bind,key);return}
     if(!await this.protect.isAsyncEncryptionAvailable()||process.platform==='linux'&&!/^(gnome_libsecret|kwallet[56]?|gnome_keyring)$/.test(this.protect.getSelectedStorageBackend?.()||''))throw Error('Windows 密钥保护暂时不可用，未保存密钥。')
-    const bytes=await this.protect.encryptStringAsync(JSON.stringify({id,key}))
-    put(this.file,{...read(this.file,{}),[id]:bytes.toString('base64')})
-    this.once.delete(id)
+    const bytes=await this.protect.encryptStringAsync(JSON.stringify({id:bind,key}))
+    put(this.file,{...read(this.file,{}),[bind]:bytes.toString('base64')})
+    this.once.delete(bind)
   }
-  remove(id){
-    const data=read(this.file,{})
-    delete data[id]
+  remove(id,relay){
+    const bind=slot(id,relay),data=read(this.file,{})
+    delete data[bind]
     put(this.file,data)
-    this.once.delete(id)
+    this.once.delete(bind)
   }
-  status(){
+  relays(){
+    return [...new Set([...this.once.keys(),...Object.keys(read(this.file,{}))])].filter(k=>k.startsWith('relay#')).map(k=>k.slice(6))
+  }
+  relayStates(){return Object.fromEntries(this.relays().map(u=>[u,this.once.has('relay#'+u)?'session':'stored']))}
+  status(relay){
     const data=read(this.file,{})
-    return Object.fromEntries(['openai','deepseek'].map(id=>[id,this.once.has(id)?'session':data[id]?'stored':false]))
+    return Object.fromEntries(Object.keys(providers).filter(id=>id!=='local').map(id=>{
+      if(id==='relay'&&!relay)return [id,false]
+      const bind=slot(id,relay)
+      return [id,this.once.has(bind)?'session':data[bind]?'stored':false]
+    }))
   }
 }
 
@@ -69,13 +81,14 @@ const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 // Snapshot foreground choices independently of turns (including /plan and scheduled turns).
 function choices(p){
   const model=p.models[p.provider],k=modelKey(p)
-  return {model,...(p.provider==='local'?{localService:localProfile(p.localService,model)}:{}),
+  return {model,...(p.provider==='relay'?{relay:p.relay}:{}),...(p.provider==='local'?{localService:localProfile(p.localService,model)}:{}),
     mode:p.mode,access:p.access,effort:p.effort?.[k],team:p.teams?.[k],lead:p.lead}
 }
 export class Store{
   constructor(dir,firstProject){
     this.file=path.join(dir,'preferences.json')
-    this.loose=path.join(path.dirname(firstProject),'Chats')
+    this.loose=firstProject
+    this.legacyLoose=path.join(path.dirname(firstProject),'Chats')
     this.fresh=!fs.existsSync(this.file)
     this.base=path.join(dir,'chats')
     fs.mkdirSync(this.base,{recursive:true})
@@ -84,6 +97,7 @@ export class Store{
       provider:'local',models:Object.fromEntries(Object.entries(providers).map(([k,v])=>[k,v.models[0]])),mode:'review'
     })
     this.prefs={parallel:50,effort:{},autoModels:true,extraRoots:[],...this.prefs}
+    for(const [id,p] of Object.entries(providers))this.prefs.models[id]??=p.models[0]||''
     if(!this.prefs.parallelCustom)this.prefs.parallel=50
     this.history=new Map();this.skillUses=new Map()
     for(const f of fs.readdirSync(this.base,{withFileTypes:true})){
@@ -116,16 +130,22 @@ export class Store{
     if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.flatMap(t=>(t.extensions||[]).filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c
     this.history.set(id,{id,title,provider,project,pinned,updated,standalone,archived,unread})}
+  isLoose(root){
+    const parent=path.dirname(root).toLowerCase(),name=path.basename(root)
+    return parent===this.loose.toLowerCase()&&/^\d{8}-chat-[0-9a-f]{8}$/.test(name)||
+      parent===this.legacyLoose.toLowerCase()&&uuid.test(name)
+  }
   workspace(){
     const dir=this.loose
     if(!fs.existsSync(dir))fs.mkdirSync(dir)
-    const root=inside(dir,randomUUID(),true)
+    const day=new Date().toLocaleDateString('sv-SE').replaceAll('-','')
+    const root=inside(dir,day+'-chat-'+randomUUID().slice(0,8),true)
     fs.mkdirSync(root)
     return root
   }
   newChat(){
     const p=this.prefs
-    const reuse=!p.chat&&p.standalone&&fs.existsSync(p.project)&&!fs.readdirSync(inside(p.project,'.')).length&&![...this.history.values()].some(c=>c.project===p.project)
+    const reuse=path.dirname(p.project)===this.loose&&path.basename(p.project).startsWith(new Date().toLocaleDateString('sv-SE').replaceAll('-','')+'-chat-')&&!p.chat&&p.standalone&&fs.existsSync(p.project)&&!fs.readdirSync(inside(p.project,'.')).length&&![...this.history.values()].some(c=>c.project===p.project)
     this.change({chat:null,project:reuse?p.project:this.workspace(),standalone:true,access:'ask',mode:'review'})
   }
   rememberOptions(c=this.get(this.prefs.chat)){
@@ -149,7 +169,7 @@ export class Store{
     if(keepCurrent&&root===this.prefs.project)return
     if(!path.isAbsolute(root)||root===path.parse(root).root||root.startsWith('\\\\')||!fs.statSync(root).isDirectory())throw Error('请选择本机磁盘上的项目文件夹。')
     const projects=[root,...this.prefs.projects.filter(p=>p!==root)]
-    if(path.dirname(root).toLowerCase()===this.loose.toLowerCase()&&uuid.test(path.basename(root)))throw Error('此目录属于独立对话，请从对话菜单选择加入项目。')
+    if(this.isLoose(root))throw Error('此目录属于独立对话，请从对话菜单选择加入项目。')
     this.change({project:root,projects,chat:null,standalone:false,access:'default'})
   }
   select(id,model,service=this.prefs.localService){
@@ -172,17 +192,38 @@ export class Store{
     const saved=chat.options||chat.turns.findLast(t=>!t.timer)||chat.turns.at(-1)
     const {provider,project,standalone=false}=chat,{model}=saved
     const local=provider==='local'?{localService:localProfile(chatLocal(chat),model)}:{}
+    if(provider==='relay')local.relay=relayURL(saved.relay)
     const k=modelKey(local,provider,model)
     safeProject(project)
     const projects=standalone||this.prefs.projects.includes(project)?this.prefs.projects:[project,...this.prefs.projects]
     this.change({...local,chat:id,provider,project,projects,standalone,mode:saved.mode,access:chat.options?.access||'default',
       lead:saved.lead,effort:{...this.prefs.effort,[k]:saved.effort},teams:{...this.prefs.teams,[k]:saved.team},models:{...this.prefs.models,[provider]:model}})
   }
+  mediaFile(id,m,create=false){
+    if(!/^[a-f0-9-]{36}$/.test(m?.id))throw Error(invalid)
+    const folder=this.dir(id)
+    if(create)fs.mkdirSync(folder,{recursive:true})
+    const file=inside(folder,m.id+(m.kind==='image'?'.jpeg':'.txt'),create)
+    if(!create&&fs.statSync(file).size>8*1024*1024)throw Error(invalid)
+    return file
+  }
+  mediaPreview(id,turn,item){
+    const m=this.get(id)?.turns.find(t=>t.id===turn)?.media?.find(v=>v.id===item)
+    if(!m)throw Error(invalid)
+    const file=this.mediaFile(id,m)
+    return checkMedia([{name:m.name,...(m.kind==='image'?{image:fs.readFileSync(file,'base64')}:{text:fs.readFileSync(file,'utf8')})}])[0]
+  }
   branch(id,turn){
     const prior=this.get(id),index=prior?.turns.findIndex(t=>t.id===turn)
     if(!prior||index<0||prior.turns[index].status!=='done')throw Error('请从已完成的回复创建分支。')
     const c={id:randomUUID(),title:prior.title.slice(0,80)+' · 分支',updated:Date.now(),provider:prior.provider,project:prior.project,standalone:prior.standalone,
-      fork:{chat:id,turn},turns:prior.turns.slice(0,index+1)}
+      fork:{chat:id,turn},turns:prior.turns.slice(0,index+1),memory:prior.memory||''}
+    const {model,localService,relay,mode,lead,effort,team}=c.turns.at(-1)
+    c.options={model,localService,relay,mode,lead,effort,team,access:'ask'}
+    if(prior.compression===null||prior.compression?.count<=index+1)c.compression=prior.compression
+    for(const t of c.turns)if(t.goal&&['active','paused'].includes(t.goal.state))t.goal.state='cancelled'
+    for(const t of c.turns)for(const m of t.media||[])
+      fs.copyFileSync(this.mediaFile(id,m),this.mediaFile(c.id,m,true),fs.constants.COPYFILE_EXCL)
     this.save(c);this.open(c.id)
   }
   begin(prompt,files,extras={},background=null){
@@ -197,6 +238,11 @@ export class Store{
     const c=this.get(chat)||{id:randomUUID(),titleSource:extras.timer?'schedule':this.prefs.autoTitles===false?'original':'pending',title:prompt.trim().split('\n')[0].slice(0,64),project,provider,turns:[]}
     if(c.archived)throw Error('请先恢复已归档的对话。')
     if(provider!==c.provider||project!==c.project)throw Error('请新建对话，项目和服务商之间不会自动共享历史。')
+    if(provider==='relay'){
+      const relay=relayURL(background?extras.relay:this.prefs.relay)
+      if(chat&&c.turns.at(-1)?.relay!==relay)throw Error('接口已更改，请新建对话。')
+      extras={...extras,relay}
+    }
     if(provider==='local'){
       const localService=localProfile(background?extras.localService:this.prefs.localService,model)
       if(chat&&endpointKey(localService)!==endpointKey(chatLocal(c)))throw Error('本机服务已更改，请新建对话。')
@@ -205,13 +251,23 @@ export class Store{
     if(!background)c.unread=false
     if(background?.consume)c.followups.shift()
     else if(c.followups?.length)c.paused=true
-    if(!chat)c.standalone=background?path.dirname(project)===this.loose:!!this.prefs.standalone
+    if(!chat)c.standalone=background?this.isLoose(project):!!this.prefs.standalone
     if(!background)c.options=choices(this.prefs)
     c.forceCompact=false
     c.updated=Date.now()
     const plan=/^\/(?:plan|规划)(?:\s|$)/i.test(prompt.trim())
-    c.turns.push({...extras,prompt,files,model,mode:plan?'read':mode,plan,id:randomUUID(),at:c.updated,status:'queued',items:[]})
-    this.save(c)
+    const {mediaInput=[],...options}=extras,created=[]
+    try{
+      const media=checkMedia(mediaInput,files.length).map(({name,image,text})=>{
+        const m={id:randomUUID(),name,kind:image?'image':'text'}
+        const file=this.mediaFile(c.id,m,true)
+        fs.writeFileSync(file,image?Buffer.from(image,'base64'):text,{mode:0o600,flag:'wx'})
+        created.push(file)
+        return m
+      })
+      c.turns.push({...options,media,prompt,files,model,mode:plan?'read':mode,plan,id:randomUUID(),at:c.updated,status:'queued',items:[]})
+      this.save(c)
+    }catch(e){for(const file of created)fs.unlinkSync(file);throw e}
     if(!background)this.change({chat:c.id})
     return c
   }

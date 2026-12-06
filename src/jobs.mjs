@@ -254,6 +254,8 @@ export class Scheduler{
       entry.job=job;active.push(entry)
       const t=chat.turns.at(-1)
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,
+        persona:this.store.prefs.persona,
+        readOnly:()=>t.plan||t.mode==='read'||(!t.timer&&chat.options?.mode==='read'),
         allowFull:()=>t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
         allowAssist:()=>t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,
         allowWrite:()=>!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
@@ -268,9 +270,9 @@ export class Scheduler{
           try{
             const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
             const editor=editorContext(chat.project,chat.followups[0].editor)
-            const next=this.store.begin(chat.followups[0].text,[],{editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,localService:t.localService},
-              {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode,consume:true})
-            this.enqueue(next,key,{})
+            const next=this.store.begin(chat.followups[0].text,[],{editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
+              {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode:chat.options?.mode||mode,consume:true})
+            this.enqueue(next,key,{workerKey:attachments?.workerKey})
             this.send({type:'reload'})
           }catch{this.send({type:'queue-error'})}
         }
@@ -312,18 +314,24 @@ export class Scheduler{
     const e=this.get(id),c=e?.chat||this.store.get(id),t=c.turns.at(-1)
     if(last!==t.id)throw Error('任务已变化，请重试。')
     c.followups??=[]
-    if(kind==='remove')c.followups=c.followups.filter(i=>i.id!==item)
+    const original=c.followups.find(i=>i.id===item)
+    if(['edit','promote','remove'].includes(kind)&&!original)throw Error('任务已变化，请重试。')
+    if(kind==='edit'){
+      if(typeof text!=='string'||!text.trim()||text.length>24000||hasSecret(text))throw Error('消息为空、过长或包含密钥。')
+      original.text=text.trim()
+    }else if(kind==='remove')c.followups=c.followups.filter(i=>i.id!==item)
     else{
       if(!e||!['running','queued'].includes(t.status)||e.job?.controller?.signal.aborted)throw Error('任务已经结束，请直接发送。')
       if(typeof text!=='string'||!text.trim()||text.length>24000||hasSecret(text))throw Error('消息为空、过长或包含密钥。')
-      const proposed={text:text.trim(),id:randomUUID(),editor}
+      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor}
       if(kind==='queue'){
         if(c.followups.length>=24)throw Error('最多排队 24 条。')
         if(c.paused&&c.followups.length)throw Error('请先处理暂停的排队消息。')
         c.paused=false;c.followups.push(proposed)
-      }else if(kind==='insert'){
+      }else if(kind==='insert'||kind==='promote'){
         t.inserts??=[]
         if(t.inserts.length>=24)throw Error('本轮插入次数已满。')
+        if(kind==='promote')c.followups=c.followups.filter(i=>i!==original)
         t.inserts.push(proposed)
         for(const {answer,question} of e.job?.pending.values()||[])if(!question.worker)answer(false)
       }else throw Error('未知操作。')

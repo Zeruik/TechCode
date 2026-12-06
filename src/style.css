@@ -183,6 +183,22 @@ h3{font-size:16px}
 .providerTab small{display:block;font-size:11.5px;margin-top:1px}
 .providerTab svg{margin-left:auto}
 .providerTab.current{border-color:var(--orange);background:var(--warmBg)}
+.settings.connections{width:min(735px,94vw)}
+.tabs.vendors{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:6px;margin:12px 0 18px}
+.vendors .providerTab{position:relative;min-width:0;height:52px;padding:7px 8px;gap:7px;border-radius:10px}
+.vendors .providerTab b,.vendors .providerTab small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vendors .providerTab b{font-size:13px}
+.vendors .providerTab>span{min-width:0}
+.vendors .providerTab>svg{position:absolute;right:2px;top:1px;width:10px}
+:root[data-theme] .vendorLogo.logo,.vendorLogo.logo{background:var(--badge,#4262aa);color:#fff;filter:none;display:inline-flex;align-items:center;justify-content:center;border-radius:30%;flex:none;font:700 11px/1 system-ui}
+.vendorLogo.logo.large{font-size:14px}
+.vendorLogo.kimi,.vendorLogo.grok{--badge:#282931;box-shadow:0 0 0 1px #8885}
+.vendorLogo.mimo{--badge:#cc5100}
+.vendorLogo.anthropic{--badge:#b65336}
+.vendorLogo.minimax{--badge:#af3175}
+.vendorLogo.relay{--badge:#287763}
+.pop:has(.serviceOption){max-height:min(550px,56vh)}
+.connections .actionrow{position:sticky;bottom:0;z-index:1;background:var(--card);padding-block:10px;border-top:1px solid var(--line);box-shadow:0 24px var(--card)}
 .serviceTitle,.fieldTitle,.subrow{display:flex;align-items:center;justify-content:space-between}
 .tiny,.subrow{font-size:12px;color:var(--mute)}
 .fieldTitle{margin:20px 0 9px;font-size:13px;font-weight:550}

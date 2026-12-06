@@ -10,6 +10,7 @@ fs.mkdirSync('qa',{recursive:true})
 const base=fs.mkdtempSync(path.resolve('qa/trash-')),project=path.join(base,'Project')
 fs.mkdirSync(project)
 const store=new Store(path.join(base,'TechCode'),project)
+store.select('local','test-model')
 store.change({autoModels:false,autoTitles:false,theme:'dark'})
 const chat=store.begin('示例对话',[])
 chat.turns[0].status='done'

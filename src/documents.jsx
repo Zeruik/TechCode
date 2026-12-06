@@ -95,7 +95,7 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
       <IconBtn label={big?'还原预览':'展开预览'} icon={big?Minimize2:Maximize2} onClick={()=>B(!big)}/>
       <IconBtn label="收起预览" icon={PanelRightClose} onClick={hide}/>
     </header>
-    <header><button className="inline" onClick={()=>{B(false);add([name])}} title="仅引用项目路径"><Paperclip size={15}/>引用文件</button><button title="将选中的预览文字加入输入框" onMouseDown={e=>e.preventDefault()} onClick={()=>{const v=window.getSelection();if(!v?.toString()||!node.current.contains(v.anchorNode))return notify('请先在预览区选中文字');B(false);append('文件摘录 · '+name+'\n'+v.toString())}}>摘录</button><span className="spacer"/>
+    <header><button className="inline" onClick={()=>{B(false);add([name])}} title="引用文件"><Paperclip size={15}/>引用文件</button><button title="将选中的预览文字加入输入框" onMouseDown={e=>e.preventDefault()} onClick={()=>{const v=window.getSelection();if(!v?.toString()||!node.current.contains(v.anchorNode))return notify('请先在预览区选中文字');B(false);append('文件摘录 · '+name+'\n'+v.toString())}}>摘录</button><span className="spacer"/>
       <select aria-label="预览缩放" value={zoom} onChange={e=>Z(+e.target.value)}>
         <option value={0}>自动</option>{[.5,.75,1,1.25,1.5,2].map(t=><option key={t} value={t}>{t*100}%</option>)}
       </select>

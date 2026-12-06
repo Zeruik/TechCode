@@ -32,6 +32,7 @@ fs.writeFileSync(path.join(project,'sky.ts'),[
 const store=new Store(data,project)
 fs.writeFileSync(path.join(data,'pet.json'),JSON.stringify({enabled:false}))
 store.project(project)
+store.select('local','test-model')
 store.change({autoModels:false,autoTitles:false,theme:'light',language:'zh-CN'})
 const chat=store.begin('怎么核对星图上的方位？',[])
 chat.title='星图坐标校验'

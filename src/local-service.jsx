@@ -60,10 +60,21 @@ export function LocalService({s,close,sync,busy,setBusy}){
       </select>
       <div className="fieldTitle"><label htmlFor="localContext">上下文上限</label>
         <input id="localContext" type="number" min="4096" max="2097152" step="1"
-          placeholder={tr('自动')+' · '+(active?.maxContext&&kind==='compatible'?active.maxContext:16384)}
+          placeholder={profile.tune?tr('自动'):tr('自动')+' · '+(active?.maxContext&&kind==='compatible'?active.maxContext:16384)}
           value={context||''} onChange={e=>P({...profile,context:Number(e.target.value)})}/>
       </div>
+      {kind==='ollama'&&<>
+        <label className="toggle"><input type="checkbox" checked={!!profile.tune} onChange={e=>P({...profile,tune:e.target.checked})}/>按内存与 CPU 自动调优</label>
+        {profile.tune&&<>
+          <div className="fieldTitle"><label htmlFor="localLayers">GPU 层数</label>
+            <input id="localLayers" type="number" min="0" max="512" step="1" placeholder={tr('自动')} value={profile.layers??''}
+              onChange={e=>P({...profile,layers:e.target.value===''?undefined:Number(e.target.value)})}/>
+          </div>
+          <p className="fine">自动调整批量、线程和默认上下文。留空由 Ollama 分配显存与内存，0 仅用 CPU。速度和可加载大小取决于硬件。</p>
+        </>}
+      </>}
       {kind==='compatible'&&<>
+        <label className="toggle"><input type="checkbox" checked={!!profile.vision} onChange={e=>P({...profile,vision:e.target.checked})}/>此模型支持图片</label>
         <label className="toggle"><input type="checkbox" checked={manual} onChange={e=>P({...profile,manual:e.target.checked})}/>手动指定思考强度</label>
         <label className="toggle"><input type="checkbox" checked={chatOnly} onChange={e=>P({...profile,chatOnly:e.target.checked})}/>仅聊天，不发送工具</label>
       </>}

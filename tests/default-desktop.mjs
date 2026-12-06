@@ -28,7 +28,8 @@ async function visit(initial,goHome=false){
       assert(!s.standalone)
     }else{
       assert(s.standalone)
-      assert.equal(path.dirname(s.project),path.join(base,'Chats'))
+      assert.equal(path.dirname(s.project),target)
+      assert.match(path.basename(s.project),/^\d{8}-chat-[0-9a-f]{8}$/)
       assert(!s.projects.includes(s.project))
       assert(fs.statSync(s.project).isDirectory())
       assert.equal((await w.locator('.crumb').textContent()).trim(),'独立对话')

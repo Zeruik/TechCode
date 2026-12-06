@@ -17,6 +17,8 @@ export function IconBtn({icon,label,size=17,className='',...props}){
   return <button type="button" className={'iconBtn '+className} aria-label={label} title={label} {...props}><I icon={icon} size={size}/></button>
 }
 export function Logo({id,large=false}){
+  const mark={glm:'Z',kimi:'K',minimax:'M',mimo:'mi',anthropic:'A',grok:'𝕏',relay:'↗'}
+  if(mark[id])return <span aria-hidden="true" className={'logo vendorLogo '+id+(large?' large':'')}>{mark[id]}</span>
   return <img alt="" className={'logo '+id+(large?' large':'')} src={'./'+id+'.svg'}/>
 }
 export function CopyBtn({text,label='复制'}){

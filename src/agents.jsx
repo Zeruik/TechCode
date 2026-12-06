@@ -71,7 +71,7 @@ function AgentDetail({row,back,s,act,review}){
       <IconBtn icon={ArrowLeft} label="返回列表" onClick={back}/>
       <Avatar worker={w}/>
       <div className="agentCaption"><b className="truncate">{w.name}</b>
-        <small>{providers[s.current.provider]?.brand} · {displayModel(w.model)} · {effortLabels[w.effort]||w.effort}</small>
+        <small>{providers[w.provider||s.current.provider]?.brand} · {displayModel(w.model)} · {effortLabels[w.effort]||w.effort}</small>
       </div>
       {activeAgent(w)&&<IconBtn icon={Square} size={15} label="停止此子 Agent" title="仅停止此子 Agent，其他助手继续执行" onClick={()=>act('stopWorker',{chat:s.chat,round:w.round})}/>}
     </header>

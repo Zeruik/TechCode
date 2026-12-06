@@ -32,10 +32,14 @@ try{
   const search=w.getByLabel('首页搜索'),engine=w.getByLabel('搜索引擎',{exact:true})
   const state=()=>w.evaluate(async()=>(await window.desktop.call('web',{kind:'webState'})).value)
   const address='127.0.0.1:'+server.address().port+'/docs'
-  const loaded=(url='http://'+address)=>w.waitForFunction(async url=>{
-    const {value}=await window.desktop.call('web',{kind:'webState'})
-    return value?.url===url&&!value.busy&&document.querySelector('.webBar input')?.value===url
-  },url)
+  const loaded=async(url='http://'+address)=>{
+    for(let i=0;i<150;i++){
+      const value=await state()
+      if(value?.url===url&&!value.busy&&await w.locator('.webBar input').inputValue()===url)return
+      await w.waitForTimeout(40)
+    }
+    throw Error('Page did not load: '+url)
+  }
   await click('TechCode 浏览器')
   await search.waitFor()
   await engine.selectOption('baidu')
@@ -69,6 +73,34 @@ try{
   await loaded()
   assert.equal(await engine.inputValue(),'baidu')
   const next=new URL('http://'+address+'?q=中文').href
+  const first=(await state()).id
+  await click('新建临时标签页')
+  await search.waitFor()
+  await search.fill(address+'?two')
+  await search.press('Enter')
+  await loaded('http://'+address+'?two')
+  assert.equal((await state()).tabs.length,2)
+  await w.getByLabel('网页缩放').selectOption('0')
+  await click('放大面板')
+  assert.ok(await w.evaluate(()=>document.querySelector('.webPane').offsetWidth>innerWidth*.9))
+  assert.equal((await state()).zoom,0)
+  await click('恢复面板')
+  await click('浏览器设置')
+  await click('新建个人标签页')
+  await search.waitFor()
+  await search.fill(address+'?three')
+  await search.press('Enter')
+  await loaded('http://'+address+'?three')
+  assert.equal((await state()).personal,true)
+  await click('浏览器设置')
+  await click('清除个人会话')
+  await click('确认')
+  await loaded('http://'+address+'?two')
+  assert.equal((await state()).tabs.length,2)
+  await click('关闭标签页')
+  await loaded()
+  assert.equal((await state()).id,first)
+  assert.equal((await state()).zoom,1)
   const bar=w.getByLabel('网址',{exact:true})
   await bar.fill(address+'?q=中文')
   await compose(bar)

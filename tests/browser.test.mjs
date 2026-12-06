@@ -2,6 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {engines,engineFor,addressUrl,browserUrl} from '../src/browser.search.mjs'
+import {WebLogins,loginSite} from '../src/browser.logins.mjs'
+import {mkdtempSync,readFileSync} from 'node:fs'
+import path from 'node:path'
+import {tmpdir} from 'node:os'
 
 test('search terms are encoded once and sent only to a registered engine',()=>{
   const term='C++ 中文 & CSS 布局 #123'
@@ -55,4 +59,48 @@ test('returning home immediately invalidates pending agent approvals and the old
   web.goingHome=false
   assert.equal(web.address(),'')
   await assert.rejects(web.control(c,{op:'back'},()=>assert.fail('Prior URL exposed')),/请先打开/)
+  web.tab={personal:true}
+  await assert.rejects(web.control(c,{op:'open',url:'https://example.org'},()=>assert.fail()),/个人标签页/)
+  web.tab.personal=false
+  old='https://example.org/new'
+  Object.assign(c,{id:'turn',chatId:'chat',announce(){},allowFull:()=>true,confirm:()=>true})
+  web.wc.executeJavaScriptInIsolatedWorld=async()=>({controls:[{label:'submit',link:'https://other.test/form'}]})
+  const once=()=>assert.fail('unexpected automatic request')
+  await web.control(c,{op:'read'},once)
+  assert.ok(!web.grant)
+  c.confirm=q=>{assert.equal(q.webOrigin,'https://example.org');return {web:true}}
+  await web.control(c,{op:'read'},once)
+  assert.equal(web.grant.turn,'turn')
+  await web.control(c,{op:'read'},(_s,_p,auto)=>assert.equal(auto,true))
+  await web.control(c,{op:'click',ref:1},(_s,_p,auto)=>assert.equal(auto,false))
+  web.revoke('chat')
+  assert.ok(!web.grant)
+})
+
+test('saved logins require encrypted storage, a stable site and the exact HTTPS origin',async()=>{
+  const map=new Map()
+  let secure=false
+  const dir=mkdtempSync(path.join(tmpdir(),'tc-logins-'))
+  const logins=new WebLogins(dir,{
+    isAsyncEncryptionAvailable:()=>secure,
+    getSelectedStorageBackend:()=> 'gnome_libsecret',
+    encryptStringAsync:v=>{map.set('opaque',v);return Buffer.from('opaque')},
+    decryptStringAsync:v=>({result:map.get(v.toString())})
+  })
+  const origin='https://example.test'
+  assert.equal(loginSite(origin+'/login'),origin)
+  assert.equal(loginSite('http://localhost'),'')
+  const data={user:'test-name',password:'fake-value'}
+  await assert.rejects(logins.save(origin,data,()=>true))
+  secure=true
+  await assert.rejects(logins.save(origin,data,()=>false))
+  await logins.save(origin,data,()=>true)
+  assert.ok(!readFileSync(logins.file,'utf8').includes('fake-value'))
+  assert.deepEqual(await logins.get(origin),{...data,origin})
+  await assert.rejects(logins.get(origin+':444'))
+  assert.ok(!logins.has('https://other.example.test'))
+  const inFlight=logins.get(origin)
+  logins.clear(origin)
+  await assert.rejects(inFlight)
+  assert.ok(!logins.has(origin))
 })

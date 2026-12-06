@@ -15,7 +15,9 @@ const fixture=t=>{
   const base=fs.mkdtempSync(path.join(os.tmpdir(),'techcode-suite-'))
   t.after(()=>fs.rmSync(base,{force:true,recursive:true}))
   const p=newProject(base,'示例')
-  return {p,base,store:new Store(base,p)}
+  const store=new Store(base,p)
+  store.select('local','test-model')
+  return {p,base,store}
 }
 test('Weekly catalog, retry cooldown and clock rollback',()=>{
   const now=Date.now(),time=now-7*86400000
@@ -57,7 +59,12 @@ test('Only selected text is shared. Plans, forks and skill copies respect task b
   assert.equal(c.turns[0].mode,'read');assert.throws(()=>accept(c,c.turns[0].id))
   c.turns[0].status='done'
   c.turns[0].items=[{kind:'text',content:p},{kind:'tool',text:'never'}]
+  c.memory='private note';c.options.access='full'
   accept(c,c.turns[0].id);store.save(c);store.branch(c.id,c.turns[0].id)
+  const fork=store.get(store.prefs.chat)
+  assert.equal(fork.memory,c.memory);assert.equal(fork.options.access,'ask')
+  fork.memory='new';store.save(fork)
+  assert.equal(store.get(c.id).memory,'private note')
   assert.notEqual(store.prefs.chat,c.id)
   assert(!shareRows(c)[0].text.includes(p));assert(!shareRows(c)[0].text.includes('never'))
   const skill={name:'sample',description:'demo',body:'test'}

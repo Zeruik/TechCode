@@ -1,17 +1,16 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
-import {ChevronRight,RotateCcw,Zap} from 'lucide-react'
+import {ChevronRight,RotateCcw} from 'lucide-react'
 import {tr} from './i18n.mjs'
 import {sliderLevels,effortLabels} from './providers.mjs'
 import './effort.css'
 
 export function EffortSlider({list,value,defaultValue,model,save,models}){
   const levels=sliderLevels(list),max=levels.length-1
-  const fastest=levels.find(id=>id!=='auto')||levels[0]
   const [preview,show]=useState(value),slider=useRef()
   const index=Math.max(0,levels.indexOf(preview))
   const name=id=>tr(effortLabels[id]||id,'reasoning')
   const label=name(levels[index])
-  const fast=tr('快速档位'),reset=tr('恢复默认档位')
+  const reset=tr('恢复默认档位')
   const hint=tr('更高强度可能耗时更长、消耗更多令牌。')
   useLayoutEffect(()=>show(value),[value])
   async function commit(id){
@@ -33,8 +32,7 @@ export function EffortSlider({list,value,defaultValue,model,save,models}){
   },[])
   return <div className="effortCard">
     <div className="effortHead">
-      <button className="effortIcon" aria-label={fast} title={fast+' · '+name(fastest)}
-        disabled={!max||fastest===value} onClick={()=>commit(fastest)}><Zap size={15}/></button>
+      <span aria-hidden="true"/>
       <div className="effortInfo">
         <strong>{label}</strong>
         <button className="effortModel" aria-label="切换模型" title={model} onClick={models}>

@@ -34,7 +34,7 @@ function Quick(){
   const [s,S]=useState(),[draft,D]=useState(''),[err,E]=useState(''),[away,A]=useState(false),[sending,B]=useState(false)
   const drafts=useRef(new Map()),area=useRef(),scroll=useRef(),ime=useRef(false),stick=useRef(true),busy=useRef(false)
   const [picker,P]=useState(null),[mic,trigger]=useState(0)
-  const k=s?JSON.stringify([s.scope.project,s.scope.provider,s.scope.localStamp,s.scope.model,s.scope.chat]):''
+  const k=s?JSON.stringify([s.scope.project,s.scope.provider,s.scope.relay,s.scope.localStamp,s.scope.model,s.scope.chat]):''
   function edit(str){
     if(str)drafts.current.set(k,str)
     else drafts.current.delete(k)

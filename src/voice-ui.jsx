@@ -1,14 +1,25 @@
 import {useEffect,useRef,useState} from 'react'
 import {Mic,AudioLines,Square,LoaderCircle,X,Volume2} from 'lucide-react'
 import {I,call,IconBtn} from './widgets.jsx'
-import {voices,wave,voiceOptions,readable} from './audio.mjs'
+import {voices,dynamicVoices,wave,voiceOptions,readable} from './audio.mjs'
 import {providers} from './providers.mjs'
 const rpc=(kind,a={})=>call('audio',{kind,...a})
 let active
 function own(fn){active?.();active=fn}
 export function VoiceSettings({s,act,connect}){
   const v=voiceOptions(s.voice)
-  const change=x=>act('voice',{...v,...x})
+  const change=x=>act('voice',x)
+  const [catalog,C]=useState({})
+  const dynamic=dynamicVoices.includes(v.tts)&&s.saved[v.tts]
+  async function update(refresh=false){
+    const provider=v.tts
+    try{C({provider,rows:await rpc('voices',{provider,refresh})})}
+    catch(e){C({provider,error:e.message})}
+  }
+  useEffect(()=>{C({});if(dynamic&&s.autoModels)update()},[dynamic,v.tts,s.autoModels])
+  const found=catalog.provider===v.tts?catalog:{}
+  const list=new Map(found.rows||(voices[v.tts]||[]).map(k=>[k,k]))
+  if(v.voice&&!list.has(v.voice))list.set(v.voice,v.voice)
   const vendors=Object.keys(voices).map(k=><option value={k} key={k}>{providers[k].brand}{!s.saved[k]?' · 未配置密钥':''}</option>)
   return <>
     <h3>语音输入</h3><div className="box">
@@ -17,14 +28,15 @@ export function VoiceSettings({s,act,connect}){
       <p className="fine">点击麦克风后开始录音，最长 2 分钟。结束后发送给所选平台，识别结果只进入草稿。取消不上传。</p>
     </div>
     <div className="sectionTop"><h3>点击朗读</h3></div>
-    <div className="box"><div className="lineChoice"><span>合成服务</span><select aria-label="朗读服务商" value={v.tts} onChange={e=>change({tts:e.target.value})}>
-      <option value="system">Windows 本机语音</option>{vendors}</select></div>
-      {voices[v.tts]&&<div className="lineChoice"><span>音色</span><select value={v.voice} aria-label="音色" onChange={e=>change({voice:e.target.value})}>{voices[v.tts].map(k=><option key={k}>{k}</option>)}</select></div>}
+    <div className="box"><div className="lineChoice"><span>合成服务</span><select aria-label="朗读服务商" value={v.tts} onChange={e=>change({tts:e.target.value,voice:''})}>
+      <option value="system">本机语音</option>{vendors}</select></div>
+      {voices[v.tts]&&<div className="lineChoice"><span>音色</span><select value={v.voice} aria-label="音色" onChange={e=>change({voice:e.target.value})}>{[...list].map(([k,n])=><option key={k} value={k}>{n===k?k:n+' · '+k}</option>)}</select></div>}
+      {dynamic&&<div className="subrow"><small>{found.error||''}</small><button className="link" onClick={()=>update(true)}>刷新列表</button></div>}
       <p className="fine">点击回复下方的喇叭才合成 AI 语音。长文分段播放，可随时停止。代码块会略过。</p>
     </div>
     <div className="sectionTop"><h3>服务与隐私</h3></div>
     <p className="muted">语音可独立选择平台。即使对话使用本机模型，云端语音仍会发送录音或所选回复，复用对应 API 密钥并按用量计费。录音不会另存到磁盘。</p>
-    <div className="actionrow"><button className="btn" onClick={()=>connect(v.asr||'openai')}>管理密钥</button></div>
+    <div className="actionrow"><button className="btn" onClick={()=>connect(v.tts!=='system'&&!s.saved[v.tts]?v.tts:v.asr||'openai')}>管理密钥</button></div>
   </>
 }
 async function encode(blob){
@@ -112,8 +124,9 @@ export function Speak({text,s,notify}){
       for(const part of readable(text).match(/[\s\S]{1,900}/gu)||[]){
         if(t!==ref.current)break
         if(provider==='system'){
-          const voice=speechSynthesis.getVoices().find(v=>v.localService&&/^zh/i.test(v.lang))
-          if(!voice)throw Error('没有检测到本机中文音色，可在设置中选择云端朗读。')
+          const voices=speechSynthesis.getVoices().filter(v=>v.localService)
+          const voice=voices.find(v=>v.lang?.startsWith((s.language||'zh').slice(0,2)))||voices[0]
+          if(!voice)throw Error('没有检测到本机音色，可在设置中选择云端朗读。')
           await new Promise((resolve,reject)=>{
             const u=new SpeechSynthesisUtterance(part)
             u.voice=voice;u.onend=resolve;u.onerror=()=>reject(Error('朗读未完成。'));t.end=resolve

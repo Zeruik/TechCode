@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto'
-import {failure,toolLabels} from './providers.mjs'
+import {failure,toolLabels,cloudBase,cloudHeaders} from './providers.mjs'
 import {localRequest,inspectModel} from './local-transport.mjs'
 import {localProfile} from './local-profile.mjs'
 
@@ -181,6 +181,7 @@ export async function localStep(req,res,opts){
     throw Error('本机模型不支持所选思考档位。请刷新模型列表后重试。')
   if(profile.kind==='compatible')return compatible(req,res,{...opts,profile,info,effort})
   const body=localBody(req,model,effort)
+  Object.assign(body.options,info.tuning?.options)
   body.options.num_ctx=info.localContext
   body.options.num_predict=Math.min(body.options.num_predict,Math.floor(info.localContext/2))
   const upstream=await localRequest(profile,'chat',signal,body)
@@ -203,36 +204,51 @@ export async function localStep(req,res,opts){
 }
 export const ollama=localStep
 
-function compatibleBody(req,{model,effort,info,reasoning}){
+function compatibleBody(req,{model,effort='auto',info={},reasoning,provider}){
   const messages=[{role:'system',content:systemText(req.system)}]
   for(const m of req.messages){
-    const calls=[],content=plain(m.content)
+    const calls=[],content=plain(m.content),pictures=images(m.content)
     for(const p of blocks(m.content)){
-      if(p.type==='tool_result')messages.push({role:'tool',tool_call_id:p.tool_use_id,content:(p.is_error?'工具失败：':'')+plain(p.content)})
+      if(p.type==='tool_result'){
+        messages.push({role:'tool',tool_call_id:p.tool_use_id,content:(p.is_error?'工具失败：':'')+plain(p.content)})
+        pictures.push(...images(p.content))
+      }
       if(p.type==='tool_use')calls.push({id:p.id,type:'function',function:{name:p.name,arguments:JSON.stringify(p.input)}})
     }
     if(calls.length){
       const thought=reasoning?.get(calls[0].id)
       messages.push({role:'assistant',content:content||null,tool_calls:calls,...(thought?{reasoning_content:thought}:{})})
-    }else if(content)messages.push({role:m.role,content})
-    if(images(m.content).length||blocks(m.content).some(p=>p.type==='tool_result'&&images(p.content).length))
-      throw Error('此本机接口暂不支持图片。')
+    }else if(content&&!pictures.length)messages.push({role:m.role,content})
+    if(pictures.length)messages.push({role:'user',content:[{type:'text',text:content||'读取到的图片'},
+      ...pictures.map(p=>({type:'image_url',image_url:{url:'data:'+p.media_type+';base64,'+p.data}}))]})
   }
   const tools=info.textOnly?[]:(req.tools||[]).map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.input_schema}}))
+  const toggle=['mimo','kimi','glm'].includes(provider)&&['enabled','none'].includes(effort)
   return {model,messages,stream:true,stream_options:{include_usage:true},
-    max_tokens:Math.min(req.max_tokens||8192,Math.floor(info.localContext/4)),
-    ...(effort==='auto'?{}:{reasoning_effort:effort==='enabled'?'medium':effort}),
+    [provider==='mimo'||provider==='relay'&&/^gpt-[56]/.test(model)?'max_completion_tokens':'max_tokens']:
+      Math.min(req.max_tokens||(['max','high','xhigh'].includes(effort)?32768:8192),info.localContext?Math.floor(info.localContext/4):32768),
+    ...(effort==='auto'?{}:toggle?{thinking:{type:effort==='none'?'disabled':'enabled'}}:{reasoning_effort:effort==='enabled'?'medium':effort}),
     ...(tools.length?{tools,tool_choice:'auto'}:{})}
 }
 
 // Never dispatch a partial tool call. Reasoning fields are transient and stay
 // out of the transcript, including when a tool loop needs reasoning_content.
-async function compatible(req,res,opts){
+export async function compatible(req,res,opts){
   const body=compatibleBody(req,opts),allowed=new Set(body.tools?.map(t=>t.function.name))
-  const stream=await localRequest(opts.profile,'chat',opts.signal,body)
+  let stream,contentType
+  if(opts.profile){
+    stream=await localRequest(opts.profile,'chat',opts.signal,body)
+    contentType=stream.headers['content-type']
+  }else{
+    const {provider,relay,key,signal}=opts
+    const r=await opts.request(cloudBase(provider,relay)+'/chat/completions',{method:'POST',redirect:'error',credentials:'omit',
+      headers:{'content-type':'application/json',...cloudHeaders(provider,key)},signal,body:JSON.stringify(body)})
+    if(!r.ok)throw Error(failure(r.status))
+    stream=r.body;contentType=r.headers.get('content-type')
+  }
   const sink=new MessageSink(res,req),calls=new Map()
   let finished,usage,thought='',bytes=0
-  const malformed=()=>{throw Error('本机模型响应不完整或工具参数无效。')}
+  const malformed=()=>{throw Error('模型响应不完整或工具参数无效。')}
   function accept(o){
     if(o.error||!Array.isArray(o.choices))malformed()
     if(o.usage)usage=o.usage
@@ -246,6 +262,10 @@ async function compatible(req,res,opts){
       const i=p.index??n
       if(!Number.isInteger(i)||i<0||i>=32||p.type&&p.type!=='function')malformed()
       const call=calls.get(i)||{id:shortid('toolu_'),name:'',args:''}
+      if(!opts.profile&&p.id){
+        if(!/^[\w:./-]{1,200}$/.test(p.id))malformed()
+        call.id=p.id
+      }
       call.name+=p.function?.name||''
       call.args+=p.function?.arguments||''
       calls.set(i,call)
@@ -253,7 +273,7 @@ async function compatible(req,res,opts){
     if(c.finish_reason)finished=c.finish_reason
   }
   try{
-    if(stream.headers['content-type']?.startsWith('application/json')){
+    if(contentType?.startsWith('application/json')){
       const parts=[]
       for await(const p of stream){
         if((bytes+=p.length)>8000000)malformed()
@@ -287,5 +307,5 @@ async function compatible(req,res,opts){
   }catch(e){
     if(e instanceof SyntaxError||e instanceof TypeError)malformed()
     throw e
-  }finally{stream.destroy()}
+  }finally{stream.destroy?.()}
 }

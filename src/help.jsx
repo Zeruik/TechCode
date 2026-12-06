@@ -7,7 +7,7 @@ export function Help({s,close,act,go,initial=false}){
   const [guide,G]=useState(initial),u=s.update||{}
   if(guide)return <Guide close={close} go={go} back={()=>G(false)}/>
   const link=(id,label)=><button className="inline link" onClick={()=>act('helpLink',{id})}>{tr(label)}<ArrowUpRight size={14}/></button>
-  return <Dialog title="帮助与版权" close={close} styleName="plans helpPage">
+  return <Dialog title="关于 TechCode" close={close} styleName="plans helpPage">
     <div className="aboutBody">
       <header><img src="xiaoju.webp" width={58} alt="小橘"/><div><h2>TechCode <small>v{s.version}</small></h2><span>TechCode · {s.os} {s.arch}</span></div>
         <button className="btn" onClick={()=>G(true)}><CircleHelp size={16}/>使用指南</button></header>
@@ -15,7 +15,8 @@ export function Help({s,close,act,go,initial=false}){
       <p className="fine">工程 · 机器人 · AI · 嵌入式开发</p>
       <section className="aboutUpdate">
         <div className="split"><b>软件更新</b>{link('releases','发布记录')}</div>
-        <p>{u.busy?tr('正在连接或下载，请稍候…'):u.error?tr(u.error):u.available?tr('可升级至 v')+u.v:u.time?tr('无需升级 · 最新发布 v')+u.v:tr('当前安装 v')+s.version}</p>
+        <p>{u.busy?tr('正在连接或下载，请稍候…'):u.error?tr(u.error):u.cached?tr('当前安装 v')+s.version:u.available?tr('可升级至 v')+u.v:u.time?tr('无需升级 · 最新发布 v')+u.v:tr('当前安装 v')+s.version}</p>
+        {u.cached&&<p className="fine">{tr('上次成功检查')} · v{u.v} · {new Date(u.verifiedAt).toLocaleString()}</p>}
         <label className="toggle"><input type="checkbox" checked={!!u.auto} onChange={e=>act('updateAuto',{value:e.target.checked})}/>启动时和每天检查更新，有新版时提醒</label>
         <p className="fine">直接连接公开的 GitHub Releases，无需登录。校验发布签名和 SHA-256 后，需你确认才会安装。模型目录在「设置」中单独管理。</p>
         <div className="inline">
@@ -24,10 +25,10 @@ export function Help({s,close,act,go,initial=false}){
         </div>
       </section>
       <div className="copyright">
-        <div className="inline"><span>欢迎反馈问题</span><button className="link" onClick={()=>act('copy',{text:'zeruik@qq.com'})} title="复制">zeruik@qq.com</button></div>
+        <div className="contactRow"><span>欢迎反馈问题</span><button className="link" onClick={()=>act('copy',{text:'zeruik@qq.com'})} title="复制">zeruik@qq.com</button></div>
         <b>Copyright © 2026 TechABJ (@Zeruik)</b>
         <p className="fine">TechCode 原创部分保留所有权利。Monaco Editor 和 Codicons 来自 Microsoft。各第三方组件、商标及素材归相应权利人所有，适用各自的许可。</p>
-        <div className="inline">{link('source','项目仓库')}{link('issues','反馈问题')}<button className="inline link" onClick={()=>act('notices')}>第三方许可 <ExternalLink size={14}/></button></div>
+        <div className="inline">{link('source','项目仓库')}{link('issues','反馈问题')}{link('privacy','隐私与使用说明')}<button className="inline link" onClick={()=>act('notices')}>第三方许可 <ExternalLink size={14}/></button></div>
       </div>
     </div>
   </Dialog>

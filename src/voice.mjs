@@ -1,34 +1,79 @@
 import WebSocket from 'ws'
 import {HttpsProxyAgent} from 'https-proxy-agent'
-import {failure,hasSecret,redact,validateKey} from './providers.mjs'
-import {wave,voiceOptions} from './audio.mjs'
+import {failure,hasSecret,redact,validateKey,cloudBase} from './providers.mjs'
+import {wave,voiceOptions,voices,validVoice,dynamicVoices} from './audio.mjs'
+
+async function send(id,key,path,data,request,signal){
+  if(!Object.hasOwn(voices,id))throw Error('未知服务商。')
+  validateKey(id,key)
+  const headers=id==='mimo'?{'api-key':key}:{Authorization:'Bearer '+key}
+  let body=data
+  if(data&&!(data instanceof FormData)){headers['content-type']='application/json';body=JSON.stringify(data)}
+  const base=id==='minimax'?'https://api.minimax.cn/v1':cloudBase(id)
+  const res=await request(base+path,{method:body?'POST':'GET',headers,body,signal,redirect:'error',credentials:'omit'})
+  if(!res.ok)throw Error(failure(res.status))
+  return res
+}
+export async function listVoices(id,key,request,signal){
+  if(!dynamicVoices.includes(id))throw Error('未知服务商。')
+  const r=id==='grok'?await send(id,key,'/tts/voices',null,request,signal):await send(id,key,'/get_voice',{voice_type:'system'},request,signal)
+  const body=await r.json(),list=id==='grok'?body.voices:body.system_voice
+  const result=new Map()
+  for(const entry of (Array.isArray(list)?list:[]).slice(0,2000)){
+    const id=entry?.voice_id,name=entry?.voice_name||entry?.name
+    if(!validVoice(id)||id.includes(key))continue
+    result.set(id,typeof name==='string'&&name.length<=100&&!hasSecret(name)&&!name.includes(key)?name:id)
+  }
+  if(!result.size)throw Error('语音响应格式无效。')
+  return [...result]
+}
 
 export async function asr(id,key,bytes,request,signal){
+  if(!Object.hasOwn(voices,id))throw Error('未知服务商。')
   validateKey(id,key)
   if(!(bytes instanceof Uint8Array)||bytes.length<46||bytes.length>8000000)throw Error('录音长度无效。')
   const header=Buffer.from(bytes.subarray(0,44))
   if(header.toString('ascii',0,4)!=='RIFF'||header.toString('ascii',8,12)!=='WAVE'||header.readUInt16LE(34)!==16||header.readUInt16LE(22)!==1||header.readUInt32LE(24)!==16000)throw Error('录音格式不正确。')
-  const body=new FormData()
-  body.append('file',new Blob([bytes],{type:'audio/wav'}),'speech.wav')
-  if(id==='openai')body.append('model','gpt-transcribe')
-  const url=id==='openai'?'https://api.openai.com/v1/audio/transcriptions':'https://api.deepseek.com/v1/tools/asr'
-  const r=await request(url,{method:'POST',headers:{Authorization:'Bearer '+key},body,signal,redirect:'error',credentials:'omit'})
-  if(!r.ok)throw Error(failure(r.status))
+  let body
+  if(id==='mimo'){
+    const data='data:audio/wav;base64,'+Buffer.from(bytes).toString('base64')
+    body={model:'mimo-v2.5-asr',messages:[{role:'user',content:[{type:'input_audio',input_audio:{data}}]}]}
+  }else{
+    body=new FormData()
+    const model={openai:'gpt-transcribe',glm:'glm-asr-2512',minimax:'asr-1.0'}[id]
+    if(model)body.append('model',model)
+    body.append('file',new Blob([bytes],{type:'audio/wav'}),'speech.wav')
+  }
+  const path={deepseek:'/v1/tools/asr',mimo:'/chat/completions',minimax:'/speech_to_text',grok:'/stt'}[id]||'/audio/transcriptions'
+  const r=await send(id,key,path,body,request,signal)
   const v=await r.json()
-  if(typeof v.text!=='string'||!v.text.trim())throw Error('没有识别到文字，请重试。')
-  return redact(v.text).slice(0,16000)
+  const text=id==='mimo'?v.choices?.[0]?.message?.content:v.text
+  if(typeof text!=='string'||!text.trim()||text.includes(key))throw Error('没有识别到文字，请重试。')
+  return redact(text).slice(0,16000)
 }
 export async function speak(id,voice,key,text,request,signal,proxy,WS=WebSocket){
+  if(!Object.hasOwn(voices,id))throw Error('未知服务商。')
   validateKey(id,key)
-  if(!text?.trim()||text.length>2500||hasSecret(text))throw Error('朗读内容为空、过长或可能含有密钥。')
+  if(!text?.trim()||text.length>2500||hasSecret(text)||text.includes(key))throw Error('朗读内容为空、过长或可能含有密钥。')
   voice=voiceOptions({tts:id,voice}).voice
-  if(id==='deepseek'){
-    const r=await request('https://api.deepseek.com/v1/tools/tts',{method:'POST',body:JSON.stringify({text,voice_id:voice,format:'pcm'}),
-      headers:{'content-type':'application/json',Authorization:'Bearer '+key},signal,redirect:'error',credentials:'omit'})
-    if(!r.ok)throw Error(failure(r.status))
-    const data=Buffer.from(await r.arrayBuffer())
+  if(id!=='openai'){
+    const cfg={
+      deepseek:['/v1/tools/tts',{text,voice_id:voice,format:'pcm'}],
+      glm:['/audio/speech',{model:'glm-tts',input:text,voice,response_format:'wav'}],
+      grok:['/tts',{text,voice_id:voice,language:'auto'}],
+      mimo:['/chat/completions',{model:'mimo-v2.5-tts',messages:[{role:'assistant',content:text}],audio:{format:'wav',voice}}],
+      minimax:['/t2a_v2',{model:'speech-2.8-hd',text,voice_setting:{voice_id:voice},output_format:'hex'}]
+    }
+    const r=await send(id,key,...cfg[id],request,signal)
+    let data
+    if(id==='mimo'||id==='minimax'){
+      const v=await r.json()
+      const raw=id==='mimo'?v.choices?.[0]?.message?.audio?.data:v.data?.audio
+      if(typeof raw!=='string'||raw.length>80000000||v.base_resp?.status_code)throw Error('语音响应格式无效。')
+      data=Buffer.from(raw,id==='mimo'?'base64':'hex')
+    }else data=Buffer.from(await r.arrayBuffer())
     if(data.length>40000000||!data.length)throw Error('合成音频大小异常。')
-    return wave(data,24000)
+    return id==='deepseek'?wave(data,24000):new Uint8Array(data)
   }
   const url='wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini'
   const proxyHost=(await proxy?.('https://api.openai.com'))?.match(/^PROXY ([\w.:\-]+)/)?.[1]
@@ -69,7 +114,7 @@ export async function speak(id,voice,key,text,request,signal,proxy,WS=WebSocket)
 }
 export class AudioService{
   constructor(vault,request,proxy){
-    Object.assign(this,{vault,request,proxy});this.pending=new Map()
+    Object.assign(this,{vault,request,proxy});this.pending=new Map();this.voices=new Map()
   }
   microphone(id){
     const entry=this.pending.get(id)
@@ -79,8 +124,17 @@ export class AudioService{
   async handle(id,kind,a,config){
     if(kind==='cancel'){this.cancel(id);return true}
     const {asr:input,tts,voice}=voiceOptions(config)
+    if(kind==='voices'){
+      if(a.provider!==tts||!dynamicVoices.includes(tts))throw Error('未知服务商。')
+      let info=this.voices.get(tts)
+      if(a.refresh||!info||Date.now()-info.time>604800000){
+        const rows=await listVoices(tts,await this.vault.key(tts),this.request,AbortSignal.timeout(15000))
+        this.voices.set(tts,info={rows,time:Date.now()})
+      }
+      return info.rows
+    }
     const provider=kind==='speak'?tts:input
-    if(!['start','speak','asr'].includes(kind)||provider!==a.provider||!['openai','deepseek'].includes(provider))throw Error('语音设置已变更，请重新选择服务商。')
+    if(!['start','speak','asr'].includes(kind)||provider!==a.provider||!Object.hasOwn(voices,provider))throw Error('语音设置已变更，请重新选择服务商。')
     const entry=this.pending.get(id)
     if(kind==='asr'&&(!entry||entry.kind!=='start'||entry.provider!==provider||Date.now()-entry.time>155000))throw Error('录音授权已过期。')
     this.cancel(id)

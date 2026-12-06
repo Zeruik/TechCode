@@ -12,8 +12,8 @@ const hash=text=>createHash('sha256').update(text).digest('hex')
 export const sensitive=s=>hasSecret(s)||/(?:github_pat_|gh[pousr]_|xox[baprs]-|key_)[\w-]{14,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{35}|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]{10,}\.[\w-]+\.[\w-]+|https?:\/\/[^/\s@]+@|\b(?:api[-_]?key|token|secret|password|passwd|authorization)["']?\s*[:=]\s*["']?[\w+/.=-]{8,}|\bbearer\s+[\w+/.=-]{8,}/i.test(s)
 const clean=(s,n=80)=>sensitive(s)?'已隐藏':redact(String(s||'')).replace(/\s+/g,' ').trim().slice(0,n)
 function plainPath(file){
-  if(!/^[A-Z]:\\/i.test(file)||sensitive(file))return false
-  try{safeProject(file);return fs.realpathSync.native(file).toLowerCase()===file.toLowerCase()}catch{return false}
+  if(!path.isAbsolute(file)||/^[/\\]{2}/.test(file)||sensitive(file))return false
+  try{safeProject(file);return !path.relative(fs.realpathSync.native(file),file)}catch{return false}
 }
 function fileText(file,limit=320000){
   if(!plainPath(file))return null
@@ -174,7 +174,14 @@ export function discover(project,extras=[],home=os.homedir(),shared){
   }
   // With no home, inspect only the chosen import directory.
   if(home!==null){
-    if(shared)skillDir(shared,'TechCode')
+    if(shared){
+      for(const body of typeof TECHCODE_SKILLS==='undefined'?[]:TECHCODE_SKILLS){
+        const {name,description}=yaml(body.split('---')[1])
+        add({kind:'skill',source:'TechCode · Built-in',builtin:true,name,file:'techcode://skills/'+name,description,body},hash(body))
+      }
+      skillDir(shared,'TechCode')
+      for(const root of directories(shared))if(/^import-[0-9a-f]{16}$/.test(path.basename(root)))mcp(join(root,'mcp.json'),'TechCode',root)
+    }
     known(project,'项目')
     if(!plugin(project,'项目'))skill(join(project,'SKILL.md'),'项目')
     known(home,'用户')
@@ -200,7 +207,7 @@ export function selectExtensions(rows,ids,mode){
     if(!row||row.reason||row.kind==='plugin')throw Error('所选扩展已变化或不可用，请重新选择。')
     const {kind,name,file}=row
     extensions.push({kind,name,id,...(kind==='skill'&&row.source==='TechCode'?{personal:true}:{})})
-    if(kind==='skill')skills.push({name,dir:path.dirname(file),body:row.body})
+    if(kind==='skill')skills.push({name,dir:row.builtin?'':path.dirname(file),body:row.body})
     else{
       if(mode==='read')throw Error('只读分析不能启动 MCP 插件。请切换到逐项确认。')
       const tag='tc'+id.slice(0,8)

@@ -16,7 +16,9 @@ function fixture(){
     fs.mkdirSync(root)
     fs.writeFileSync(path.join(root,'same.js'),'// '+path.basename(root))
   }
-  return {a,b,store:new Store(path.join(base,'Data'),a)}
+  const store=new Store(path.join(base,'Data'),a)
+  store.select('local','test-model')
+  return {a,b,store}
 }
 
 test('An IDE chat stays in the selected folder, without inheriting trust or the last chat in another folder',()=>{
@@ -81,7 +83,13 @@ test('Switching folders while a turn is running does not retarget its insert or 
   const chat=store.begin('one',[])
   const turn=chat.turns.at(-1).id
   scheduler.enqueue(chat,'')
-  scheduler.follow(chat.id,turn,'insert','file status',null,editor)
+  scheduler.follow(chat.id,turn,'queue','temporary',null,editor)
+  const item=chat.followups[0].id
+  scheduler.follow(chat.id,turn,'edit','file status',item)
+  scheduler.follow(chat.id,turn,'promote','obsolete draft',item)
+  assert.equal(chat.followups.length,0)
+  assert.equal(chat.turns[0].inserts[0].text,'file status')
+  assert.throws(()=>scheduler.follow(chat.id,turn,'edit','another',item))
   scheduler.follow(chat.id,turn,'queue','two',null,editor)
   store.project(b)
   await new Promise(r=>setImmediate(r))

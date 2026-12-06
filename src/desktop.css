@@ -1,0 +1,11 @@
+.dialog.choice.appPicker{display:grid;grid-template-rows:auto auto minmax(60px,1fr) auto auto;width:min(520px,96vw);max-height:90vh;gap:12px}
+.appPicker aside{line-height:1.6}
+.appPicker aside p{margin:0 0 4px;color:var(--sub)}
+.appPicker aside strong{color:var(--red);font-size:12px;overflow-wrap:anywhere}
+.appList{min-width:0;overflow:auto;max-height:360px}
+.appList button{width:100%;border-radius:12px;padding:10px 14px;gap:12px}
+.appList button[aria-pressed=true]{background:var(--warmBg)}
+.appList span{flex:1;text-align:left;min-width:0}
+.appList small{display:block;color:var(--mute)}
+.appPicker label{display:flex;align-items:center;gap:8px}
+.windowShare{color:var(--red);border:1px solid currentColor;border-radius:50%}

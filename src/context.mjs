@@ -14,6 +14,8 @@ export function windowFor(provider,model,meta){
   if(Number.isSafeInteger(meta?.context)&&meta.context>0&&(!meta.id||meta.id===model))return {size:meta.context,source:'账户目录'}
   const id=model?.replace(/-\d{4}-\d{2}-\d{2}$/,'')
   if(provider==='openai'&&openAIWindows.has(id))return {size:openAIWindows.get(id),source:'模型规格'}
+  if(({glm:['glm-5.4','glm-5.3'],kimi:['kimi-k3.1-pro'],minimax:['MiniMax-M4','MiniMax-M3.1-Flash'],
+    mimo:['mimo-v2.5','mimo-v2.6-pro','mimo-v2.6-pro-ultraspeed','mimo-v2.6-flash']})[provider]?.includes(id))return {size:1000000,source:'模型规格'}
   if(provider==='deepseek'&&deepSeek.has(id))return {size:1048576,source:'模型规格'}
   return {size:64000,source:'保守估计'}
 }
@@ -24,10 +26,14 @@ export function budgets(size){
 }
 // A conservative, tokenizer-independent estimate. Never label estimates as billed usage.
 export function estimate(value){
-  const s=typeof value==='string'?value:JSON.stringify(value)
+  let images=0
+  const s=typeof value==='string'?value:JSON.stringify(value,(_key,v)=>{
+    if(v?.type==='image'&&v.source?.type==='base64'){images++;return '[image]'}
+    return v
+  })
   let wide=0
   for(let i=0;i<s.length;i++)if(s.charCodeAt(i)>127)wide++
-  return Math.ceil(s.length*.35+wide*.85)
+  return Math.ceil(s.length*.35+wide*.85)+images*2048
 }
 const msg=(role,text)=>({role,content:[{type:'text',text}]})
 const excerpt=(s,n)=>s.length<=n?s:s.slice(0,Math.floor(n*.6))+'…'+s.slice(-Math.floor(n*.4))
@@ -38,7 +44,8 @@ export function editorHint(tab){
 }
 function toPair(t){
   const origin=t.originProject?'历史工作目录中的记录，请重新核实文件。\n':''
-  const question=[origin+editorHint(t.editor)+t.prompt,...(t.inserts||[]).filter(e=>e.used).map(e=>editorHint(e.editor)+e.text)].join('\n')
+  const media=t.media?.length?'\n该轮附件名称（未再次发送内容）'+JSON.stringify(t.media.map(m=>m.name)):''
+  const question=[origin+editorHint(t.editor)+t.prompt+media,...(t.inserts||[]).filter(e=>e.used).map(e=>editorHint(e.editor)+e.text)].join('\n')
   const text=t.items.filter(x=>x.kind==='text').map(x=>x.content).join('\n')
   const files=[...new Set(t.items.filter(x=>x.kind==='tool'&&x.patch&&x.done&&!x.failed).map(x=>x.summary))]
   const result=[text,files.length?'已修改 '+files.join(', '):'',t.status!=='done'?'任务未完成':''].filter(Boolean).join('\n')||'任务已结束。'
@@ -73,12 +80,12 @@ export function historyCost(turns,compression){
 }
 // The previous API call may contain transient tools, images and worker results.
 // Rebuild the estimate for the next turn from the same history sent by the agent.
-export function occupancy(chat,model,memory='',draft=''){
+export function occupancy(chat,model,memory='',draft='',persona){
   const turns=chat?.turns||[],last=turns.at(-1),same=last?.model===model
   const live=same&&last?.status==='running'&&last.context?.used!=null
   const c=same?last?.context:null,compression=compressionFor(chat)
   const delta=estimate(draft)
-  const fixed=(c?.baseline||0)+estimate(memory)+estimate(chat?.memory||'')
+  const fixed=(c?.baseline||0)+estimate(memory)+estimate(chat?.memory||'')+(persona?.name||persona?.bio?estimate(persona):0)
   const retained=historyCost(live?turns.slice(0,-1):turns,compression)
   const stream=live?last.items.findLast(x=>x.kind==='text'&&x.id===c.part)?.content:''
   const base=live?(c.actual?c.actual+(c.output||0):c.used+estimate(stream||'')):fixed+retained
@@ -138,12 +145,30 @@ export function limitLoop(messages,capacity,overhead,enabled){
   const limit=budgets(capacity.size).loop
   const size=()=>estimate(messages)+overhead
   const before=size()
-  if(before<=limit)return {before,used:before,reduced:0}
-  let reduced=0
+  const frames=[],maxEncoded=24*1024*1024
+  let reduced=0,encoded=0
+  for(const m of messages)for(const c of m.content){
+    if(c.type==='image')encoded+=c.source?.data?.length||0
+    if(c.type==='tool_result'&&Array.isArray(c.content))
+      for(const b of c.content)if(b.type==='image'){frames.push(b);encoded+=b.source?.data?.length||0}
+  }
+  // Preserve the live frame, user attachments and tool/result IDs.
+  if(enabled)for(let i=0;i<frames.length-1;i++){
+    if(i>=frames.length-3&&encoded<=maxEncoded&&size()<=limit)break
+    const frame=frames[i]
+    encoded-=frame.source?.data?.length||0
+    delete frame.source
+    frame.type='text'
+    frame.text='早期工具画面已压缩，请参考最新画面。'
+    reduced++
+  }
+  if(encoded>maxEncoded)throw Error('图片总量过大。请减少附件或开启压缩。')
+  const now=reduced?size():before
+  if(now<=limit)return {before,used:now,reduced}
   if(enabled){
-    let remaining=before
+    let remaining=now
     oldest:for(const m of messages)for(const c of m.content){
-      if(c.type==='tool_result'&&typeof c.content==='string'&&c.content.length>1000){
+      if(c.type==='tool_result'&&typeof c.content==='string'&&c.content.length>1000&&!c.content.startsWith('[TechCode extension preview] ')){
         const cost=estimate(c)
         c.content=excerpt(c.content,900)+'\n（长工具结果已压缩，必要时重新读取）'
         reduced++

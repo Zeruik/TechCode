@@ -1,29 +1,69 @@
 import {tr,language} from './i18n.mjs'
-import {useState,useEffect,useRef} from 'react'
-import {PanelRightClose} from 'lucide-react'
+import {useState,useEffect,useRef,useLayoutEffect} from 'react'
+import {PanelRightClose,Maximize2,Minimize2,Plus,Settings as Gear} from 'lucide-react'
 import {ArrowLeft,ArrowRight,RotateCw,X,Globe,Lock,ArrowUpRight,House,Search,BookOpen,GitFork,Package,ChevronDown} from 'lucide-react'
 import {IconBtn,call} from './widgets.jsx'
 import {engines,engineFor,searchChallenge} from './browser.search.mjs'
 import './style.css'
 import './browser.css'
 const engineKey='techcode.searchEngine'
+function Personal({s,go}){
+  const [confirm,set]=useState('')
+  const ops=[['clearSession','清除个人会话'],['clearLogins','删除全部密码']]
+  if(s.saved)ops.unshift(['forgetLogin','删除本网站密码'])
+  return <div className="webPrefs">
+    <button className="btn" onClick={()=>go('create',{personal:true})}><Lock size={14}/>新建个人标签页</button>
+    <p>个人标签页在本机保留网站数据，AI 浏览工具无法访问。密码仅在你点击后加密保存或填写。请自行登录和完成验证。</p>
+    {s.origin&&<form onSubmit={e=>{
+      e.preventDefault()
+      const f=e.target
+      go('saveLogin',{user:f.account.value,password:f.pass.value}).then(ok=>ok&&f.reset())
+    }}>
+      <strong className="raw">{s.origin}</strong>
+      <input name="account" aria-label="账户" placeholder="账户" autoComplete="off" required maxLength={320}/>
+      <input name="pass" type="password" aria-label="密码" placeholder="密码" autoComplete="new-password" required maxLength={1024}/>
+      <button className="btn" disabled={s.busy} type="submit">{tr(s.saved?'替换密码':'保存密码')}</button>
+      {s.saved&&<button className="btn" type="button" disabled={s.busy} onClick={()=>go('fillLogin')}>填写账户和密码</button>}
+    </form>}
+    {ops.map(([action,label])=><div key={action}>
+      <button onClick={()=>set(action)}>{tr(label)}</button>
+      {action===confirm&&<><button className="btn" onClick={()=>set('')}>取消</button><button className="btn" onClick={()=>{set('');go(action)}}>确认</button></>}
+    </div>)}
+  </div>
+}
 const links=[[GitFork,'GitHub','https://github.com/'],[BookOpen,'MDN','https://developer.mozilla.org/zh-CN/'],[Package,'npm','https://www.npmjs.com/']]
 export function Web({hide}){
   const [s,S]=useState({}),[text,T]=useState(''),[error,E]=useState(''),input=useRef(),host=useRef()
   const [engine,setEngine]=useState(()=>{try{return engineFor(localStorage.getItem(engineKey))}catch{return engines[0]}})
   const [query,Q]=useState(''),homeInput=useRef(),composing=useRef(false)
+  const [prefs,P]=useState(false),[focus,F]=useState(false),actions=useRef()
+  actions.current=kind=>{
+    if(kind==='web-new')go('create')
+    if(kind==='web-remove')go('remove',{id:s.id})
+    if(kind==='web-next'&&s.tabs?.length>1)go('switch',{id:s.tabs[(s.tabs.findIndex(t=>t.id===s.id)+1)%s.tabs.length].id})
+  }
   useEffect(()=>{
     const off=window.desktop.listen(e=>{
       if(e.web)S(e.web)
       if(e.type==='web-focus')input.current?.select()
+      actions.current(e.type)
     })
     call('web',{kind:'webState'}).then(s=>s&&S(s))
-    const keys=e=>{if(e.ctrlKey&&e.key==='l'&&!e.defaultPrevented&&!document.querySelector('.scrim')){e.preventDefault();input.current.select()}}
+    const keys=e=>{
+      if(!(e.ctrlKey||e.metaKey)||e.defaultPrevented||document.querySelector('.scrim'))return
+      if(e.key==='l'){e.preventDefault();input.current.select()}
+      const kind=({t:'web-new',w:'web-remove',Tab:'web-next'})[e.key]
+      if(kind&&e.target.closest?.('.webPane')){e.preventDefault();actions.current(kind)}
+    }
     addEventListener('keydown',keys)
     return ()=>{off();removeEventListener('keydown',keys)}
   },[])
   const [last,L]=useState(''),[slow,H]=useState(false)
-  useEffect(()=>{T(s.pending||s.url||'')},[s.pending,s.url])
+  useLayoutEffect(()=>{T(s.pending||s.url||'')},[s.id,s.pending,s.url])
+  useLayoutEffect(()=>{
+    P(false);Q('');L('');E('')
+    document.querySelector('.webTabs .picked')?.scrollIntoView({block:'nearest',inline:'nearest'})
+  },[s.id])
   useEffect(()=>{
     H(false)
     if(s.busy){const id=setTimeout(()=>H(true),8000);return ()=>clearTimeout(id)}
@@ -37,15 +77,21 @@ export function Web({hide}){
       const key=JSON.stringify(rect)
       if(last===key)return
       last=key
-      call('web',{kind:'layout',rect}).catch(()=>{})
+      call('web',{kind:'layout',rect,tab:s.id}).catch(()=>{})
     }
     layout()
     const size=new ResizeObserver(layout),dom=new MutationObserver(layout)
     size.observe(host.current);dom.observe(document.body,{childList:true,subtree:true})
     addEventListener('resize',layout)
-    return ()=>{size.disconnect();dom.disconnect();removeEventListener('resize',layout);call('web',{kind:'layout',rect:null}).catch(()=>{})}
-  },[!!s.url])
-  function go(kind,url){E('');call('web',{kind,url,engine:engine.id}).catch(e=>E(e.message))}
+    return ()=>{size.disconnect();dom.disconnect();removeEventListener('resize',layout);call('web',{kind:'layout',rect:null,tab:s.id}).catch(()=>{})}
+  },[!!s.url,s.id,focus,prefs])
+  function go(kind,url){
+    E('')
+    return call('web',{kind,tab:s.id,origin:s.origin,revision:s.revision,engine:engine.id,...(typeof url==='object'?url:{url})}).then(ok=>{
+      if(kind==='fillLogin')P(false)
+      return ok
+    }).catch(e=>E(e.message))
+  }
   function submit(e,value){
     e.preventDefault()
     if(!composing.current&&value.trim()){L(value);go('address',value)}
@@ -63,14 +109,33 @@ export function Web({hide}){
       {engines.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}
     </select><ChevronDown size={13}/></label>
   const hint=language()==='zh-CN'?'用'+engine.name+'搜索或输入网址':tr('搜索或输入网址')+' · '+tr(engine.name)
-  return <section className="webPane"
+  return <section className={'webPane'+(focus?' webFocus':'')}
     onCompositionStart={()=>{composing.current=true}}
     onCompositionEnd={()=>{composing.current=false}}
     onBlur={()=>{composing.current=false}}
     onKeyDown={e=>{if(e.key==='Enter'&&(e.nativeEvent.isComposing||e.keyCode===229))e.preventDefault()}}>
-    <div className="webHead"><Globe size={15}/><b>浏览器</b><span className="spacer"/>{s.extension?<button onClick={()=>go('marketItem',s.extension)}>在 VS Code 打开</button>:s.url?chooser:<span title="退出 TechCode 后清除网页会话"><Lock size={12}/> 临时会话</span>}
+    <div className="webHead">
+    <div className="webTabs">{s.tabs?.map(t=><div key={t.id} className={t.id===s.id?'picked':''}>
+      <button aria-pressed={t.id===s.id} title={t.title||tr('浏览器首页')} onClick={()=>go('switch',{id:t.id})}>
+        {t.personal?<Lock size={12}/>:<Globe size={12}/>}<span data-no-i18n className="truncate">{t.title||tr('浏览器首页')}</span>
+      </button>
+      <IconBtn size={12} label="关闭标签页" icon={X} onClick={()=>go('remove',{id:t.id})}/>
+    </div>)}</div>
+    <IconBtn label="新建临时标签页" icon={Plus} onClick={()=>go('create')}/>
+    <IconBtn label={focus?'恢复面板':'放大面板'} icon={focus?Minimize2:Maximize2} onClick={()=>F(!focus)}/>
     <IconBtn label="收起右侧栏" icon={PanelRightClose} onClick={hide}/>
     <IconBtn label="关闭网页" icon={X} onClick={()=>go('close')}/></div>
+    <div className="webTools">
+      <button onClick={()=>P(!prefs)} title="浏览器设置" aria-label="浏览器设置"><Gear size={14}/><span>{tr(s.personal?'个人会话':'临时会话')}</span></button>
+      <span className="spacer"/>
+      <select aria-label="网页缩放" value={s.zoom??1} onChange={e=>go('zoom',{value:Number(e.target.value)})}>
+        <option value={0}>适应宽度</option>
+        {[65,80,100,125,150].map(n=><option value={n/100} key={n}>{n}%</option>)}
+      </select>
+      {s.extension?<button onClick={()=>go('marketItem',s.extension)}>在 VS Code 打开</button>:s.url&&chooser}
+    </div>
+    {prefs&&<Personal key={s.id+':'+s.revision} s={s} go={go}/>}
+    {s.autoSite&&<div className="webError"><button onClick={()=>go('revoke')}>撤销网站授权</button> · {s.autoSite}</div>}
     <form className="webBar" onSubmit={e=>submit(e,input.current.value)}>
       <IconBtn type="button" icon={ArrowLeft} label="后退" disabled={!s.back} onClick={()=>go('back')}/>
       <IconBtn type="button" icon={ArrowRight} label="前进" disabled={!s.forward} onClick={()=>go('forward')}/>

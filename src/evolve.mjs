@@ -85,7 +85,7 @@ export class Evolution{
     if(!input.任务&&!input.回复&&!input.反馈)throw Error('脱敏后没有可用资料，请补充不含私人信息的反馈。')
     const text=JSON.stringify(input,null,2),token=randomUUID()
     if(sensitive(text))throw Error('资料可能包含密钥，已停止生成。')
-    this.prepared={token,project:chat.project,chat:chat.id,turnId,revision:digest(t),model,provider,localService:t.localService,blocked,text,expires:Date.now()+300000}
+    this.prepared={token,project:chat.project,chat:chat.id,turnId,revision:digest(t),model,provider,relay:t.relay,localService:t.localService,blocked,text,expires:Date.now()+300000}
     return {token,system,text,model,provider,filtered}
   }
   async run(token,{request,slots,metrics,vault,view}){
@@ -96,6 +96,7 @@ export class Evolution{
     const {provider,model}=p
     function current(){
       const s=view(),c=s.current
+      if(provider==='relay'&&p.relay!==s.relay)throw Error('对话已更改，请重新预览。')
       if(provider==='local'&&endpointKey(s.localService)!==endpointKey(p.localService))throw Error('对话已更改，请重新预览。')
       if(s.provider!==provider||s.chat!==p.chat||s.project!==p.project||c?.provider!==provider||c?.id!==p.chat||
         c.project!==p.project||digest(accepted(c,p.turnId))!==p.revision)throw Error('对话已更改，请重新预览。')
@@ -107,10 +108,10 @@ export class Evolution{
     let release
     try{
       release=await slots.acquire(signal)
-      const key=await vault.key(provider)
+      const key=await vault.key(provider,p.relay)
       signal.throwIfAborted();current()
       const parts=await this.step({system,model,messages:[{role:'user',content:[{type:'text',text:p.text}]}],tools:[],max_tokens:4096},
-        {request,key,signal,provider,model,localService:p.localService,effort:provider==='local'?undefined:effort,reasoning:new Map(),usage:u=>metrics.add({...u,provider,model})},()=>{})
+        {request,key,signal,provider,model,relay:p.relay,localService:p.localService,effort:provider==='local'?undefined:effort,reasoning:new Map(),usage:u=>metrics.add({...u,provider,model})},()=>{})
       signal.throwIfAborted();current()
       return parseDraft(parts,p.blocked)
     }catch(e){

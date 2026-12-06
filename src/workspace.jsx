@@ -42,13 +42,13 @@ export function Extensions({s,close,act,notify,chosen,onChange,go,initial=''}){
   const [list,L]=useState([]),[busy,B]=useState(false),[query,Q]=useState(initial),[tab,T]=useState('skill')
   const [filter,H]=useState(null),[row,V]=useState(null),[body,D]=useState(''),[manage,A]=useState(false)
   const [checking,K]=useState(''),[result,R]=useState(null)
-  const context={project:s.project,provider:s.provider,model:s.models[s.provider],localStamp:s.provider==='local'?localStamp(s):undefined}
+  const context={project:s.project,provider:s.provider,relay:s.relay,model:s.models[s.provider],localStamp:s.provider==='local'?localStamp(s):undefined}
   const scan=async()=>{
     B(true)
     try{L(await call('scan'));V(null);H(null)}catch(e){notify(e.message)}finally{B(false)}
   }
-  useEffect(()=>{scan()},[s.project,s.provider,context.model,context.localStamp,s.extraRoots.join('|')])
-  useEffect(()=>{R(null);return ()=>{call('cancelReview').catch(()=>{})}},[s.project,s.provider,context.model,context.localStamp])
+  useEffect(()=>{scan()},[s.project,s.provider,context.model,context.relay,context.localStamp,s.extraRoots.join('|')])
+  useEffect(()=>{R(null);return ()=>{call('cancelReview').catch(()=>{})}},[s.project,s.provider,context.model,context.relay,context.localStamp])
   async function review(e){
     if(checking)return false
     K(e.name);R(null)
@@ -97,7 +97,7 @@ export function Extensions({s,close,act,notify,chosen,onChange,go,initial=''}){
       <div className="split"><button className="link" onClick={()=>V(null)}><I icon={ArrowLeft}/>返回列表</button>
         <span className="tiny">{row.source}</span></div>
       <h3 translate="no">{row.name}</h3>
-      <div className="inputField"><code className="truncate" title={row.file}>{row.file}</code><CopyBtn text={row.file}/><IconBtn icon={FolderOpen} label="定位文件" onClick={()=>act('extDetail',{id:row.id,folder:true})}/></div>
+      <div className="inputField"><code className="truncate" title={row.file}>{row.file}</code><CopyBtn text={row.file}/>{!row.builtin&&<IconBtn icon={FolderOpen} label="定位文件" onClick={()=>act('extDetail',{id:row.id,folder:true})}/>}</div>
       <pre className="preview" translate="no">{body}</pre>
       {row.reason&&<p className="fine">{row.reason}</p>}
       <div className="actionrow"><button className="btn" onClick={()=>V(null)}>返回</button>{!row.reason&&<>
@@ -147,6 +147,7 @@ export function ModelList({s,id,choose,back}){
   return <>
     <div className="popTitle"><button onClick={back}><I icon={ArrowLeft} size={15}/>{p.title} · {raw.length?'账户模型':'预设模型'}</button></div>
     {list.length>6&&<div className="inputField filter"><input placeholder="按名称筛选" value={query} onChange={e=>Q(e.target.value)}/></div>}
+    {!list.length&&<button className="popOption" onClick={()=>choose(id,'')}>模型连接</button>}
     <div className="modelItems">{list.filter(m=>(m.id+(m.name||'')).toLowerCase().includes(query.toLowerCase())).map(meta=><button className="modelItem" onClick={()=>choose(id,meta.id)} key={meta.id} title={meta.id}>
       <span><b className="truncate">{displayModel(meta.id,meta)}</b><small className="truncate">{meta.id}</small></span>
       {s.provider===id&&current===meta.id&&<I icon={Check} size={15}/>}

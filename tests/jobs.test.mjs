@@ -13,6 +13,7 @@ test('job scheduling, cancellation, approval binding and parallel read-only chat
   const first=path.join(root,'a'),second=path.join(root,'b')
   for(const p of [first,second,path.join(first,'sub')])fs.mkdirSync(p)
   const store=new Store(path.join(root,'data'),first),answers=[]
+  store.select('local','test-model')
   const agent=async({ask,controller,prompt})=>{
     const result=await ask({callId:'dup',summary:prompt},controller.signal)
     answers.push([prompt,result]);return {session:prompt}

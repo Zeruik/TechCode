@@ -120,6 +120,7 @@ try{
   assert(!mustAsk.pending[0].rememberable)
   assert.equal(fs.readFileSync(file,'utf8'),'changed twice')
   await w.locator('.control.permission').click()
+  await click('始终允许与提问选项')
   await click('撤销全部授权')
   await wait(s=>s.access==='ask'&&!s.current.grants.length)
   await click('关闭');await click('拒绝')

@@ -30,6 +30,7 @@ test('exact grants bind identity, workspace, platform, model, command and both s
   const q={tool:'Write',summary:'file.txt',patch:{before:'A',after:'B'}}
   assert.equal(grantKey(chat,turn,{...q,requestedBy:'worker'}),null)
   assert.equal(grantKey(chat,turn,{...q,linked:true}),null)
+  assert.notEqual(grantKey(chat,turn,{...q,linked:true,roots:['a']}),grantKey(chat,turn,{...q,linked:true,roots:['b']}))
   for(const change of [{before:'X'},{after:'Y'}])
     assert.notEqual(grantKey(chat,turn,{...q,patch:{...q.patch,...change}}),grantKey(chat,turn,q))
 })

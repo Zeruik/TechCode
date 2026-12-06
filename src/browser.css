@@ -43,3 +43,18 @@
 @media(max-width:1010px){.shell:has(.webDock) .sidebar{display:none}}
 
 .webPane .webLoading{width:100%;height:4px;accent-color:var(--warm);flex:none;margin:0}
+.webFocus{position:fixed;inset:52px 0 0;z-index:8}
+.webPane .webHead{gap:2px;padding:5px}
+.webTabs{min-width:0;flex:1;display:flex;gap:4px;overflow:auto;scrollbar-width:thin}
+.webTabs>div{display:flex;align-items:center;flex:1 0 100px;max-width:180px;min-width:0;border-radius:9px;padding:0 3px}
+.webTabs .picked{background:var(--nav)}
+.webTabs button:first-child{flex:1;justify-content:flex-start;min-width:0;height:30px}
+.webTabs .picked span{color:var(--fg)}
+.webTabs .iconBtn{width:20px;height:20px}
+.webTools,.webPrefs>div{display:flex;align-items:center;gap:5px;padding:4px 10px;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+.webTools>select,.webPrefs input{background:var(--nav);color:var(--fg);border-radius:8px;padding:4px}
+.webTools>select{max-width:84px;cursor:pointer}
+.webPrefs{overflow:auto;max-height:48%;padding:10px 14px;background:var(--bg);font-size:12px}
+.webPrefs form{display:flex;flex-wrap:wrap;gap:8px;border:1px solid var(--line);padding:12px;background:var(--card);border-radius:12px;margin:12px 0}
+.webPrefs input,.webPrefs strong{width:100%;padding:8px;overflow-wrap:anywhere}
+.webPrefs>div button:first-child{margin-right:auto;color:var(--red)}
