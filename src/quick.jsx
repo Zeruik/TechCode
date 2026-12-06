@@ -34,7 +34,7 @@ function Turn({t,s,notify}){
 function Quick(){
   const [s,S]=useState(),[draft,D]=useState(''),[err,E]=useState(''),[away,A]=useState(false),[sending,B]=useState(false)
   const drafts=useRef(new Map()),area=useRef(),scroll=useRef(),ime=useRef(false),stick=useRef(true),busy=useRef(false)
-  const [picker,P]=useState(null),[mic,trigger]=useState(0)
+  const [picker,P]=useState(null),[mic,trigger]=useState(0),bookmark=useRef()
   const k=s?JSON.stringify([s.scope.project,s.scope.provider,s.scope.relay,s.scope.localStamp,s.scope.model,s.scope.chat]):''
   function edit(str){
     if(str)drafts.current.set(k,str)
@@ -42,17 +42,25 @@ function Quick(){
     D(str);E('')
   }
   function bottom(){
+    bookmark.current=null
     const box=scroll.current
     if(box)box.scrollTop=box.scrollHeight
     A(false);stick.current=true
   }
   const focus=()=>requestAnimationFrame(()=>area.current?.focus())
-  useLayoutEffect(()=>{P(null);D(drafts.current.get(k)||'');E('');bottom();if(k)focus()},[k])
+  useLayoutEffect(()=>{
+    P(null);D(drafts.current.get(k)||'');E('')
+    if(!k)return
+    if(bookmark.current?.key===k&&scroll.current){
+      stick.current=false;scroll.current.scrollTop=bookmark.current.top;A(true)
+    }else bottom()
+    focus()
+  },[k])
   useLayoutEffect(()=>{Object.assign(document.documentElement.dataset,{theme:s?.theme||'system',palette:s?.palette||'red'})},[s?.theme,s?.palette])
   useLayoutEffect(()=>{
     const a=area.current
     if(a){a.style.height='auto';a.style.height=Math.min(92,Math.max(38,a.scrollHeight))+'px'}
-    if(stick.current)bottom()
+    if(s&&stick.current)bottom()
   },[draft,s])
   async function act(op,args){
     E('');if(op!=='think')P(null)
@@ -84,7 +92,11 @@ function Quick(){
     addEventListener('pointerdown',outside)
     return ()=>{removeEventListener('keydown',key);removeEventListener('pointerdown',outside)}
   },[picker])
-  useLayoutEffect(()=>{document.documentElement.dataset.updateClear=!sending&&!drafts.current.size&&!draft&&!picker?'1':'0'})
+  useLayoutEffect(()=>{
+    const clear=!sending&&!drafts.current.size&&!draft&&!picker
+    document.documentElement.dataset.updateClear=clear?'1':'0'
+    document.documentElement.dataset.quickIdle=clear&&!s&&!bookmark.current&&!ime.current?'1':'0'
+  })
   setLocale(s?.language)
   if(!s)return <div className="qCard"><span className="loading">{err||'正在打开快捷对话…'}</span></div>
   const {scope,pool,turns}=s,{project,provider,mode,model,effort}=scope
@@ -123,6 +135,7 @@ function Quick(){
       {turns.length?<div ref={scroll} className="qScroll" onScroll={e=>{
         const box=e.currentTarget
         stick.current=box.scrollHeight-box.scrollTop-box.clientHeight<35;A(!stick.current)
+        bookmark.current=stick.current?null:{key:k,top:box.scrollTop}
       }}>
         {s.more&&<button className="earlier" onClick={expand}>在主窗口查看更早的对话<ArrowUpRight size={12}/></button>}
         {turns.map(t=><Turn key={t.id} t={t} s={s} notify={E}/>)}

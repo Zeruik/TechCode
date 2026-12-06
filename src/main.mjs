@@ -1,4 +1,6 @@
 import {startGoal} from './goals.mjs'
+import {RepairDesk} from './repair.mjs'
+import {Accounts,IdentityVault} from './accounts.mjs'
 import {app, BrowserWindow, Menu, safeStorage, shell, ipcMain, net, dialog, nativeTheme,clipboard,protocol} from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -74,10 +76,30 @@ const web=new WebPanel(dir,safeStorage)
 const computer=new Computer(globalShortcut,message=>{
   if(win&&!win.isDestroyed())win.webContents.send('change',{type:'computer',info:computer.state(),message})
 },chat=>jobs.stop(chat))
-let trashPreview
+let trashPreview,transferPreview
+// Terminals can change their working directory at any time. Keep folders if
+// one is open or an editor has unsaved changes. Include paused schedules.
+const recycleRefs=()=>shells.sessions.size||dirty?null:[
+  ...timers.rows.map(t=>t.config.project),
+  ...Array.from(jobs.entries.values()).flatMap(t=>t.roots)
+]
 let dirty=0,titles
-let dirtyFiles=new Set()
+let dirtyFiles=new Map()
+let exitRequest
+function exitScope(){
+  const terms=[...shells.sessions].map(([id,p])=>({id,project:p.project,pid:p.pid}))
+  const tasks=jobs.summary().map(({id,title,model,waiting})=>({id,title,model,waiting,turn:jobs.get(id)?.chat.turns.at(-1)?.id}))
+  return {terms,tasks,files:[...dirtyFiles.values()],dirty,tray:!!pet.tray}
+}
+function showExit(){
+  pet.main()
+  const scope=exitScope(),token=randomUUID()
+  exitRequest={token,signature:JSON.stringify(scope)}
+  emit({type:'exit-dialog',scope,token})
+}
 const dirtyKey=f=>process.platform==='linux'?f:f.toLowerCase()
+const accounts=new Accounts({vault:new IdentityVault(dir,safeStorage),isolated,open:url=>shell.openExternal(url)})
+const repairs=new RepairDesk({version:app.getVersion(),isolated,settings:()=>store.prefs,save:value=>store.change({displayRepairs:value}),open:url=>shell.openExternal(url)})
 const updates=new Updates(dir,app.getVersion(),event=>emit(event),net)
 const timeline=new Timeline(dir,e=>emit(e))
 const shells=new Shells(app.isPackaged,e=>{if(win&&!win.isDestroyed())win.webContents.send('change',e)})
@@ -101,7 +123,7 @@ function state(){
   if(web.grant&&(web.grant.chat!==store.prefs.chat||store.prefs.access!=='full'))web.revoke()
   const rows=[...store.history.values()]
   const connection=computer.state()
-  return {...view(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
+  return {...view(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
     ...connection,archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
     pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }
@@ -183,7 +205,7 @@ let deferredVersion='',installChecking=false,activityAt=Date.now()
 function blocking(){
   const now=Date.now(),info=updates.info
   return {dirty,jobs:jobs.entries.size,terminals:shells.sessions.size,control:ctrl,lock,review:reviews.pending.size,
-    audio:audio?.pending.size,evolving:evolution.pending,naming:titles?.pending?.size,computer:computer.link,scheduling:timers?.busy,
+    audio:audio?.pending.size,evolving:evolution.pending||repairs.pending||repairs.sending||accounts.pending,naming:titles?.pending?.size,computer:computer.link,scheduling:timers?.busy,
     tabs:web.tabs?.some(t=>t.wc.getURL()!=='about:blank'),soon:timers?.rows.some(r=>r.enabled&&r.next<=now+120000),
     seconds:Math.min(powerMonitor.getSystemIdleTime(),(now-activityAt)/1000),enabled:info.auto,download:info.autoDownload,idle:info.idleInstall,
     deferred:deferredVersion===info.v}
@@ -220,10 +242,25 @@ async function action(op,a={}){
       if(await shell.openPath(path.join(app.isPackaged?(windows?root:process.resourcesPath):app.getAppPath(),'NOTICE.txt')))throw Error('无法打开安装目录下的 NOTICE.txt。')
       return true
     case 'helpLink':{
-      const url={profile:'',source:'/TechCode',privacy:'/TechCode/blob/v'+version+'/assets/agreement.txt',issues:'/TechCode/issues',releases:'/TechCode/releases'}
+      const url={profile:'',source:'/TechCode',privacy:'/TechCode/blob/v'+version+'/assets/agreement.txt',accounts:'/TechCode/blob/v'+version+'/docs/accounts.md',issues:'/TechCode/issues',releases:'/TechCode/releases'}
       if(!Object.hasOwn(url,a.id))throw Error()
       await shell.openExternal('https://github.com/Zeruik'+url[a.id]);return true
     }
+    case 'accountStatus':return accounts.status()
+    case 'accountPage':return accounts.page(a.id,a.settings===true)
+    case 'accountCancel':accounts.cancel();return true
+    case 'accountStart':case 'accountFinish':case 'accountUnlink':
+      if(!win.isVisible()||!win.isFocused())throw Error('请重新预览并确认。')
+      if(op==='accountStart')return accounts.start(a.id,a.method,a.client,a.secret)
+      if(op==='accountFinish')return accounts.finish(a.nonce)
+      return accounts.disconnect(a.id,a.confirmed)
+    case 'repairCaps':return {cli:repairs.reporter.available()}
+    case 'repairCancel':repairs.cancel();return true
+    case 'repairPreview':return repairs.preview(a)
+    case 'repairApply':repairs.apply(a);return state()
+    case 'repairRevoke':repairs.revoke(a);return state()
+    case 'issuePreview':return repairs.issue(a)
+    case 'issueSubmit':if(!win.isVisible()||!win.isFocused())throw Error('请重新预览并确认。');return repairs.submit(a)
     case 'updateConfigure':updates.configure(a);deferredVersion='';return true
     case 'updateDefer':deferredVersion=updates.info.v;return true
     case 'updateAuto':updates.setting(a.value);return true
@@ -248,7 +285,7 @@ async function action(op,a={}){
       return state()
     }
     case 'editDirty':
-      dirtyFiles=new Set((a.files||[]).map(([root,name])=>dirtyKey(path.resolve(root,name))))
+      dirtyFiles=new Map((a.files||[]).map(([root,name])=>{const f=path.resolve(root,name);return [dirtyKey(f),f]}))
       dirty=+a.count||0;return true
     case 'tty':case 'runSetup':case 'presets':case 'timeline':case 'searchFiles':
       if(a.project!==p.project)throw Error('项目已改变，请重新打开。')
@@ -276,6 +313,18 @@ async function action(op,a={}){
     case 'pet':return pet.configure(a)
     case 'quick':return pet.showQuick()
     case 'quit':app.quit();return true
+    case 'exitDecision':{
+      if(!exitRequest||a.token!==exitRequest.token)return false
+      const expected=exitRequest.signature
+      exitRequest=null
+      if(a.decision==='background'&&pet.tray)pet.background()
+      if(a.decision==='exit'){
+        if(JSON.stringify(exitScope())!==expected){showExit();return false}
+        ctrl=true
+        jobs.stopAll().finally(()=>app.quit())
+      }
+      return true
+    }
     case 'stop':jobs.stop(a.id||p.chat);return true
     case 'replyQuestion':
       jobs.replyQuestion(a.chat,a.turn,a.id,a.kind,a.text)
@@ -340,6 +389,15 @@ async function action(op,a={}){
     case 'softwareSite':
       if(!Object.hasOwn(sites,a.id))throw Error()
       await shell.openExternal(sites[a.id]);return true
+    case 'mediaThumb':{
+      if(!p.chat||a.chat!==p.chat)throw Error()
+      const chat=store.get(p.chat),m=chat?.turns.find(t=>t.id===a.turn)?.media?.find(x=>x.id===a.id&&x.kind==='image')
+      if(!m)throw Error()
+      const picture=nativeImage.createFromBuffer(fs.readFileSync(store.mediaFile(chat.id,m)))
+      if(picture.isEmpty())throw Error()
+      const {width,height}=picture.getSize(),scale=Math.min(1,400/width,280/height)
+      return 'data:image/jpeg;base64,'+picture.resize({width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))}).toJPEG(77).toString('base64')
+    }
     case 'mediaPreview':
       if(!p.chat||a.chat!==p.chat)throw Error()
       return store.mediaPreview(p.chat,a.turn,a.id)
@@ -574,6 +632,24 @@ async function action(op,a={}){
       case 'workspaceChat':store.newInWorkspace(a.project);break
       case 'open':store.open(a.id,a.workspace);break
       case 'manage':{
+        if(a.type==='binList')return store.bin.rows().map(({ticket,title,at,project,standalone,broken})=>({ticket,title,at,project,standalone,broken}))
+        if(a.type==='binRestore'){
+          store.bin.restore(a.ticket)
+          break
+        }
+        if(a.type==='binPreview'){
+          const r=store.bin.row(a.ticket),token=randomUUID(),claim=store.bin.eligible(r,recycleRefs(),a.ticket)
+          transferPreview={ticket:a.ticket,token,claim,expires:Date.now()+300000}
+          return {ticket:a.ticket,title:r.title,token,cleanup:!!claim,project:r.project}
+        }
+        if(a.type==='binTransfer'){
+          const preview=transferPreview
+          transferPreview=null
+          if(!preview||preview.token!==a.token||preview.ticket!==a.ticket||preview.expires<Date.now())
+            throw Error('对话已变化或确认已过期，请重新核对后再操作。')
+          await store.bin.discard(a.ticket,p=>shell.trashItem(p),recycleRefs,preview.claim)
+          break
+        }
         const entry=jobs.get(a.id)
         if(entry&&a.type!=='rename')throw Error('请等本对话完成后再管理。')
         const c=entry?.chat||store.get(a.id)
@@ -598,6 +674,7 @@ async function action(op,a={}){
           c.archived=null;store.save(c)
           store.open(c.id)
         }else if(a.type==='trashPreview'||a.type==='delete'){
+          if(c.followups?.length)throw Error('请先处理待发消息。')
           const row=store.history.get(a.id),folder=store.dir(a.id)
           if(!row||c.id!==a.id)throw Error('对话记录不一致，请重新打开。')
           const file=fs.statSync(path.join(folder,'chat.json'),{bigint:true})
@@ -605,19 +682,18 @@ async function action(op,a={}){
           const revision=JSON.stringify([p.chat,p.project,linked,String(file.ino),String(file.mtimeNs),String(file.size)])
           if(a.type==='trashPreview'){
             const token=randomUUID()
-            trashPreview={token,row,revision,expires:Date.now()+300000}
-            return {token,id:c.id,title:c.title,project:c.project,standalone:c.standalone,linked}
+            const claim=store.bin.eligible(c,recycleRefs())
+            trashPreview={token,row,revision,claim,expires:Date.now()+300000}
+            return {token,id:c.id,title:c.title,project:c.project,standalone:c.standalone,cleanup:!!claim,linked}
           }
           const preview=trashPreview
           trashPreview=null
           if(!preview||preview.token!==a.token||preview.row!==row||preview.revision!==revision||preview.expires<Date.now())
             throw Error('对话已变化或确认已过期，请重新核对后再操作。')
           titles.pending.get(a.id)?.abort()
-          await shell.trashItem(folder)
-          store.history.delete(a.id);store.skillUses.delete(a.id)
+          store.bin.move(c.id,recycleRefs(),preview.claim)
           const name=store.prefs.projectTitles?.[c.project]
           if(name?.source==='pending'&&name.chat===a.id)projectTitle(store,c.project,{...name,chat:null})
-          if(store.prefs.chat===a.id)store.newChat()
         }
         break
       }
@@ -826,6 +902,7 @@ function start(){
   jobs.nameChat=(id,key)=>titles.run(id,key).catch(()=>{})
 
   jobs.runtime={discover:scan,
+    accountMCP:{tools:()=>accounts.tools(),run:(...args)=>accounts.run(...args)},
     skillOptions:(c,row)=>({permitted:reviews.permitted(extensionScope(c),row),enabled:onDemand(store.prefs,row)}),
     skillCatalog:c=>store.prefs.enabledSkills?.length?scan(c.project):bundledSkills(),
     installRoot:windows?root:path.dirname(process.execPath),skillRoot,web,timeline,
@@ -903,15 +980,9 @@ function start(){
     }
   })
   app.on('before-quit',e=>{
-    if(!ctrl&&dirty){
-      pet.main()
-      if(dialog.showMessageBoxSync(win,{title:'代码尚未保存',message:tr('代码模式有 {count} 个未保存文件。退出后会丢失修改。').replace('{count}',String(dirty)),buttons:['返回编辑','放弃修改并退出'],cancelId:0,defaultId:0})!==1){e.preventDefault();return}
-    }
-    if(ctrl||!jobs.running){pet.quitting=true;return}
+    if(ctrl||!dirty&&!jobs.running&&!shells.sessions.size){pet.quitting=true;return}
     e.preventDefault()
-    pet.main()
-    const response=dialog.showMessageBoxSync(win,{message:tr('停止全部 {count} 个任务并退出？').replace('{count}',String(jobs.entries.size)),detail:'排队的任务也会停止。已经写入的文件不会撤销。',title:'任务尚未结束',buttons:['继续任务','停止并退出'],cancelId:0,defaultId:0})
-    if(response===1){ctrl=true;jobs.stopAll().finally(()=>app.quit())}
+    showExit()
   })
   win.on('close',e=>{
     if(pet.quitting)return
@@ -919,7 +990,7 @@ function start(){
     if(pet.stay)pet.background()
     else setImmediate(()=>app.quit())
   })
-  win.on('closed',()=>{evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
+  win.on('closed',()=>{accounts.close();repairs.cancel();evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
   win.once('ready-to-show',()=>{
     if(process.argv.includes('--start-hidden'))return
     win.show()

@@ -3,6 +3,7 @@ import {localProfile,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {providers,relayURL,validateModel,validateKey,hasSecret} from './providers.mjs'
+import {Recycle} from './recycle.mjs'
 import {inside,safeProject} from './paths.mjs'
 import {migratedWall} from './wallpapers.mjs'
 import {checkMedia,invalid} from './attachments.mjs'
@@ -93,6 +94,7 @@ export class Store{
     this.legacyLoose=path.join(path.dirname(firstProject),'Chats')
     this.fresh=!fs.existsSync(this.file)
     this.base=path.join(dir,'chats')
+    this.bin=new Recycle(this)
     const pristine=this.fresh&&!['chats','vault.json','usage.json','schedules.json','catalog.json','editor-packs.json','pet.json','web-logins.json'].some(f=>fs.existsSync(path.join(dir,f)))
     fs.mkdirSync(this.base,{recursive:true})
     this.prefs=read(this.file,{
@@ -145,8 +147,7 @@ export class Store{
     if(!fs.existsSync(dir))fs.mkdirSync(dir)
     const day=new Date().toLocaleDateString('sv-SE').replaceAll('-','')
     const root=inside(dir,day+'-chat-'+randomUUID().slice(0,8),true)
-    fs.mkdirSync(root)
-    return root
+    return this.bin.create(root)
   }
   newChat(){
     const p=this.prefs

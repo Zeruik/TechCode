@@ -2,9 +2,13 @@
 
 [简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md)
 
-TechCode **1.9.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
+TechCode **2.0.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
 
 ![Editor and project chat](docs/code.png)
+
+## New in 2.0
+
+Click image thumbnails to enlarge them in your chat history. An installed vision-capable local model can read attached pixels. The editor releases idle language services, and the exit dialog lists affected work before closing. Use the chat recycle bin to recover private notes or attachments. Open Help to preview or undo a local display fix. See [Account setup](docs/accounts.md) to connect GitHub or Google for limited read-only tools.
 
 ## Install
 
@@ -33,7 +37,7 @@ Closing the window keeps tasks running by default when the system tray is availa
 ## Chats and projects
 
 - Type `/` to open the command menu. Use `/goal` to set a goal, `/team` to request delegation and `/capture` to bring clipboard text into your draft. After a task, press Tab to fill in a suggested next step. Review it before sending.
-- In chat mode, use **Ctrl + N** for an independent chat or the pencil beside a project for a chat inside it. Right-click a chat to join, move to or leave a project. Existing files stay where they are. Pause linked schedules and edit them after a move. Sending a chat to the recycle bin requires confirmation and leaves the workspace intact.
+- In chat mode, use **Ctrl + N** for an independent chat or the pencil beside a project for a chat inside it. Right-click a chat to join, move to or leave a project. Existing files stay where they are. Pause linked schedules and edit them after a move. Confirming deletion moves the chat, private memory and attachments to the local TechCode recycle bin. You can restore them anytime or confirm a separate move to the system trash. Only new, verified, untouched empty standalone workspaces with no other references are removed. Undo recreates the empty directory. Legacy folders, projects, shared memory and user files stay in place.
 - Pin a project with its chats, or pin an independent chat. Collapse groups or hide navigation labels. Recent activity determines the default order. Drag within a group or press **Alt + ↑ / ↓** to persist a manual order. Mark chats unread, archive and restore them, or branch from a finished reply.
 - Automatic titles use the first message after the first successful turn. A manually named chat or project keeps its name. Naming may use an extra model request and can be disabled. Changing the displayed name preserves the folder path.
 - Chats keep their own history, model and agent settings. Switching providers, local servers or relay addresses starts a separate chat. A relay sees your requests and the key you send it. Choose a trusted service and a dedicated key.

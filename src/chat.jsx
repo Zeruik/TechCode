@@ -102,7 +102,7 @@ export function Approval({q,act,more,chat,turn,grant,replies}){
     {q.webOrigin&&<p className="fine wrap"><b>{q.webOrigin}</b>{' · '}本轮授权允许主 Agent 在当前标签页读取、填写、点击和提交。可随时撤销。</p>}
     {q.patch&&<Changes patch={q.patch}/>}
     {q.tool==='Bash'&&<p className="fine">命令将以当前 Windows 账户权限运行，可能访问项目外的文件或网络。</p>}
-    {q.tool.startsWith('mcp__')&&<p className="fine">参数将传递给插件。请确认该操作及它涉及的数据。</p>}
+    {q.account?<p className="fine wrap"><b translate="no">{q.account}</b> · 本轮模型将收到上述查询结果。仅允许这一次。</p>:q.tool.startsWith('mcp__')&&<p className="fine">参数将传递给插件。请确认该操作及它涉及的数据。</p>}
     </div><div className="actionrow">
       <button className="link" title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:chat})}>停止任务</button>
       <button className="btn" disabled={wait} onClick={()=>answer(false)}>拒绝</button>
@@ -182,7 +182,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
   const files=new Set(t.items.filter(i=>i.patch&&i.done&&!i.failed).map(i=>i.summary))
   return <article>
     <div className="user">
-      <MediaTags media={t.media} preview={m=>previewMedia?.(m,t)}/>
+      <MediaTags history={{chat:s.chat,turn:t.id}} media={t.media} preview={m=>previewMedia?.(m,t)}/>
       {!!t.files.length&&<div className="fileTags">{t.files.map(f=><span className="fileTag" title={f} key={f} onClick={()=>{if(!t.originProject||t.originProject===s.project)peek?.(f)}}><I icon={FileText} size={14}/>{basename(f)}</span>)}</div>}
       {!!(t.usedSkills?.length||t.extensions?.length)&&<div className="fileTags">{[...t.extensions||[],...t.usedSkills||[]].map(x=><span className="fileTag" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span></span>)}</div>}
       {t.editor?.name&&!t.files.includes(t.editor.name)&&<span className="tabSnapshot" title={t.editor.project+' · '+t.editor.name}>

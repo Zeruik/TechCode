@@ -60,7 +60,8 @@ try{
   build(false)
   install(['/DIR='+folder])
   const chat='Data/chats/'+randomUUID()+'/'
-  const data=['Data/preferences.json','Data/vault.json','Data/web-logins.json',
+  const ticket='Data/chats/.recycle/'+randomUUID()+'/'
+  const data=[ticket+'entry.json',ticket+'records/chat.json','Data/chats/.recycle/auth','Data/chats/.recycle/'+'a'.repeat(64)+'.proof','Data/account-github.json','Data/account-google.json','Data/preferences.json','Data/vault.json','Data/web-logins.json',
     chat+'chat.json',chat+randomUUID()+'.jpeg',chat+randomUUID()+'.txt',
     'Data/timeline/'+'b'.repeat(64)+'/'+randomUUID()+'.gz',
     'Data/Partitions/techcode-personal/Network/Cookies']

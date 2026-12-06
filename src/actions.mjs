@@ -138,6 +138,7 @@ export async function execute(c,call,exec){
     signal.throwIfAborted();checkAccess()
   }
   if(tool==='UseSkill')return useSkill(c,args,ask)
+  if(tool.startsWith('mcp__techcode__')&&c.accountMCP)return c.accountMCP.run(c,tool,args,ask)
   if(exec){
     const method=tool.startsWith('mcp__')&&exec.identity&&c.allowExpanded?.()&&!c.worker&&!c.timer&&!c.plan
     await ask(tool+'\n'+JSON.stringify(args,null,2),undefined,false,method?{methodKey:exec.identity}:undefined)

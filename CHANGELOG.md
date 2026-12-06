@@ -2,6 +2,26 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.0.0
+
+### 简体中文
+
+- **对话图片**　发出的图片直接显示在聊天记录中，点击可放大。缩略图按需从本机加载。Ollama 需要已安装且声明支持视觉的模型，普通文本模型不会收到图片。
+- **编辑器与桌宠**　打开代码文件时才加载 Monaco。回到对话后可释放空闲语言服务，保留标签、未保存内容、撤销记录与光标。折叠桌宠也能在没有草稿时释放快捷窗口。退出会列出受影响的终端、任务和未保存文件。同机三次测量中，编辑后回到对话空闲时的私有内存中位数减少约 97 MiB，见[测量方法](docs/performance.md)。
+- **快速修复**　关于页提供 8 个可预览、可撤销的显示调整。可请本机模型推荐。升级后旧调整停用。反馈先预览，确认后可向官方仓库提交。
+- **对话回收站**　删除会收起专属记忆和附件，可恢复。仅自动清理能验证归属、没有其他引用且为空的独立工作目录，保留用户文件。
+- **连接账号**　可从应用发起 GitHub 或 Google 的官方授权。内置 MCP 只提供限定的只读操作，详细配置见[连接账号](docs/accounts.md)。
+
+### English
+
+- Images now have inline thumbnails in chat history. Installed Ollama vision models receive image pixels in the current turn.
+- Load Monaco on demand and release idle language workers while keeping edits and undo history. Exit confirmation lists running tasks, terminals and unsaved files.
+- Preview and undo version-specific display fixes, optionally with local model advice. Review public bug reports before submitting them to GitHub.
+- Recover deleted chats with their private notes and attachments. Only verified, unreferenced, empty workspaces qualify for cleanup.
+- Connect GitHub and Google accounts for limited, user-approved, read-only MCP queries. See the account guide for setup requirements.
+
+安装包附 TechCode 的 SHA-256 摘要和 Ed25519 签名。Windows 未签 Authenticode，macOS 未公证。macOS 和 Linux 需在校验后手动安装。
+
 ## 1.9.0
 
 ### 简体中文

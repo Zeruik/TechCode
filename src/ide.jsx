@@ -1,6 +1,6 @@
 import {tr} from './i18n.mjs'
 import {useRef,useState,useEffect,useLayoutEffect} from 'react'
-import {CodeView,engine} from './code-view.jsx'
+import {CodeView} from './code-view.jsx'
 import {Web,Split} from './browser.jsx'
 import {newShell,Console,terminalPool} from './tty.jsx'
 import '../node_modules/@vscode/codicons/dist/codicon.css'
@@ -171,7 +171,7 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
     if(f?.dirty){notify('请先保存当前文件，再运行或编译。');return}
     M(mode)
   }
-  useEffect(()=>{refresh();engine().catch(()=>{})},[project])
+  useEffect(()=>{refresh()},[project])
   useLayoutEffect(()=>{
     outer.current.parentElement.dataset.skin=theme
     call('skin',{theme})

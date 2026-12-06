@@ -133,6 +133,7 @@ export class Companion{
     this.sync(true)
   }
   showQuick(){
+    clearTimeout(this.quickIdle);this.quickIdle=null
     if(this.prefs.enabled&&!live(this.cat))this.start()
     this.open=true
     if(!live(this.quick))this.quick=this.create('quick',this.bounds().quick)
@@ -146,6 +147,15 @@ export class Companion{
     this.record=false;this.cancelAudio?.()
     if(live(this.quick))this.quick.hide()
     post(this.quick,{type:'collapse'})
+    const w=this.quick
+    const check=this.quickIdle=setTimeout(async()=>{
+      if(this.open||!live(w)||this.quick!==w||this.quitting)return
+      // Read only a boolean from our own collapsed renderer. Fail closed:
+      // drafts, a pending send, or a user's scroll position keep it alive.
+      const idle=await w.webContents.executeJavaScript("document.documentElement.dataset.quickIdle==='1'").catch(()=>false)
+      if(!idle||this.quickIdle!==check||this.open||!live(w)||this.quick!==w||this.quitting)return
+      this.quick=null;w.destroy()
+    },12000)
     this.signal()
   }
   sync(focus=false){
@@ -290,6 +300,7 @@ export class Companion{
     throw Error('此窗口无权执行这项操作。')
   }
   close(){
+    clearTimeout(this.quickIdle)
     clearTimeout(this.until)
     this.quitting=true
     this.tray?.destroy()

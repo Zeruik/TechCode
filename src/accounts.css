@@ -1,0 +1,16 @@
+.linkedAccounts{display:grid;gap:12px}
+.linkedAccounts h3,.linkedAccounts p{margin:0;line-height:1.6}
+.linkedAccounts .link{white-space:normal}
+.accountNote,.accountBox header,.accountForm,.accountFlow{display:flex;align-items:center;gap:10px}
+.accountNote{padding:12px;border-radius:13px;background:color-mix(in srgb,var(--warm) 7%,var(--bg))}
+.accountNote svg,.accountBox header svg{flex-shrink:0;color:var(--warm)}
+.accountBox{display:grid;padding:16px;border:1px solid var(--line);border-radius:15px;gap:12px;min-width:0;font-size:13px;background:var(--card)}
+.accountBox header,.accountForm,.accountFlow{flex-wrap:wrap;min-width:0}
+.accountBox header b{font-size:15px}
+.accountBox header small{overflow-wrap:anywhere}
+.accountBox header .link,.accountForm button{margin-left:auto}
+.accountBox p .link{margin-inline-start:6px}
+.accountBox .btn{white-space:normal;line-height:1.5;height:auto;min-height:34px;justify-content:center}
+.accountForm input{flex:1 0 150px;min-width:0;width:170px;border:1px solid var(--line2);border-radius:9px;padding:9px 12px;background:var(--bg)}
+.accountFlow p{flex:1 0 100%}
+.accountFlow code{font-size:17px;letter-spacing:1px;user-select:text}

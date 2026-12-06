@@ -6,8 +6,8 @@ AppPublisherURL=https://github.com/Zeruik/TechCode
 AppSupportURL=https://github.com/Zeruik/TechCode/issues
 AppUpdatesURL=https://github.com/Zeruik/TechCode/releases/latest
 VersionInfoCopyright=Copyright (C) 2026 TechABJ (@Zeruik)
-AppVersion=1.9.0
-AppVerName=TechCode 1.9.0
+AppVersion=2.0.0
+AppVerName=TechCode 2.0.0
 DefaultDirName={code:DefaultTechCodeDir}
 DefaultGroupName=TechCode
 LicenseFile=..\assets\agreement.txt
@@ -19,7 +19,7 @@ UsePreviousTasks=yes
 UsePreviousLanguage=no
 UsePreviousPrivileges=no
 OutputDir=..\out
-OutputBaseFilename=TechCode-1.9.0-x64-Setup
+OutputBaseFilename=TechCode-2.0.0-x64-Setup
 SetupIconFile=..\assets\techcode.ico
 WizardImageFile=..\assets\setup.png
 WizardSmallImageFile=..\assets\installer.png
@@ -156,10 +156,15 @@ begin
           else if (F.Attributes and $10) <> 0 then
           begin
             if (Kind = 'chats') and HexId(F.Name,36) then RemoveRecords(Name,'chat');
+            if (Kind = 'chats') and (F.Name = '.recycle') then RemoveRecords(Name,'recycle');
+            if (Kind = 'recycle') and HexId(F.Name,36) then RemoveRecords(Name,'ticket');
+            if (Kind = 'ticket') and (F.Name = 'records') then RemoveRecords(Name,'chat');
             if (Kind = 'timeline') and HexId(F.Name,64) then RemoveRecords(Name,'version');
             if Kind = 'chromium' then RemoveRecords(Name,Kind);
           end
-          else if (Kind = 'chromium') or ((Kind = 'chat') and ((F.Name = 'chat.json') or
+          else if (Kind = 'chromium') or ((Kind = 'recycle') and ((F.Name = 'auth') or
+            ((ExtractFileExt(Name) = '.proof') and HexId(ChangeFileExt(F.Name,''),64)))) or
+            ((Kind = 'ticket') and (F.Name = 'entry.json')) or ((Kind = 'chat') and ((F.Name = 'chat.json') or
             (((ExtractFileExt(Name) = '.jpeg') or (ExtractFileExt(Name) = '.txt')) and
               HexId(ChangeFileExt(F.Name,''),36)))) or
             ((Kind = 'version') and ((F.Name = 'index.json') or
@@ -192,6 +197,8 @@ begin
   if (CurUninstallStep <> usPostUninstall) or not ForgetProfile then Exit;
   RemoveRecord(Profile + '\preferences.json');
   RemoveRecord(Profile + '\vault.json');
+  RemoveRecord(Profile + '\account-github.json');
+  RemoveRecord(Profile + '\account-google.json');
   RemoveRecord(Profile + '\update-state.json');
   RemoveRecord(Profile + '\web-logins.json');
   RemoveRecord(Profile + '\catalog.json');

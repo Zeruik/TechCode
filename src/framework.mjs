@@ -154,7 +154,10 @@ async function loop(c,messages){
   let release
   try{
     release=await slots.acquire(signal);signal.throwIfAborted();c.onRun?.()
-    if(c.mode==='review'&&!c.worker)await plugins(c,opened,tools)
+    if(c.mode==='review'&&!c.worker){
+      if(!c.timer&&!c.plan&&c.accountMCP)for(const tool of c.accountMCP.tools())tools.set(tool.name,tool)
+      await plugins(c,opened,tools)
+    }
     const declarations=Array.from(tools.values(),({exec,...rest})=>rest)
     const baseline=estimate(declarations)+estimate(identity(c))
     if(!c.worker){

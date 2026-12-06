@@ -16,9 +16,9 @@ fs.writeFileSync(target,"import fs from 'node:fs';fs.writeFileSync('ran.txt',pro
 fs.writeFileSync(external,'console.log("test")')
 fs.writeFileSync(path.join(project,'.vscode','launch.json'),JSON.stringify({configurations:[
   {name:'Launch nested demo',type:'node',request:'launch',program:'${workspaceFolder}/nested/app.mjs'}]}))
-const dev=process.argv.includes('--dev')
+const dev=process.argv.includes('--dev'),tray=process.argv.includes('--tray')
 const executablePath=path.resolve(dev?'node_modules/electron/dist/electron.exe':'out/TechCode/TechCode.exe')
-const app=await _electron.launch({executablePath,args:[...(dev?[path.resolve('build/app')]:[]),'--start-hidden'],
+const app=await _electron.launch({executablePath,args:[...(dev?[path.resolve('build/app')]:[]),...(tray?[]:['--start-hidden'])],
   env:{...process.env,LOCALAPPDATA:base,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1'}})
 const processHandle=app.process()
 const w=await app.firstWindow(),errors=[]
@@ -68,17 +68,45 @@ try{
   await click('取消')
   assert.deepEqual(errors,[])
   const pidPath=path.join(other,'child-pid.txt')
-  fs.writeFileSync(path.join(other,'worker.mjs'),"import fs from 'node:fs';fs.writeFileSync('child-pid.txt',String(process.pid));setTimeout(()=>{},16000)")
+  fs.writeFileSync(path.join(other,'worker.mjs'),"import fs from 'node:fs';fs.writeFileSync('child-pid.txt',String(process.pid));setTimeout(()=>{},26000)")
   await rpc('tty',{project:other,id:'lifecycle-check',op:'new',command:'node worker.mjs'})
   for(let i=0;i<80&&!fs.existsSync(pidPath);i++)await w.waitForTimeout(100)
   const pid=Number(fs.readFileSync(pidPath,'utf8')),alive=()=>{try{process.kill(pid,0);return true}catch{return false}}
   const bw=await app.browserWindow(w)
   await bw.evaluate(win=>win.hide());await w.waitForTimeout(350);assert(alive())
-  await app.close()
+  await rpc('quit')
+  const exit=w.getByRole('dialog',{name:'退出 TechCode'})
+  await exit.waitFor()
+  assert(await exit.getByRole('button',{name:'取消'}).evaluate(el=>document.activeElement===el))
+  assert.equal(await exit.locator('li').count(),1)
+  await click('取消');assert(alive())
+  if(tray){
+    await rpc('quit')
+    await click('保留在托盘')
+    await w.waitForTimeout(350)
+    assert(alive())
+    assert(!await bw.evaluate(win=>win.isVisible()))
+  }
+  await rpc('quit')
+  await exit.waitFor()
+  await rpc('editDirty',{count:1,files:[[other,'outside.mjs']]})
+  await click('停止并退出')
+  await exit.getByText('outside.mjs',{exact:false}).waitFor()
+  assert(alive(),'a new pending item must require a fresh confirmation')
+  await capture(app,w,'confirm-quit')
+  const done=app.waitForEvent('close',{timeout:8000})
+  await click('停止并退出').catch(()=>{})
+  await done
   for(let i=0;i<24&&alive();i++)await new Promise(r=>setTimeout(r,100))
   assert(!alive(),'child launched in the terminal should exit when the app explicitly quits')
   console.log('Explicit VS Code launch, diagnostic draft, real PTY, shared chat/IDE sessions, external source binding, tray persistence and child cleanup passed')
 }catch(e){
   console.error(errors,await w.locator('body').innerText({timeout:1000}).catch(()=>''))
   throw e
-}finally{if(processHandle.exitCode===null)await app.close().catch(()=>{})}
+}finally{
+  if(processHandle.exitCode===null){
+    await rpc('tty',{op:'stop',project:other,id:'lifecycle-check'}).catch(()=>{})
+    await rpc('editDirty',{count:0,files:[]}).catch(()=>{})
+    await app.close().catch(()=>{})
+  }
+}

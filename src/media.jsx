@@ -1,4 +1,4 @@
-import {useRef,useState,useMemo} from 'react'
+import {useRef,useState,useMemo,useEffect} from 'react'
 import {Paperclip,Folder,MessagesSquare,Monitor,Puzzle,Globe,ArrowUpRight,ChevronRight,X,FileText,Image,LoaderCircle} from 'lucide-react'
 import {checkMedia,checkSecrets,sites,invalid,tooBig,maxLetters,picture,office,noVision,attachmentBlocks} from './attachments.mjs'
 import {tr} from './i18n.mjs'
@@ -134,12 +134,28 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus}){
     remove:m=>change(media.filter(x=>x!==m)),
     drop:e=>{if(e.dataTransfer.files.length){e.preventDefault();apply(Array.from(e.dataTransfer.files))}}}
 }
-export function MediaTags({media=[],preview,remove,busy,vision=true}){
+function HistoryImage({m,history}){
+  const ref=useRef(null),[src,S]=useState('')
+  useEffect(()=>{
+    const el=ref.current
+    if(!el)return
+    let seq=0
+    const observer=new IntersectionObserver(([entry])=>{
+      const n=++seq
+      if(!entry.isIntersecting){S('');return}
+      call('mediaThumb',{chat:history.chat,turn:history.turn,id:m.id}).then(v=>{if(seq===n)S(v)}).catch(()=>{if(seq===n)S('')})
+    },{rootMargin:'220px'})
+    observer.observe(el)
+    return ()=>{seq++;observer.disconnect()}
+  },[history.chat,history.turn,m.id])
+  return <span ref={ref} className="historyImage">{src?<img src={src} alt={m.name} loading="lazy" decoding="async"/>:<Image size={24}/>}</span>
+}
+export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
   if(!media.length&&!busy)return null
   return <>
-    <div className="mediaTags">{media.map((m,i)=><span className="mediaChip" key={m.id||i}>
-      <button title={m.name} onClick={()=>preview(m)}>
-        {m.image?<img src={url(m)} alt=""/>:m.kind==='image'?<Image size={18}/>:<FileText size={18}/>}
+    <div className="mediaTags">{media.map((m,i)=><span className={'mediaChip '+(history&&m.kind==='image'?'historyPhoto':'')} key={m.id||i}>
+      <button title={m.name} aria-label={m.name} onClick={()=>preview(m)}>
+        {m.image?<img src={url(m)} alt=""/>:m.kind==='image'&&history?<HistoryImage m={m} history={history}/>:m.kind==='image'?<Image size={18}/>:<FileText size={18}/>}
         <span className="truncate">{m.name}</span>
       </button>
       {remove&&<IconBtn icon={X} size={14} label={tr('移除')+' '+m.name} disabled={busy} onClick={()=>remove(m)}/>}

@@ -2,6 +2,7 @@ import {useEffect,useState,useRef,useLayoutEffect} from 'react'
 import {useWallpaper} from './wallpapers.jsx'
 import {Commands} from './commands.jsx'
 import {newShell,terminalPool,TerminalPane} from './tty.jsx'
+import {ExitDialog} from './exit-dialog.jsx'
 import {ShieldHalf, Target as GoalIcon} from 'lucide-react'
 import {GoalBadge,GoalDialog,FolderDialog} from './goal-ui.jsx'
 import {createRoot} from 'react-dom/client'
@@ -34,6 +35,7 @@ import {suggestSkills} from './recommend.mjs'
 import {tr,setLocale} from './i18n.mjs'
 import {Group,Share,Learn} from './learn.jsx'
 import {Help,Upgrade} from './help.jsx'
+import {repairLabels} from './repair-options.mjs'
 import {UserRound,CircleHelp,MessagesSquare,FolderInput,Archive,ArchiveRestore,Mail,GitBranch,Copy,ArrowDownUp,ChevronsLeft,ChevronsRight} from 'lucide-react'
 import {sidebarLists,pathGroup} from './sidebar-state.mjs'
 import './sidebar.css'
@@ -130,6 +132,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       <button title="Agent 协作" onClick={()=>modal({type:'pref',tab:'team'})}><I icon={Users}/>Agent 协作{teamFor(s).enabled&&<span className="dot on"/>}</button>
       <button title="任务队列" onClick={()=>modal({type:'queue'})}><I icon={ListChecks}/>任务队列{s.pool.length>0&&<kbd className="count">{s.pool.length}</kbd>}</button>
       <button title="定时任务" onClick={()=>modal({type:'timed'})}><I icon={CalendarClock}/>定时任务</button>
+      <button title="TechCode 回收站" onClick={()=>modal({type:'recycle'})}><I icon={Trash2}/>TechCode 回收站</button>
       <button title="已归档" onClick={()=>modal({type:'archive'})}><I icon={Archive}/>已归档</button>
       <div className="spacer"/>
       <button title="个人与版权信息" onClick={()=>modal({type:'help'})}><I icon={UserRound}/>个人与版权信息</button>
@@ -150,6 +153,38 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       <button title={'TechCode 框架 '+s.engine} className="engine" onClick={()=>modal({type:'help'})}><span className={s.engine?'dot on':'dot'}/>{s.engine?'v'+s.engine:'检查框架'}</button>
     </div>
   </aside>
+}
+function RecycleDialog({s,act,close}){
+  const [list,setList]=useState(null),[v,V]=useState(''),[target,setTarget]=useState(null)
+  const manage=(type,a={})=>act('manage',{type,...a})
+  useEffect(()=>{manage('binList').then(rows=>setList(rows||[]))},[])
+  async function finish(type,a){
+    if(await manage(type,a)){
+      setList(rows=>rows.filter(c=>c.ticket!==a.ticket))
+      setTarget(null)
+    }
+  }
+  const rows=(list||[]).filter(c=>c.broken||(c.title+' '+projectName(s,c.project)).toLowerCase().includes(v.trim().toLowerCase()))
+  if(target)return <Dialog key="transfer" title="移至系统回收站" styleName="rename" close={()=>setTarget(null)}>
+    <p className="truncate"><b>{target.title}</b></p>
+    <p>移走后无法在 TechCode 内恢复。</p>
+    {target.cleanup&&<><p>将尝试清理此对话专用的空目录。</p><small className="pathLine">{target.project}</small></>}
+    <div className="actionrow">
+      <button autoFocus type="button" className="btn" onClick={()=>setTarget(null)}>取消</button>
+      <button type="button" className="btn danger" onClick={()=>finish('binTransfer',target)}>移至系统回收站</button>
+    </div>
+  </Dialog>
+  return <Dialog key="recycle" title="TechCode 回收站" close={close} styleName="plans">
+    <p className="fine">对话、专属记忆和附件可随时恢复，不会自动清空。</p>
+    <div className="inputField"><I icon={Search}/><input placeholder="搜索对话标题或项目名称" autoFocus value={v} onChange={e=>V(e.target.value)}/></div>
+    <div className="archiveList">
+      {rows.map(c=>c.broken?<p className="fine" key={c.ticket}>记录或目录已变化，请重新核对。</p>:<div key={c.ticket}><span><b className="truncate" title={c.title}>{c.title}</b><small className="truncate" title={c.project}>{c.standalone?tr('独立对话'):projectName(s,c.project)} · {ago(c.at)}</small></span>
+        <button className="btn" onClick={()=>finish('binRestore',{ticket:c.ticket})}><ArchiveRestore size={15}/>恢复对话</button>
+        <IconBtn icon={Trash2} label="移至系统回收站" onClick={async()=>setTarget(await manage('binPreview',{ticket:c.ticket}))}/>
+      </div>)}
+      {list&&!rows.length&&<p className="empty">没有匹配的对话</p>}
+    </div>
+  </Dialog>
 }
 function Archived({s,act,close}){
   const [v,V]=useState('')
@@ -233,6 +268,7 @@ function App(){
     if(draftKey)drafts.current.set(draftKey,{draft,files,chosen})
   },[draftKey,draft,files,chosen])
   useWallpaper(s)
+  useLayoutEffect(()=>{document.documentElement.dataset.repairs=repairLabels(s)},[s?.repairView,s?.version])
   useLayoutEffect(()=>{
     document.documentElement.dataset.palette=s?.palette||'red'
     document.documentElement.dataset.theme=s?.theme||'system'
@@ -287,6 +323,7 @@ function App(){
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{
+      if(e.type==='exit-dialog'){P(null);M({type:'exit',request:e});return}
       if(e.type==='ide')showCode(true)
       if(e.type==='web-show'){live(true);showPane('web')}
       if(e.type==='web-close'){live(false);AUX(k=>k==='web'?'':k)}
@@ -576,6 +613,7 @@ function App(){
         },{className:'danger'})}
       </>}
     </Pop>}
+    {modal?.type==='recycle'&&<RecycleDialog s={s} close={closeModal} act={act}/>}
     {modal?.type==='archive'&&<Archived s={s} close={closeModal} act={act}/>}
     {modal?.type==='computer'&&<ComputerPanel s={s} close={closeModal} act={act}/>}
     {modal?.type==='upgrade'&&<Upgrade s={s} confirm={modal.confirm} close={closeModal} act={act}/>}
@@ -641,19 +679,22 @@ function App(){
         <p className="fine">{modal.path?'文件夹和路径保持不变。':''}保存后，AI 不会再修改这个名称。</p>
         <div className="actionrow"><button type="button" className="btn" onClick={closeModal}>取消</button><button type="submit" className="btn primary">保存</button></div>
       </form></Dialog>}
+    {modal?.type==='exit'&&<ExitDialog key={modal.request.token} request={modal.request} close={closeModal} notify={notify}/>}
     {modal?.type==='trash'&&<Dialog title="将此对话移到回收站？" styleName="rename" close={closeModal}>
       <div style={{marginTop:16,padding:'13px 15px',borderRadius:12,background:'var(--nav)',overflowWrap:'anywhere'}}>
         <b>{modal.target.title}</b>
         <div className="fine" title={modal.target.project}>{modal.target.standalone?'独立对话':projectName(s,modal.target.project)}</div>
       </div>
-      <p>对话和工具记录会移到系统回收站。项目文件会保留。</p>
+      <p>对话、专属记忆和附件将移至 TechCode 回收站，可随时恢复。</p>
+      <p>{modal.target.cleanup?tr('将尝试清理此对话专用的空目录。'):tr('工作目录和项目文件会保留。')}</p>
+      <small className="pathLine">{modal.target.project}</small>
       {modal.target.linked>0&&<p className="fine danger">有 {modal.target.linked} 项定时任务关联此对话。移走后，需要重新选择对话才能运行。</p>}
       <div className="actionrow">
         <button type="button" className="btn" onClick={closeModal} autoFocus>取消</button>
         <button type="button" className="btn danger" style={{borderColor:'var(--red)'}} onClick={async()=>{
           const {id,token}=modal.target
           closeModal()
-          if(await act('manage',{type:'delete',id,token})){drafts.current.delete(id);notify('已移到回收站')}
+          if(await act('manage',{type:'delete',id,token})){drafts.current.delete(id);uploads.clear(id);notify('已移到回收站')}
         }}><I icon={Trash2} size={15}/>移到回收站</button>
       </div>
     </Dialog>}

@@ -1,0 +1,40 @@
+.dialog.repairDesk{display:flex;flex-direction:column;width:min(740px,94vw);max-height:min(90vh,720px);height:auto;padding-bottom:0;overflow:hidden}
+.repairDesk>header,.repairTabs,.repairFooter{flex:0 0 auto}
+.repairTabs{padding:5px 0 12px}
+.repairBody{min-height:0;overflow:auto;padding:0 5px 16px 1px;display:grid;gap:12px}
+.repairBody .fine{margin:0}
+.repairNote{background:color-mix(in srgb,var(--warm) 7%,var(--bg));border-radius:12px;padding:11px 14px;display:flex;align-items:start;gap:10px;font-size:13px;line-height:1.55}
+.repairNote svg{color:var(--warm);flex-shrink:0}
+.repairField{display:grid;grid-template-columns:minmax(86px,auto) 1fr;align-items:center;gap:12px}
+.repairField select{min-width:0}
+.repairChoices,.repairExamples{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.repairChoices button{height:auto;min-height:44px;white-space:normal;line-height:1.45}
+.repairChoices button[aria-pressed=true]{color:var(--warm);border-color:currentColor}
+.repairModel,.repairTabs,.repairFooter{flex-wrap:wrap;gap:8px}
+.repairModel small,.repairExamples b,.repairBody small{color:var(--sub)}
+.repairExamples>section{min-width:0;padding:13px;border:1px solid var(--line);border-radius:14px;display:grid;grid-template-rows:auto 1fr;gap:12px}
+.repairSample{min-width:0;align-self:center;overflow:hidden;background:var(--bg);padding:10px;border-radius:9px}
+.repairSample.demo-titles{background:var(--sel);max-width:205px}
+.repairSample.demo-contrast{background:linear-gradient(142deg,#4a98af,#f7d3a1,#b78657)}
+.repairSample.emptyHelp{font-size:13px;color:var(--sub)}
+.repairSample pre{overflow:auto;margin-bottom:0}
+.repairFooter{border-top:1px solid var(--line);padding:13px 0 16px;display:flex;justify-content:end;align-items:center}
+.repairFooter [role=status]{flex:1;min-width:min(170px,100%);color:var(--sub);font-size:13px}
+.issueCard{border:1px solid var(--line);padding:14px;border-radius:12px;display:grid;gap:8px;overflow-wrap:anywhere}
+.issueCard pre{white-space:pre-wrap;margin:0;line-height:1.65}
+@media(max-width:610px){.repairChoices,.repairExamples{grid-template-columns:1fr}}
+/* These selectors are the only changes available to the repair system.
+   They apply to chat titles and rendered replies, never to approval controls. */
+:is(html[data-repairs~="two-lines"] .sidebar .convo,.repairSample[data-preview="two-lines"]){--title-lines:2}
+:is(html[data-repairs~="three-lines"] .sidebar .convo,.repairSample[data-preview="three-lines"]){--title-lines:3}
+html:is([data-repairs~="two-lines"],[data-repairs~="three-lines"]) .sidebar .convo .mainLink{height:auto;min-height:35px;padding-block:6px}
+:is(html:is([data-repairs~="two-lines"],[data-repairs~="three-lines"]) .sidebar .convo,.repairSample:is([data-preview="two-lines"],[data-preview="three-lines"])) .scrollTitle{
+  white-space:normal;display:-webkit-box;-webkit-line-clamp:var(--title-lines);-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.45
+}
+html:is([data-repairs~="two-lines"],[data-repairs~="three-lines"]) .sidebar .convo .scrollTitle>span{animation:none;display:inline}
+:is(html:is([data-repairs~="wrap-code"],[data-repairs~="wrap-all"]) .history,.repairSample:is([data-preview="wrap-code"],[data-preview="wrap-all"])) .markdown :is(pre,pre code),
+:is(html[data-repairs~="wrap-all"] .history,.repairSample[data-preview="wrap-all"]) .markdown code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
+:is(html:is([data-repairs~="table-wrap"],[data-repairs~="table-compact"]) .history,.repairSample:is([data-preview="table-wrap"],[data-preview="table-compact"])) .markdown :is(td,th){overflow-wrap:anywhere;white-space:normal}
+:is(html[data-repairs~="table-compact"] .history,.repairSample[data-preview="table-compact"]) .markdown :is(td,th){padding:3px 6px}
+:is(html[data-repairs~="solid-text"] .history,.repairSample[data-preview="solid-text"]) .markdown :is(p,ul,ol,h1,h2,h3,h4,h5,h6){background:var(--card);border-radius:6px}
+:is(html[data-repairs~="solid-block"] .history,.repairSample[data-preview="solid-block"]) .markdown{background:var(--card);border-radius:10px;padding:10px 13px}

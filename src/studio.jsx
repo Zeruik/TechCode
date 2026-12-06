@@ -8,6 +8,8 @@ import {Image as Photo} from 'lucide-react'
 import {WallpaperGallery} from './wallpapers.jsx'
 import {Personal} from './personal.jsx'
 import {Preferences} from './settings.jsx'
+import {AccountSettings} from './accounts.jsx'
+import {Link2} from 'lucide-react'
 import {providers,displayModel,effortFor,effortLabels,modes} from './providers.mjs'
 import {teamFor,teamKey,leadFor,policyFor,avatars,portrait,workerModels,levelsFor,agentStatus} from './team.mjs'
 import {windowFor,occupancy,budgets} from './context.mjs'
@@ -210,7 +212,7 @@ function Usage(){
     <p className="fine">按本机日期统计此版本起模型返回的聊天用量。缓存包含在输入中，思考包含在输出中。语音和未返回用量的请求不计入 Token 合计。</p>
   </>
 }
-const tabs=[['general','常规',Settings,Preferences],['profile','个人资料',Users,Personal],['wall','工作区壁纸',Photo,WallpaperGallery],['team','Agent 协作',Users,Team],['policy','项目权限',ShieldCheck,Policy],['memory','记忆与上下文',Brain,Memory],['voice','语音',AudioLines,VoiceSettings],['usage','用量统计',ChartColumn,Usage]]
+const tabs=[['general','常规',Settings,Preferences],['profile','个人资料',Users,Personal],['accounts','关联账号',Link2,AccountSettings],['wall','工作区壁纸',Photo,WallpaperGallery],['team','Agent 协作',Users,Team],['policy','项目权限',ShieldCheck,Policy],['memory','记忆与上下文',Brain,Memory],['voice','语音',AudioLines,VoiceSettings],['usage','用量统计',ChartColumn,Usage]]
 export function Studio(props){
   const [tab,T]=useState(props.tab||'general')
   const Body=tabs.find(t=>t[0]===tab)[3]

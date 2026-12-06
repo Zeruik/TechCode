@@ -42,6 +42,21 @@ function wire(provider,calls,answer='测试结束'){
 }
 
 for(const provider of ['openai','deepseek']){
+  test(provider+' account MCP requires an explicit approval and returns only chosen counts',async()=>{
+    const {Accounts}=await import('../src/accounts.mjs')
+    const row={login:'demo@example.org',token:'private-fixture-only',method:'oauth',expires:Date.now()+3600000}
+    const service=new Accounts({vault:{get:async()=>row,has:id=>id==='google'},
+      request:async()=>({messagesTotal:23,messagesUnread:2,emailAddress:row.login})})
+    const mock=wire(provider,[{name:'mcp__techcode__gmail_counts',args:{}}])
+    let requested=0;const events=[]
+    await runAgent({provider,model:providers[provider].models[0],key:keys[provider],prompt:'Check unread count',project:process.cwd(),mode:'review',
+      request:mock.request,controller:new AbortController(),emit:e=>events.push(e),accountMCP:service,
+      ask:q=>{requested++;assert.equal(q.account,row.login);return true}})
+    assert.equal(requested,1);assert.equal(mock.visits.length,2)
+    const bodies=JSON.stringify(mock.visits.map(x=>x.body))
+    assert(!bodies.includes(row.login)&&!bodies.includes(row.token)&&bodies.includes('unread'))
+    assert(!JSON.stringify(events).includes(row.login))
+  })
   test(provider+' can read one enabled skill on demand without loading the body initially or logging an extra copy',async()=>{
     const row={id:'1'.repeat(32),kind:'skill',name:'story-outline',builtin:true,file:'techcode://skills/story-outline',source:'TechCode · Built-in',description:'Summarize public articles',body:'Private synthetic skill-body fixture'}
     const mock=wire(provider,[{name:'UseSkill',args:{name:row.name}}]),events=[]

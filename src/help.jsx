@@ -1,4 +1,5 @@
 import './upgrade.css'
+import {RepairDialog} from './repair-dialog.jsx'
 import {useState} from 'react'
 import {Dialog} from './widgets.jsx'
 import {ArrowUpRight,RefreshCw,Download,ShieldCheck,CircleHelp,ExternalLink} from 'lucide-react'
@@ -6,13 +7,15 @@ import {Guide} from './guide.jsx'
 import {tr} from './i18n.mjs'
 export function Help({s,close,act,go,initial=false}){
   const [guide,G]=useState(initial),u=s.update||{}
+  const [desk,repair]=useState(null)
+  if(desk)return <RepairDialog s={s} close={close} act={act} mode={desk} back={()=>repair(null)}/>
   if(guide)return <Guide close={close} go={go} back={()=>G(false)}/>
   const link=(id,label)=><button className="inline link" onClick={()=>act('helpLink',{id})}>{tr(label)}<ArrowUpRight size={14}/></button>
   return <Dialog title="关于 TechCode" close={close} styleName="plans helpPage">
     <div className="aboutBody">
       <header><img src="xiaohong.webp" width={58} alt="小红"/><div><h2>TechCode <small>v{s.version}</small></h2><span>TechCode · {s.os} {s.arch}</span></div>
         <button className="btn" onClick={()=>G(true)}><CircleHelp size={16}/>使用指南</button></header>
-      <div className="split"><b>TechABJ</b>{link('profile','GitHub @Zeruik')}</div>
+      <div className="split"><b>TechABJ</b><button className="link" onClick={()=>repair("repair")}>快速修复</button>{link('profile','GitHub @Zeruik')}</div>
       <p className="fine">工程 · 机器人 · AI · 嵌入式开发</p>
       <section className="aboutUpdate">
         <div className="split"><b>软件更新</b>{link('releases','发布记录')}</div>
@@ -32,7 +35,7 @@ export function Help({s,close,act,go,initial=false}){
         <div className="contactRow"><span>欢迎反馈问题</span><button className="link" onClick={()=>act('copy',{text:'zeruik@qq.com'})} title="复制">zeruik@qq.com</button></div>
         <b>Copyright © 2026 TechABJ (@Zeruik)</b>
         <p className="fine">TechCode 原创部分保留所有权利。Monaco Editor 和 Codicons 来自 Microsoft。各第三方组件、商标及素材归相应权利人所有，适用各自的许可。</p>
-        <div className="inline">{link('source','项目仓库')}{link('issues','反馈问题')}{link('privacy','隐私与使用说明')}<button className="inline link" onClick={()=>act('notices')}>第三方许可 <ExternalLink size={14}/></button></div>
+        <div className="inline">{link('source','项目仓库')}<button className="link" onClick={()=>repair("report")}>反馈问题</button>{link('privacy','隐私与使用说明')}<button className="inline link" onClick={()=>act('notices')}>第三方许可 <ExternalLink size={14}/></button></div>
       </div>
     </div>
   </Dialog>

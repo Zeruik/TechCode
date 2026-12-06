@@ -1,0 +1,10 @@
+.dialog.exitDialog{width:min(560px,95vw);display:flex;flex-direction:column;overflow:hidden;max-height:min(88vh,640px)}
+.exitEffects{overflow:auto;min-height:0;padding:5px 2px 8px;overflow-wrap:anywhere}
+.exitEffects p{margin:8px 0;color:var(--sub);font-size:13px;line-height:1.6}
+.exitEffects section{padding:12px 15px;background:var(--nav);border-radius:12px;margin-top:10px}
+.exitEffects h3{margin:0;display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px}
+.exitEffects h3 svg{color:var(--warm)}
+.exitEffects h3 span{margin-left:auto;font-variant-numeric:tabular-nums}
+.exitEffects ol{margin:8px 0 0;padding-left:25px;line-height:1.8;color:var(--sub);font-size:12px}
+.dialog.exitDialog footer{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:10px;padding-top:12px;border-top:1px solid var(--line)}
+.dialog.exitDialog button.danger{border-color:var(--red)}
