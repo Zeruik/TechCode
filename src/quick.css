@@ -1,7 +1,8 @@
 :root,body,#app{background:transparent}
 .qCard{
-  --peach:light-dark(#fff0e4,#4c3529);
-  --rust:light-dark(#94491f,#ffbc89);
+  --peach:var(--petTone);
+  --rust:var(--petAccent);
+  --orange:var(--petAccent);--warm:var(--petAccent);
   position:absolute;inset:7px 9px 12px;display:flex;flex-direction:column;overflow:hidden;
   border:1px solid var(--line2);border-radius:20px;background:var(--bg);
   box-shadow:0 5px 10px -4px #24110755,0 1px 5px #14131120
@@ -13,7 +14,7 @@
 .qProject{max-width:140px;min-width:0;padding-left:8px;border-left:1px solid var(--line2)}
 .qBody{flex:1;min-height:0;position:relative}
 .qScroll,.qHello{height:100%;overflow:auto;display:flex;flex-direction:column;overscroll-behavior:contain}
-.qHello{align-items:center;background:radial-gradient(ellipse at 50% 36%,light-dark(#fff2df,#392d24),transparent 60%)}
+.qHello{align-items:center;background:radial-gradient(ellipse at 50% 36%,var(--petTone),transparent 60%)}
 .qArt{width:148px;position:relative;margin:auto 0 0;flex:none;text-align:center}
 .qArt img{width:89px;display:inline-block}
 .qArt svg{position:absolute;color:#e99859;fill:#ffcb82;stroke-width:1.5;height:auto}
@@ -25,7 +26,7 @@
 .chips button:hover{color:var(--rust);background:var(--peach);border-color:var(--peach)}
 .qCard footer{padding:10px 13px 13px}
 .qBox{border:1px solid var(--line2);border-radius:17px;padding:10px 10px 9px;background:var(--card);box-shadow:var(--shadow)}
-.qBox:focus-within{border-color:light-dark(#d0b89f,#785f4e)}
+.qBox:focus-within{border-color:color-mix(in srgb,var(--petAccent) 45%,var(--line2))}
 .qBox textarea{padding:1px 4px 3px;display:block;width:100%;line-height:1.6;resize:none}
 .qControls{display:flex;align-items:center;gap:3px;min-width:0;position:relative}
 .qModel{height:28px;padding:0 5px;font-size:12.5px;min-width:0;gap:6px}
@@ -53,3 +54,10 @@
 @media(max-height:420px){.qArt img{width:62px}.chips{display:none}.qHello h2{margin-bottom:auto}}
 .recording{display:flex;align-items:center}.qControls .iconBtn{width:24px}
 .qControls .qModel{min-width:0;flex-shrink:1}
+.qControls .send:not(:disabled){background:var(--petSolid);color:white}
+.qStatus{display:flex;align-items:center;gap:8px;padding:6px 16px;color:var(--mute);font-size:12px}
+.qStatus b{flex:1;min-width:0}.qStatus time{color:var(--petAccent);font-variant-numeric:tabular-nums}
+.qFollow{display:flex;min-width:0;gap:5px}
+.qFollow button{white-space:normal;overflow-wrap:anywhere;color:var(--petAccent);background:var(--petTone);padding:6px;gap:5px;font-size:12px}
+.qFollow button:disabled{opacity:.55}
+.qFoot,.chips{flex-wrap:wrap}.chips{justify-content:center}

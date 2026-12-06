@@ -5,6 +5,7 @@ let dataRoot
 export const protectData=folder=>{dataRoot=path.resolve(folder).toLowerCase()}
 const inData=p=>dataRoot&&(p.toLowerCase()===dataRoot||p.toLowerCase().startsWith(dataRoot+path.sep))
 export function safeProject(p){
+  if(path.resolve(p).split(path.sep).some(part=>privateFile.test(part)))throw Error('请选择普通工作目录。')
   if(inData(path.resolve(p)))throw Error('TechCode 私有数据不能作为项目。')
 }
 const privateFile=/^(\.git|\.env(?:\..*)?|\.ssh|\.aws|\.npmrc|credentials(?:\.json)?|\.credentials\.json|id_(?:rsa|ed25519)|.*\.pem|.*\.pfx|.*\.key|vault\.json)$/i
@@ -12,7 +13,7 @@ const privateFile=/^(\.git|\.env(?:\..*)?|\.ssh|\.aws|\.npmrc|credentials(?:\.js
 export function inside(root, name, create=false) {
   if(typeof name!=='string'||/[\0-\x1f<>*?|"]|^[/\\]{2}|^[a-z]:[^/\\]/i.test(name))throw Error(fileErr)
   const base=path.resolve(root)
-  if(fs.realpathSync.native(base).toLowerCase()!==base.toLowerCase())throw Error('项目目录已变更，请重新选择。')
+  if(path.relative(base,fs.realpathSync.native(base)))throw Error('项目目录已变更，请重新选择。')
   let resolved=path.resolve(base,name)
   if(inData(resolved)&&!inData(base))throw Error('已阻止访问 TechCode 私有数据。')
   const rel=path.relative(base,resolved)

@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {localProfile,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {providers,validateModel,validateKey,hasSecret} from './providers.mjs'
@@ -10,9 +11,20 @@ export function read(file,def){
 }
 export function put(file,obj){
   fs.mkdirSync(path.dirname(file),{recursive:true})
-  const tmp=file+'.tmp'
-  fs.writeFileSync(tmp,JSON.stringify(obj),{mode:0o600})
-  fs.renameSync(tmp,file)
+  const tmp=file+'.'+randomUUID()+'.tmp'
+  fs.writeFileSync(tmp,JSON.stringify(obj),{mode:0o600,flag:'wx'})
+  for(let attempt=0;;attempt++){
+    try{fs.renameSync(tmp,file);return}
+    catch(e){
+      // A Windows scanner may hold a handle for a few milliseconds.
+      // Never unlink the destination or overwrite its contents in place.
+      if(process.platform!=='win32'||!['EPERM','EBUSY','EACCES'].includes(e.code)||attempt===5){
+        try{fs.unlinkSync(tmp)}catch{}
+        throw e
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5*2**attempt)
+    }
+  }
 }
 export class Vault{
   constructor(data,protect){
@@ -36,7 +48,7 @@ export class Vault{
   async set(id,key,remember=true){
     validateKey(id,key)
     if(!remember){this.remove(id);this.once.set(id,key);return}
-    if(!await this.protect.isAsyncEncryptionAvailable())throw Error('Windows 密钥保护暂时不可用，未保存密钥。')
+    if(!await this.protect.isAsyncEncryptionAvailable()||process.platform==='linux'&&!/^(gnome_libsecret|kwallet[56]?|gnome_keyring)$/.test(this.protect.getSelectedStorageBackend?.()||''))throw Error('Windows 密钥保护暂时不可用，未保存密钥。')
     const bytes=await this.protect.encryptStringAsync(JSON.stringify({id,key}))
     put(this.file,{...read(this.file,{}),[id]:bytes.toString('base64')})
     this.once.delete(id)
@@ -56,8 +68,9 @@ export class Vault{
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 // Snapshot foreground choices independently of turns (including /plan and scheduled turns).
 function choices(p){
-  const model=p.models[p.provider],k=p.provider+'/'+model
-  return {model,mode:p.mode,access:p.access,effort:p.effort?.[k],team:p.teams?.[k],lead:p.lead}
+  const model=p.models[p.provider],k=modelKey(p)
+  return {model,...(p.provider==='local'?{localService:localProfile(p.localService,model)}:{}),
+    mode:p.mode,access:p.access,effort:p.effort?.[k],team:p.teams?.[k],lead:p.lead}
 }
 export class Store{
   constructor(dir,firstProject){
@@ -72,27 +85,37 @@ export class Store{
     })
     this.prefs={parallel:50,effort:{},autoModels:true,extraRoots:[],...this.prefs}
     if(!this.prefs.parallelCustom)this.prefs.parallel=50
-    this.history=new Map()
+    this.history=new Map();this.skillUses=new Map()
     for(const f of fs.readdirSync(this.base,{withFileTypes:true})){
       if(!f.isDirectory()||!uuid.test(f.name))continue
       const c=this.get(f.name)
       if(!c)continue
       if (['running','queued'].includes(c.turns.at(-1)?.status)){
         const t=c.turns.at(-1)
-        t.status='stopped'
-        for(const child of t.workers||[])if(['queued','running','approval'].includes(child.status))child.status='stopped'
+        t.status='stopped';t.end=Date.now()
+        if(t.goal)t.goal.state='paused'
+        for(const child of t.workers||[])if(['queued','running','approval'].includes(child.status)){child.status='stopped';child.end=t.end}
+        for(const i of t.items||[])if(i.kind==='tool')i.end??=t.end
         this.save(c)
+      }
+      if(c.pinned&&!c.standalone){
+        if(!Object.hasOwn(this.prefs.pins||{},c.project))this.change({pins:{...this.prefs.pins,[c.project]:true}})
+        c.pinned=false;this.save(c)
       }
       this.index(c)
     }
-    if(this.prefs.chat&&!this.history.has(this.prefs.chat))this.prefs.chat=null
+    if(this.prefs.chat&&(!this.history.has(this.prefs.chat)||this.history.get(this.prefs.chat).archived))this.prefs.chat=null
   }
   dir(id){
     if(!uuid.test(id))throw Error('对话编号无效。')
     return inside(this.base,id,true)
   }
   get(id){return id?read(path.join(this.dir(id),'chat.json'),null):null}
-  index(c){const {id,title,provider,project,pinned,updated,standalone}=c;this.history.set(id,{id,title,provider,project,pinned,updated,standalone})}
+  index(c){
+    const tail=c.turns.at(-1)
+    if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.flatMap(t=>(t.extensions||[]).filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
+    const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c
+    this.history.set(id,{id,title,provider,project,pinned,updated,standalone,archived,unread})}
   workspace(){
     const dir=this.loose
     if(!fs.existsSync(dir))fs.mkdirSync(dir)
@@ -117,27 +140,33 @@ export class Store{
   project(root){
     root=fs.realpathSync.native(root)
     safeProject(root)
-    if(!/^[a-z]:\\/i.test(root)||root.length<4||!fs.statSync(root).isDirectory())throw Error('请选择本机磁盘上的项目文件夹。')
+    if(!path.isAbsolute(root)||root===path.parse(root).root||root.startsWith('\\\\')||!fs.statSync(root).isDirectory())throw Error('请选择本机磁盘上的项目文件夹。')
     const projects=[root,...this.prefs.projects.filter(p=>p!==root)]
     if(path.dirname(root).toLowerCase()===this.loose.toLowerCase()&&uuid.test(path.basename(root)))throw Error('此目录属于独立对话，请从对话菜单选择加入项目。')
     this.change({project:root,projects,chat:null,standalone:false,access:'default'})
   }
-  select(id,model){
+  select(id,model,service=this.prefs.localService){
     validateModel(id,model)
-    if(id!==this.prefs.provider){
+    const local=id==='local'?{localService:localProfile(service,model)}:{}
+    const change=id!==this.prefs.provider||id==='local'&&endpointKey(service)!==endpointKey(this.prefs.localService)
+    if(change){
       if(this.prefs.chat&&this.prefs.standalone)this.newChat()
       else this.change({access:'default'})
     }
-    this.change({...(model!==this.prefs.models[id]&&this.prefs.access==='full'?{access:'ask'}:{}),provider:id,models:{...this.prefs.models,[id]:model},chat:id===this.prefs.provider?this.prefs.chat:null})
+    this.change({...local,...(model!==this.prefs.models[id]&&this.prefs.access==='full'?{access:'ask'}:{}),provider:id,models:{...this.prefs.models,[id]:model},chat:change?null:this.prefs.chat})
   }
   open(id){
     const chat=this.get(id)
     if(!chat)throw Error('无法读取此对话。')
+    if(chat.archived)throw Error('请先恢复已归档的对话。')
+    if(chat.unread){chat.unread=false;this.save(chat)}
     const saved=chat.options||chat.turns.findLast(t=>!t.timer)||chat.turns.at(-1)
-    const {provider,project,standalone=false}=chat,{model}=saved,k=provider+'/'+model
+    const {provider,project,standalone=false}=chat,{model}=saved
+    const local=provider==='local'?{localService:localProfile(chatLocal(chat),model)}:{}
+    const k=modelKey(local,provider,model)
     safeProject(project)
     const projects=standalone||this.prefs.projects.includes(project)?this.prefs.projects:[project,...this.prefs.projects]
-    this.change({chat:id,provider,project,projects,standalone,mode:saved.mode,access:chat.options?.access||'default',
+    this.change({...local,chat:id,provider,project,projects,standalone,mode:saved.mode,access:chat.options?.access||'default',
       lead:saved.lead,effort:{...this.prefs.effort,[k]:saved.effort},teams:{...this.prefs.teams,[k]:saved.team},models:{...this.prefs.models,[provider]:model}})
   }
   branch(id,turn){
@@ -157,7 +186,14 @@ export class Store{
     if(!Array.isArray(files)||files.length>16)throw Error('每次最多引用 16 个文件。')
     for(const f of files)if(!fs.statSync(inside(project,f)).isFile())throw Error('引用的文件已不可用。')
     const c=this.get(chat)||{id:randomUUID(),titleSource:extras.timer?'schedule':this.prefs.autoTitles===false?'original':'pending',title:prompt.trim().split('\n')[0].slice(0,64),project,provider,turns:[]}
+    if(c.archived)throw Error('请先恢复已归档的对话。')
     if(provider!==c.provider||project!==c.project)throw Error('请新建对话，项目和服务商之间不会自动共享历史。')
+    if(provider==='local'){
+      const localService=localProfile(background?extras.localService:this.prefs.localService,model)
+      if(chat&&endpointKey(localService)!==endpointKey(chatLocal(c)))throw Error('本机服务已更改，请新建对话。')
+      extras={...extras,localService}
+    }
+    if(!background)c.unread=false
     if(background?.consume)c.followups.shift()
     else if(c.followups?.length)c.paused=true
     if(!chat)c.standalone=background?path.dirname(project)===this.loose:!!this.prefs.standalone

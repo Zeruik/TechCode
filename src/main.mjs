@@ -1,3 +1,4 @@
+import {startGoal} from './goals.mjs'
 import {app, BrowserWindow, Menu, safeStorage, shell, ipcMain, net, dialog, nativeTheme,clipboard,protocol} from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -9,10 +10,14 @@ import {discover,selectExtensions,publicRows} from './extensions.mjs'
 import {ExtensionReview,reviewItems} from './extension-review.mjs'
 import {inside,listing,preview,safeProject,protectData} from './paths.mjs'
 import {providers,modes,hasSecret,validateModel,redact,effortFor} from './providers.mjs'
+import {historyFor,occupancy,windowFor} from './context.mjs'
+import {editorAssets} from './editor-locales.mjs'
+import {localStamp,localProfile} from './local-profile.mjs'
+import {discoverLocal,localItems} from './local-transport.mjs'
 import {gitBash} from './actions.mjs'
 import {version,avatars,agentName,policyFor,taskOptions,teamKey,validateTeam} from './team.mjs'
 import {Metrics} from './metrics.mjs'
-import {config,propose,accept,newProject,saveWorkflow,shareRows} from './workflows.mjs'
+import {config,propose,accept,newProject,shareRows} from './workflows.mjs'
 import {Timers} from './timers.mjs'
 import {AudioService} from './voice.mjs'
 import {voiceOptions} from './audio.mjs'
@@ -21,20 +26,27 @@ import {Timeline,Shells,presets,findIn} from './workbench.mjs'
 import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {Titles,manualTitle,projectTitle,reserve} from './titles.mjs'
+import {SkillVersions} from './skill-versions.mjs'
+import {Evolution} from './evolve.mjs'
+import {byTime,reorder} from './sidebar-state.mjs'
+import {languages,setLocale,tr} from './i18n.mjs'
 import {Updates} from './update.mjs'
 import {WebPanel} from './browser.mjs'
 import {editorFile,codeInfo,openCode} from './editor.mjs'
+import {EditorPacks,registry,marketQuery} from './editor-packs.mjs'
 import {matches,scope} from './companion-state.mjs'
 
 app.setName('TechCode')
-app.setAppUserModelId('local.techcode.desktop')
+const windows=process.platform==='win32'
+if(windows)app.setAppUserModelId('local.techcode.desktop')
 app.commandLine.appendSwitch('lang','zh-CN')
 app.commandLine.appendSwitch('disable-background-networking')
-const root=app.isPackaged?path.dirname(process.execPath):path.resolve(app.getAppPath(),'..','..','..')
+const root=!windows?path.join(app.getPath('appData'),'TechCode'):app.isPackaged?path.dirname(process.execPath):path.resolve(app.getAppPath(),'..','..','..')
 const isolated=process.env.TECHCODE_TEST==='1'
 const enginePath=process.execPath
-let dir,skillRoot,metrics,timers,audio
+let dir,skillRoot,metrics,timers,audio,editorPacks
 try{
+  if(!windows&&!isolated)fs.mkdirSync(root,{recursive:true,mode:0o700})
   dir=isolated?profileDirectory(process.env.LOCALAPPDATA):installData(root,process.env.LOCALAPPDATA)
   protectData(dir)
   skillRoot=prepareProject(path.join(isolated?process.env.LOCALAPPDATA:root,'Skills'))
@@ -47,7 +59,7 @@ try{
 protocol.registerSchemesAsPrivileged([{scheme:'techcode',privileges:{standard:true,secure:true,supportFetchAPI:true}}])
 const homePage='techcode://desktop/index.html'
 let skin=process.argv.includes('--ide')?'dark':''
-const icon=path.join(app.isPackaged?path.dirname(process.execPath):app.getAppPath(),'techcode.ico')
+const icon=!windows?path.join(app.getAppPath(),'techcode.png'):path.join(app.isPackaged?path.dirname(process.execPath):app.getAppPath(),'techcode.ico')
 let win,store,vault,jobs,engine='',catalog,lock=false,ctrl=false,pet,first
 const web=new WebPanel(icon)
 let trashPreview
@@ -68,19 +80,35 @@ function view(){
     engine,...catalog.view(),pending:active?.job?.requests||[],pool:jobs.summary(),used:jobs.slots.used}
 }
 function state(){
-  return {...view(),update:updates.view(),history:[...store.history.values()].sort((a,b)=>b.updated-a.updated),pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
+  const rows=[...store.history.values()]
+  return {...view(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
+    archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
+    pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }
 async function refresh(){
   engine=version
   emit({type:'status',engine})
 }
 const scan=()=>discover(store.prefs.project,store.prefs.extraRoots,undefined,skillRoot)
+const versions=new SkillVersions(skillRoot,dir),evolution=new Evolution()
+function localSkills(){
+  const counts=new Map()
+  for(const entries of store.skillUses.values())for(const [name,id,accepted] of entries){
+    if(!counts.has(name))counts.set(name,new Map())
+    const turns=counts.get(name)
+    turns.set(id,accepted||turns.get(id))
+  }
+  return versions.list().map(row=>{
+    const turns=counts.get(row.name)
+    return {...row,uses:turns?.size||0,accepted:turns?[...turns.values()].filter(Boolean).length:0}
+  })
+}
 const reviews=new ExtensionReview()
 async function review(a,read){
   const s=view()
   function same(){
     const p=store.prefs
-    if(p.project!==a.project||p.provider!==a.provider||p.models[p.provider]!==a.model)
+    if(p.project!==a.project||p.provider!==a.provider||p.models[p.provider]!==a.model||p.provider==='local'&&localStamp(p)!==a.localStamp)
       throw Error('项目或模型已切换，请重新审核。')
   }
   same()
@@ -93,6 +121,10 @@ async function review(a,read){
 async function timed(row){
   const cfg=row.config,{project,provider,model,mode,effort}=cfg
   const s={...store.prefs,...catalog.view(),project,provider,models:{[provider]:model}}
+  if(provider==='local'){
+    s.localService=localProfile(cfg.localService,model)
+    s.catalog.local={items:await catalog.localData(s.localService,model)}
+  }
   if(!effortFor(s).list.includes(effort)||['none','minimal','low','auto'].includes(effort))throw Error('任务的思考档位已不可用。')
   validateTeam(s,cfg.team)
   const key=await vault.key(provider)
@@ -119,8 +151,13 @@ async function guard(fn){
 async function action(op,a={}){
   const p=store.prefs
   switch(op){
+    case 'pasteText':{
+      const text=await clipboard.readText()
+      if(!text||text.length>64000||hasSecret(text))throw Error('请先复制不含密钥的文字。')
+      return text
+    }
     case 'notices':
-      if(await shell.openPath(path.join(app.isPackaged?root:app.getAppPath(),'NOTICE.txt')))throw Error('无法打开安装目录下的 NOTICE.txt。')
+      if(await shell.openPath(path.join(app.isPackaged?(windows?root:process.resourcesPath):app.getAppPath(),'NOTICE.txt')))throw Error('无法打开安装目录下的 NOTICE.txt。')
       return true
     case 'helpLink':{
       const url={profile:'',source:'/TechCode',issues:'/TechCode/issues',releases:'/TechCode/releases'}
@@ -131,8 +168,9 @@ async function action(op,a={}){
     case 'updateCheck':case 'updateDownload':return updates.check(op==='updateDownload')
     case 'updateInstall':{
       if(!app.isPackaged||isolated)throw Error('请在已安装的应用中升级。')
+      if(!windows){shell.showItemInFolder(updates.installer());return true}
       if(dirty||jobs.running||shells.sessions.size||ctrl||lock)throw Error('请先保存修改、结束任务及终端，再安装更新。')
-      if(dialog.showMessageBoxSync(win,{title:'安装新版',message:'退出并升级到 TechCode '+updates.ready?.v+'？',detail:'在 '+root+' 覆盖安装，保留资料和快捷方式，完成后自动打开。',buttons:['稍后','退出并安装'],defaultId:0,cancelId:0})!==1)return
+      if(dialog.showMessageBoxSync(win,{title:'安装新版',message:tr('退出并升级到 TechCode {version}？').replace('{version}',()=>updates.ready?.v),detail:tr('在 {path} 覆盖安装，保留资料和快捷方式，完成后自动打开。').replace('{path}',()=>root),buttons:['稍后','退出并安装'],defaultId:0,cancelId:0})!==1)return
       const file=updates.installer()
       const child=spawn(file,['/DIR='+root,'/SILENT','/SP-','/NORESTART','/NOCLOSEAPPLICATIONS','/TECHCODEUPDATE=1'],{cwd:path.dirname(file),detached:true,shell:false,stdio:'ignore'})
       ctrl=true
@@ -154,12 +192,15 @@ async function action(op,a={}){
       if(op==='presets')return presets(p.project,a.name)
       if(op==='searchFiles')return findIn(p.project,a)
       return a.id?timeline.get(p.project,a.id):timeline.rows(p.project)
-    case 'codeInfo':return codeInfo(p.project)
+    case 'codeInfo':return {...codeInfo(p.project),packs:editorPacks.view()}
+    case 'packSearch':return editorPacks.search(a.q)
+    case 'packReview':return editorPacks.review(a)
+    case 'packChange':return editorPacks.change(a)
     case 'openCode':
       if(p.project!==a.project)throw Error('当前项目已改变。')
       return openCode(p.project,a.id)
     case 'market':{
-      if(typeof a.q!=='string'||hasSecret(a.q)||a.q.length>160)throw Error('请检查搜索内容。')
+      marketQuery(a.q)
       web.show()
       return web.bar('open',{url:'https://marketplace.visualstudio.com/search?target=VSCode&term='+encodeURIComponent(a.q)})
     }
@@ -172,17 +213,31 @@ async function action(op,a={}){
     case 'quit':app.quit();return true
     case 'stop':jobs.stop(a.id||p.chat);return true
     case 'permission':
-      jobs.permission(a.chat,a.turn,a.id,a.yes,a.choice)
-      return true
+      if(a.grant!=null&&(!matches(scope(view()),a.scope)||a.grant==='full'&&a.trust!==true))throw Error('对话或权限已改变，请重新确认。')
+      jobs.permission(a.chat,a.turn,a.id,a.yes,a.choice,a.grant)
+      return a.grant?state():true
     case 'theme':
       if(!['dark','light','system'].includes(a.theme))throw Error()
       store.change({theme:a.theme});nativeTheme.themeSource=a.theme;applyTheme();return a.theme
     case 'refresh':await Promise.all([refresh(),catalog.refresh('local').catch(()=>{})]);return true
+    case 'localDiscover':return discoverLocal(p.localService)
+    case 'localProbe':return localItems(localProfile(a.service))
     case 'check':await catalog.refresh(a.id);return state()
     case 'scan':return publicRows(scan()).map(row=>({...row,reviewed:reviews.approved(p,row)}))
     case 'reviewExt':
       if(!a.id)throw Error('请选择要审核的扩展。')
       return review(a,()=>reviewItems(scan(),a.id))
+    case 'skillList':return localSkills()
+    case 'skillVersions':return versions.detail(a.name)
+    case 'skillRestore':return versions.rollback(a)
+    case 'evolvePreview':{
+      if(!p.chat||p.chat!==a.chat||jobs.get(a.chat))throw Error('请先完成当前对话。')
+      const base=a.name?versions.detail(a.name):null
+      if(base&&base.digest!==a.base)throw Error('原技能已更新，请重新选择。')
+      return evolution.preview(store.get(a.chat),a.turn,base,a.feedback)
+    }
+    case 'evolveDraft':return evolution.run(a.token,{request,slots:jobs.slots,metrics,vault,view})
+    case 'evolveCancel':evolution.cancel();return true
     case 'cancelReview':reviews.cancel();return true
     case 'extDetail':{
       const row=scan().find(r=>r.id===a.id)
@@ -226,8 +281,20 @@ async function action(op,a={}){
         if(!Number.isInteger(lead.avatar)||!avatars[lead.avatar])throw Error('请重新选择头像。')
         const team=validateTeam(view(),a.team)
         if(a.effort&&!effortFor(view()).list.includes(a.effort))throw Error('主 Agent 档位不可用。')
-        store.change({lead,...(a.effort?{effort:{...p.effort,[a.key]:a.effort}}:{}),teams:{...p.teams,[a.key]:team.enabled?team:{...p.teams?.[a.key],enabled:false}}})
+        store.change({lead,...(a.effort?{effort:{...p.effort,[a.key]:a.effort}}:{}),teams:{...p.teams,[a.key]:team.enabled?team:{...p.teams?.[a.key],...team}}})
         break
+      }
+      case 'revokeGrant':{
+        const c=jobs.get(p.chat)?.chat||store.get(p.chat)
+        if(!c||c.id!==a.id||c.project!==a.project)throw Error('对话或权限已改变，请重新确认。')
+        if(a.hash)c.grants=c.grants?.filter(g=>g.hash!==a.hash)
+        else{
+          c.grants=[]
+          store.change({access:'ask'})
+          if(c.options)c.options.access='ask'
+          if(jobs.get(c.id))c.turns.at(-1).access='ask'
+        }
+        store.save(c);break
       }
       case 'policy':
         if(a.project!==p.project||!['wait','auto','none'].includes(a.questions))throw Error('请重新检查项目和权限。')
@@ -237,6 +304,21 @@ async function action(op,a={}){
         if(!c||c.id!==a.id||typeof a.text!=='string'||a.text.length>4000||hasSecret(a.text))throw Error('请检查对话与记忆内容，不能写入密钥。')
         if(a.previous!==(c.memory||''))throw Error('记忆已更新，请重新打开后再保存。')
         c.memory=a.text.trim();store.save(c);break
+      }
+      case 'compactHistory':{
+        const c=store.get(p.chat),model=p.models[p.provider]
+        if(!c||c.id!==a.id||model!==a.model||c.turns.at(-1)?.id!==a.turn||jobs.get(c.id))throw Error('请等待对话结束，确认模型和对话后重试。')
+        if(a.reset===true)c.compression=null
+        else{
+          const limit=windowFor(p.provider,model,effortFor({...p,...catalog.view()}).meta)
+          const {fixed,compression}=occupancy(c,model,c.standalone?'':p.memories?.[p.project])
+          const result=historyFor([...c.turns,null],limit,fixed,true,true,compression)
+          if(result.compression===compression)throw Error('历史已经很简短，继续压缩不会节省空间。')
+          c.compression=result.compression
+        }
+        c.forceCompact=false
+        store.save(c)
+        break
       }
       case 'memory':{
         if(p.standalone&&a.text)throw Error('独立对话没有项目记忆。')
@@ -258,15 +340,28 @@ async function action(op,a={}){
         if(!a.writes)cfg.policy={...cfg.policy,writes:false}
         timers.create(a,cfg);break
       }
+      case 'wallpaper':
+        if(!['off','aurora','tide','ridge','daily'].includes(a.value))throw Error()
+        store.change({wallpaper:a.value});break
       case 'palette':
         if(!['red','gold'].includes(a.value))throw Error()
         store.change({palette:a.value});break
       case 'branch':
         if(a.id!==p.chat)throw Error('当前对话已变化。')
         store.branch(a.id,a.turn);break
+      case 'sideLabels':store.change({railLabels:!!a.value});break
+      case 'sideFold':
+        if(!['pin','loose','projects'].includes(a.group))throw Error()
+        store.change({sideFold:{...p.sideFold,[a.group]:!!a.closed}});break
+      case 'sideSort':store.change({sideManual:a.manual===true});break
+      case 'sideMove':store.change(reorder(p,store.history.values(),a));break
       case 'pinProject':
         if(!p.projects.includes(a.path))throw Error()
         store.change({pins:{...p.pins,[a.path]:!p.pins?.[a.path]}});break
+      case 'skillTips':store.change({skillTips:!!a.value});break
+      case 'language':
+        if(!languages.some(([id])=>id===a.id))throw Error()
+        store.change({language:a.id});setLocale(a.id);pet.update({type:'language'});break
       case 'autoTitles':
         store.change({autoTitles:!!a.value})
         if(!a.value)titles.cancel()
@@ -276,6 +371,7 @@ async function action(op,a={}){
         projectTitle(store,a.path,{source:'manual',title:manualTitle(a.title)});break
       case 'group':{
         const c=a.id&&store.get(a.id)
+        if(c?.archived)throw Error('请先恢复已归档的对话。')
         if(a.id&&(!c||jobs.get(a.id)||c.followups?.length))throw Error('先完成对话和排队消息，再调整项目。')
         if(c&&timers.rows.some(t=>t.config.chat===c.id&&t.enabled))throw Error('请先暂停或解绑关联的定时任务。')
         let target=a.path
@@ -292,7 +388,9 @@ async function action(op,a={}){
         if(c){
           if(target.toLowerCase()===c.project.toLowerCase())throw Error('此对话已在该项目内。')
           c.standalone=!!a.detach
+          c.pinned=false
           if(c.options)c.options.access='ask'
+          delete c.grants
           for(const t of c.turns)t.originProject??=c.project
           c.project=target;store.save(c);store.open(c.id)
           const row=store.prefs.projectTitles?.[target]
@@ -313,8 +411,8 @@ async function action(op,a={}){
         if(op==='accept')accept(c,a.turn)
         else{
           const t=c.turns.find(t=>t.id===a.turn)
-          if(!t?.accepted)throw Error('请先验收任务。')
-          saveWorkflow(skillRoot,a)
+          if(!t?.accepted||t.status!=='done')throw Error('请先验收任务。')
+          t.workflowVersion=versions.commit(a).version
           t.workflow=a.name
         }
         store.save(c);break
@@ -330,7 +428,7 @@ async function action(op,a={}){
       case 'effort':{
         const {list}=effortFor({...p,...catalog.view()})
         if(!list.includes(a.value))throw Error('该模型不支持此思考档位。')
-        store.change({effort:{...p.effort,[p.provider+'/'+p.models[p.provider]]:a.value}})
+        store.change({effort:{...p.effort,[teamKey(p)]:a.value}})
         break
       }
       case 'reviewAuto':store.change({autoExtReview:a.value===true});break
@@ -339,7 +437,7 @@ async function action(op,a={}){
         const selection=await dialog.showOpenDialog(win,{title:'添加本机技能或插件目录',properties:['openDirectory']})
         if(selection.canceled)return null
         const root=fs.realpathSync.native(selection.filePaths[0])
-        if(!/^[a-z]:\\/i.test(root)||root.length<4||hasSecret(root))throw Error('请选择本机子目录。')
+        if(!path.isAbsolute(root)||root===path.parse(root).root||root.startsWith('\\\\')||hasSecret(root))throw Error('请选择本机子目录。')
         safeProject(root)
         if(p.autoExtReview||a.review){
           const verdict=await review(a,()=>reviewItems(discover(p.project,[root],null)))
@@ -358,7 +456,22 @@ async function action(op,a={}){
         if(a.type==='rename'){
           c.title=manualTitle(a.title);c.titleSource='manual';store.save(c)
         }else if(a.type==='pin'){
+          if(!c.standalone||c.archived)throw Error('请在所属项目上置顶。')
           c.pinned=!c.pinned;store.save(c)
+        }else if(a.type==='unread'){
+          c.unread=a.value===true;store.save(c)
+        }else if(a.type==='fork'){
+          const t=c.turns.findLast(i=>i.status==='done')
+          if(!t)throw Error('请从已完成的回复创建分支。')
+          store.branch(c.id,t.id)
+        }else if(a.type==='archive'){
+          if(c.followups?.length)throw Error('请先处理待发消息。')
+          if(timers.rows.some(r=>r.enabled&&r.config.chat===a.id))throw Error('请先暂停或解绑关联的定时任务。')
+          c.archived=Date.now();store.save(c)
+          if(p.chat===a.id)store.newChat()
+        }else if(a.type==='restore'){
+          c.archived=null;store.save(c)
+          store.open(c.id)
         }else if(a.type==='trashPreview'||a.type==='delete'){
           const row=store.history.get(a.id),folder=store.dir(a.id)
           if(!row||c.id!==a.id)throw Error('对话记录不一致，请重新打开。')
@@ -376,7 +489,7 @@ async function action(op,a={}){
             throw Error('对话已变化或确认已过期，请重新核对后再操作。')
           titles.pending.get(a.id)?.abort()
           await shell.trashItem(folder)
-          store.history.delete(a.id)
+          store.history.delete(a.id);store.skillUses.delete(a.id)
           const name=store.prefs.projectTitles?.[c.project]
           if(name?.source==='pending'&&name.chat===a.id)projectTitle(store,c.project,{...name,chat:null})
           if(store.prefs.chat===a.id)store.newChat()
@@ -406,7 +519,14 @@ async function action(op,a={}){
         if(!Object.hasOwn(modes,a.id))throw Error()
         if(a.access&&!['ask','auto','full','default'].includes(a.access))throw Error()
         if(a.access==='full'&&(!a.trust||a.id!=='review'||!matches(scope(view()),a.scope)))throw Error('对话或权限已改变，请重新确认。')
+        if(p.chat&&(!a.access||a.access==='ask'||a.id==='read')){
+          const c=jobs.get(p.chat)?.chat||store.get(p.chat)
+          if(c?.grants?.length){delete c.grants;store.save(c)}
+        }
         store.change({mode:a.id,access:a.access||'ask'});break
+      case 'localSelect':
+        await catalog.activate(a.service,validateModel('local',a.model))
+        break
       case 'select':
         store.select(a.id,a.model)
         if(a.id==='local')catalog.refresh(a.id).catch(()=>{})
@@ -429,6 +549,31 @@ async function action(op,a={}){
         }
         break
       }
+      case 'folders':{
+        const project=a.project
+        if(!p.projects.includes(project)||jobs.summary().some(j=>jobs.get(j.id)?.chat.project===project))throw Error('请先结束该项目的任务。')
+        const folders=(p.folders?.[project]||[]).slice()
+        if(a.remove){const i=folders.indexOf(a.remove);if(i<0)throw Error();folders.splice(i,1)}
+        else{
+          if(folders.length>=8)throw Error('最多关联 8 个目录。')
+          const picked=await dialog.showOpenDialog(win,{properties:['openDirectory']})
+          if(picked.canceled)return
+          const folder=fs.realpathSync.native(picked.filePaths[0])
+          safeProject(folder);inside(folder,'.')
+          const contains=(x,y)=>{const r=path.relative(x,y);return !path.isAbsolute(r)&&!r.split(path.sep).includes('..')}
+          if(hasSecret(folder)||folder===path.parse(folder).root||folder.startsWith('\\\\')||
+            [project,...folders,dir].some(x=>contains(x,folder)||contains(folder,x)))throw Error('请选择独立的本机子目录。')
+          folders.push(folder)
+        }
+        store.change({folders:{...p.folders,[project]:folders}})
+        break
+      }
+      case 'goalState':{
+        const chat=store.get(p.chat),g=chat?.turns.findLast(t=>t.goal)?.goal
+        if(!g||a.chat!==p.chat||g.id!==a.id||jobs.get(p.chat)||!['done','cancelled'].includes(a.state)||
+           a.state==='done'&&!['paused','review'].includes(g.state))throw Error()
+        g.state=a.state;store.save(chat);break
+      }
       case 'send':{
         if(!matches(scope(view()),a))throw Error('项目、模型、权限或对话已改变，请核对后重发。')
         jobs.capacity(p.chat)
@@ -436,7 +581,7 @@ async function action(op,a={}){
         if(p.autoExtReview&&attachments.extensions.some(r=>!reviews.approved(p,r)))
           throw Error('所选扩展尚未通过当前项目和模型的审核。请在「插件与技能」中重新审核。')
         for(const s of attachments.services){
-          const result=await dialog.showMessageBox(win,{type:'warning',title:'启用 MCP 插件',message:'允许本轮连接「'+s.name+'」？',
+          const result=await dialog.showMessageBox(win,{type:'warning',title:'启用 MCP 插件',message:tr('允许本轮连接「{name}」？').replace('{name}',()=>s.name),
             detail:'插件启动即可执行程序或访问网络，权限等同当前账户。请确认来源可信。每次工具调用还会单独询问。\n\n'+s.file+'\n\n'+s.startup+'\n\n工作目录\n'+p.project,
             buttons:['取消发送','信任并启用一次'],defaultId:0,cancelId:0})
           if(result.response!==1)return null
@@ -446,27 +591,29 @@ async function action(op,a={}){
         const key=await vault.key(p.provider)
         if(!p.standalone&&p.autoTitles!==false&&!p.projectTitles?.[p.project]&&![...store.history.values()].some(c=>c.project===p.project))
           projectTitle(store,p.project,{title:path.basename(p.project),source:'pending'})
-        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions})
+        const goal=a.goal?startGoal(a.goal,store.get(p.chat)):undefined
+        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),goal,access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions})
         if(p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
         jobs.enqueue(chat,key,attachments)
         break
       }
       default:throw Error()
     }
-    if(['mode','effort','team','select','save','policy'].includes(op))store.rememberOptions(jobs.get(store.prefs.chat)?.chat)
+    if(['mode','effort','team','select','localSelect','save','policy'].includes(op))store.rememberOptions(jobs.get(store.prefs.chat)?.chat)
+    if(localStamp(store.prefs)!==catalog.localStamp)catalog.refresh('local').catch(()=>{})
     return state()
   })
 }
 function overlay(){
-  if(skin)return {color:skin==='dark'?'#181818':'#f1f1f1',symbolColor:skin==='dark'?'#cccccc':'#333333',height:34}
+  if(skin)return {color:nativeTheme.shouldUseDarkColors?'#181818':'#f1f1f1',symbolColor:nativeTheme.shouldUseDarkColors?'#cccccc':'#333333',height:34}
   return {color:nativeTheme.shouldUseDarkColors?'#20201f':'#fbfbfa',symbolColor:nativeTheme.shouldUseDarkColors?'#ebeae5':'#2c2b28',height:40}
 }
 function applyTheme(){
-  if(win&&!win.isDestroyed()){win.setTitleBarOverlay(overlay());win.setBackgroundColor(overlay().color)}
+  if(win&&!win.isDestroyed()){if(process.platform!=='darwin')win.setTitleBarOverlay(overlay());win.setBackgroundColor(overlay().color)}
 }
 function start(){
   first=defaultProject(isolated&&process.env.TECHCODE_TEST_PROJECTS?process.env.LOCALAPPDATA:root)
-  store=new Store(dir,first)
+  store=new Store(dir,first);setLocale(store.prefs.language)
   safeProject(store.prefs.project)
   if(store.prefs.project===first){
     try{prepareProject(first)}
@@ -478,13 +625,14 @@ function start(){
   }
   vault=new Vault(dir,safeStorage)
   catalog=new Catalog(dir,store,vault,request,emit)
+  editorPacks=new EditorPacks(dir,registry(net))
   jobs=new Scheduler(store,emit,request)
   metrics=new Metrics(dir)
   if(store.fresh)store.newChat()
   titles=new Titles(store,jobs,request,metrics,emit)
   jobs.nameChat=(id,key)=>titles.run(id,key).catch(()=>{})
 
-  jobs.runtime={installRoot:root,skillRoot,web,timeline,
+  jobs.runtime={installRoot:windows?root:path.dirname(process.execPath),skillRoot,web,timeline,
     remember:(project,text,chatId)=>{
       if(chatId){
         const c=jobs.get(chatId)?.chat
@@ -509,7 +657,7 @@ function start(){
   Menu.setApplicationMenu(null)
   win=new BrowserWindow({
     width:1320,height:861,minWidth:760,minHeight:570,show:false,
-    title:'TechCode',titleBarStyle:'hidden',titleBarOverlay:overlay(),backgroundColor:overlay().color,
+    title:'TechCode',...(process.platform==='darwin'?{}:{titleBarStyle:'hidden',titleBarOverlay:overlay()}),backgroundColor:overlay().color,
     icon,
     webPreferences:{preload:path.join(app.getAppPath(),'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webviewTag:false,spellcheck:false,devTools:!app.isPackaged}
   })
@@ -536,6 +684,7 @@ function start(){
         return {value:await audio.handle(event.sender.id,args.kind,args,store.prefs.voice)}
       if(!from(event,win,homePage))return {value:await pet.handle(event,op,args)}
       const value=await action(op,args)
+      if(['theme','palette','manage'].includes(op))pet.signal()
       if(op==='theme'||(value?.history&&op!=='init'))pet.sync()
       return {value}
     }
@@ -543,19 +692,19 @@ function start(){
       let error=e.code==='ENOENT'?'找不到此文件或项目，请重新选择。':
         e.code==='EPERM'||e.code==='EACCES'?'权限不足，请检查文件夹权限。':
         /[\u4e00-\u9fa5]/.test(e.message)&&!hasSecret(e.message)?e.message:'操作未完成，请检查连接、权限或设置。'
-      return {error}
+      return {error:tr(error)}
     }
   })
   app.on('before-quit',e=>{
     if(!ctrl&&dirty){
       pet.main()
-      if(dialog.showMessageBoxSync(win,{title:'代码尚未保存',message:'代码模式有 '+dirty+' 个未保存文件。退出后会丢失修改。',buttons:['返回编辑','放弃修改并退出'],cancelId:0,defaultId:0})!==1){e.preventDefault();return}
+      if(dialog.showMessageBoxSync(win,{title:'代码尚未保存',message:tr('代码模式有 {count} 个未保存文件。退出后会丢失修改。').replace('{count}',String(dirty)),buttons:['返回编辑','放弃修改并退出'],cancelId:0,defaultId:0})!==1){e.preventDefault();return}
     }
     if(!ctrl&&shells.sessions.size&&dialog.showMessageBoxSync(win,{title:'终端仍在运行',message:'退出将结束所有集成终端，是否继续？',buttons:['返回','结束并退出'],defaultId:0,cancelId:0})!==1){e.preventDefault();return}
     if(ctrl||!jobs.running){pet.quitting=true;return}
     e.preventDefault()
     pet.main()
-    const response=dialog.showMessageBoxSync(win,{message:'停止全部 '+jobs.entries.size+' 个任务并退出？',detail:'排队的任务也会停止。已经写入的文件不会撤销。',title:'任务尚未结束',buttons:['继续任务','停止并退出'],cancelId:0,defaultId:0})
+    const response=dialog.showMessageBoxSync(win,{message:tr('停止全部 {count} 个任务并退出？').replace('{count}',String(jobs.entries.size)),detail:'排队的任务也会停止。已经写入的文件不会撤销。',title:'任务尚未结束',buttons:['继续任务','停止并退出'],cancelId:0,defaultId:0})
     if(response===1){ctrl=true;jobs.stopAll().finally(()=>app.quit())}
   })
   win.on('close',e=>{
@@ -564,7 +713,7 @@ function start(){
     if(pet.stay)pet.background()
     else setImmediate(()=>app.quit())
   })
-  win.on('closed',()=>{reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
+  win.on('closed',()=>{evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
   win.once('ready-to-show',()=>{
     if(process.argv.includes('--start-hidden'))return
     win.show()
@@ -575,7 +724,7 @@ function start(){
   })
   protocol.handle('techcode',req=>{
     const u=new URL(req.url),f=u.pathname.slice(1)
-    if(req.method!=='GET'||u.host!=='desktop'||!(/^(index\.html|(ui|monaco|locale|pdf|worker-(ts|css|html|json|editor|office|pdf))\.(js|css)|(openai|deepseek|local)\.svg|(xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
+    if(req.method!=='GET'||u.host!=='desktop'||!(editorAssets.has(f)||/^(index\.html|(ui|monaco|pdf|worker-(ts|css|html|json|editor|office|pdf))\.(js|css)|(openai|deepseek|local)\.svg|(xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
     const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp',ico:'image/x-icon'}[path.extname(f).slice(1)]
     return new Response(fs.readFileSync(path.join(app.getAppPath(),f)),{headers:{'content-type':type,'x-content-type-options':'nosniff',...(f.startsWith('worker')?{'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'none'"}:{})}})
   })
@@ -586,6 +735,7 @@ function start(){
 }
 if(!app.requestSingleInstanceLock())app.quit()
 else{
+  app.on('activate',()=>{if(win&&!win.isDestroyed()&&!pet?.quitting)pet?.main()})
   app.on('second-instance',(_e,argv)=>{if(argv.includes('--pet'))pet?.showQuick();else {pet?.main();if(argv.includes('--ide'))emit({type:'ide'})}})
   app.on('window-all-closed',()=>app.quit())
   app.whenReady().then(start).catch(()=>{dialog.showErrorBox('无法启动','请检查本地应用目录和历史文件是否可读。');app.quit()})

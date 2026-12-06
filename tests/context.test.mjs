@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {budgets,estimate,historyFor,limitLoop,windowFor} from '../src/context.mjs'
+import {budgets,compressionFor,estimate,historyFor,limitLoop,occupancy,windowFor} from '../src/context.mjs'
+import {Jobs} from '../src/jobs.mjs'
 
 test('API windows use matching catalog metadata, verified models, then an explicit estimate',()=>{
   for(const id of ['deepseek-flash','deepseek-v4-flash','deepseek-v4-pro'])
@@ -54,4 +55,63 @@ test('tool compression stops when the oldest result is enough and preserves IDs'
   assert.equal(messages[1].content[0].tool_use_id,'older')
   assert.match(messages[1].content[0].content,/已压缩/)
   assert.equal(messages[3].content[0].content.length,4000)
+})
+
+test('auto compression survives serialization, a larger window and disabling auto compression',()=>{
+  const turns=Array.from({length:60},(_,i)=>({...turn('问题 '+i,'答案'.repeat(500)),id:'t'+i}))
+  const chat={turns,compression:historyFor([...turns,null],{size:16384},1200).compression}
+  const saved=compressionFor(JSON.parse(JSON.stringify(chat)))
+  assert(saved.count&&saved.omitted&&saved.after<saved.before)
+  const next=historyFor([...turns,null],{size:1050000},900,false,false,saved)
+  assert.equal(next.compression,saved)
+  assert.equal(next.context.summary,saved.summary)
+  assert(!next.messages.some(m=>m.content[0].text.includes('问题 0')))
+  const restored=historyFor([...turns,null],{size:1050000},900,false,false,null)
+  assert.equal(restored.context.count,0)
+  assert.equal(restored.messages[0].content[0].text,'问题 0')
+  assert.equal(compressionFor({turns:turns.slice(0,1),compression:saved}),null)
+  assert.equal(compressionFor({turns,compression:{...saved,through:'another-id'}}),null)
+})
+
+test('manual compression never expands short turns; prior excerpts survive normal turns',()=>{
+  const size={size:1048576}
+  const short=turn('hi','yes')
+  assert.equal(historyFor([short,null],size,1000,true,true).compression,null)
+  const long={...turn('test','字'.repeat(2500)),id:'old'}
+  const saved=historyFor([long,null],size,1000,true,true).compression
+  assert.equal(saved.through,long.id)
+  assert(saved.after<saved.before)
+  const next=historyFor([long,short,null],size,1000,true,false,saved)
+  assert.equal(next.messages.length,4)
+  assert.equal(next.messages[2].content[0].text,'hi')
+  const legacy={turns:[long,{...short,context:next.context}]}
+  assert.equal(compressionFor(legacy).summary,saved.summary)
+  assert.equal(compressionFor({...legacy,compression:null}),null)
+})
+
+test('per-request actual is cleared at each loop, excludes workers and does not override next-input estimate',async()=>{
+  const t={...turn('问题','回复'),model:'model'}
+  const chat={id:'test',project:process.cwd(),turns:[t],memory:'私有'}
+  const job=new Jobs({save(){}},()=>{})
+  job.launch(chat,'',{},async({emit})=>{
+    emit({type:'context',info:{used:4300,baseline:1300}})
+    emit({type:'usage',input:4290,output:80})
+    assert.equal(occupancy(chat,'model').used,4370)
+    emit({type:'context',info:{used:5500,part:'b'}})
+    emit({type:'usage',input:999,output:100,worker:'worker'})
+    assert.equal(t.context.actual,undefined)
+    assert.equal(occupancy(chat,'model').used,5500)
+    emit({type:'text',part:'b',delta:'新增内容'})
+    assert.equal(occupancy(chat,'model').used,5500+estimate('新增内容'))
+    emit({type:'usage',input:5200,output:200})
+    return {session:'ok'}
+  })
+  await job.done
+  assert.equal(t.status,'done',t.error)
+  assert.equal(t.context.actual,5200)
+  const next=occupancy(chat,'model','共享','草稿')
+  assert.equal(next.fixed,1300+estimate('共享')+estimate('私有'))
+  assert.equal(next.delta,estimate('草稿'))
+  assert.equal(next.used,next.fixed+next.retained+next.delta)
+  assert.equal(occupancy(chat,'other-model').c,null)
 })

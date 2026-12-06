@@ -1,0 +1,116 @@
+# TechCode
+
+[简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md)
+
+TechCode **1.6.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. The app includes its own task engine, a browser and a desktop companion. Connect your OpenAI or DeepSeek account, or run a model on your computer.
+
+![Editor and project chat](docs/code.png)
+
+## Install
+
+Choose a package from [GitHub Releases](https://github.com/Zeruik/TechCode/releases/latest) and check its hash against `SHA256SUMS.txt` from the same release.
+
+| Platform | Filename suffix | Installation |
+| --- | --- | --- |
+| Windows x64 | `x64-Setup.exe` | The Simplified Chinese setup wizard lets you review the agreement, pick a location and choose desktop and Start menu shortcuts. |
+| macOS, Apple silicon | `macOS-arm64.dmg` | Open the disk image and drag TechCode to Applications. |
+| macOS, Intel | `macOS-x64.dmg` | Follow the same steps using the Intel build. |
+| Linux x64, Debian or Ubuntu | `linux-x64.deb` | Install the local DEB with your system package manager. |
+
+Use `Get-FileHash` on Windows, `shasum -a 256` on macOS or `sha256sum` on Linux. Each package also has a detached Ed25519 signature for the in-app updater. Windows releases lack an Authenticode signature. macOS builds are ad-hoc signed and have neither a Developer ID signature nor Apple notarization. Your OS may warn that the publisher is unverified. Stop if the filename, hash or signature does not match.
+
+## First steps
+
+1. Open **设置 → 常规 → 界面语言** and choose English. The app includes Simplified Chinese, English, Japanese, Korean, German, French, Spanish, Brazilian Portuguese, Russian and Italian. The UI switches offline. Restart to change menus in an already loaded Monaco editor. Chats, files and drafts keep their original text. Third-party interfaces and some diagnostics may remain in their original language.
+2. Connect a model. For a cloud account, enter your own key. Choose session-only use or encrypted storage under your OS account. Linux requires a working system keyring to save keys. TechCode refreshes the account catalog weekly by default. You can refresh it manually. Model IDs and features depend on the account and provider. Refreshing the catalog keeps your selection.
+3. For local inference, start Ollama or a server compatible with OpenAI Chat Completions. Presets include LM Studio, llama.cpp and vLLM. Detect or enter a loopback endpoint, select a model and set its context limit. Choose chat-only mode on compatible servers without tools. Verify that your server does not forward requests to the cloud.
+4. Open a folder or start an independent chat. Choose a model, reasoning effort and permission mode. Describe the desired outcome and how to verify it. **F1** opens a searchable guide with shortcuts and links to settings.
+
+Closing the window keeps tasks running by default when the system tray is available. Click the tray icon to reopen or right-click to quit. The optional cat companion shows status and elapsed time. Cycle through tasks, click the bubble to reply, and either steer the active turn or queue a follow-up. Task titles and reply previews are hidden by default. Click the shadow to unfold the toolbar. Try Shift-clicking the cat.
+
+![Task bubble and companion toolbar](docs/pet-work.png)
+
+## Chats and projects
+
+- Type `/` to open the command menu. Use `/goal` to set a goal, `/team` to request delegation and `/capture` to bring clipboard text into your draft. After a task, press Tab to fill in a suggested next step. Review it before sending.
+- Use **Ctrl + N** for an independent chat or the pencil beside a project for a chat inside it. Right-click a chat to join, move to or leave a project. Existing files stay where they are. Pause linked schedules and edit them after a move. Sending a chat to the recycle bin requires confirmation and leaves the workspace intact.
+- Pin a project with its chats, or pin an independent chat. Collapse groups or hide navigation labels. Recent activity determines the default order. Drag within a group or press **Alt + ↑ / ↓** to persist a manual order. Mark chats unread, archive and restore them, or branch from a finished reply.
+- Automatic titles use the first message after the first successful turn. A manually named chat or project keeps its name. Naming may use an extra model request and can be disabled. Changing the displayed name preserves the folder path.
+- Chats keep their own history, model and agent settings. Switching providers or local endpoints starts a separate chat. To share selected completed turns, insert just their question and reply text into another draft. Check the recipient and text before sending.
+- Project settings can link up to eight extra folders. Commands start in the primary folder. Each lead-agent file write in a linked folder requires approval. Sub-agents have read-only file access there. Review shell commands separately.
+- Choose light, dark or system appearance, red or gold accents, and a fixed or daily rotating wallpaper. Agents can use your palette for visual work when the project or prompt specifies no colors.
+
+## Goals, collaboration and schedules
+
+![Agent collaboration settings](docs/team.png)
+
+Use `/plan` for a read-only planning turn. The follow-up action prepares a draft for you to send. In goal mode, set acceptance criteria and a limit of 0–10 automatic continuations. The lead records progress, blockers and evidence. It pauses when interrupted or when the limit is reached. **You decide whether to accept the result.** Tool calls are counted separately, and repeated requests may incur charges.
+
+- Choose a name and avatar for the lead. Each turn can have up to 10 distinct sub-agents with unique avatars. The lead can delegate repeatedly and cannot assign the same file to two writers in one batch.
+- Workers use models from the same provider. Disabled, minimum and low reasoning modes are excluded for workers. Local teams use the same model and keep thinking enabled when only an on/off control is available.
+- The right panel lists active and past assignments, tools, results and elapsed time. Stop an individual worker or return to the lead chat for approvals. The queue defaults to 50 shared slots, adjustable from 1 to 100. Independent jobs with overlapping writable folders wait their turn. Throughput depends on provider limits and local hardware.
+- A schedule can start a chat or continue a compatible one with a chosen project, model, effort and permissions. It can run once, hourly, daily, on weekdays or weekly. The lead can propose schedules for your approval. Triggers use local time and skip missed, busy or overlapping runs. The app must remain running. You can run a missed task manually.
+
+## Memory, usage and reusable skills
+
+Click the context percentage to check the model window, estimated next input, actual reported usage and compaction threshold. Manage private chat notes separately from shared project notes. Compaction locally excerpts older messages and shortens past tool results as needed. Inspect the excerpt, compare estimates or restore the full history. Original records and billed usage are retained.
+
+Daily usage separates lead and worker input, output and cache counts by date and provider. Voice and requests without reported token counts are excluded.
+
+1. Check a finished task and mark the reply as accepted.
+2. Write a skill or improve an existing personal skill. Optional AI drafting shows the sanitized request before you confirm. It uses that turn's provider and model without tools, other chats or tool results. Automatic filtering can miss personal data. Check the preview or write the skill by hand.
+3. Edit the draft, review the diff and save it. The skill workshop tracks uses, acceptances and up to 128 revisions. Restore an earlier revision as a new one. External edits block a conflicting save.
+
+Suggestions use local keywords and usage history. You must explicitly attach a recommended skill. This workflow changes your saved instructions only. It does not train models, rewrite the app or run code.
+
+## Editor and tools
+
+| Feature | Behavior |
+| --- | --- |
+| Monaco workspace | Edit in tabs, search, compare changes and keep unsaved buffers when switching modes. External file changes block blind overwrites. F5 and Ctrl + Shift + B preview commands before running in the integrated terminal. Install the necessary toolchains separately. |
+| File timeline | Keeps snapshots of editor saves and agent file writes, up to 500 records or 96 MB per project. External editors, commands and plugins may bypass the timeline. |
+| Extensions | Reuse local VS Code font, indent and wrap preferences. Microsoft Marketplace extensions install and run in VS Code. TechCode can import supported Open VSX color themes as data without executing extension code. |
+| Offline preview | View DOCX, legacy DOC text, XLSX, CSV, TSV, PPTX text, PDF, Markdown and common images. Zoom, switch tabs and extract selections. Layout is simplified. Limits are 28 MB and 500 rows by 100 columns for tables. Macros, formulas and external resources do not run. |
+| Browser | The right panel stays alive when hidden. Click × to close the page. The temporary session is cleared at exit. Search the web or open HTTPS sites and local HTTP development servers. Lead-agent navigation, reading and interaction require approval. |
+| Plugins and skills | Scan standard or user-selected folders without starting plugins. Attach supported local MCP tools or SKILL.md instructions. Optional model review sends the skill text or a summary of the plugin launch configuration. It cannot inspect binaries or dependencies and never grants permission to execute. Automatic review is off by default. |
+| Voice | Choose a platform and reuse its key. Start and stop recording to transcribe into the draft. Cancelling recording discards it. Speech playback starts on click. A local Chinese voice is an option when installed. |
+
+## Permissions and private data
+
+The default is per-action confirmation. For planning questions, you can wait for a reply, adopt the recommendation after three minutes or skip questions. A timeout cannot approve a pending tool request.
+
+You can remember an exact command or an identical file change for the current chat, primary folder, platform and model. Inspect and revoke grants in project permissions. An identical command may behave differently as files or the environment change. Project write access covers ordinary files. Full access permits the lead to run commands and write primary-folder files in the current chat. Workers and schedules do not inherit full access. Browser, plugin, skill, memory, scheduling and linked-folder write tools still require separate approval.
+
+**Commands and plugins are unsandboxed.** They run with your OS account privileges and can affect files outside the workspace. Stopping a task does not undo changes. On Windows the agent's command tool requires Git Bash.
+
+Cloud requests include active context, relevant memories and tool outputs. Cloud voice can send audio or text even when the chat model runs locally. Workers, schedules, titles, reviews, AI drafts and voice can incur charges. Never include keys, chat records or workspaces in a public issue or release.
+
+Windows stores work data in the chosen installation directory, suggesting `E:\TechCode` or the user's Programs directory if drive E is unavailable. Choose a writable directory only your account can modify. macOS defaults to `~/Library/Application Support/TechCode` and Linux to `${XDG_CONFIG_HOME:-~/.config}/TechCode`. Check the actual location in general settings.
+
+| Folder | Contents |
+| --- | --- |
+| `Project` | Default location for new projects |
+| `Chats` | Independent chat workspaces |
+| `Skills` | Personal skills, each with a SKILL.md |
+| `Data` | Preferences, encrypted credentials, chats, tool logs, schedules, snapshots and usage |
+
+Ordinary files and records remain readable locally. Back up your work and protect old profiles. The Windows app attempts migration from earlier data locations. Uninstalling keeps user data.
+
+## Updates
+
+The app checks public GitHub Releases anonymously at startup and daily by default. A newer stable release triggers an idle-time prompt. Manual checks and the automatic check switch are in Help. TechCode checks version, platform, architecture, Ed25519 signature and SHA-256. It downloads to `Data/updates` and rechecks the package before use.
+
+- **Windows** installs in place and relaunches after confirmation. Save files, close terminals and finish tasks first. No uninstall is required.
+- **macOS and Linux** reveal the verified file. Save your work, quit TechCode and replace the app or upgrade the DEB with the package manager. User data stays outside the app.
+
+## Development
+
+Use Node.js 24. Run `npm ci`, `npm test` and `npm run package` from the project root. Windows setup requires Inno Setup 7 with the Simplified Chinese language file. Run `ISCC.exe tools\desktop.iss` after packaging. For macOS and Linux, see the native [build and smoke test workflow](.github/workflows/desktop.yml). Use Apple command line tools or a Linux node-pty build toolchain and dpkg-deb.
+
+The Windows tests `node tests/sidebar-desktop.mjs --bundle` and `node tests/language-desktop.mjs --bundle` use temporary profiles and simulated services. [The Chinese README](README.md) lists additional tests, including optional local model integration tests. UI translations belong in `src/strings.json` in the language order defined by `src/i18n.mjs`. Keep all user content and identifiers intact. The official release signing key is kept outside this repository and CI.
+
+## Credits and rights
+
+Copyright © 2026 [TechABJ (@Zeruik)](https://github.com/Zeruik). All rights reserved for the original TechCode work.
+
+TechCode uses [Monaco Editor](https://github.com/microsoft/monaco-editor) (MIT), [Codicons](https://github.com/microsoft/vscode-codicons) (icons under CC BY 4.0), xterm.js and node-pty. Interface references include [VS Code](https://code.visualstudio.com/docs/getstarted/userinterface), [Codex](https://developers.openai.com/codex/app/automations) and [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Third-party models, extensions, services and trademarks belong to their respective owners. See the bundled NOTICE.txt, LICENSE and LICENSES.chromium.html.

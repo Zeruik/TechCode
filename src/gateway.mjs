@@ -1,6 +1,6 @@
 import {createServer} from 'node:http'
 import {randomBytes,timingSafeEqual} from 'node:crypto'
-import {responses,ollama,systemText,lines,MessageSink} from './convert.mjs'
+import {responses,localStep,systemText,lines,MessageSink} from './convert.mjs'
 import {failure, validateModel, validateKey, providers,hasSecret} from './providers.mjs'
 
 async function deepseek(msg,res,{request,key,model,signal,effort='none',reasoning}){
@@ -50,7 +50,7 @@ async function deepseek(msg,res,{request,key,model,signal,effort='none',reasonin
   }
   throw Error('DeepSeek 的响应流中断，未执行本次工具。')
 }
-const translate={openai:responses,deepseek,local:ollama}
+const translate={openai:responses,deepseek,local:localStep}
 export async function modelStep(msg,opts,onText){
   validateModel(opts.provider,opts.model)
   if(opts.provider!=='local')validateKey(opts.provider,opts.key)
@@ -69,7 +69,7 @@ const json=(res,status,obj)=>{
   res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'})
   res.end(JSON.stringify(obj))
 }
-export async function gateway({provider,model,effort,key,request=fetch,signal,onError=()=>{}}) {
+export async function gateway({provider,model,effort,key,localService,request=fetch,signal,onError=()=>{}}) {
   validateModel(provider,model)
   if(provider!=='local')validateKey(provider,key)
   const token=randomBytes(32).toString('hex'), reasoning=new Map(), closing=new AbortController()
@@ -95,7 +95,7 @@ export async function gateway({provider,model,effort,key,request=fetch,signal,on
       const msg=JSON.parse(raw)
       if(path.endsWith('/count_tokens'))return json(res,200,{input_tokens:Math.ceil(size/3)})
       msg.system=systemText(msg.system)+'\n当前应用框架是 TechCode，推理模型是 '+model+'，由 '+providers[provider].brand+' 提供。'
-      await translate[provider](msg,res,{request,key,model,effort,signal:linked,reasoning})
+      await translate[provider](msg,res,{request,key,model,effort,signal:linked,reasoning,localService})
     }catch(e){
       if(signal.aborted||closing.signal.aborted||gone.signal.aborted){res.destroy();return}
       const message=linked.aborted?'请求超时，请重试。':

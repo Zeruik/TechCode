@@ -58,30 +58,31 @@ export async function findIn(p,{q='',content=false}){
   }
   return list.slice(0,120)
 }
-const quote=x=>"'"+x.replaceAll("'","''").replace(/[‘’‛‚]/g,c=>c+c)+"'"
+const win=process.platform==='win32'
+const quote=x=>!win?"'"+x.replaceAll("'", "'\\''")+"'":"'"+x.replaceAll("'","''").replace(/[‘’‛‚]/g,c=>c+c)+"'"
 export function presets(p,file){
   const run=[],build=[]
   const ext=path.extname(file||'').toLowerCase()
   if(file){
-    const f=quote('.\\'+path.relative(p,inside(p,file)))
-    const bin=quote('.\\'+file.slice(0,-ext.length)+'.exe')
+    const f=quote('.'+path.sep+path.relative(p,inside(p,file)))
+    const bin=quote('.'+path.sep+file.slice(0,-ext.length)+(win?'.exe':'.out'))
     if(ext==='.py'){run.push('python '+f);build.push('python -m py_compile '+f)}
     if(['.js','.cjs','.mjs','.ts'].includes(ext)){run.push('node '+f);build.push(ext==='.ts'?'tsc --noEmit '+f:'node --check '+f)}
     if(['.c','.cc','.cpp','.cxx'].includes(ext)){
       const cc=(ext==='.c'?'gcc':'g++')+' '+f+' -o '+bin
-      build.push(cc);run.push(cc+'; if ($? -and $LASTEXITCODE -eq 0) { & '+bin+' }')
+      build.push(cc);run.push(!win?cc+' && '+bin:cc+'; if ($? -and $LASTEXITCODE -eq 0) { & '+bin+' }')
     }
     if(ext==='.java'){run.push('java '+f);build.push('javac '+f)}
-    if(ext==='.ps1')run.push('& '+f)
+    if(ext==='.ps1')run.push((win?'& ':'pwsh ')+f)
     if(ext==='.html')run.push('python -m http.server 8000 --bind 127.0.0.1')
   }
   const has=f=>{try{return fs.statSync(inside(p,f)).isFile()}catch{return false}}
   if(has('Cargo.toml')){run.push('cargo run');build.push('cargo build')}
   if(has('go.mod')){run.push('go run .');build.push('go build .')}
-  if(has('CMakeLists.txt'))build.push('cmake -S . -B build; if ($?) { cmake --build build }')
+  if(has('CMakeLists.txt'))build.push(!win?'cmake -S . -B build && cmake --build build':'cmake -S . -B build; if ($?) { cmake --build build }')
   try{
     const pkg=JSON.parse(preview(p,'package.json'))
-    for(const k of ['build','dev','start','test'])if(pkg.scripts?.[k])(k==='build'?build:run).push('npm.cmd run '+k)
+    for(const k of ['build','dev','start','test'])if(pkg.scripts?.[k])(k==='build'?build:run).push((win?'npm.cmd run ':'npm run ')+k)
   }catch{}
   return {run,build}
 }
@@ -98,10 +99,10 @@ export class Shells{
     if(op!=='new'||p||!id||typeof command!=='string'||command.length>1900||hasSecret(command))throw Error('请检查终端命令。')
     if(this.sessions.size>=8)throw Error('已有 8 个终端，请先终止不再使用的会话。')
     const cwd=inside(project,'.')
-    const ps=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+    const ps=!win?'/bin/bash':path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/KEY|TOKEN|PASSWORD|SECRET|NODE_OPTIONS|ELECTRON|CREDENTIAL/i.test(k)))
-    const args=['-NoLogo','-NoProfile','-NoExit']
-    if(command)args.push('-EncodedCommand',Buffer.from(command,'utf16le').toString('base64'))
+    const args=!win?(command?['-c',command+'\nexec /bin/bash -i']:['-i']):['-NoLogo','-NoProfile','-NoExit']
+    if(command&&win)args.push('-EncodedCommand',Buffer.from(command,'utf16le').toString('base64'))
     const pty=createRequire(import.meta.url)(this.packaged?path.join(process.resourcesPath,'terminal/lib/index.js'):'node-pty')
     const proc=pty.spawn(ps,args,{name:'xterm-256color',cols,rows,env,cwd,useConpty:true,useConptyDll:false})
     this.sessions.set(id,proc)

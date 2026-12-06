@@ -1,3 +1,4 @@
+import {tr} from './i18n.mjs'
 import {useRef,useState,useEffect,useLayoutEffect} from 'react'
 import {CodeView,engine} from './code-view.jsx'
 import {Web,Split} from './browser.jsx'
@@ -5,11 +6,12 @@ import {newShell,Console} from './tty.jsx'
 import '../node_modules/@vscode/codicons/dist/codicon.css'
 import {Files,Folder,ChevronRight,ChevronDown,CodeXml,Blocks,ExternalLink,FolderOpen,FileCode2,X,Plus,Save,RotateCw,Paperclip,Search,ArrowUpRight,FolderTree,WrapText,Braces} from 'lucide-react'
 import {IconBtn,call,Dialog,basename,projectName} from './widgets.jsx'
-function CodeExtensions({info,close,act,project,refresh}){
+import {CodeExtensions} from './editor-market.jsx'
+function MicrosoftExtensions({info,close,act,project,refresh}){
   const [q,Q]=useState(''),v=q.trim(),search=v.toLowerCase()
   const rows=info.extensions.filter(e=>(e.id+' '+e.name).toLowerCase().includes(search))
   const open=id=>act('openCode',{project,id})
-  return <Dialog title="VS Code 扩展" close={close}>
+  return <>
     <div className="split"><b>{info.exe?'已找到 VS Code '+info.version:'未找到 VS Code'}</b>
       <IconBtn label="重新检测 VS Code" icon={RotateCw} onClick={refresh}/></div>
     {info.exe&&<div className="pathLine">{info.exe}</div>}
@@ -23,7 +25,7 @@ function CodeExtensions({info,close,act,project,refresh}){
     <div className="codePlugins">{rows.map(r=><button key={r.id} title={r.id} disabled={!info.exe} onClick={()=>open(r.id)}>
       <Blocks size={17}/><span><b className="truncate">{r.name}</b><small>{r.id}</small></span><small>{r.version}</small><ArrowUpRight size={15}/></button>)}
       {!rows.length&&<p className="fine">没有匹配的本机扩展。</p>}</div>
-  </Dialog>
+  </>
 }
 function Tree({folder='',open,active,reload,depth=0}){
   const [s,S]=useState(),[dirs,D]=useState({})
@@ -77,7 +79,7 @@ function Picker({commands,project,open,mode,close}){
   return <div className="scrim quickPick" onMouseDown={e=>e.target===e.currentTarget&&close()}>
     <section role="dialog" aria-label="快速打开" className="palette">
       <input autoFocus value={q} onChange={e=>{Q(e.target.value);S(0)}} placeholder="按名称搜索文件，输入 > 查找命令" onKeyDown={key}/>
-      <div className="results" ref={list}>{cmd?Object.entries(commands).flatMap(([label,opts])=>opts.map(([name,go,hint])=>[label+' · '+name,go,hint])).filter(([name])=>name.toLowerCase().includes(q.slice(1).trim().toLowerCase())).map(([name,go,hint],i)=><button key={name} className={sel===i?'focus':''} onClick={()=>{close();go()}}>{name}<kbd>{hint}</kbd></button>):<Results {...{project,q,sel,open,palette:true}}/>}</div>
+      <div className="results" ref={list}>{cmd?Object.entries(commands).flatMap(([label,opts])=>opts.map(([name,go,hint])=>[tr(label)+' · '+tr(name),go,hint])).filter(([name])=>name.toLowerCase().includes(q.slice(1).trim().toLowerCase())).map(([name,go,hint],i)=><button key={name} className={sel===i?'focus':''} onClick={()=>{close();go()}}>{name}<kbd>{hint}</kbd></button>):<Results {...{project,q,sel,open,palette:true}}/>}</div>
     </section>
   </div>
 }
@@ -87,12 +89,20 @@ function width(key,def){
   return [n,v=>{localStorage['ide.'+key]=v;N(v)}]
 }
 const fmt=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})
-export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:dialog}){
+export function Editor({s,project,add,act,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:dialog}){
   if(!buffers.has(project))buffers.set(project,{tabs:[],index:0,shells:[],shell:0})
   const b=buffers.get(project),f=b.tabs[b.index],ctrl=useRef(),outer=useRef()
   const [info,I]=useState({tabSize:4,spaces:true,fontSize:14,extensions:[]}),[modal,M]=useState(''),[,N]=useState(0)
   const [bar,B]=useState(null),[side,T]=useState(window.innerWidth>970||!f?'资源管理器':''),[reload,R]=useState(0),[wrap,W]=useState(null)
-  const [theme,H]=useState(localStorage.ideTheme||'light'),[bottom,O]=useState(b.bottom||''),[status,A]=useState({})
+  const [system,Skin]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches)
+  const theme=s.theme==='system'?(system?'dark':'light'):s.theme
+  const H=theme=>act('theme',{theme})
+  useLayoutEffect(()=>{
+    const media=matchMedia('(prefers-color-scheme: dark)'),sync=()=>Skin(media.matches)
+    sync();media.addEventListener('change',sync)
+    return ()=>media.removeEventListener('change',sync)
+  },[])
+  const [bottom,O]=useState(b.bottom||''),[status,A]=useState({})
   const [explorer,E]=width('explorer',232),[right,G]=width('right',362),[height,Z]=width('height',216)
   const [q,Q]=useState(''),[rows,Y]=useState([]),[rev,V]=useState(null),[cmd,U]=useState(''),[options,J]=useState([]),[fold,F]=useState(false)
   const narrow=()=>innerWidth<970
@@ -152,10 +162,13 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pan
   }
   useEffect(()=>{refresh();engine().catch(()=>{})},[project])
   useLayoutEffect(()=>{
-    localStorage.ideTheme=theme;call('skin',{theme})
     outer.current.parentElement.dataset.skin=theme
-    return ()=>{call('skin',{theme:''})}
+    call('skin',{theme})
   },[theme])
+  useLayoutEffect(()=>{
+    const host=outer.current.parentElement
+    return ()=>{delete host.dataset.skin;call('skin',{theme:''})}
+  },[])
   useEffect(()=>window.desktop.listen(e=>{
     if(e.type==='file-saved'&&e.project===project)R(n=>n+1)
     if(e.type==='timeline-error')notify('文件已写入，但更改记录保存失败。')
@@ -183,7 +196,7 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pan
     文件:[['新建文件',()=>M('file'),'Ctrl N'],['打开文件夹',()=>act('project'),'Ctrl O'],['保存',save,'Ctrl S'],['在 VS Code 中打开项目',()=>act('openCode',{project})],['返回对话',chat],['退出',()=>act('quit'),'Ctrl Q']],
     编辑:[['撤销',editor('undo'),'Ctrl Z'],['重做',editor('redo'),'Ctrl Y'],['查找',editor('actions.find'),'Ctrl F'],['替换',editor('editor.action.startFindReplaceAction'),'Ctrl H'],['项目搜索',()=>T('搜索'),'Ctrl Shift F']],
     选择:[['全选',editor('editor.action.selectAll'),'Ctrl A'],['添加下一个匹配项',editor('editor.action.addSelectionToNextFindMatch'),'Ctrl D']],
-    查看:[['命令面板',()=>M('cmd'),'Ctrl Shift P'],['切换侧栏',left,'Ctrl B'],['切换底部面板',lower,'Ctrl J'],['切换右侧栏',aux],['更改记录',changes],['浏览器',()=>act('browser')],['VS Code 扩展',ext],['切换深浅主题',()=>H(theme==='dark'?'light':'dark')]],
+    查看:[['命令面板',()=>M('cmd'),'Ctrl Shift P'],['切换侧栏',left,'Ctrl B'],['切换底部面板',lower,'Ctrl J'],['切换右侧栏',aux],['更改记录',changes],['浏览器',()=>act('browser')],['TechCode 扩展',ext],['切换深浅主题',()=>H(theme==='dark'?'light':'dark')]],
     转到:[['转到文件',()=>M('pick'),'Ctrl P'],['转到行',editor('editor.action.gotoLine'),'Ctrl G'],['转到符号',editor('editor.action.quickOutline'),'Ctrl Shift O']],
     运行:[['运行文件或项目',()=>launch('run'),'F5'],['编译或检查',()=>launch('build'),'Ctrl Shift B']],
     终端:[['新建 PowerShell',()=>tty()],['显示终端',terminal,'Ctrl \u0060']],
@@ -228,7 +241,8 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pan
     <div className="ideBody">
       <div className="activities">
         {activity.map(([key,icon,label])=><Btn key={key} icon={icon} label={label} selected={side===key} onClick={()=>T(side===key?'':key)}/>)}
-        <Btn icon="extensions" label="VS Code 扩展" onClick={ext}/>
+        <Btn icon="extensions" label="TechCode 扩展" onClick={ext}/>
+        {agentButton}
         <Btn icon="globe" label="TechCode 浏览器" selected={pane==='web'} onClick={()=>pane==='web'?showPane(''):act('browser')}/>
         <div className="spacer"/>
         <Btn icon="account" label="帮助与版权" onClick={helper}/>
@@ -299,7 +313,7 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pan
           <div className="bottomPane" style={{height}}>
             <header><button className={bottom==='问题'?'chosen':''} onClick={()=>panel('问题')}>问题 {errors.length||''}</button>
               <button className={bottom==='终端'?'chosen':''} onClick={terminal}>终端</button><span className="spacer"/>
-              {bottom==='终端'&&shell&&<><select aria-label="切换终端" value={b.shell} onChange={e=>{b.shell=+e.target.value;redraw()}}>{b.shells.map((sh,i)=><option key={sh.id} value={i}>{i+1}　PowerShell</option>)}</select>
+              {bottom==='终端'&&shell&&<><select aria-label="切换终端" value={b.shell} onChange={e=>{b.shell=+e.target.value;redraw()}}>{b.shells.map((sh,i)=><option key={sh.id} value={i}>{i+1}　{s.os==='Windows'?'PowerShell':'Bash'}</option>)}</select>
                 <Btn label="结束此终端" icon="trash" onClick={()=>{shell.close();b.shells.splice(b.shell,1);b.shell=Math.max(0,b.shell-1);if(!b.shells.length)panel('');redraw()}}/></>}
               <Btn label="新建终端" icon="add" onClick={()=>tty()}/><Btn label="收起底部面板" icon="close" onClick={()=>panel('')}/>
             </header>
@@ -319,7 +333,7 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pan
             <Btn icon="screen-full" label="返回主对话" onClick={chat}/>
             <Btn icon="close" label="隐藏辅助栏" onClick={()=>showPane('')}/>
           </div>
-          {pane==='web'?<Web hide={()=>showPane('')}/>:pane==='docs'?docPane:agent}
+          {pane==='web'?<Web hide={()=>showPane('')}/>:pane==='docs'?docPane:pane==='workers'?agentPanel:agent}
         </aside></>}
     </div>
     <footer className="vsStatus">
@@ -344,6 +358,6 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,showCode,pan
       <div className="inputField"><input name="file" required autoFocus placeholder="项目相对路径，如 src/main.py"/></div>
       <p className="fine">按 Ctrl + S 后才会写入磁盘。</p><div className="actionrow"><button className="btn primary">开始编辑</button></div>
     </form></Dialog>}
-    {modal==='plugins'&&<CodeExtensions {...{info,act,project,refresh,close}}/>}
+    {modal==='plugins'&&<CodeExtensions {...{info,close,refresh}}><MicrosoftExtensions {...{info,act,project,refresh,close}}/></CodeExtensions>}
   </div>
 }

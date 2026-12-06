@@ -1,0 +1,13 @@
+:root{
+  color-scheme:light dark;
+  --petBg:light-dark(#fffcfa,#252625);
+  --petFg:light-dark(#24231f,#f9f7f3);
+  --petMuted:light-dark(#615e56,#bbb9b4);
+  --petEdge:light-dark(#fff,#464442);
+  --petSolid:#c42616;
+  --petAccent:light-dark(#c42616,#ff8873);
+  --petTone:light-dark(#c426160d,#ff735221)
+}
+:root[data-palette=gold]{--petSolid:#916516;--petAccent:light-dark(#916516,#eac16c);--petTone:light-dark(#915e100e,#f3bc5621)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}

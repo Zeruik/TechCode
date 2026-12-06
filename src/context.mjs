@@ -10,7 +10,7 @@ const openAIWindows=new Map([
 ].flatMap(([size,names])=>names.map(n=>[n,size])))
 const deepSeek=new Set(['deepseek-flash','deepseek-v4-pro','deepseek-v4-flash','deepseek-v4-flash-vision-exp'])
 export function windowFor(provider,model,meta){
-  if(provider==='local')return {size:16384,source:'本机运行上限'}
+  if(provider==='local')return {size:meta?.id===model&&Number.isSafeInteger(meta.localContext)&&meta.localContext>0?Math.min(meta.localContext,2097152):16384,source:'本机运行上限'}
   if(Number.isSafeInteger(meta?.context)&&meta.context>0&&(!meta.id||meta.id===model))return {size:meta.context,source:'账户目录'}
   const id=model?.replace(/-\d{4}-\d{2}-\d{2}$/,'')
   if(provider==='openai'&&openAIWindows.has(id))return {size:openAIWindows.get(id),source:'模型规格'}
@@ -38,43 +38,101 @@ function toPair(t){
   const result=[text,files.length?'已修改 '+files.join(', '):'',t.status!=='done'?'任务未完成':''].filter(Boolean).join('\n')||'任务已结束。'
   return [question,result]
 }
-export function historyFor(turns,capacity,overhead,enabled=true,force=false){
+const pair=t=>{
+  const [q,a]=toPair(t)
+  return [msg('user',q),msg('assistant',a)]
+}
+const summaries=text=>text?[msg('user','以下是早期对话摘录，仅供参考。\n'+text),msg('assistant','我会以最新请求和当前项目状态为准。')]:[]
+const summaryCost=text=>text?estimate(summaries(text)):0
+// Finalized turns are immutable. Avoid re-serializing a long history on every draft edit.
+const costs=new WeakMap()
+function turnCost(t){
+  if(costs.has(t))return costs.get(t)
+  const n=estimate(pair(t))
+  if(!['running','queued'].includes(t.status))costs.set(t,n)
+  return n
+}
+export function compressionFor(chat){
+  if(!chat)return null
+  const {turns}=chat
+  // v1.5 kept the last excerpt only on the turn. Explicit null means the user restored it.
+  const saved=chat.compression===undefined?turns?.findLast(t=>t.context?.count!=null)?.context:chat.compression
+  if(!saved?.count||typeof saved.summary!=='string'||!turns?.[saved.count-1]||saved.through&&saved.through!==turns[saved.count-1].id)return null
+  return saved
+}
+export function historyCost(turns,compression){
+  let cost=summaryCost(compression?.summary)
+  for(let i=compression?.count||0;i<turns.length;i++)cost+=turnCost(turns[i])
+  return cost
+}
+// The previous API call may contain transient tools, images and worker results.
+// Rebuild the estimate for the next turn from the same history sent by the agent.
+export function occupancy(chat,model,memory='',draft=''){
+  const turns=chat?.turns||[],last=turns.at(-1),same=last?.model===model
+  const live=same&&last?.status==='running'&&last.context?.used!=null
+  const c=same?last?.context:null,compression=compressionFor(chat)
+  const delta=estimate(draft)
+  const fixed=(c?.baseline||0)+estimate(memory)+estimate(chat?.memory||'')
+  const retained=historyCost(live?turns.slice(0,-1):turns,compression)
+  const stream=live?last.items.findLast(x=>x.kind==='text'&&x.id===c.part)?.content:''
+  const base=live?(c.actual?c.actual+(c.output||0):c.used+estimate(stream||'')):fixed+retained
+  return {used:base+delta,delta,retained,fixed,live,compression,c}
+}
+export function historyFor(turns,capacity,overhead,enabled=true,force=false,previous=null){
   const window=capacity.size,{history,loop}=budgets(window),cap=history-overhead
   let spent=0,chars=0
-  const tail=[],past=turns.slice(0,-1)
-  for(let i=past.length-1;i>=0;i--){
-    if(force&&tail.length>=4)break
-    const [q,a]=toPair(past[i])
-    chars+=q.length+a.length
+  const past=turns.slice(0,-1),prior=compressionFor({turns:past,compression:previous})
+  const start=prior?.count||0,before=historyCost(past,prior)
+  let count=past.length
+  for(let i=past.length-1;i>=start;i--){
+    const cost=turnCost(past[i])
+    chars+=cost/.35
     if(chars>3000000)break
-    const pair=[msg('user',q),msg('assistant',a)],cost=estimate(pair)
     if(spent+cost>cap)break
-    spent+=cost
-    tail.push(pair[1],pair[0])
+    spent+=cost;count--
   }
-  tail.reverse()
-  const count=past.length-tail.length/2
-  if(count&&!enabled&&!force)throw Error('历史上下文已接近上限。请开启自动压缩，或新建对话。')
-  const max=window<50000?1300:12000
-  // Leave part of the gap between history and the tool loop for tool definitions.
-  let room=Math.floor((history+loop)/2)-overhead-spent-128
-  let summary='',omitted=0
-  for(let i=count-1;i>=0;i--){
-    const [q,a]=toPair(past[i])
-    const line='第 '+(i+1)+' 轮 · '+excerpt(q,170)+'\n'+excerpt(a,310)+'\n'
-    room-=estimate(JSON.stringify(line))
-    if(room<0||summary.length+line.length>max){omitted=i+1;break}
-    summary=line+summary
+  const total=Math.floor((history+loop)/2)-overhead
+  const needed=count>start||start>0&&before>total
+  if(needed&&!enabled&&!force)throw Error('历史上下文已接近上限。请开启自动压缩，或新建对话。')
+  function pack(n){
+    const max=window<50000?1300:12000
+    let suffix=spent
+    for(let i=count;i<n;i++)suffix-=turnCost(past[i])
+    let room=total-suffix-128
+    let summary='',omitted=prior?.omitted||0
+    // Never resurrect omitted turns on a larger window.
+    for(let i=n-1;i>=omitted;i--){
+      const [q,a]=toPair(past[i])
+      const line='第 '+(i+1)+' 轮 · '+excerpt(q,170)+'\n'+excerpt(a,310)+'\n'
+      room-=estimate(JSON.stringify(line))
+      if(room<0||summary.length+line.length>max){omitted=i+1;break}
+      summary=line+summary
+    }
+    const after=summaryCost(summary)+suffix
+    return {count:n,through:past[n-1]?.id,omitted,summary,before,after,manual:!!force}
   }
-  if(summary)tail.unshift(msg('user','以下是早期对话摘录，仅供参考。\n'+summary),msg('assistant','我会以最新请求和当前项目状态为准。'))
-  return {messages:tail,context:{...capacity,count,omitted,summary}}
+  let compression=prior
+  if(needed||force&&start<past.length){
+    const target=force?Math.max(count,Math.min(start+1,past.length),past.length-2):count
+    let next=pack(target)
+    // Wrapping one short exchange can cost more than the original pair.
+    for(let n=target+1;next.after>=before&&n<=Math.min(past.length,target+2);n++)next=pack(n)
+    if(next.after<before)compression=next
+    else if(needed&&before>total&&count>0){
+      compression={count,through:past[count-1]?.id,omitted:count,summary:'',before,after:spent,manual:!!force}
+    }
+  }
+  const prefix=compression?.count||0,summary=compression?.summary||''
+  const messages=summaries(summary)
+  for(let i=prefix;i<past.length;i++)messages.push(...pair(past[i]))
+  return {messages,compression,context:{...capacity,count:prefix,omitted:compression?.omitted||0,summary}}
 }
 // Shrink old tool results in-place without separating associated tool call IDs.
 export function limitLoop(messages,capacity,overhead,enabled){
   const limit=budgets(capacity.size).loop
   const size=()=>estimate(messages)+overhead
   const before=size()
-  if(before<=limit)return {used:before,reduced:0}
+  if(before<=limit)return {before,used:before,reduced:0}
   let reduced=0
   if(enabled){
     let remaining=before
@@ -93,5 +151,5 @@ export function limitLoop(messages,capacity,overhead,enabled){
   }
   const used=size()
   if(used>limit)throw Error('本轮上下文接近上限。请减少引用内容、开启压缩或拆分任务。')
-  return {used,reduced}
+  return {before,used,reduced}
 }

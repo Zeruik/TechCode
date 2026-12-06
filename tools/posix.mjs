@@ -1,0 +1,54 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {execFileSync} from 'node:child_process'
+import {createPackage} from '@electron/asar'
+import {filename} from '../src/update.mjs'
+import sharp from 'sharp'
+const run=(cmd,...args)=>execFileSync(cmd,args,{stdio:'inherit'})
+const copy=(src,dst)=>{fs.mkdirSync(path.dirname(dst),{recursive:true});fs.copyFileSync(src,dst)}
+export async function pack(root,version){
+  const mac=process.platform==='darwin',arch=process.arch
+  const dist='node_modules/electron/dist',stage='out/native'
+  const app=stage+(mac?'/TechCode.app':'/opt/TechCode')
+  const res=app+(mac?'/Contents/Resources':'/resources')
+  fs.mkdirSync('out',{recursive:true})
+  fs.mkdirSync(stage) // refuse stale or mixed release inputs
+  if(mac)run('ditto',dist+'/Electron.app',app)
+  else fs.cpSync(dist,app,{recursive:true,verbatimSymlinks:true})
+  fs.rmSync(res+'/default_app.asar',{force:true})
+  await createPackage(root,res+'/app.asar')
+  copy(root+'/NOTICE.txt',res+'/NOTICE.txt')
+  const terminal=res+'/terminal',pty='node_modules/node-pty/'
+  for(const f of ['index','terminal','types','interfaces','eventEmitter2','utils','unixTerminal'])
+    copy(pty+'lib/'+f+'.js',terminal+'/lib/'+f+'.js')
+  const dest=terminal+'/build/Release/'
+  const source=mac?'prebuilds/darwin-'+arch+'/':'build/Release/'
+  copy(pty+source+'pty.node',dest+'pty.node')
+  const out='out/'+filename(version)
+  if(mac){
+    copy(pty+source+'spawn-helper',dest+'spawn-helper')
+    fs.chmodSync(dest+'spawn-helper',0o755)
+    for(const f of ['LICENSE','LICENSES.chromium.html'])copy(dist+'/'+f,res+'/'+f)
+    const plist=app+'/Contents/Info.plist',icons='out/TechCode.iconset'
+    fs.mkdirSync(icons)
+    for(const n of [16,32,128,256,512])for(const scale of [1,2])
+      await sharp(root+'/techcode.png').resize(n*scale).toFile(icons+'/icon_'+n+'x'+n+(scale===2?'@2x':'')+'.png')
+    run('iconutil','-c','icns',icons,'-o',res+'/TechCode.icns')
+    for(const [k,v] of Object.entries({CFBundleName:'TechCode',CFBundleDisplayName:'TechCode',CFBundleIdentifier:'app.techcode.desktop',CFBundleVersion:version,CFBundleShortVersionString:version,CFBundleIconFile:'TechCode.icns',NSMicrophoneUsageDescription:'TechCode records audio when you start dictation.'}))
+      run('plutil','-replace',k,'-string',v,plist)
+    for(const f of [dest+'pty.node',dest+'spawn-helper',app])run('codesign','--force','--deep','--sign','-',f)
+    run('codesign','--verify','--deep','--strict',app)
+    fs.symlinkSync('/Applications',stage+'/Applications')
+    run('hdiutil','create','-volname','TechCode','-srcfolder',stage,'-format','UDZO',out)
+    run('hdiutil','verify',out)
+  }else{
+    fs.renameSync(app+'/electron',app+'/techcode')
+    fs.chmodSync(app+'/chrome-sandbox',0o4755)
+    fs.mkdirSync(stage+'/DEBIAN')
+    fs.writeFileSync(stage+'/DEBIAN/control','Package: techcode\nVersion: '+version+'\nArchitecture: amd64\nSection: devel\nPriority: optional\nMaintainer: TechABJ\nDepends: libgtk-3-0 | libgtk-3-0t64, libnss3, libasound2 | libasound2t64, libxss1, libgbm1, libatk-bridge2.0-0 | libatk-bridge2.0-0t64\nDescription: TechCode desktop AI workspace\n')
+    copy(root+'/techcode.png',stage+'/usr/share/icons/hicolor/512x512/apps/techcode.png')
+    fs.mkdirSync(stage+'/usr/share/applications')
+    fs.writeFileSync(stage+'/usr/share/applications/techcode.desktop','[Desktop Entry]\nName=TechCode\nExec=/opt/TechCode/techcode\nIcon=techcode\nType=Application\nCategories=Development;\nStartupWMClass=TechCode\n')
+    run('dpkg-deb','-Zxz','-z3','--root-owner-group','--build',stage,out)
+  }
+}

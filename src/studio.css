@@ -2,7 +2,8 @@
 .studio>header{padding:16px 20px 14px 24px;border-bottom:1px solid var(--line);margin:0;flex-shrink:0}
 .studioLayout{min-height:0;flex:1;display:flex}
 .studioNav{display:flex;flex-direction:column;width:166px;flex-shrink:0;gap:6px;background:var(--bg);border-right:1px solid var(--line);padding:19px 11px}
-.studioNav button{gap:12px;font-size:13.5px;color:var(--sub);height:40px;padding:0 14px}
+.studioNav{overflow:auto}
+.studioNav button{flex-shrink:0;gap:8px;font-size:13.5px;color:var(--sub);min-height:40px;padding:6px 10px;white-space:normal;overflow-wrap:anywhere;text-align:start;line-height:1.35}
 .studioNav .sel{color:var(--fg);font-weight:600}.studioNav .sel svg{color:var(--warm)}
 .studioPane{flex:1;min-width:0;overflow:auto;padding:24px 26px;scrollbar-gutter:stable}
 .studioPane h3,.sectionTop h3{font-size:15px}
@@ -114,3 +115,23 @@
 .how,.copyright{margin-top:17px;border-top:1px solid var(--line);padding-top:13px;font-size:13px}
 .how p,.copyright p{margin:4px 0 10px;color:var(--mute);line-height:1.75}
 .copyright>.inline{gap:18px}
+
+.scopeCards,.wallOptions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-block:9px 14px}
+.scopeCards button,.wallOptions button{border:1px solid var(--line2);background:var(--card);border-radius:13px;padding:10px 12px;display:flex;align-items:center;text-align:left;gap:10px}
+:is(.scopeCards,.wallOptions) button[aria-pressed=true]{border-color:var(--warm);background:var(--tone);color:var(--warm)}
+.scopeCards button>span:nth-child(2){flex:1;min-width:0}
+.scopeCards strong{display:block;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.scopeCards small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub)}
+.scopeCards i{height:6px;width:6px;background:var(--warm);border-radius:100%}
+.scopeDot{width:14px;height:14px;border:1px solid var(--line2);border-radius:50%}
+[aria-pressed=true] .scopeDot{border:4px solid var(--warm)}
+.wallOptions{grid-template-columns:repeat(auto-fit,minmax(84px,1fr))}
+.wallOptions button{padding:5px;gap:5px;flex-direction:column;text-align:center;font-size:12px;overflow-wrap:anywhere}
+.wallOptions i{height:40px;border-radius:8px;width:100%;background:var(--wall-art,var(--bg));border:1px solid var(--line)}
+[data-wall=off]{--wall-art:none}
+[data-wall=daily]{--wall-art:linear-gradient(120deg,#639d9b,#6e84b8,#eeb576)}
+[data-wall=aurora]{--wall-art:radial-gradient(ellipse at 92% 12%,#a3efbc,transparent 52%),radial-gradient(ellipse at 10% 84%,#957ce5,transparent 60%),linear-gradient(160deg,#758cc4,#74c1c3)}
+[data-wall=ridge]{--wall-art:linear-gradient(161deg,transparent 71%,#44576b 71.1%),linear-gradient(24deg,#70808a 32%,transparent 32.1%),linear-gradient(144deg,transparent 54%,#b79b8b 54.1%),radial-gradient(circle at 67% 36%,#ffdfac 6%,transparent 6.2%),linear-gradient(#edab86,#ffeac3)}
+[data-wall=tide]{--wall-art:radial-gradient(165% 90% at 90% 124%,#4477b9 65%,transparent 65.3%),radial-gradient(150% 85% at 5% 105%,#53bbc3 62%,transparent 62.4%),linear-gradient(#a8e0ca,#7399db)}
+:root[data-wall]:not([data-wall=off]) .stage{--veil:color-mix(in srgb,var(--bg) 90%,transparent);background:linear-gradient(var(--veil),var(--veil)),var(--wall-art)}
+:root[data-wall]:not([data-wall=off]) .stage:has(.welcome){--veil:color-mix(in srgb,var(--bg) 80%,transparent)}

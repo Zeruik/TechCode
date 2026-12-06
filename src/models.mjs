@@ -1,29 +1,10 @@
-import {existsSync} from 'node:fs'
 import {providers, validateModel, validateKey, failure,hasSecret} from './providers.mjs'
-
-export const localURL='http://127.0.0.1:11434'
-const localOnly = item => item && item.details?.format==='gguf' && !item.remote_host && !item.remote_model && !/cloud/i.test(item.model || '')
-const ollamaOpts = {redirect:'error',credentials:'omit'}
-export async function listLocal() {
-  return (await localItems()).map(x=>x.id)
-}
-export async function localItems(){
-  const res=await fetch(localURL+'/api/tags',{...ollamaOpts,signal:AbortSignal.timeout(5000)})
-  if (!res.ok) throw Error('无法读取本机 Ollama 模型列表。')
-  const {models}=await res.json()
-  return models.filter(x=>localOnly(x)&&x.size>1000000&&x.capabilities?.includes('tools'))
-    .map(x=>({id:x.model,levels:x.capabilities.includes('thinking')?['none','enabled']:['none']}))
-}
-export async function verifyLocal(model, signal) {
-  const names=await listLocal()
-  if (!names.includes(model)) throw Error('在本机找不到这个支持工具调用的模型。请刷新列表。')
-  const res=await fetch(localURL+'/api/show',{...ollamaOpts,method:'POST',body:JSON.stringify({model}),signal:AbortSignal.any([signal,AbortSignal.timeout(6000)])})
-  const meta=await res.json()
-  const files=meta.modelfile?.split('\n').filter(s=>/^FROM /i.test(s)).map(s=>s.slice(5).trim().replaceAll('"',''))
-  if (!res.ok || !localOnly(meta) || !files?.length || files.some(f=>!/^[A-Z]:[\\/].*sha256-[a-f0-9]{64}$/i.test(f)||!existsSync(f))) throw Error('无法确认模型文件在本机，已停止连接。')
-  const levels=meta.thinking?.values?.map(v=>v===true?'enabled':v===false?'none':v).filter(v=>typeof v==='string'&&/^[a-z]{2,16}$/.test(v))
-  return levels?.length?levels:meta.capabilities?.includes('thinking')?['none','enabled']:['none']
-}
+import {localItems,inspectModel} from './local-transport.mjs'
+import {localPresets} from './local-profile.mjs'
+export {localItems}
+export const localURL=localPresets[0].url
+export async function listLocal(service){return (await localItems(service)).map(x=>x.id)}
+export async function verifyLocal(model,signal,service){return (await inspectModel(model,service,signal)).levels}
 export async function checkCloud(id,key,request) {
   validateKey(id,key)
   const url=id==='openai' ? 'https://api.openai.com/v1/models':'https://api.deepseek.com/models'

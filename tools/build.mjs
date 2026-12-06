@@ -1,3 +1,4 @@
+import {localizePlugin} from './localize.mjs'
 import * as esbuild from 'esbuild'
 import * as fs from 'node:fs'
 import path from 'node:path'
@@ -5,6 +6,7 @@ import {createPackage,extractFile} from '@electron/asar'
 import {NtExecutable,NtExecutableResource} from 'pe-library'
 import {Data,Resource} from 'resedit'
 import {checkParser,parserAlias} from './check-parser.mjs'
+import {editorPacks,editorAssets} from '../src/editor-locales.mjs'
 
 const meta=JSON.parse(fs.readFileSync('package.json'))
 const {name,productName,version}=meta
@@ -12,14 +14,20 @@ const root='build/app'
 fs.mkdirSync(root,{recursive:true})
 fs.writeFileSync(root+'/package.json',JSON.stringify({name,productName,version,main:'main.mjs',type:'module'}))
 for(const f of ['index.html','preload.cjs'])fs.copyFileSync('src/'+f,root+'/'+f)
+await (await import('sharp')).default('assets/xiaoju.webp').resize(512,512,{fit:'contain',background:'#00000000'}).png().toFile(root+'/techcode.png')
 const art=['techcode.ico','xiaoju.webp','xiaoju-sleep.webp','xiaoju-work.webp',...Array.from({length:16},(_,i)=>'agent-'+(i+1)+'.webp')]
 for(const f of art)fs.copyFileSync('assets/'+f,root+'/'+f)
 for(const id of ['pet','quick'])fs.writeFileSync(root+'/'+id+'.html',fs.readFileSync('src/companion.html','utf8').replaceAll('ROLE',id).replace('小橘',id==='browser'?'浏览器':'小橘'))
 for(const [k,f] of Object.entries({local:'ollama',openai:'openai',deepseek:'deepseek-color'}))
   fs.copyFileSync('node_modules/@lobehub/icons-static-svg/icons/'+f+'.svg',root+'/'+k+'.svg')
-const common={bundle:true,metafile:true,logLevel:'info',legalComments:'eof',charset:'utf8'}
+const common={plugins:[localizePlugin],bundle:true,metafile:true,logLevel:'info',legalComments:'eof',charset:'utf8'}
 const vs='node_modules/monaco-editor/esm/vs/'
-fs.copyFileSync(vs+'nls/lang/zh-cn.js',root+'/locale.js')
+for(const [id,file] of editorPacks)fs.copyFileSync(vs+'nls/lang/'+id+'.js',root+'/'+file)
+// Monaco 0.58.0 ships an empty pt-BR table. Use VS Code's MIT translations
+// (matched by module and localized message) plus 52 translations for newer keys.
+const pt=JSON.parse(fs.readFileSync('assets/monaco-pt-br.json','utf8'))
+if(JSON.parse(fs.readFileSync('node_modules/monaco-editor/package.json')).version!==pt.version)throw Error('Review Monaco pt-BR message IDs before upgrading')
+fs.appendFileSync(root+'/'+editorPacks.get('pt-br'),'\nglobalThis._VSCODE_NLS_MESSAGES='+JSON.stringify(pt.messages)+';\n')
 for(const [k,v] of [['pdf','pdf'],['worker-pdf','pdf.worker']])fs.copyFileSync('node_modules/pdfjs-dist/build/'+v+'.min.mjs',root+'/'+k+'.js')
 const workers={'worker-office':'src/office-worker.mjs','worker-editor':vs+'editor/editor.worker.js',...Object.fromEntries(['ts','json','css','html'].map(k=>['worker-'+k,vs+'languages/features/'+(k==='ts'?'typescript':k)+'/'+k+'.worker.js']))}
 const results=await Promise.all([
@@ -43,13 +51,18 @@ for(const dir of used){
   for(const file of files)legal+=fs.readFileSync(path.join(dir,file),'utf8')+'\n'
 }
 if(fs.existsSync('assets/lobehub-license.txt'))legal+=fs.readFileSync('assets/lobehub-license.txt','utf8')
+legal+='\nBrazilian Portuguese editor strings adapted from https://github.com/microsoft/vscode-loc\n'+fs.readFileSync('assets/vscode-loc-license.txt','utf8')
 fs.writeFileSync(root+'/NOTICE.txt',legal)
 if(process.argv.includes('--package')){
-  const allowed=['NOTICE.txt','index.html','main.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
-    'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','pdf.js','worker-pdf.js','monaco.js','monaco.css','locale.js',...Object.keys(workers).map(x=>x+'.js')]
+  const allowed=['techcode.png','NOTICE.txt','index.html','main.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
+    'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','pdf.js','worker-pdf.js','monaco.js','monaco.css',...editorAssets,...Object.keys(workers).map(x=>x+'.js')]
   for(const f of fs.readdirSync(root)){
     if(!allowed.includes(f))throw Error('Unexpected packaged file')
     if(/sk-(?:proj-)?[a-zA-Z0-9_-]{24,}/.test(fs.readFileSync(path.join(root,f),'utf8')))throw Error('Potential credential in build')
+  }
+  if(process.platform!=='win32'){
+    await (await import('./posix.mjs')).pack(root,version)
+    process.exit(0)
   }
   const out='out/'+productName
   fs.mkdirSync(out,{recursive:true})

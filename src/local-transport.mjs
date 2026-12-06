@@ -1,0 +1,125 @@
+import http from 'node:http'
+import https from 'node:https'
+import {statSync} from 'node:fs'
+import path from 'node:path'
+import {localEndpoint,localProfile,localPresets,endpointKey} from './local-profile.mjs'
+import {validateModel} from './providers.mjs'
+
+const unreachable='本机服务不可用，请检查地址、端口和服务状态。'
+const invalid='本机模型列表无效。'
+const maxJSON=8*1024*1024
+
+// Direct numeric loopback connection. No DNS, Electron/session proxy, cookies,
+// ambient credentials, inherited API headers, TLS bypass or redirect handling.
+export function localRequest(service,op,signal,body){
+  const {kind,url}=localEndpoint(service)
+  const routes=kind==='ollama'?{list:'/api/tags',show:'/api/show',chat:'/api/chat'}:
+    {list:'/models',chat:'/chat/completions'}
+  if(!Object.hasOwn(routes,op))throw Error(unreachable)
+  const target=new URL(url+routes[op]),client=target.protocol==='https:'?https:http
+  return new Promise((resolve,reject)=>{
+    const data=body?JSON.stringify(body):null
+    const req=client.request(target,{agent:false,method:data?'POST':'GET',signal,
+      headers:data?{'content-type':'application/json','content-length':Buffer.byteLength(data)}:{}},res=>{
+      if(res.statusCode!==200){
+        res.destroy()
+        reject(Error(res.statusCode>=300&&res.statusCode<400?'本机服务重定向已阻止。':
+          '本机服务拒绝了请求。请检查协议、工具与思考设置。'))
+      }else resolve(res)
+    })
+    req.on('error',()=>reject(Error(unreachable)))
+    req.end(data)
+  })
+}
+async function json(s,op,signal,body){
+  const res=await localRequest(s,op,signal,body)
+  const chunks=[]
+  let n=0
+  for await(const part of res){
+    if((n+=part.length)>maxJSON)throw Error(invalid)
+    chunks.push(part)
+  }
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw Error(invalid)}
+}
+function idOf(x,ollama){
+  try{
+    const id=validateModel('local',ollama?x.model||x.name:x.id)
+    if(x.remote_host||x.remote_model||/cloud|embed|rerank|:(?:\/|\\)|\.\.|(?:key_|gh[pousr]_|github_pat_)/i.test(id))return null
+    if(ollama&&(x.details?.format!=='gguf'||!(x.size>1000000)||x.capabilities&&!x.capabilities.includes('tools')))return null
+    return id
+  }catch{return null}
+}
+const strengths=['none','enabled','low','medium','high','xhigh','max']
+function knownLevels(options){
+  if(!Array.isArray(options))return []
+  return [...new Set(options.map(x=>x===true||x==='on'?'enabled':x===false||x==='off'?'none':x)
+    .filter(x=>strengths.includes(x)))]
+}
+function item(id,service,x){
+  const {kind,context,manual,chatOnly}=localProfile(service,id)
+  const ollama=kind==='ollama',caps=x.capabilities
+  const allowed=knownLevels(ollama?x.thinking?.values:
+    caps?.reasoning?.allowed_options??x.reasoning?.allowed_options??x.effort?.supported_levels)
+  const declares=Array.isArray(caps)?caps.includes('thinking'):caps?.reasoning===true
+  const report=allowed.length?allowed:declares?['none','enabled']:[]
+  const levels=ollama?(report.length?report:['none']):
+    ['auto',...(report.length?report:manual&&caps?.reasoning!==false?['low','medium','high']:[])]
+  const limits=[x.context_window,x.context_length,x.max_context_length,x.max_model_len,
+    x.loaded_instances?.[0]?.config?.context_length,...Object.entries(x.model_info||{}).filter(([k])=>k.endsWith('.context_length')).map(([,n])=>n)]
+    .filter(n=>Number.isSafeInteger(n)&&n>0)
+  const max=limits.length?Math.min(2097152,...limits):null
+  const size=Math.min(context||(!ollama&&max)||16384,max||2097152)
+  const textOnly=chatOnly||caps?.trained_for_tool_use===false||caps?.tools===false
+  const workerSafe=!textOnly&&caps?.reasoning!==false&&report.some(x=>['enabled','medium','high','xhigh','max'].includes(x))
+  return {id,levels,workerSafe,textOnly,localContext:size,maxContext:max}
+}
+export async function localItems(service,signal=AbortSignal.timeout(5000)){
+  const {kind,url}=localEndpoint(service),ollama=kind==='ollama'
+  const data=await json(service,'list',signal),models=ollama?data?.models:data?.data
+  if(!Array.isArray(models)||models.length>4000)throw Error(invalid)
+  // LM Studio exposes reasoning options on its native model listing.
+  const extra=new Map()
+  if(!ollama&&new URL(url).pathname==='/v1'&&
+    (new URL(url).port==='1234'||models.some(m=>/lm[\s-]?studio/i.test(m?.owned_by)))){
+    try{
+      const d=await json({kind,url:url.slice(0,-3)+'/api/v1'},'list',AbortSignal.any([signal,AbortSignal.timeout(1200)]))
+      if(Array.isArray(d.models))for(const x of d.models.slice(0,4000)){
+        extra.set(x.key,x)
+        for(const i of x.loaded_instances||[])extra.set(i.id,{...x,loaded_instances:[i]})
+      }
+    }catch{signal.throwIfAborted()}
+  }
+  const items=new Map()
+  for(const x of models){
+    const id=idOf(x,ollama),m=extra.get(id)
+    if(!id||m&&m.type!=='llm'||items.has(id))continue
+    items.set(id,item(id,service,m?{...x,...m}:x))
+  }
+  return [...items.values()]
+}
+export async function inspectModel(model,service,signal,items){
+  const timer=AbortSignal.timeout(10000)
+  signal=signal?AbortSignal.any([signal,timer]):timer
+  const found=(items||await localItems(service,signal)).find(m=>m.id===model)
+  if(!found)throw Error('本机服务没有列出这个模型，请刷新列表。')
+  if(localEndpoint(service).kind!=='ollama')return found
+  const meta=await json(service,'show',signal,{model})
+  const files=meta.modelfile?.split('\n').filter(s=>/^FROM /i.test(s)).map(s=>s.slice(5).trim().replace(/^"(.*)"$/,'$1'))
+  const localFile=f=>{
+    if(!path.isAbsolute(f)||/^[/\\]{2}/.test(f)||!/^sha256-[a-f0-9]{64}$/i.test(path.basename(f)))return false
+    return statSync(f,{throwIfNoEntry:false})?.isFile()
+  }
+  if(meta.details?.format!=='gguf'||meta.remote_host||meta.remote_model||!files?.length||!files.every(localFile))
+    throw Error('无法确认模型文件在本机，已停止连接。')
+  if(!meta.capabilities?.includes('tools'))throw Error('本机模型不支持工具调用。')
+  return item(model,service,meta)
+}
+export async function discoverLocal(current){
+  const candidates=[...localPresets]
+  if(current&&!candidates.some(s=>endpointKey(s)===endpointKey(current)))candidates.push(localEndpoint(current))
+  const found=await Promise.all(candidates.map(async service=>{
+    try{return {...service,items:await localItems(service,AbortSignal.timeout(3500))}}
+    catch{return null}
+  }))
+  return found.filter(Boolean)
+}

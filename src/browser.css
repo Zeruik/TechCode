@@ -41,3 +41,5 @@
 .divider.across{cursor:ns-resize}.divider.across:before{inset:-2px 0}
 .liveWeb{position:relative}.liveWeb:after{position:absolute;content:'';width:6px;height:6px;border-radius:50%;background:#007acc;bottom:4px;right:3px}
 @media(max-width:1010px){.shell:has(.webDock) .sidebar{display:none}}
+
+.webPane .webLoading{width:100%;height:4px;accent-color:var(--warm);flex:none;margin:0}

@@ -1,5 +1,9 @@
 import {useEffect,useState,useRef,useLayoutEffect} from 'react'
+import {Commands} from './commands.jsx'
+import {Target as GoalIcon} from 'lucide-react'
+import {GoalBadge,GoalDialog,FolderDialog} from './goal-ui.jsx'
 import {createRoot} from 'react-dom/client'
+import {nextPrompt} from './suggestions.mjs'
 import {PanelLeft,PanelRight,PanelLeftClose,SquarePen,Search,Settings,Plus,Folder,FolderOpen,FolderPlus,MoreHorizontal,
   ChevronRight,ChevronDown,Check,X,ArrowUp,ShieldCheck,BookOpen,Paperclip,FileText,FileCode2,Monitor,Cloud,Pin,PinOff,
   Unplug,Pencil,Trash2,SlidersHorizontal,Shield,CodeXml,ScanSearch,Blocks,Layers3,ArrowUpRight,Clock,MessageCircle,LoaderCircle,
@@ -14,11 +18,18 @@ import {Studio,Timetable,capacity} from './studio.jsx'
 import {policyFor,teamFor,portrait,leadFor} from './team.mjs'
 import {MicButton} from './voice-ui.jsx'
 import {Chat,Approval} from './chat.jsx'
+import {Agents} from './agents.jsx'
+import {agentRows} from './agent-history.mjs'
 import {Panel} from './panel.jsx'
 import {Documents,previewable} from './documents.jsx'
+import {Workshop} from './workshop.jsx'
+import {suggestSkills} from './recommend.mjs'
+import {tr,setLocale} from './i18n.mjs'
 import {Group,Share,Learn} from './learn.jsx'
 import {Help,Upgrade} from './help.jsx'
-import {UserRound,CircleHelp,MessagesSquare,FolderInput} from 'lucide-react'
+import {UserRound,CircleHelp,MessagesSquare,FolderInput,Archive,ArchiveRestore,Mail,GitBranch,Copy,ArrowDownUp,ChevronsLeft,ChevronsRight} from 'lucide-react'
+import {sidebarLists,pathGroup} from './sidebar-state.mjs'
+import './sidebar.css'
 import {Web,Split} from './browser.jsx'
 import {Editor} from './ide.jsx'
 import './style.css'
@@ -27,7 +38,7 @@ import './ide.css'
 
 function ago(at){
   const days=(Date.now()-at)/86400000
-  return days<1/1440?'刚刚':days<1/24?Math.floor(days*1440)+' 分':days<1?Math.floor(days*24)+' 时':days<7?Math.floor(days)+' 天':new Date(at).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
+  return days<1/1440?tr('刚刚'):days<1/24?Math.floor(days*1440)+tr(' 分'):days<1?Math.floor(days*24)+tr(' 时'):days<7?Math.floor(days)+tr(' 天'):new Date(at).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
 }
 const suggestions=[
   [Blocks,'创建应用','帮我在当前文件夹里创建一个小应用。先和我确认功能和技术方案。'],
@@ -37,10 +48,36 @@ const suggestions=[
 function Sidebar({s,act,modal,menu,hide,connect}){
   const [fold,F]=useState({})
   const [all,A]=useState({})
+  const drag=useRef(null)
+  const groups=sidebarLists(s,s.history)
+  const labels=s.railLabels??(window.innerWidth>=1200)
+  function sortable(group,id){
+    const ok=()=>drag.current?.group===group&&drag.current.id!==id
+    const after=e=>e.clientY>=e.currentTarget.getBoundingClientRect().top+e.currentTarget.offsetHeight/2
+    return {draggable:true,onDragStart:e=>{
+      drag.current={group,id};e.dataTransfer.effectAllowed='move'
+      e.dataTransfer.setData('application/x-techcode-sort','1')
+    },onDragOver:e=>{
+      if(ok()){e.preventDefault();e.dataTransfer.dropEffect='move';e.currentTarget.dataset.drop=after(e)?'after':'before'}
+    },onDragLeave:e=>{if(!e.currentTarget.contains(e.relatedTarget))delete e.currentTarget.dataset.drop},
+    onDrop:e=>{
+      if(ok()){e.preventDefault();act('sideMove',{...drag.current,target:id,after:after(e)})}
+      delete e.currentTarget.dataset.drop
+    },onDragEnd:()=>{drag.current=null;document.querySelectorAll('.sRow[data-drop]').forEach(x=>delete x.dataset.drop)},
+    onKeyDown:e=>{
+      if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){
+        e.preventDefault()
+        const list=groups.get(group),down=e.key==='ArrowDown'
+        const target=list[list.findIndex(r=>r.id===id)+(down?1:-1)]?.id
+        if(target)act('sideMove',{group,id,target,after:down})
+      }
+    }}
+  }
   useEffect(()=>F(old=>({...old,[s.project]:false})),[s.project,s.chat])
   function chats(list,group){
     return <>
-      {(all[group]?list:list.slice(0,8)).map(c=><div key={c.id} onContextMenu={e=>{e.preventDefault();menu('row',{c})(e)}} className={'sRow convo '+(s.chat===c.id?'current':'')}>
+      {(all[group]?list:list.slice(0,8)).map(c=><div key={c.id} {...sortable(group,c.id)} onContextMenu={e=>{e.preventDefault();menu('row',{c})(e)}} className={'sRow convo '+(s.chat===c.id?'current':'')}>
+        {c.unread&&<span className="unreadDot" aria-label="未读"/>}
         <button className="mainLink" title={c.title} onClick={()=>act('open',{id:c.id})}><span className="truncate">{c.title}</span></button>
         <span className={'age '+(s.pool.some(j=>j.id===c.id)?'warm':'')}>{jobName[s.pool.find(j=>j.id===c.id)?.status]||ago(c.updated)}</span>
         <IconBtn icon={MoreHorizontal} size={15} label="对话选项" onClick={menu('row',{c})}/>
@@ -48,10 +85,30 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       {list.length>8&&<button className="more link" onClick={()=>A({...all,[group]:!all[group]})}>{all[group]?'收起':'显示更多'}</button>}
     </>
   }
-  const loose=s.history.filter(c=>c.standalone&&!c.pinned)
-  const pinned=s.history.filter(c=>c.pinned)
-  return <aside className="sidebar">
-    <div className="brand drag"><button className="brandPet" aria-label="小橘" title="与小橘对话" onClick={()=>act('quick')}><img src="./xiaoju.webp" alt=""/></button><b>TechCode</b><IconBtn icon={PanelLeftClose} label="收起侧栏" onClick={hide}/></div>
+  const loose=groups.get('loose')||[],pinned=groups.get('pin')||[]
+  const collapsed=s.sideFold||{}
+  const toggle=(group,text)=><button className="foldGroup" aria-expanded={!collapsed[group]} onClick={()=>act('sideFold',{group,closed:!collapsed[group]})}>
+    {tr(text)}<I size={13} icon={collapsed[group]?ChevronRight:ChevronDown}/>
+  </button>
+  const projectRows=group=>(groups.get(group)||[]).map(({id:p})=>{
+    const active=!s.standalone&&s.project===p,pinnedFolder=s.pins?.[p],open=fold[p]===undefined?(active||pinnedFolder):!fold[p]
+    const recent=groups.get('chat:'+p)||[]
+    return <div key={p} className="projectGroup">
+      <div {...sortable(pathGroup(s,p),p)} className={'sRow projectLink '+(pinnedFolder?'pinnedFolder ':'')+(active?'active':'')} onContextMenu={e=>{e.preventDefault();menu('actions',{project:p})(e)}}>
+        <button className="mainLink" title={p} onClick={()=>active?F({...fold,[p]:open}):act('project',{path:p})}>
+          <I icon={pinnedFolder?Pin:open?FolderOpen:Folder} size={17}/><span className="truncate">{projectName(s,p)}</span>
+        </button>
+        <IconBtn icon={MoreHorizontal} label="项目选项" size={16} onClick={menu('actions',{project:p})}/>
+        <IconBtn icon={SquarePen} label="在项目中新建对话" size={15} onClick={()=>{F({...fold,[p]:false});act('project',{path:p})}}/>
+      </div>
+      {open&&(recent.length?chats(recent,'chat:'+p):<p className="noChat">暂无对话</p>)}
+    </div>
+  })
+  return <aside className={'sidebar '+(labels?'labels':'compact')}>
+    <div className="brand drag"><button className="brandPet" aria-label="小橘" title="与小橘对话" onClick={()=>act('quick')}><img src="./xiaoju.webp" alt=""/></button><b>TechCode</b>
+      <IconBtn icon={labels?ChevronsLeft:ChevronsRight} aria-expanded={labels} label={labels?'隐藏导航名称':'显示导航名称'} onClick={()=>act('sideLabels',{value:!labels})}/>
+      <IconBtn icon={PanelLeftClose} label="收起侧栏" onClick={hide}/>
+    </div>
     <nav>
       <button className={!s.current?'sel':''} onClick={()=>act('new')}><I icon={SquarePen}/>新对话<kbd>Ctrl N</kbd></button>
       <button onClick={()=>modal({type:'search'})}><I icon={Search}/>搜索<kbd>Ctrl K</kbd></button>
@@ -64,28 +121,18 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       <button title="Agent 协作" onClick={()=>modal({type:'pref',tab:'team'})}><I icon={Users}/>Agent 协作{teamFor(s).enabled&&<span className="dot on"/>}</button>
       <button title="任务队列" onClick={()=>modal({type:'queue'})}><I icon={ListChecks}/>任务队列{s.pool.length>0&&<kbd className="count">{s.pool.length}</kbd>}</button>
       <button title="定时任务" onClick={()=>modal({type:'timed'})}><I icon={CalendarClock}/>定时任务</button>
+      <button title="已归档" onClick={()=>modal({type:'archive'})}><I icon={Archive}/>已归档</button>
       <div className="spacer"/>
       <button title="个人与版权信息" onClick={()=>modal({type:'help'})}><I icon={UserRound}/>个人与版权信息</button>
       </div>
     </nav>
     <div className="groups">
-      {pinned.length>0&&<div className="pinned"><div className="groupLabel">置顶</div>{chats(pinned,'pin')}</div>}
-      {loose.length>0&&<div className="looseChats"><div className="groupLabel">最近对话</div>{chats(loose,'loose')}</div>}
-      <div className="groupLabel">项目<span className="spacer"/><IconBtn icon={Plus} label="创建项目" size={16} onClick={()=>modal({type:'group'})}/><IconBtn icon={FolderPlus} label="添加项目" size={16} onClick={()=>act('project')}/></div>
-      {[...s.projects].sort((a,b)=>Number(!!s.pins?.[b])-Number(!!s.pins?.[a])).map(p=>{
-        const active=!s.standalone&&s.project===p,pinnedFolder=s.pins?.[p],open=fold[p]===undefined?(active||pinnedFolder):!fold[p]
-        const recent=s.history.filter(c=>!c.standalone&&c.project===p&&!c.pinned)
-        return <div key={p} className="projectGroup">
-          <div className={'sRow projectLink '+(pinnedFolder?'pinnedFolder ':'')+(active?'active':'')} onContextMenu={e=>{e.preventDefault();menu('actions',{project:p})(e)}}>
-            <button className="mainLink" title={p} onClick={()=>active?F({...fold,[p]:open}):act('project',{path:p})}>
-              <I icon={pinnedFolder?Pin:open?FolderOpen:Folder} size={17}/><span className="truncate">{projectName(s,p)}</span>
-            </button>
-            <IconBtn icon={MoreHorizontal} label="项目选项" size={16} onClick={menu('actions',{project:p})}/>
-            <IconBtn icon={SquarePen} label="在项目中新建对话" size={15} onClick={()=>{F({...fold,[p]:false});act('project',{path:p})}}/>
-          </div>
-          {open&&(recent.length?chats(recent,p):<p className="noChat">暂无对话</p>)}
-        </div>
-      })}
+      {(pinned.length>0||groups.has('pinnedProjects'))&&<div className="pinned"><div className="groupLabel">{toggle('pin','已置顶')}</div>
+        {!collapsed.pin&&<>{projectRows('pinnedProjects')}{chats(pinned,'pin')}</>}</div>}
+      {loose.length>0&&<div className="looseChats"><div className="groupLabel">{toggle('loose','最近对话')}</div>{!collapsed.loose&&chats(loose,'loose')}</div>}
+      <div className="groupLabel">{toggle('projects','项目')}<span className="spacer"/><IconBtn icon={ArrowDownUp} label="侧栏排序" size={15} onClick={menu('sideSort')}/>
+        <IconBtn icon={Plus} label="创建项目" size={16} onClick={()=>modal({type:'group'})}/><IconBtn icon={FolderPlus} label="添加项目" size={16} onClick={()=>act('project')}/></div>
+      {!collapsed.projects&&projectRows('projects')}
     </div>
     <div className="sidefoot">
       <button className="btnSettings" onClick={()=>modal({type:'pref'})}><I icon={Settings}/>设置</button>
@@ -94,6 +141,18 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       <button title={'TechCode 框架 '+s.engine} className="engine" onClick={()=>modal({type:'pref'})}><span className={s.engine?'dot on':'dot'}/>{s.engine?'v'+s.engine:'检查框架'}</button>
     </div>
   </aside>
+}
+function Archived({s,act,close}){
+  const [v,V]=useState('')
+  const rows=s.archive.filter(c=>(c.title+' '+projectName(s,c.project)).toLowerCase().includes(v.trim().toLowerCase()))
+  return <Dialog title="已归档" close={close} styleName="plans">
+    <div className="inputField"><I icon={Search}/><input placeholder="搜索对话标题或项目名称" autoFocus value={v} onChange={e=>V(e.target.value)}/></div>
+    <div className="archiveList">
+      {rows.map(c=><div key={c.id}><span><b className="truncate" title={c.title}>{c.title}</b><small className="truncate">{c.standalone?tr('独立对话'):projectName(s,c.project)} · {ago(c.archived)}</small></span>
+        <button className="btn" onClick={async()=>{if(await act('manage',{type:'restore',id:c.id}))close()}}><ArchiveRestore size={15}/>恢复对话</button></div>)}
+      {!rows.length&&<p className="empty">{v?'没有匹配的对话':'没有已归档的对话'}</p>}
+    </div>
+  </Dialog>
 }
 function SearchDialog({s,close,act}){
   const [v,V]=useState(''),[sel,S]=useState(0)
@@ -121,6 +180,7 @@ function App(){
   const [chosen,C]=useState([]),drafts=useRef(new Map()),chatRef=useRef()
   const [code,codeMode]=useState(false),[unsaved,dirty]=useState(0)
   const [pane,AUX]=useState(''),[webAlive,live]=useState(false),[webWidth,WW]=useState(480)
+  const [selection,chooseAgent]=useState(null)
   const [docs,DOC]=useState([]),[doc,Doc]=useState('')
   useLayoutEffect(()=>{DOC([]);Doc('');AUX(old=>old==='docs'?'':old)},[s?.project])
   function peek(name){
@@ -140,6 +200,14 @@ function App(){
   useEffect(()=>{
     if(draftKey)drafts.current.set(draftKey,{draft,files,chosen})
   },[draftKey,draft,files,chosen])
+  useEffect(()=>{
+    const paint=()=>{
+      const d=new Date(),day=Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000)
+      document.documentElement.dataset.wall=s?.wallpaper==='daily'?['ridge','aurora','tide'][day%3]:s?.wallpaper||'off'
+    }
+    paint()
+    if(s?.wallpaper==='daily'){const id=setInterval(paint,60000);return ()=>clearInterval(id)}
+  },[s?.wallpaper])
   useLayoutEffect(()=>{
     document.documentElement.dataset.palette=s?.palette||'red'
     document.documentElement.dataset.theme=s?.theme||'system'
@@ -180,13 +248,14 @@ function App(){
     if(files.length||chosen.length){notify('排队和插入仅支持文字，请先移除附件。');return}
     if(await act('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind}))D('')
   }
-  async function send(){
-    if(!draft.trim()||sending.current)return
+  async function send(goal){
+    const prompt=goal?.text?goal.text+(draft.trim()&&draft.trim()!==goal.text?'\n\n'+draft.trim():''):draft.trim()
+    if(!prompt||sending.current)return
     if(locked)return follow('queue')
     if(s.provider!=='local'&&!s.saved[s.provider]){connect(s.provider);return}
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
     sending.current=true
-    try{await act('send',{...scope(s),prompt:draft.trim(),files,extensions:chosen.map(x=>x.id)})}finally{sending.current=false}
+    try{return await act('send',{...scope(s),goal:goal?.text?goal:undefined,prompt,files,extensions:chosen.map(x=>x.id)})}finally{sending.current=false}
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{
@@ -214,7 +283,7 @@ function App(){
         if(e.type==='catalog')return {...prev,...e.info}
         if(e.type==='pool')return {...prev,pool:e.pool}
         if(e.type==='turn'&&e.chatId===prev.chat)
-          return {...prev,current:{...prev.current,turns:[...prev.current.turns.slice(0,-1),e.turn]},pending:e.pending}
+          return {...prev,current:{...prev.current,...('compression' in e?{compression:e.compression}:{}),turns:[...prev.current.turns.slice(0,-1),e.turn]},pending:e.pending}
         return prev
       })
     })
@@ -237,6 +306,7 @@ function App(){
         else if(panel)R(false)
         else if(!locked)focus()
       }
+      if(e.key==='F1'&&!modal&&!code){e.preventDefault();P(null);M({type:'help',guide:true});return}
       if(e.ctrlKey&&!modal){
         const actions={'n':()=>act('new'),k:()=>M({type:'search'}),o:()=>act('project'),b:()=>L(!side),j:()=>{if(pane)AUX('');else if(webAlive&&!panel)act('browser');else R(!panel)},',':()=>M({type:'pref'}),q:()=>act('quit')}
         if(actions[e.key.toLowerCase()]){e.preventDefault();P(null);actions[e.key.toLowerCase()]()}
@@ -244,6 +314,14 @@ function App(){
     }
     window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)
   })
+  const [skills,SK]=useState([])
+  const pausedSkills=['workshop','ext','learn'].includes(modal?.type)
+  useEffect(()=>{
+    if(!s||pausedSkills||s.skillTips===false)return
+    let live=true
+    call('skillList').then(r=>live&&SK(r.map(v=>({...v,id:v.digest,kind:'skill'})))).catch(()=>{})
+    return ()=>{live=false}
+  },[pausedSkills,s?.skillTips,!!s,s?.chat])
   const seenVersion=useRef('')
   useEffect(()=>{
     const u=s?.update
@@ -253,6 +331,7 @@ function App(){
     seenVersion.current=u.v;M({type:'upgrade'})
   },[s?.update,modal,pop,code,unsaved,draft,files,chosen,s?.pool.length])
   if(!s)return <div className="loading">{bootErr||'正在启动…'}</div>
+  setLocale(s.language)
   const {provider,project,mode,models}=s
   const local=provider==='local',current=s.current,model=models[provider]
   const connected=local?s.local.includes(model):s.saved[provider]
@@ -281,26 +360,40 @@ function App(){
     append,notify,add:files=>{if(code)showPane('agent');add(files)},remove:name=>{const list=docs.filter(f=>f!==name);DOC(list)
       if(!list.length){Doc('');backFiles()}else if(doc===name)Doc(list.at(-1))
     }}}/>
+  const tips=locked||s.skillTips===false||draft.trim().length<3?[]:
+    suggestSkills(skills.filter(k=>!chosen.some(c=>c.name===k.name)),draft,Object.fromEntries(skills.map(r=>[r.id,r])),2)
+  const petTitle=!s.language||s.language==='zh-CN'?'与'+leadFor(s).name+'对话':tr('对话')+' · '+(s.lead?.name||tr('小橘'))
+  const suggestion=!locked&&!draft&&!files.length&&!chosen.length&&!current?.followups?.length&&nextPrompt(current?.turns.at(-1),tr)
+  const turnGoal=current?.turns.findLast(t=>t.goal)
+  const openGoal=()=>M({type:'goal'})
   const compose=<div className={'composerWrap width '+(!current?'welcomeBox':'')}>
+    {!s.pending.length&&<GoalBadge turn={turnGoal} open={openGoal}/>}
+    {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands {...{area,draft,D,focus,act,skills,modal:M}}/>}
     {current?.followups?.length>0&&<div className="followList">{current.followups.map((q,i)=><div key={q.id}>
       <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.text}</span>
       <IconBtn icon={Pencil} label="取回消息" size={14} onClick={async()=>{if(await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})){D(v=>[v,q.text].filter(Boolean).join('\n'));focus()}}}/>
       <IconBtn icon={X} size={14} label="取消消息" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})}/>
     </div>)}</div>}
-    {s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act}/>}
+    {s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act}
+      grant={request=>M({type:'grant',request,scope:scope(s)})}/>}
     <>
       <div className="composer">
+        {!!tips.length&&<div className="fileTags"><small>可复用技能</small>{tips.map(r=><button className="fileTag" key={r.id} title={r.description} onClick={()=>M({type:'ext',name:r.name})}><I icon={Puzzle} size={14}/><span className="truncate">{r.name}</span></button>)}</div>}
         {!!files.length&&<div className="fileTags">{files.map(f=><span className="fileTag" key={f} title={f}><I icon={FileText} size={14}/><span className={previewable(f)?"truncate docRef":"truncate"} onClick={()=>peek(f)}>{basename(f)}</span><IconBtn icon={X} size={13} label={'取消引用 '+f} onClick={()=>F(files.filter(v=>v!==f))}/></span>)}</div>}
         {!!chosen.length&&<div className="fileTags">{chosen.map(x=><span className="fileTag warm" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span><IconBtn icon={X} size={13} label={'移除 '+x.name} onClick={()=>C(chosen.filter(v=>v.id!==x.id))}/></span>)}</div>}
         <textarea ref={area} value={draft} rows={1} onChange={e=>D(e.target.value)}
           aria-label="输入任务" maxLength={64000} spellCheck={false}
-          placeholder={locked?'写补充指令，可插入当前任务或排队发送…':current?'继续提问或补充要求…':'描述你想完成的任务，或添加文件作为参考…'}
+          placeholder={suggestion?tr('按 Tab 填入')+' · '+suggestion:locked?'写补充指令，可插入当前任务或排队发送…':current?'继续提问或补充要求…':'描述你想完成的任务，或添加文件作为参考…'}
           onCompositionStart={()=>{ignoreEnter.current=true}} onCompositionEnd={()=>{setTimeout(()=>{ignoreEnter.current=false},45)}}
-          onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&!ignoreEnter.current&&e.keyCode!==229){e.preventDefault();send()}}}/>
+          onKeyDown={e=>{
+            if(e.defaultPrevented||e.nativeEvent.isComposing||ignoreEnter.current||e.keyCode===229||e.shiftKey)return
+            if(e.key==='Tab'&&suggestion&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();D(suggestion)}
+            if(e.key==='Enter'){e.preventDefault();send()}
+          }}/>
         <div className="toolsbar">
           <IconBtn icon={Plus} size={20} className="add" label="引用项目文件" disabled={locked} onClick={()=>act('attach')}/>
           <IconBtn icon={Puzzle} size={17} className="attachSkill" label="引用插件或技能" onClick={()=>M({type:'ext'})}/>
-          <button className="control permission" title="任务权限" disabled={locked} onClick={menu('mode')}><I icon={level[1]}/>{level[2]}<I icon={ChevronDown} size={13}/></button>
+          <button className="control permission" title="任务权限" onClick={locked?()=>settings('policy'):menu('mode')}><I icon={level[1]}/>{level[2]}{current?.grants?.length>0&&' +'+current.grants.length}<I icon={ChevronDown} size={13}/></button>
           <div className="spacer"/>
           {locked&&draft.trim()?<>
             <button className="control" title="当前工具结束后应用新指令" onClick={()=>follow('insert')}><I icon={CornerUpRight}/>插入</button>
@@ -312,36 +405,49 @@ function App(){
             <Logo id={provider}/><span className="truncate">{displayModel(model,effort.meta)}</span><I icon={ChevronDown} size={14}/></button>
           </>}
           <MicButton key={draftKey+model} s={s} append={text=>D(d=>d+text)} configure={()=>settings('voice')} notify={notify}/>
-          {locked?<button className="send" aria-label={s.pending.length?'终止本轮':'停止任务'} title="停止任务" onClick={()=>act('stop',{id:s.chat})}><Square size={12} fill="currentColor"/></button>:
+          {locked?<button className="send" aria-label={s.pending.length?'终止本轮':'停止任务'} title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:s.chat})}><Square size={12} fill="currentColor"/></button>:
             <button className="send" aria-label="发送" title="发送 · Enter" disabled={!draft.trim()} onClick={send}><ArrowUp size={20} strokeWidth={2.4}/></button>}
         </div>
       </div>
       <div className="context">
         <button title={project} className="control" onClick={menu('folder')} onContextMenu={projectMenu}><I icon={Folder} size={15}/><span className="truncate">{projectName(s)}</span><I icon={ChevronDown} size={12}/></button>
         <i/>
-        <button className={'control '+(!connected?'warm':'')} disabled={locked} title={providers[provider].endpoint} onClick={()=>connect(provider)}><I icon={local?Monitor:Cloud} size={15}/>{connected?(local?'本机运行':providers[provider].brand+' API'):status(s,provider)}</button>
+        <button className={'control '+(!connected?'warm':'')} disabled={locked} title={local&&s.localService?.url||providers[provider].endpoint} onClick={()=>connect(provider)}><I icon={local?Monitor:Cloud} size={15}/>{connected?(local?'本机接口':providers[provider].brand+' API'):status(s,provider)}</button>
         <span className="spacer"/>
+        <IconBtn icon={GoalIcon} label="目标模式" size={16} onClick={openGoal}/>
         <IconBtn icon={MessagesSquare} label="引用其他对话" size={15} onClick={()=>M({type:'share'})}/>
         {team.enabled&&!locked&&<button className={'control '+(draft.startsWith('/分工 ')?'warm':'')} title="要求主 Agent 先分派子任务"
           onClick={()=>{D(v=>v.startsWith('/分工 ')?v.slice(4):'/分工 '+v);focus()}}>先分工</button>}
         <button className={'control '+(team.enabled?'warm':'')} title="Agent 协作" onClick={()=>settings('team')}><I icon={Users} size={15}/><span className="hideTiny">{team.enabled?'协作 · '+team.limit:'协作'}</span></button>
-        <button className="control" title={'上下文 · '+growth.used.toLocaleString()+' / '+growth.size.toLocaleString()} aria-label="查看上下文" onClick={()=>settings('memory')}><I icon={CircleGauge} size={15}/>{growth.percent}%</button>
+        <button className="control" title={'上下文估算 · '+growth.used.toLocaleString()+' / '+growth.size.toLocaleString()} aria-label="查看上下文" onClick={()=>settings('memory')}><I icon={CircleGauge} size={15}/>{growth.percent}%</button>
       </div>
     </>
   </div>
+  const rows=agentRows(current)
+  function showAgents(key=null,turn=null){
+    chooseAgent({chat:s.chat,key,turn})
+    showPane('workers')
+  }
+  const closeAgents=()=>showPane(code?'agent':'')
+  const agentPanel=<Agents key={s.chat} s={s} rows={rows} act={act} selection={selection} select={showAgents} settings={()=>settings('team')} close={closeAgents}/>
+  const agentButton=<button className={'agentCounter '+(rows.active.length?'live ':'')+(pane==='workers'?'sel':'')} aria-label="子 Agent"
+    title={tr('子 Agent')+' · '+tr('活跃')+' '+rows.active.length+' / '+rows.total}
+    onClick={()=>pane==='workers'?closeAgents():showAgents()}>
+    <I icon={Users} size={16}/>{rows.total>0&&<><i/>{rows.active.length}/{rows.total}</>}
+  </button>
   const agent=<div className="stage">
-          {current?<><Chat onPlan={async()=>{if(await act('mode',{id:'review'}))append('按上面的方案执行，完成后核对验收标准。')}} peek={peek} learn={t=>M({type:'learn',t})} s={s} locked={locked} edit={edit} act={act} settings={settings} notify={notify}/><div className="dock">{compose}</div></>:
+          {current?<><Chat showAgents={showAgents} onPlan={async()=>{if(await act('mode',{id:'review'}))append('按上面的方案执行，完成后核对验收标准。')}} peek={peek} learn={t=>M({type:'learn',t})} s={s} locked={locked} edit={edit} act={act} settings={settings} notify={notify}/><div className="dock">{compose}</div></>:
             code?<><div className="agentWelcome"><MessageCircle size={26} strokeWidth={1.35}/><h3>项目助手</h3><p>询问代码、规划改动或交给 Agent 执行。</p>
-              {suggestions.map(([Icon,t,text])=><button key={t} onClick={()=>{D(text);focus()}}><Icon size={15}/>{t}</button>)}
+              {suggestions.map(([Icon,t,text])=><button key={t} onClick={()=>{D(tr(text));focus()}}><Icon size={15}/>{t}</button>)}
             </div><div className="dock">{compose}</div></>:<section className="welcome"><div className="start">
-              <button className="heroCat" aria-label={'与'+leadFor(s).name+'对话'} title={'与'+leadFor(s).name+'对话'} onClick={()=>act('quick')}><img className="heroMark" alt="" src={portrait(leadFor(s).avatar)}/></button><h1>今天想做点什么？</h1>
+              <button className="heroCat" aria-label={petTitle} title={petTitle} onClick={()=>act('quick')}><img className="heroMark" alt="" src={portrait(leadFor(s).avatar)}/></button><h1>今天想做点什么？</h1>
               {compose}
               <div className="suggestions">{suggestions.map(([icon,title,text],i)=>
-                <button key={i} onClick={()=>{D(text);focus()}}><I icon={icon} size={16}/>{title}</button>)}</div>
+                <button key={i} onClick={()=>{D(tr(text));focus()}}><I icon={icon} size={16}/>{title}</button>)}</div>
             </div></section>}
         </div>
   return <div className={'shell '+(side?'hasSide ':'')+(panel?'hasPanel ':'')+(code?'coding':'')}>
-    {code?<Editor key={project} {...{s,project,act,add,notify,dirty,locked,agent,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:M}}/>:<>
+    {code?<Editor key={project} {...{s,project,act,add,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:M}}/>:<>
     {side&&<Sidebar {...{s,act,modal:M,menu,connect,hide:()=>{P(null);L(false)}}}/>}
     <main>
       <header className="topbar drag">
@@ -354,6 +460,7 @@ function App(){
         <div className="spacer"/>
         {s.pool.length>0&&<button className={'queueFlag '+(approvals.length?'warm':'')} onClick={()=>M({type:'queue'})}><I icon={approvals.length?ShieldCheck:ListChecks} size={15}/>{approvals.length?approvals.length+' 项待确认':s.pool.length+' 个任务'}</button>}
         <IconBtn icon={PawPrint} label="打开快捷对话" onClick={()=>act('quick')}/>
+        {agentButton}
         {doc&&<IconBtn icon={FileText} label="最近预览" onClick={()=>showPane(pane==='docs'?'':'docs')}/>}
         <IconBtn icon={Globe} label="TechCode 浏览器" className={pane==='web'?'sel':webAlive?'liveWeb':''} onClick={()=>pane==='web'?AUX(''):act('browser')}/>
         <IconBtn icon={FolderOpen} label="在资源管理器中打开" onClick={()=>act('explore')}/>
@@ -361,7 +468,7 @@ function App(){
       </header>
       <div className="body">
         {agent}
-        {['web','docs'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:<Web hide={()=>AUX('')}/>}</aside></>}
+        {['web','docs','workers'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:<Web hide={()=>AUX('')}/>}</aside></>}
         {panel&&<Panel key={project} s={s} peek={peek} add={add} close={()=>R(false)} act={act}/>}
       </div>
     </main></>}
@@ -396,46 +503,77 @@ function App(){
         <hr/>{menuAction(Plus,'创建项目',()=>{P(null);M({type:'group'})})}
         {menuAction(FolderPlus,'打开其他项目',()=>act('project'))}
       </>}
+      {pop.type==='sideSort'&&<>
+        {menuAction(s.sideManual?Clock:Check,'最近活动',()=>act('sideSort',{manual:false}))}
+        {menuAction(s.sideManual?Check:ArrowDownUp,'手动排序',()=>act('sideSort',{manual:true}))}
+        <div className="popNote wrap">在同一分组内拖动，或按 Alt + ↑ / ↓ 调整顺序。</div>
+      </>}
       {pop.type==='actions'&&<>
         <div className="popNote wrap">{pop.project}</div>
         {menuAction(SquarePen,'新对话',()=>act('project',{path:pop.project}))}
         {menuAction(Pencil,'重命名项目',()=>{M({type:'rename',path:pop.project,title:projectName(s,pop.project)});P(null)})}
+        {menuAction(Settings,'项目设置',()=>{M({type:'projectSettings',project:pop.project});P(null)})}
         {menuAction(Pin,s.pins?.[pop.project]?'取消置顶项目':'置顶项目',()=>act('pinProject',{path:pop.project}))}
         {menuAction(Brain,'项目记忆',async()=>{const path=pop.project;if(project===path||await act('project',{path}))settings('memory')})}
         {menuAction(FolderMinus,'从侧栏移除',()=>act('hideProject',{path:pop.project}),{disabled:s.projects.length<2})}
       </>}
       {pop.type==='row'&&<>
-        {menuAction(pop.c.pinned?PinOff:Pin,pop.c.pinned?'取消置顶':'置顶',()=>act('manage',{type:'pin',id:pop.c.id}))}
+        {menuAction(Pencil,'重命名',()=>{M({type:'rename',c:pop.c});P(null)})}
+        {pop.c.standalone?menuAction(pop.c.pinned?PinOff:Pin,pop.c.pinned?'取消置顶':'置顶',()=>act('manage',{type:'pin',id:pop.c.id})):
+          menuAction(Pin,s.pins?.[pop.c.project]?'取消置顶项目':'置顶项目',()=>act('pinProject',{path:pop.c.project}))}
+        {menuAction(Mail,pop.c.unread?'标记为已读':'标记为未读',()=>act('manage',{type:'unread',value:!pop.c.unread,id:pop.c.id}))}
+        {menuAction(GitBranch,'创建对话分支',()=>act('manage',{type:'fork',id:pop.c.id}))}
+        {menuAction(Copy,'复制标题',()=>act('copy',{text:pop.c.title}))}
         <div className="popTitle truncate" title={pop.c.project}>{pop.c.standalone?'独立对话':'所属项目 · '+projectName(s,pop.c.project)}</div>
         {!pop.c.standalone&&menuAction(FolderMinus,'移出项目',()=>{M({type:'detach',c:pop.c});P(null)})}
         {menuAction(FolderInput,pop.c.standalone?'加入项目或新建项目':'移至其他项目',()=>{M({type:'group',c:pop.c});P(null)})}
         {menuAction(CalendarClock,'为此对话定时',()=>{M({type:'timed',initial:{config:{chat:pop.c.id,project:pop.c.project,provider:pop.c.provider}}});P(null)})}
         {pop.c.id!==s.chat&&menuAction(MessagesSquare,'引用到当前对话',()=>{M({type:'share',c:pop.c});P(null)})}
-        {menuAction(Pencil,'重命名',()=>{M({type:'rename',c:pop.c});P(null)})}
+        {menuAction(Archive,'归档',async()=>{if(await act('manage',{type:'archive',id:pop.c.id}))notify('已归档')})}
         <hr/>{menuAction(Trash2,'移到回收站',async()=>{
           const target=await act('manage',{type:'trashPreview',id:pop.c.id})
           if(target)M({type:'trash',target})
         },{className:'danger'})}
       </>}
     </Pop>}
+    {modal?.type==='archive'&&<Archived s={s} close={closeModal} act={act}/>}
     {modal?.type==='upgrade'&&<Upgrade s={s} close={closeModal} act={act}/>}
     {modal?.type==='detach'&&<Dialog title="移出项目" close={closeModal} styleName="choice">
       <b className="wrap">{modal.c.title}</b><p>对话将出现在「最近对话」，使用新的独立工作目录。保留历史和对话记忆，不再加载项目记忆。原文件留在原处。</p>
       <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button><button className="btn primary" onClick={async()=>{if(await act('group',{id:modal.c.id,detach:true}))closeModal()}}>移出项目</button></div>
     </Dialog>}
+    {modal?.type==='grant'&&<Dialog title="记住本对话的授权" close={closeModal} styleName="choice grants">
+      <div className="grantsCopy">
+        <p>仅允许此目录下完全相同的命令或文件改动。可在权限设置中撤销。</p>
+        {modal.request.tool==='Bash'&&<p className="warm">命令将以当前 Windows 账户权限运行，可能访问项目外的文件或网络。</p>}
+        <p className="pathLine">{modal.scope.project}</p>
+        <pre className="subject">{modal.request.summary}</pre>
+        <button className="link danger" onClick={()=>M({...modal,type:'trust'})}>本对话始终允许文件和命令…</button>
+      </div>
+      <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button>
+        <button className="btn primary" onClick={async()=>{if(await act('permission',{...modal.request,yes:true,grant:'exact',scope:modal.scope}))closeModal()}}>始终允许此操作</button>
+      </div>
+    </Dialog>}
     {modal?.type==='trust'&&<Dialog title="为当前对话开启完全访问？" close={closeModal} styleName="choice">
       <p>主 Agent 可以直接改写文件，运行当前 Windows 账户有权执行的命令。命令没有沙箱，能访问工作目录外的文件和网络，可能造成资料泄露或丢失。</p>
       <p className="pathLine">{s.project}</p><p className="fine">仅在信任模型和任务资料时启用。当前对话会记住此选择。浏览器、插件、保存记忆和创建定时任务仍须确认。定时执行和子 Agent 不继承完全访问。</p>
-      <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button><button className="btn primary" onClick={async()=>{if(await act('mode',{id:'review',access:'full',trust:true,scope:modal.scope}))closeModal()}}>开启完全访问</button></div>
+      <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button><button className="btn primary" onClick={async()=>{
+        const auth={trust:true,scope:modal.scope}
+        const ok=modal.request?await act('permission',{...modal.request,...auth,yes:true,grant:'full'}):await act('mode',{...auth,id:'review',access:'full'})
+        if(ok)closeModal()
+      }}>开启完全访问</button></div>
     </Dialog>}
     {modal?.type==='connect'&&<Connections s={s} initial={modal.id} close={closeModal} sync={S} notify={notify}/>}
-    {modal?.type==='pref'&&<Studio tab={modal.tab} s={s} close={closeModal} theme={theme} connect={connect} notify={notify} act={act}/>}
-    {modal?.type==='help'&&<Help s={s} close={closeModal} act={act}/>}
-    {modal?.type==='learn'&&<Learn {...{s,act,append,notify,close:closeModal,t:modal.t}}/>}
+    {modal?.type==='pref'&&<Studio tab={modal.tab} s={s} draft={draft} close={closeModal} theme={theme} connect={connect} notify={notify} act={act}/>}
+    {modal?.type==='help'&&<Help initial={modal.guide} go={M} s={s} close={closeModal} act={act}/>}
+    {modal?.type==='workshop'&&<Workshop s={s} act={act} notify={notify} close={closeModal}/>}
+    {modal?.type==='learn'&&<Learn key={s.chat+modal.t.id} {...{s,act,append,notify,close:closeModal,t:modal.t}}/>}
     {modal?.type==='share'&&<Share {...{s,act,append,notify,close:closeModal,c:modal.c}}/>}
+    {modal?.type==='goal'&&<GoalDialog key={s.chat} {...{s,act,locked,draft,turn:turnGoal,start:async goal=>{if(await send(goal))closeModal()},close:closeModal}}/>}
+    {modal?.type==='projectSettings'&&<FolderDialog s={s} project={modal.project} act={act} close={closeModal}/>}
     {modal?.type==='group'&&<Group {...{s,act,close:closeModal,c:modal.c}}/>}
     {modal?.type==='timed'&&<Timetable initial={modal.initial} s={s} act={act} close={closeModal}/>}
-    {modal?.type==='ext'&&<Extensions s={s} act={act} chosen={chosen} onChange={C} close={closeModal} notify={notify}/>}
+    {modal?.type==='ext'&&<Extensions go={M} initial={modal.name} s={s} act={act} chosen={chosen} onChange={C} close={closeModal} notify={notify}/>}
     {modal?.type==='queue'&&<Queue s={s} act={act} close={closeModal}/>}
     {modal?.type==='search'&&<SearchDialog s={s} close={closeModal} act={act}/>}
     {modal?.type==='rename'&&<Dialog title={modal.path?'重命名项目':'重命名对话'} styleName="rename" close={closeModal}>

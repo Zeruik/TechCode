@@ -9,13 +9,14 @@ import {SSEClientTransport} from '@modelcontextprotocol/sdk/client/sse.js'
 import {toolCheck,inside,preview} from './paths.mjs'
 import {hasSecret,redact} from './providers.mjs'
 import {version} from './team.mjs'
-export const gitBash=[path.join(process.env.ProgramFiles||'','Git','bin','bash.exe'),
+export const gitBash=process.platform!=='win32'?['/bin/bash','/usr/bin/bash'].find(f=>fs.existsSync(f)):[path.join(process.env.ProgramFiles||'','Git','bin','bash.exe'),
   path.join(process.env.LOCALAPPDATA||'','Programs','Git','bin','bash.exe'),
   ...(process.env.PATH||'').split(';').filter(p=>/Git\\(cmd|bin)$/i.test(p)).map(p=>path.resolve(p,'..','bin','bash.exe'))].find(f=>fs.existsSync(f))
 const str={type:'string'},int={type:'integer'}
 const obj=(properties,required)=>({type:'object',properties,required,additionalProperties:false})
 const fn=(name,description,props,keys)=>({name,description,input_schema:obj(props,keys.split(' '))})
 export const basics=[
+  fn('GoalStatus','记录进度 active、阻碍 paused 或验收证据 review。',{state:{type:'string',enum:['active','paused','review']},evidence:str},'state evidence'),
   fn('Read','读取项目内 UTF-8 文本。offset 为起始行，从 1 开始。',{file_path:str,offset:int,limit:int},'file_path'),
   fn('Glob','按通配符列出文件，如 **/*.txt。',{path:str,pattern:str},'pattern'),
   fn('Grep','搜索字面文本，返回文件名、行号和匹配行。',{path:str,pattern:str,glob:str},'pattern'),
@@ -42,10 +43,11 @@ async function command(text,root,signal){
   inside(root,'.')
   signal.throwIfAborted()
   return new Promise((resolve,reject)=>{
-    const proc=spawn(gitBash,['--noprofile','--norc','-c',text],{env:environment(),cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe']})
+    const proc=spawn(gitBash,['--noprofile','--norc','-c',text],{detached:process.platform!=='win32',env:environment(),cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe']})
     const limit=AbortSignal.any([signal,AbortSignal.timeout(120000)])
     let output=''
     const stop=()=>{
+      if(process.platform!=='win32'){if(proc.pid)try{process.kill(-proc.pid,'SIGKILL')}catch{};return}
       if(proc.exitCode===null&&proc.pid)spawn(path.join(process.env.SystemRoot,'System32','taskkill.exe'),['/T','/F','/PID',String(proc.pid)],{windowsHide:true,stdio:'ignore'}).on('error',()=>proc.kill())
     }
     limit.addEventListener('abort',stop,{once:true})
@@ -114,7 +116,7 @@ export async function execute(c,call,exec){
   const ask=async(summary,patch,auto=false)=>{
     c.announce(summary)
     if(auto)c.auto(patch)
-    else if(!await c.confirm({summary,patch}))throw Error('用户拒绝了操作。不要改用其他方式重试。')
+    else if(!await c.confirm({summary,patch,...(tool==='Bash'&&c.folders?.length?{linked:true}:{})}))throw Error('用户拒绝了操作。不要改用其他方式重试。')
     signal.throwIfAborted()
   }
   if(exec){
@@ -151,6 +153,17 @@ export async function execute(c,call,exec){
     fs.writeFileSync(full,after,{flag:'wx'})
     return '已创建 '+full+'，可在插件与技能中引用。'
   }
+  const file=['Glob','Grep'].includes(tool)?args.path:args.file_path
+  if(['Glob','Grep','Read','Edit','Write'].includes(tool)&&typeof file==='string'&&path.isAbsolute(file)){
+    for(const root of c.folders||[]){
+      const rel=path.relative(root,file)
+      if(path.isAbsolute(rel)||rel.split(path.sep).includes('..'))continue
+      const full=inside(root,file,tool==='Write')
+      if(c.worker&&['Write','Edit'].includes(tool))throw Error('子 Agent 不能修改关联目录。')
+      return execute({...c,project:root,folders:[],allowFull:null,allowWrite:null,
+        announce:x=>c.announce(root+' · '+x),confirm:q=>c.confirm({...q,summary:full,linked:true})}, {name:tool,input:args})
+    }
+  }
   let action,base=project
   try{action=toolCheck(project,tool,args,mode)}
   catch(e){
@@ -170,7 +183,7 @@ export async function execute(c,call,exec){
   }
   if(tool==='Glob'||tool==='Grep'){c.announce(summary);return scan(project,full,args,tool==='Grep',signal)}
   const trusted=!c.worker&&mode==='review'&&!!c.allowFull?.()
-  if(tool==='Bash'){await ask(summary,undefined,trusted);return command(args.command,project,signal)}
+  if(tool==='Bash'){await ask(summary,undefined,trusted&&!c.folders?.length);return command(args.command,project,signal)}
   if(!['Write','Edit'].includes(tool)||c.worker&&!c.writeSet.has(full.toLowerCase()))throw Error('未分配此文件的写入权限。')
   if(/(^|[\\/])\.(?:claude|codex)[\\/]skills[\\/]/i.test(summary))throw Error('请使用 CreateSkill 创建 TechCode 技能。')
   const read=()=>fs.existsSync(full)?preview(project,full,700000):null

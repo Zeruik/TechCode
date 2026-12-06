@@ -30,7 +30,7 @@ export class WebPanel{
     const wc=this.wc
     if(!wc)return
     if(!this.win.isDestroyed())this.win.contentView.removeChildView(this.view)
-    this.wc=null;this.view=null;this.goingHome=false;this.changed()
+    this.pending=null;this.wc=null;this.view=null;this.goingHome=false;this.changed()
     if(!wc.isDestroyed())wc.close()
     this.notice('web-close')
   }
@@ -86,7 +86,7 @@ export class WebPanel{
   }
   resetHome(){
     this.changed()
-    this.goingHome=true
+    this.pending=null;this.goingHome=true
     this.layout(null)
     this.sync()
   }
@@ -94,7 +94,7 @@ export class WebPanel{
     if(!this.wc||this.wc.isDestroyed())return null
     const wc=this.wc,h=wc.navigationHistory
     const url=this.address(),item=url.startsWith('https://marketplace.visualstudio.com/items?')&&new URL(url).searchParams.get('itemName')
-    return {url,extension:extensionId(item)?item:null,back:h.canGoBack(),forward:h.canGoForward(),busy:wc.isLoadingMainFrame(),error:this.error}
+    return {url,extension:extensionId(item)?item:null,back:h.canGoBack(),forward:h.canGoForward(),pending:this.pending?.url,busy:!!this.pending||wc.isLoadingMainFrame(),error:this.error}
   }
   sync(){this.notice('web-state')}
   async bar(op,a={}){
@@ -113,7 +113,11 @@ export class WebPanel{
     else if(op==='open'||op==='address'){
       const url=op==='open'?browserUrl(a.url):addressUrl(a.url,a.engine)
       this.changed()
-      try{await wc.loadURL(url)}catch(e){if(e.errno!==-3)throw Error('网页未能载入。请检查地址和网络后重试。')}
+      const request=this.pending={url}
+      this.sync()
+      try{await wc.loadURL(url)}
+      catch(e){if(this.pending===request&&e.errno!==-3)throw Error('网页未能载入。请检查地址和网络后重试。')}
+      finally{if(this.pending===request){this.pending=null;this.sync()}}
     }else if(op==='back'&&h.canGoBack())h.goBack()
     else if(op==='forward'&&h.canGoForward())h.goForward()
     else if(op==='reload')wc.reload()
@@ -145,7 +149,7 @@ export class WebPanel{
     const summary=[titles[op],op==='open'?url:at,pointed&&target.label,pointed&&target.link,to,text].filter(Boolean).join('\n')
     if(hasSecret(summary))throw Error('地址或控件可能包含凭据，已阻止操作。')
     await ask(summary)
-    if(this.busy||this.revision!==revision||previous!==this.refs||at!==this.address())throw Error('浏览器状态已改变，请重新申请。')
+    if(this.pending||this.busy||this.revision!==revision||previous!==this.refs||at!==this.address())throw Error('浏览器状态已改变，请重新申请。')
     this.show(true)
     const wc=this.wc
     this.busy=true

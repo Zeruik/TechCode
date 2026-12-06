@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {failure,toolLabels} from './providers.mjs'
-import {localURL,verifyLocal} from './models.mjs'
+import {localRequest,inspectModel} from './local-transport.mjs'
+import {localProfile} from './local-profile.mjs'
 
 const blocks=v=>Array.isArray(v)?v:typeof v==='string'?[{type:'text',text:v}]:[]
 const plain=v=>blocks(v).filter(x=>x.type==='text').map(x=>x.text).join('\n')
@@ -172,15 +173,20 @@ export function localBody(req,model,effort='none'){
   return {model,messages,tools,stream:true,think,options:{num_ctx:16384,num_predict:req.max_tokens&&req.max_tokens<512?req.max_tokens:think?8192:4096,temperature:0.25}}
 }
 
-export async function ollama(req,res,{model,signal,effort='none'}) {
-  const levels=await verifyLocal(model,signal)
-  if(!levels.includes(effort))throw Error('本机模型不支持所选思考档位。请刷新模型列表后重试。')
-  const upstream=await fetch(localURL+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},
-    redirect:'error',body:JSON.stringify(localBody(req,model,effort)),signal})
-  if(!upstream.ok)throw Error('本机模型无法完成请求。请检查显存、输入类型和模型状态。')
+export async function localStep(req,res,opts){
+  const {model,signal,worker}=opts,profile=localProfile(opts.localService,model)
+  const info=await inspectModel(model,profile,signal)
+  const effort=opts.effort||info.levels[0]
+  if(!info.levels.includes(effort)||worker&&(!info.workerSafe||!['enabled','medium','high','xhigh','max'].includes(effort)))
+    throw Error('本机模型不支持所选思考档位。请刷新模型列表后重试。')
+  if(profile.kind==='compatible')return compatible(req,res,{...opts,profile,info,effort})
+  const body=localBody(req,model,effort)
+  body.options.num_ctx=info.localContext
+  body.options.num_predict=Math.min(body.options.num_predict,Math.floor(info.localContext/2))
+  const upstream=await localRequest(profile,'chat',signal,body)
   const sink=new MessageSink(res,req)
   const calls=[]
-  for await(const line of lines(upstream.body)){
+  for await(const line of lines(upstream)){
     if(!line.trim())continue
     const ev=JSON.parse(line)
     if(ev.error)throw Error('Ollama 生成失败，请检查本机服务。')
@@ -194,4 +200,92 @@ export async function ollama(req,res,{model,signal,effort='none'}) {
     }
   }
   throw Error('本地模型的回复流中断。')
+}
+export const ollama=localStep
+
+function compatibleBody(req,{model,effort,info,reasoning}){
+  const messages=[{role:'system',content:systemText(req.system)}]
+  for(const m of req.messages){
+    const calls=[],content=plain(m.content)
+    for(const p of blocks(m.content)){
+      if(p.type==='tool_result')messages.push({role:'tool',tool_call_id:p.tool_use_id,content:(p.is_error?'工具失败：':'')+plain(p.content)})
+      if(p.type==='tool_use')calls.push({id:p.id,type:'function',function:{name:p.name,arguments:JSON.stringify(p.input)}})
+    }
+    if(calls.length){
+      const thought=reasoning?.get(calls[0].id)
+      messages.push({role:'assistant',content:content||null,tool_calls:calls,...(thought?{reasoning_content:thought}:{})})
+    }else if(content)messages.push({role:m.role,content})
+    if(images(m.content).length||blocks(m.content).some(p=>p.type==='tool_result'&&images(p.content).length))
+      throw Error('此本机接口暂不支持图片。')
+  }
+  const tools=info.textOnly?[]:(req.tools||[]).map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.input_schema}}))
+  return {model,messages,stream:true,stream_options:{include_usage:true},
+    max_tokens:Math.min(req.max_tokens||8192,Math.floor(info.localContext/4)),
+    ...(effort==='auto'?{}:{reasoning_effort:effort==='enabled'?'medium':effort}),
+    ...(tools.length?{tools,tool_choice:'auto'}:{})}
+}
+
+// Never dispatch a partial tool call. Reasoning fields are transient and stay
+// out of the transcript, including when a tool loop needs reasoning_content.
+async function compatible(req,res,opts){
+  const body=compatibleBody(req,opts),allowed=new Set(body.tools?.map(t=>t.function.name))
+  const stream=await localRequest(opts.profile,'chat',opts.signal,body)
+  const sink=new MessageSink(res,req),calls=new Map()
+  let finished,usage,thought='',bytes=0
+  const malformed=()=>{throw Error('本机模型响应不完整或工具参数无效。')}
+  function accept(o){
+    if(o.error||!Array.isArray(o.choices))malformed()
+    if(o.usage)usage=o.usage
+    const c=o.choices[0]
+    if(!c)return
+    if(finished||c.index&&c.index!==0)malformed()
+    const m=c.delta||c.message
+    if(typeof m?.content==='string')sink.text(m.content)
+    if(typeof m?.reasoning_content==='string')thought+=m.reasoning_content
+    for(const [n,p] of (m?.tool_calls||[]).entries()){
+      const i=p.index??n
+      if(!Number.isInteger(i)||i<0||i>=32||p.type&&p.type!=='function')malformed()
+      const call=calls.get(i)||{id:shortid('toolu_'),name:'',args:''}
+      call.name+=p.function?.name||''
+      call.args+=p.function?.arguments||''
+      calls.set(i,call)
+    }
+    if(c.finish_reason)finished=c.finish_reason
+  }
+  try{
+    if(stream.headers['content-type']?.startsWith('application/json')){
+      const parts=[]
+      for await(const p of stream){
+        if((bytes+=p.length)>8000000)malformed()
+        parts.push(p)
+      }
+      accept(JSON.parse(Buffer.concat(parts).toString()))
+    }else{
+      let done=false
+      for await(const line of lines(stream)){
+        if((bytes+=line.length)>24000000)malformed()
+        if(!line.startsWith('data:'))continue
+        const value=line.slice(5).trim()
+        if(value==='[DONE]'){done=true;break}
+        accept(JSON.parse(value))
+      }
+      if(!done)malformed()
+    }
+    if(!['stop','tool_calls'].includes(finished)||finished==='tool_calls'&&!calls.size)malformed()
+    const output=Array.from({length:calls.size},(_,i)=>{
+      const t=calls.get(i)
+      if(!allowed.has(t?.name))malformed()
+      const input=JSON.parse(t.args)
+      if(!input||typeof input!=='object'||Array.isArray(input))malformed()
+      return {...t,input}
+    })
+    opts.signal.throwIfAborted()
+    if(output.length&&thought)opts.reasoning?.set(output[0].id,thought)
+    for(const t of output)sink.tool(t.id,t.name,t.input)
+    sink.finish(usage?.prompt_tokens,usage?.completion_tokens,false,
+      usage?.prompt_tokens_details?.cached_tokens,usage?.completion_tokens_details?.reasoning_tokens)
+  }catch(e){
+    if(e instanceof SyntaxError||e instanceof TypeError)malformed()
+    throw e
+  }finally{stream.destroy()}
 }

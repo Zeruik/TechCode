@@ -171,7 +171,7 @@ h1{font-size:30px;font-weight:600;line-height:1.4;letter-spacing:-.7px;text-alig
 .upgradeButton,.upgradeButton button{display:inline-flex;align-items:center;gap:8px}
 .upgradeButton progress{width:72px;accent-color:var(--warm)}
 .rowPop{width:160px}
-.scrim{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:44px 22px 20px;background:light-dark(#29231c40,#05050575)}
+.scrim{position:fixed;inset:0;z-index:10;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);place-items:center;padding:44px 22px 20px;background:light-dark(#29231c40,#05050575)}
 .dialog{padding:24px;border-radius:20px;width:560px;max-width:100%;max-height:calc(100vh - 64px);animation:appear .15s ease-out}
 .dialog>header,.filepanel>header{display:flex;align-items:center;justify-content:space-between}
 h2{font-size:20px;letter-spacing:-.5px}
@@ -369,3 +369,8 @@ details.tool[open]{border-color:var(--line);background:var(--card)}
 }
 @container (max-width:495px){.control.effort>svg:last-child,.control.permission>svg:last-child{display:none}.control.model{flex-shrink:1}.add{width:26px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.dialog.choice.evolveBox{width:min(100%,660px);max-height:100%;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.evolveScroll{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto;padding:2px 6px 10px 2px}
+.evolveScroll>*{flex-shrink:0}.evolveScroll pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;padding:14px;background:var(--hover);border-radius:10px}
+.evolveScroll textarea[rows="2"]{min-height:53px;height:64px}.evolveBox>.actionrow{margin:0;flex-shrink:0}

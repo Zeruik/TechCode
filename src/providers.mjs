@@ -1,7 +1,8 @@
+import {modelKey} from './local-profile.mjs'
 export const providers = {
   openai: { title:'GPT', brand:'OpenAI', profile:'OpenAI', models:['gpt-6.2-sol','gpt-6.2-astra','gpt-5.4-mini'], endpoint:'api.openai.com', keys:'https://platform.openai.com/api-keys' },
   deepseek: { title:'DeepSeek', brand:'DeepSeek', profile:'DeepSeek', models:['deepseek-flash','deepseek-v4-pro'], endpoint:'api.deepseek.com', keys:'https://platform.deepseek.com/api_keys' },
-  local: { title:'本地模型', brand:'Ollama', profile:'本机 Ollama', models:['qwen3.5:4b'], endpoint:'127.0.0.1:11434' }
+  local: { title:'本地模型', brand:'本地模型', profile:'本地模型', models:['qwen3.5:4b'], endpoint:'127.0.0.1' }
 }
 export const toolLabels = {Read:'读取文件', Glob:'查找文件', Grep:'搜索内容', Edit:'修改文件', Write:'写入文件', Bash:'运行命令',Delegate:'分派子 Agent',AskUser:'询问方案'}
 export const modes = { review:'逐项确认', read:'只读分析' }
@@ -27,7 +28,7 @@ export function efforts(provider,model,meta){
 export function effortFor(s,provider=s.provider,model=s.models[provider]){
   const meta=s.catalog?.[provider]?.items.find(m=>m.id===model)
   const list=efforts(provider,model,meta)
-  const pref=s.effort?.[provider+'/'+model] || (provider==='deepseek'?(meta?.default||'high'):provider==='local'?'none':'auto')
+  const pref=s.effort?.[modelKey(s,provider,model)] || (provider==='deepseek'?(meta?.default||'high'):provider==='local'?list[0]:'auto')
   return {meta,list,value:list.includes(pref)?pref:list[0]}
 }
 export function toolName(id){return id?.startsWith('mcp__')?'调用插件':({Remember:'保存项目记忆',Schedule:'创建定时任务',CreateSkill:'创建技能',Browser:'操作浏览器'})[id]||toolLabels[id]||id}

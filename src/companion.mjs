@@ -1,9 +1,9 @@
-import {app, BrowserWindow, screen, Menu, Tray} from 'electron'
+import {tr} from './i18n.mjs'
+import {app, BrowserWindow, screen, Menu, Tray,nativeImage} from 'electron'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {put,read} from './store.mjs'
-import {brief,briefTurn,quickPool,favorites,scope,matches,catBounds,quickBounds,petOptions,petLabels,petSizes} from './companion-state.mjs'
-import {redact} from './providers.mjs'
+import {brief,briefTurn,quickPool,taskNotices,favorites,scope,matches,catBounds,quickBounds,petOptions,petLabels,petSizes} from './companion-state.mjs'
 
 const file=id=>path.join(app.getAppPath(),id+'.html')
 const live=w=>w&&!w.isDestroyed()
@@ -70,7 +70,7 @@ export class Companion{
       {label:'与小橘对话',click:()=>this.showQuick()},
       {label:'打开 TechCode',click:()=>this.main()},
       {type:'separator'},
-      {label:'桌宠大小',submenu:Object.entries(petLabels).map(([size,label])=>({label,type:'radio',checked:size===p.size,click:apply({size})}))},
+      {label:'桌宠大小',submenu:Object.entries(petLabels).map(([size,label])=>({label:tr(label),type:'radio',checked:size===p.size,click:apply({size})}))},
       {label:'置顶显示',type:'checkbox',checked:p.top,click:apply({top:!p.top})},
       {label:'还原位置',click:apply({reset:true})},
       {label:p.enabled?'隐藏桌宠':'显示桌宠',click:apply({enabled:!p.enabled})},
@@ -80,8 +80,10 @@ export class Companion{
   }
   start(){
     if(!hidden&&!this.tray){
-      this.tray=new Tray(this.icon)
-      this.tray.setToolTip('TechCode · 单击打开主窗口，右键退出')
+      const icon=process.platform==='win32'?this.icon:nativeImage.createFromPath(this.icon)
+      if(process.platform!=='win32'&&icon.isEmpty())throw Error('找不到托盘图标。')
+      this.tray=new Tray(process.platform==='win32'?icon:icon.resize({width:process.platform==='darwin'?20:24}))
+      this.tray.setToolTip('TechCode')
       this.tray.on('click',()=>this.main())
     }
     this.tray?.setContextMenu(this.menu())
@@ -148,33 +150,35 @@ export class Companion{
     if(this.open)post(this.quick,{type:'brief',data:brief(this.view()),focus})
   }
   counts(){
-    const pool=this.jobs.summary()
-    const alerts=pool.filter(j=>j.status==='approval')
-    const j=alerts[0]||pool[0]||this.last
-    const notice=j?{id:j.id,status:j.status,title:this.prefs.preview?redact(j.title).slice(0,70):'',
-      text:this.prefs.preview?j.reply?.slice(0,90):''}:null
-    return {open:this.open,bar:this.prefs.bar,count:pool.length,confirm:alerts.length,notice}
+    const pool=this.jobs.summary().map(j=>({...j,turn:this.jobs.get(j.id)?.chat.turns.at(-1)?.id}))
+    const prefs=this.jobs.store.prefs,last=this.last,record=last&&this.jobs.store.history.get(last.id)
+    const notices=taskNotices(pool,record&&!record.archived?last:null,this.prefs.preview)
+    return {language:prefs.language,theme:prefs.theme,palette:prefs.palette,forward:process.platform==='darwin',
+      open:this.open,bar:this.prefs.bar,count:pool.length,confirm:pool.filter(j=>j.status==='approval').length,notices,notice:notices[0]||null}
   }
   signal(finished){
     if(!live(this.cat))return
     const data=this.counts(),side=petSizes[this.prefs.size],{width}=this.bounds().cat
     const rect=(w,y,h)=>({x:Math.floor((width-w)/2),y,width:w,height:h})
-    const shape=[rect(side,70,side),rect(data.bar?150:56,70+side,52)]
+    const shape=[rect(side,70,side),rect(data.bar?150:66,70+side,data.bar?50:28)]
     if(data.notice)shape.push(rect(width,0,70))
-    if(process.platform==='win32')this.cat.setShape(shape)
+    if(process.platform!=='darwin'&&typeof this.cat.setShape==='function'){
+      try{this.cat.setShape(shape)}catch{} // A compositor can decline custom shapes.
+    }
     post(this.cat,{type:'counts',data,finished})
   }
   update(e){
     if(this.quitting)return
+    if(e.type==='language'){this.signal();this.sync();this.tray?.setContextMenu(this.menu())}
     if(e.type==='finished'){
-      const t=this.prefs.preview&&this.jobs.store.get(e.id)?.turns.at(-1)
-      this.last={...e,reply:t?briefTurn(t).reply.replace(/\s+/g,' '):''}
+      const t=this.jobs.store.get(e.id)?.turns.at(-1)
+      this.last={...e,turn:t?.id,start:t?.start||t?.at,end:t?.end||Date.now(),reply:this.prefs.preview&&t?briefTurn(t).reply.replace(/\s+/g,' ').slice(0,90):''}
       clearTimeout(this.until)
       this.until=setTimeout(()=>{this.last=null;this.signal()},11000)
     }
     if(e.type==='pool'||e.type==='finished')this.signal(e.type==='finished'?e.status:undefined)
     if(!this.open)return
-    if(e.type==='turn')post(this.quick,{type:'brief-turn',chat:e.chatId,turn:briefTurn(e.turn)})
+    if(e.type==='turn'&&e.chatId===this.jobs.store.prefs.chat)post(this.quick,{type:'brief-turn',chat:e.chatId,turn:briefTurn(e.turn)})
     if(e.type==='pool')post(this.quick,{type:'brief-pool',pool:quickPool(e.pool,this.jobs.store.prefs.chat)})
     if(e.type==='catalog'||e.type==='status')this.sync()
   }
@@ -200,9 +204,16 @@ export class Companion{
   async handle(event,op,a={}){
     if(this.prefs.enabled&&from(event,this.cat,file('pet'))){
       if(op==='counts')return this.counts()
+      if(op==='passthrough'&&process.platform==='darwin'&&!this.drag){
+        this.cat.setIgnoreMouseEvents(!!a.value,{forward:true});return true
+      }
       if(op==='bar')return this.configure({bar:!this.prefs.bar})
-      if(op==='notice'&&a.id&&this.counts().notice?.id===a.id){
-        post(this.win,{type:'sync',info:await this.action('open',{id:a.id})});this.main('chat');return true
+      if(op==='notice'){
+        const task=this.counts().notices.find(n=>n.id===a.id&&n.turn===a.turn)
+        if(!task?.turn)throw Error('任务已变化，请重试。')
+        if(this.jobs.store.prefs.chat!==task.id)post(this.win,{type:'sync',info:await this.action('open',{id:task.id})})
+        if(scope(this.view()).last!==task.turn)throw Error('任务已变化，请重试。')
+        return this.showQuick()
       }
       if(op==='dictate'){
         if(!this.jobs.store.prefs.voice?.asr){this.main('voice');return true}
@@ -235,7 +246,7 @@ export class Companion{
         this.main('review')
         return true
       }
-      if(['submit','fresh','cancel','choose','think'].includes(op)){
+      if(['submit','fresh','cancel','choose','think','quickFollow'].includes(op)){
         const view=this.view(),current=scope(view)
         if(!matches(current,a.scope))throw Error('对话或设置已更改，请核对后重试。')
         if(op==='cancel'){
@@ -243,6 +254,10 @@ export class Companion{
           return true
         }
         let s
+        if(op==='quickFollow'){
+          if(!['insert','queue'].includes(a.kind))throw Error('未知操作。')
+          s=await this.action('follow',{id:current.chat,turn:current.last,kind:a.kind,text:a.prompt})
+        }
         if(op==='choose'||op==='think'){
           if(this.jobs.get(current.chat))throw Error('请先打开新对话，再调整模型。')
           if(op==='think')s=await this.action('effort',{value:a.value})

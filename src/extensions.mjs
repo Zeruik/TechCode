@@ -43,6 +43,11 @@ function relative(root,rel){
 }
 const suffix=(p,f)=>p.toLowerCase().endsWith(f)
 function executable(name,root){
+  if(process.platform!=='win32'){
+    const paths=name.includes('/')?[path.isAbsolute(name)?name:relative(root,name)]:
+      (process.env.PATH||'').split(':').filter(path.isAbsolute).map(dir=>join(dir,name))
+    return paths.find(f=>{try{return f&&plainPath(f)&&fs.statSync(f).isFile()&&(fs.statSync(f).mode&0o111)}catch{return false}})
+  }
   const id=name.replace(/\.exe$/i,'')
   if(/^[\w.-]+$/.test(id)){
     const roots=[...(process.env.PATH||'').split(';'),join(os.homedir(),'.local','bin'),join(process.env.LOCALAPPDATA,'hermes','node')]
@@ -194,7 +199,7 @@ export function selectExtensions(rows,ids,mode){
     const row=rows.find(x=>x.id===id)
     if(!row||row.reason||row.kind==='plugin')throw Error('所选扩展已变化或不可用，请重新选择。')
     const {kind,name,file}=row
-    extensions.push({kind,name,id})
+    extensions.push({kind,name,id,...(kind==='skill'&&row.source==='TechCode'?{personal:true}:{})})
     if(kind==='skill')skills.push({name,dir:path.dirname(file),body:row.body})
     else{
       if(mode==='read')throw Error('只读分析不能启动 MCP 插件。请切换到逐项确认。')

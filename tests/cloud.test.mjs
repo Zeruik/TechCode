@@ -42,6 +42,21 @@ function wire(provider,calls,answer='测试结束'){
 }
 
 for(const provider of ['openai','deepseek']){
+  test(provider+' hides the suggestion in the same model call and stops repeated identical failures',async()=>{
+    const events=[],opts={provider,model:providers[provider].models[0],key:keys[provider],prompt:'测试',project:process.cwd(),
+      mode:'read',controller:new AbortController(),emit:e=>events.push(e)}
+    const hint=wire(provider,[],'你好\n⟦TC_NEXT⟧下一步怎么做？')
+    assert.equal((await runAgent({...opts,request:hint.request})).suggestion,'下一步怎么做？')
+    assert.equal(hint.visits.length,1)
+    assert.equal(events.filter(e=>e.type==='text').map(e=>e.delta).join('').trim(),'你好')
+    const invalid=wire(provider,Array(4).fill({name:'Missing',args:{}}))
+    await assert.rejects(runAgent({...opts,request:invalid.request}),/停止重试/)
+    assert.equal(invalid.visits.length,3)
+    assert.equal(events.filter(e=>e.type==='toolResult').length,2)
+    const varying=wire(provider,[1,2,3,4,5].map(n=>({name:'Missing',args:{n}})))
+    await assert.rejects(runAgent({...opts,request:varying.request}),/连续四轮/)
+    assert.equal(varying.visits.length,4)
+  })
   test(provider+' adapter → TechCode tools, approvals, denial and session',async()=>{
     fs.mkdirSync('qa',{recursive:true})
     const dir=fs.mkdtempSync(path.resolve('qa/云端模拟-'))

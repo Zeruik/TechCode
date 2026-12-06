@@ -123,11 +123,11 @@
 .ideTitle .product{padding:2px}.coding .queueFlag{color:var(--warm)}
 @container(max-width:350px){.coding .aux .toolsbar .model span{max-width:81px}}
 
-:root{--accent:#c21432;--bright:#ff8395;--gold:#916516;--tone:light-dark(#c214320d,#ff527621)}
+:root{--accent:#c42616;--bright:#ff8873;--gold:#916516;--tone:light-dark(#c426160d,#ff735221)}
 :root[data-palette=gold]{--accent:#916516;--bright:#eac16c;--tone:light-dark(#915e100e,#f3bc5621)}
 .shell{--warm:light-dark(var(--accent),var(--bright));--orange:var(--warm);--warmBg:var(--tone);--brand:var(--warm)}
 .shell:not(.coding){--bg:light-dark(#fff,#20201f);--nav:light-dark(#f7f6f5,#191918);background:var(--bg)}
-.swatch{width:12px;height:12px;border-radius:50%;background:#c21432}.swatch.gold{background:#a07323}
+.swatch{width:12px;height:12px;border-radius:50%;background:#c42616}.swatch.gold{background:#a07323}
 .shell .btn.primary,.shell button.send:not(:disabled),.coding .vsStatus,.shell .palette .focus,.workbench .ideMenu button:hover{background:var(--accent);color:white;border-color:var(--accent)}
 .shell .btn.primary:hover:not(:disabled),.shell button.send:hover:not(:disabled){filter:brightness(.86)}
 .shell .btn.primary:disabled{opacity:.55}
@@ -140,7 +140,7 @@
 .workbench .activities .sel{box-shadow:inset 2px 0 var(--warm)}
 .workbench .editTabs>div.sel{box-shadow:inset 0 1px var(--warm)}
 .coding button.chosen{border-color:var(--warm)}
-.vsStatus button:first-child{background:var(--gold)}:root[data-palette=gold] .vsStatus button:first-child{background:#b71431}
+.vsStatus button:first-child{background:var(--gold)}:root[data-palette=gold] .vsStatus button:first-child{background:#ba2114}
 .brand b,.ideTitle .product span{letter-spacing:-.35px}
 .shell .planGrid input,.shell select,.dialog input,.dialog textarea{color:var(--fg)}
 .coding .btn:not(.primary){color:var(--fg)}
@@ -160,6 +160,15 @@
 .sidebar .projectLink.pinnedFolder .mainLink svg{color:light-dark(#946917,#f5c66e)}
 .sidebar .projectLink.active{background:var(--sel)}
 .sidebar .sidefoot{padding:9px 5px}.sidefoot .btnSettings{padding:0 6px}
+.sidebar nav{grid-template-columns:minmax(0,1fr)}
+.sidebar nav>button{height:auto;min-height:34px;white-space:normal;line-height:1.35;text-align:start}
+.sidebar nav>button kbd{white-space:nowrap}
+.sidefoot .btnSettings{gap:6px}
+.sidefoot .engine{padding-inline:4px;gap:5px}
+@media(max-width:1000px){
+  html:not(:lang(zh)) .sidefoot .engine{font-size:0;gap:0;padding-inline:6px}
+  html:not(:lang(zh)) .sidebar nav>button{gap:6px;padding-inline:6px}
+}
 .sidebar .noChat{margin-left:34px}
 @media(max-width:1000px){.sidebar{width:256px}}
 @media(max-height:500px){.sidebar .rail{gap:0;overflow:auto}}

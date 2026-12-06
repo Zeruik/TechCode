@@ -1,0 +1,18 @@
+.marketDialog.dialog{display:flex;flex-direction:column;gap:10px;max-height:min(660px,calc(100vh - 46px))}
+.marketDialog> :not(.packScroll){flex-shrink:0;margin-block:0}
+.marketDialog .packTabs,.packCard footer{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.packTabs .btn{flex:1}
+.marketDialog .btn[aria-pressed=true]{border-color:currentColor}
+.packScroll{min-height:0;overflow:auto}
+.packScroll>.btn{margin:4px 5px 3px 0}
+.packCard{margin:8px 0;padding:14px;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.packCard header{display:flex;align-items:center;gap:8px}
+.packCard small,.packCard details,.packCard code,.packCard p{font-size:12px;color:var(--muted);margin:6px 0}
+.packCard strong,.swatch span{flex:1}
+.packCard pre{white-space:pre-wrap}
+.packCard summary{cursor:pointer}
+.packCard footer{margin-top:10px}
+.packCard .btn{max-width:100%;white-space:normal;height:auto;min-height:32px}
+.packCard .swatch{display:flex;gap:5px;align-items:center;border-radius:8px;padding:10px;margin:6px 0}
+.swatch i{height:12px;width:12px;border-radius:50%}
+

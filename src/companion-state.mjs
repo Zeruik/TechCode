@@ -1,5 +1,6 @@
 import {effortFor,displayModel,redact,toolName,providers} from './providers.mjs'
 import {teamKey,policyFor,leadFor} from './team.mjs'
+import {localStamp} from './local-profile.mjs'
 
 export const petSizes={small:70,normal:96,large:128}
 export const petLabels={small:'小',normal:'中',large:'大'}
@@ -33,6 +34,7 @@ export function quickBounds(area,cat){
 // a different conversation, provider, project, permission mode, or turn.
 export function scope(s){
   return {chat:s.chat,project:s.project,provider:s.provider,model:s.models[s.provider],
+    ...(s.provider==='local'?{localStamp:localStamp(s)}:{}),
     mode:s.mode,access:s.access||'default',effort:effortFor(s).value,last:s.current?.turns.at(-1)?.id??null,
     options:JSON.stringify([s.teams?.[teamKey(s)],policyFor(s),leadFor(s)])}
 }
@@ -49,8 +51,19 @@ export function briefTurn(t){
 export function quickPool(pool,chat){
   const own=pool.find(j=>j.id===chat)
   const requests=pool.filter(j=>j.status==='approval')
-  return {status:own?.status||'',reason:own?.reason||'',count:requests.length,
+  return {status:own?.status||'',reason:own?.reason||'',start:own?.start,waiting:own?.waiting||0,count:requests.length,
     target:own?.status==='approval'?chat:requests[0]?.id}
+}
+export function taskNotices(pool,last,preview){
+  const tasks=pool.slice().sort((a,b)=>Number(b.status==='approval')-Number(a.status==='approval'))
+  if(last&&!tasks.some(t=>t.id===last.id))tasks.push(last)
+  return tasks.map(t=>({id:t.id,turn:t.turn,start:t.start,end:t.end,status:t.status,
+    title:preview?redact(t.title).slice(0,70):'',text:preview?redact(t.reply).slice(0,90):''}))
+}
+export function clockText(start,end=Date.now()){
+  if(!Number.isFinite(start)||!Number.isFinite(end))return ''
+  const sec=Math.max(0,Math.floor((end-start)/1000)),pad=n=>String(n).padStart(2,'0')
+  return (sec>=3600?Math.floor(sec/3600)+':':'')+pad(Math.floor(sec/60)%60)+':'+pad(sec%60)
 }
 export function favorites(s){
   return Object.keys(providers).flatMap(id=>{
@@ -64,7 +77,7 @@ export function favorites(s){
 }
 export function brief(s){
   const curr=scope(s),turns=s.current?.turns||[],{meta,list}=effortFor(s)
-  return {scope:curr,projectTitle:s.standalone?'独立对话':s.projectTitles?.[s.project]?.title,theme:s.theme,voice:s.voice,lead:leadFor(s),title:s.current?.title||'新对话',engine:!!s.engine,
+  return {scope:curr,language:s.language,standalone:!!s.standalone,projectTitle:s.standalone?'独立对话':s.projectTitles?.[s.project]?.title,theme:s.theme,palette:s.palette,voice:s.voice,lead:leadFor(s),title:s.current?.title||'新对话',engine:!!s.engine,
     display:displayModel(curr.model,meta),choices:favorites(s),efforts:list,
     connected:curr.provider==='local'?s.local.includes(curr.model):!!s.saved[curr.provider],
     more:turns.length>8,turns:turns.slice(-8).map(briefTurn),pool:quickPool(s.pool,curr.chat)}

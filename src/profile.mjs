@@ -38,6 +38,7 @@ export function profileDirectory(base){
 }
 
 export function protect(folder){
+  if(process.platform!=='win32'){fs.chmodSync(folder,0o700);return}
   const bin=n=>path.join(process.env.SystemRoot,'System32',n+'.exe')
   const run=(n,args)=>execFileSync(bin(n),args,{windowsHide:true,encoding:'utf8',timeout:12000})
   const sid=run('whoami',['/user','/fo','csv','/nh']).match(/S-1-[\d-]+/)?.[0]
@@ -51,9 +52,9 @@ export function installData(root,base){
     if(!fs.existsSync(path.join(dest,'.techcode-data')))throw Error('Data 文件夹已存在，请检查其内容。')
     return dest
   }
-  const legacy=['TechCode','ClaudeCodeCodex'].map(n=>path.join(base,n)).find(d=>fs.existsSync(path.join(d,'preferences.json'))||fs.existsSync(path.join(d,'vault.json')))
+  const legacy=process.platform==='win32'&&['TechCode','ClaudeCodeCodex'].map(n=>path.join(base,n)).find(d=>fs.existsSync(path.join(d,'preferences.json'))||fs.existsSync(path.join(d,'vault.json')))
   const stage=dest+'-'+randomUUID()
-  fs.mkdirSync(stage)
+  fs.mkdirSync(stage,{mode:0o700})
   protect(stage)
   if(legacy){
     // Only application state is needed. Never transfer Electron caches or lockfiles.

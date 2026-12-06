@@ -7,6 +7,8 @@ import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js/lib/common'
 import {portrait,agentStatus} from './team.mjs'
 import {Speak} from './voice-ui.jsx'
+import {language,tr} from './i18n.mjs'
+import {activeAgent,agentKey} from './agent-history.mjs'
 
 const md=new MarkdownIt({html:false,breaks:true,linkify:false})
 const escape=md.utils.escapeHtml
@@ -15,10 +17,10 @@ md.renderer.rules.fence=(tokens,ix)=>{
   const lang=info.trim().split(/\s+/)[0].toLowerCase()
   let code=escape(content)
   if(hljs.getLanguage(lang)&&content.length<20000)try{code=hljs.highlight(content,{language:lang,ignoreIllegals:true}).value}catch{}
-  return '<div class="snippet"><div><span>'+escape(lang||'代码')+'</span><button>复制代码</button></div><pre><code>'+code+'</code></pre></div>'
+  return '<div class="snippet"><div><span>'+escape(lang||tr('代码'))+'</span><button>'+escape(tr('复制代码'))+'</button></div><pre><code>'+code+'</code></pre></div>'
 }
 // Never render remote images, local file embeds, or active links from model output.
-md.renderer.rules.image=(tok,idx)=>escape(tok[idx].content||'图片')
+md.renderer.rules.image=(tok,idx)=>escape(tok[idx].content||tr('图片'))
 md.renderer.rules.link_open=(tok,idx)=>{
   let href=tok[idx].attrGet('href')||''
   try{href=decodeURIComponent(href)}catch{}
@@ -26,12 +28,15 @@ md.renderer.rules.link_open=(tok,idx)=>{
   return '<span '+(local?'class="docRef" ':'')+'title="'+escape(href)+'">'
 }
 md.renderer.rules.link_close=()=>'</span>'
-export const Markdown=memo(function Markdown({value,peek}){
+export function Markdown(props){
+  return <MarkdownBody {...props} locale={language()}/>
+}
+const MarkdownBody=memo(function MarkdownBody({value,peek}){
   return <div className="markdown" dangerouslySetInnerHTML={{__html:md.render(value)}} onClick={e=>{
     const doc=e.target.closest('span.docRef');if(doc)peek?.(doc.title)
     const button=e.target.closest('.snippet button')
     if(button)call('copy',{text:button.closest('.snippet').querySelector('code').textContent}).then(()=>{
-      button.textContent='已复制';setTimeout(()=>button.textContent='复制代码',1300)
+      button.textContent=tr('已复制');setTimeout(()=>button.textContent=tr('复制代码'),1300)
     })
   }}/>
 })
@@ -46,7 +51,7 @@ export function Changes({patch}){
     <pre>{diff.map((d,i)=><span key={i} className={d.added?'added':d.removed?'removed':''}>{d.value.replace(/\n$/,'').split('\n').map(x=>(d.added?'+ ':d.removed?'− ':'  ')+x).join('\n')}</span>)}</pre>
   </div>
 }
-export function Approval({q,act,more,chat,turn}){
+export function Approval({q,act,more,chat,turn,grant}){
   const [wait,setWait]=useState(false)
   const [now,N]=useState(Date.now())
   useEffect(()=>{
@@ -61,52 +66,91 @@ export function Approval({q,act,more,chat,turn}){
     <div className="split"><b>方案选择</b><small>{q.until?Math.max(0,Math.ceil((q.until-now)/1000))+' 秒后选择推荐项':'等待选择'}</small></div>
     <div className="reviewScroll"><p className="wrap">{q.summary}</p>
     {q.options.map((name,i)=><button key={i} className="answerBtn" onClick={()=>act('permission',{chat,turn,id:q.callId,choice:i})}>{name}{!i&&<small>推荐</small>}</button>)}
-    </div><button className="link" onClick={()=>act('stop',{id:chat})}>停止任务</button>
+    </div><button className="link" title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:chat})}>停止任务</button>
   </div>
   return <div className="approval" role="region" aria-label="等待确认">
-    <div className="inline"><I icon={ShieldCheck}/><b>是否允许{q.worker?q.worker+' · ':''}{toolName(q.tool)}？</b>{more>0&&<span className="minor">另有 {more} 项</span>}</div>
-    <div className="reviewScroll" tabIndex={0}><pre className="subject">{q.summary}</pre>
+    <div className="inline"><I icon={ShieldCheck}/><b>{language()==='zh-CN'?'是否允许':tr('等待确认')+' · '}{q.worker?q.worker+' · ':''}{toolName(q.tool)}{language()==='zh-CN'?'？':''}</b>{more>0&&<span className="minor">+{more}</span>}</div>
+    <div className="reviewScroll" tabIndex={0}>
+    {q.requestedBy&&<p className="fine wrap">{tr('主 Agent {lead} 代 {agent} 申请授权').replace('{lead}',()=>q.lead).replace('{agent}',()=>q.requestedBy)}</p>}
+    <pre className="subject">{q.summary}</pre>
     {q.patch&&<Changes patch={q.patch}/>}
     {q.tool==='Bash'&&<p className="fine">命令将以当前 Windows 账户权限运行，可能访问项目外的文件或网络。</p>}
     {q.tool.startsWith('mcp__')&&<p className="fine">参数将传递给插件。请确认该操作及它涉及的数据。</p>}
     </div><div className="actionrow">
-      <button className="link" onClick={()=>act('stop',{id:chat})}>停止任务</button>
+      <button className="link" title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:chat})}>停止任务</button>
       <button className="btn" disabled={wait} onClick={()=>answer(false)}>拒绝</button>
+      {q.rememberable&&<button className="btn" disabled={wait} onClick={()=>grant({chat,turn,id:q.callId,summary:q.summary,tool:q.tool})}>始终允许…</button>}
       <button className="btn primary" disabled={wait} onClick={()=>answer(true)}>允许一次</button>
     </div>
   </div>
 }
 
-function Tool({item:x,running}){
-  const success=x.done&&!x.failed,active=!x.done&&running
-  return <details className="tool">
+export function Tool({item:x,running,child=false}){
+  const [open,O]=useState(false)
+  const success=x.done&&!x.failed,active=!x.done&&!x.end&&running
+  return <details className="tool" onToggle={e=>O(e.currentTarget.open)}>
     <summary>
-      <I icon={ico[x.tool]||Puzzle} size={16}/><span>{x.worker?x.worker+' · ':''}{toolName(x.tool)}</span><code className="truncate" title={x.summary}>{x.summary}</code>
+      <I icon={ico[x.tool]||Puzzle} size={16}/><span>{x.worker&&!child?x.worker+' · ':''}{toolName(x.tool)}</span><code className="truncate" title={x.summary}>{x.summary}</code>
+      <Duration start={x.start} end={x.end} live={active}/>
       {active?<I icon={LoaderCircle} size={14} className="spin"/>:success?<I icon={Check} size={14} className="pos"/>:<span className="minor">{x.denied?'已拒绝':x.done?'未成功':'已中止'}</span>}
       <I icon={ChevronRight} size={14} className="expand"/>
     </summary>
-    <div>
-      {x.automatic&&<small>已使用本项目的文件修改授权</small>}<pre>{x.summary}</pre>
+    {open&&<div>
+      {(x.automatic||x.granted)&&<small>已使用记住的授权</small>}<pre>{x.summary}</pre>
       {x.patch&&<Changes patch={x.patch}/>}
       {x.text&&<pre className="toolOutput">{x.text}</pre>}
-    </div>
+    </div>}
   </details>
 }
+const clocks=new Map()
 function clock(ms){
   const secs=Math.max(0,Math.round(ms/1000))
-  return secs>59?Math.floor(secs/60)+' 分 '+secs%60+' 秒':secs+' 秒'
+  const locale=language()
+  if(!clocks.has(locale))clocks.set(locale,new Intl.DurationFormat(locale,{style:'short',secondsDisplay:'always'}))
+  return clocks.get(locale).format({minutes:Math.floor(secs/60),seconds:secs%60})
 }
 function Elapsed({since}){
   const [time,setTime]=useState(Date.now())
   useEffect(()=>{const id=setInterval(()=>setTime(Date.now()),1000);return()=>clearInterval(id)},[])
   return <span className="elapsed">{clock(time-since)}</span>
 }
-function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify}){
+export function Duration({start,end,live}){
+  if(!start)return null
+  return end?<span className="elapsed">{clock(end-start)}</span>:live?<Elapsed since={start}/>:null
+}
+function Activity({t,running,peek,showAgents}){
+  const [open,O]=useState(false)
+  const tools=t.items.filter(x=>x.kind==='tool'),workers=t.workers||[]
+  const last=t.items.at(-1),reply=last?.kind==='text'?last:null
+  if(!tools.length&&!workers.length)return t.items.map((item,i)=><Markdown value={item.content||''} peek={peek} key={i}/>)
+  const latest=tools.at(-1)
+  return <>
+    <details className="runLog" onToggle={e=>O(e.currentTarget.open)}>
+      <summary><I icon={ChevronRight} size={13} className="chevron"/>
+        <span>执行记录</span><Duration start={t.start||t.at} end={t.end} live={running}/>
+        {running&&latest?<span className="truncate">{toolName(latest.tool)} · {latest.summary}</span>:<small>{tools.length} · {tr('工具调用')}</small>}
+      </summary>
+      {open&&<div>{t.items.filter(x=>x!==reply).map((item,i)=>item.kind==='tool'?<Tool item={item} running={running} key={i}/>:<Markdown value={item.content} peek={peek} key={i}/>)}
+        {workers.map(w=><button key={w.name} className="agentShortcut" onClick={()=>showAgents(agentKey(t,w))}>
+          <img src={portrait(w.avatar)}/><b>{w.name}</b><span className="truncate">{w.task}</span><small>{agentStatus[w.status]}</small><Duration start={w.start} end={w.end} live={activeAgent(w)}/>
+        </button>)}
+      </div>}
+    </details>
+    {!!workers.length&&<button className="turnAgents" onClick={()=>showAgents(workers.length===1?agentKey(t,workers[0]):null,t.id)}>
+      <span className="agentFaces">{workers.slice(0,4).map(w=><img key={w.name} src={portrait(w.avatar)}/>)}</span>
+      子 Agent · {workers.length}{running&&' · '+tr('执行中')+' '+workers.filter(activeAgent).length}<I icon={ChevronRight} size={14}/>
+    </button>}
+    {reply&&<Markdown value={reply.content} peek={peek}/>}
+  </>
+}
+function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify,showAgents}){
   const queued=t.status==='queued'
   const running=t.status==='running'||queued
   const reply=t.items.filter(i=>i.kind==='text').map(i=>i.content).join('\n\n')
   const last=t.items.at(-1)
-  const work=queued?'已排队 · '+(job?.reason||'等待执行'):job?.status==='stopping'?'正在停止':pending?'等待确认':last?.kind==='tool'&&!last.done?'正在'+toolName(last.tool):last?'正在回复':provider==='local'?'等待本机模型响应':'等待模型响应'
+  const work=queued?tr('已排队')+' · '+tr(job?.reason||'等待执行')
+    :job?.status==='stopping'?tr('正在停止'):pending?tr('等待确认')
+    :last?.kind==='tool'&&!last.done?tr(toolName(last.tool)):tr(last?'正在回复':provider==='local'?'等待本机模型响应':'等待模型响应')
   const files=new Set(t.items.filter(i=>i.patch&&i.done&&!i.failed).map(i=>i.summary))
   return <article>
     <div className="user">
@@ -121,17 +165,7 @@ function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify
     <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小橘'}</b><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
     {!!t.context?.count&&<small>已压缩 {t.context.count} 轮历史 · 可在上下文中查看</small>}
     {t.inserts?.map(item=><div className="steer" key={item.id}><small>{item.used?'已插入':running?'等待插入':'未执行'}</small> {item.text}</div>)}
-    {t.workers?.length>0&&<section className="teamReport">
-      <div className="split"><b>子 Agent</b><small>{t.workers.filter(w=>w.status==='done').length} / {t.workers.length} 完成</small></div>
-      {t.workers.map(w=><details key={w.name}>
-        <summary className="workerRow"><img src={portrait(w.avatar)}/><b>{w.name}</b><span className="truncate">{w.task}</span><span className="spacer"/><small className={w.status==='error'?'danger':w.status==='done'?'pos':'warm'}>{agentStatus[w.status]}</small><ChevronRight size={14}/></summary>
-        <div><small>{displayModel(w.model)} · 思考 {effortLabels[w.effort]} · {w.files?.length?'分配 '+w.files.length+' 个文件':'只读'}</small>
-          {w.past?.map((p,i)=><p key={i} className="wrap fine">{p.task} · {p.result}</p>)}
-          <p className="wrap">{w.task}</p>{w.result&&<Markdown value={w.result}/>}
-          {running&&['approval','running','queued'].includes(w.status)&&<button className="link" onClick={()=>act('stopWorker',{chat:s.chat,round:w.round})}>停止此子 Agent</button>}</div>
-      </details>)}
-    </section>}
-    {t.items.map((item,i)=>item.kind==='tool'?<Tool item={item} running={running} key={i}/>:<Markdown value={item.content} peek={!t.originProject||t.originProject===s.project?peek:null} key={i}/>)}
+    <Activity t={t} running={running} showAgents={showAgents} peek={!t.originProject||t.originProject===s.project?peek:null}/>
     {t.status==='error'&&<div className="notice bad"><I icon={CircleAlert}/>{t.error}</div>}
     {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>已停止任务</p>}
     {running?<div className="working"><span className="pulseDot"/>{work}<Elapsed since={t.start||t.at}/></div>:
@@ -146,7 +180,7 @@ function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify
       </div>}
   </article>
 }
-export function Chat({s,learn,peek,onPlan,edit,locked,act,notify}){
+export function Chat({showAgents,s,learn,peek,onPlan,edit,locked,act,notify}){
   const pane=useRef(),inner=useRef(),stick=useRef(true)
   const [jump,setJump]=useState(false)
   const bottom=()=>{stick.current=true;setJump(false);pane.current.scrollTop=pane.current.scrollHeight}
@@ -160,7 +194,7 @@ export function Chat({s,learn,peek,onPlan,edit,locked,act,notify}){
     <div className="history" ref={pane} onScroll={()=>{
       const p=pane.current,dist=p.scrollHeight-p.scrollTop-p.clientHeight
       stick.current=dist<50;setJump(dist>180)
-    }}><div ref={inner} className="width">{s.current.turns.map(t=><Turn onPlan={onPlan} peek={peek} learn={learn} key={t.id} s={s} t={t} act={act} notify={notify} provider={s.provider} edit={edit} locked={locked} pending={s.pending.length>0} job={s.pool.find(j=>j.id===s.chat)}/>)}</div></div>
+    }}><div ref={inner} className="width">{s.current.turns.map(t=><Turn showAgents={showAgents} onPlan={onPlan} peek={peek} learn={learn} key={t.id} s={s} t={t} act={act} notify={notify} provider={s.provider} edit={edit} locked={locked} pending={s.pending.length>0} job={s.pool.find(j=>j.id===s.chat)}/>)}</div></div>
     {jump&&<IconBtn label="回到最新回复" icon={ArrowDown} className="jump" onClick={bottom}/>}
   </div>
 }

@@ -44,17 +44,19 @@ function json(file){
 export const extensionId=id=>typeof id==='string'&&/^[\w-]{1,96}\.[\w-]{1,96}$/.test(id)
 export function codeInfo(project){
   const env=process.env
-  const list=[path.join(env.LOCALAPPDATA||'','Programs','Microsoft VS Code'),path.join(env.ProgramFiles||'','Microsoft VS Code'),
+  const mac=process.platform==='darwin',win=process.platform==='win32'
+  const binary=win?'Code.exe':mac?'Resources/app/bin/code':'bin/code'
+  const list=!win?(mac?['/Applications/Visual Studio Code.app/Contents',path.join(os.homedir(),'Applications/Visual Studio Code.app/Contents')]:['/usr/share/code','/opt/visual-studio-code','/snap/code/current/usr/share/code']):[path.join(env.LOCALAPPDATA||'','Programs','Microsoft VS Code'),path.join(env.ProgramFiles||'','Microsoft VS Code'),
     ...(env.PATH||'').split(';').filter(p=>/\\bin$/i.test(p)&&path.isAbsolute(p)&&fs.existsSync(path.join(p,'code.cmd'))).map(path.dirname)]
   let manifest
   const found=list.find(root=>{
-    if(!fs.existsSync(path.join(root,'Code.exe')))return false
+    if(!fs.existsSync(path.join(root,binary)))return false
     const versions=fs.readdirSync(root).filter(p=>/^[a-f0-9]{8,40}$/i.test(p))
-    manifest=['',...versions].map(v=>path.join(root,v,'resources','app')).find(p=>json(path.join(p,'product.json')).applicationName==='code')
+    manifest=['',...versions].map(v=>path.join(root,v,mac?'Resources':'resources','app')).find(p=>json(path.join(p,'product.json')).applicationName==='code')
     return !!manifest
   })
   const portable=found&&fs.existsSync(path.join(found,'data','user-data'))&&path.join(found,'data')
-  const settings=json(path.join(portable?path.join(portable,'user-data'):path.join(env.APPDATA||'','Code'),'User','settings.json'))
+  const settings=json(path.join(portable?path.join(portable,'user-data'):path.join(win?env.APPDATA||'':path.join(os.homedir(),mac?'Library/Application Support':'.config'),'Code'),'User','settings.json'))
   let local={}
   try{local=json(inside(project,'.vscode/settings.json'))}catch{}
   const get=(k,fallback)=>local[k]??settings[k]??fallback
@@ -71,7 +73,7 @@ export function codeInfo(project){
     const title=pkg.displayName?.startsWith?.('%')?pkg.name:pkg.displayName
     if(extensionId(id))extensions.set(id,{id,name:String(title||pkg.name).slice(0,96),version:String(pkg.version||'').slice(0,22)})
   }
-  return {exe:found?path.join(found,'Code.exe'):null,version:found?json(path.join(manifest,'package.json')).version:null,
+  return {exe:found?path.join(found,binary):null,version:found?json(path.join(manifest,'package.json')).version:null,
     tabSize:bound(get('editor.tabSize',4),4,1,8),spaces:get('editor.insertSpaces',true)!==false,
     fontSize:bound(get('editor.fontSize',14),14,10,30),wrap:get('editor.wordWrap','off')==='on',
     extensions:[...extensions.values()].sort((a,b)=>a.name.localeCompare(b.name))}

@@ -132,7 +132,7 @@ async function chat(){
     await m.waitForFunction(t=>Array.from(document.querySelectorAll('.qUser')).some(el=>el.textContent.includes(t)),prompt)
   }
   await submit('小橘，项目代号是 TANGERINE-578。请用一句话跟我打招呼，带上这个代号。')
-  await cat.locator('.work').waitFor()
+  await Promise.any([cat.locator('.work').waitFor(),m.locator('.qTurn .markdown').first().waitFor()])
   await capture(cat,'pet-work')
   const {id,session}=await idle()
   assert.match(await m.locator('.markdown').last().innerText(),/578/)

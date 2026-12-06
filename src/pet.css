@@ -11,22 +11,42 @@ body{user-select:none}
 .cat .done{background:#268668;color:white}
 .cat .alert{background:#ad480d;color:white}
 .cat .error{background:#c83932;color:white}
-.cat .busy{color:#463762;gap:2px;font:700 14px 'Segoe UI',sans-serif}
-.cat i{width:clamp(3px,4vw,5px);aspect-ratio:1;border-radius:10px;background:#70588b;animation:blink 1.35s infinite}
+.cat span{border-color:var(--petEdge);background:var(--petBg);color:var(--petAccent)}
+.cat .busy{gap:2px;font:700 14px 'Segoe UI',sans-serif}
+.cat i{width:clamp(3px,4vw,5px);aspect-ratio:1;border-radius:10px;background:currentColor;animation:blink 1.35s infinite}
 .cat i:nth-child(2){animation-delay:.16s}
 .cat i:nth-child(3){animation-delay:.32s}
 .cat b{font:800 18vw "Segoe UI",sans-serif;position:absolute;top:0;right:12%;color:#78518d;-webkit-text-stroke:3px #fff7f3;paint-order:stroke fill}
 .cat sup{font-size:1.08em}
 .cat{margin:70px auto 0;width:calc(100vh - 122px);height:calc(100vh - 122px);container-type:inline-size}
 .cat span{--d:clamp(20px,26cqw,33px)}.cat i{width:clamp(3px,4cqw,5px)}.cat b{font-size:18cqw}
-.bubble,.dock{background:rgba(255,254,252,.98);border:1px solid #fff;box-shadow:0 3px 8px #31243335;color:#24231f;border-radius:32px}
-.bubble{position:absolute;top:5px;left:9px;width:calc(100% - 18px);height:56px;cursor:pointer;text-align:left;padding:6px 17px;animation:pop .2s ease-out;font:13px/20px 'Microsoft YaHei UI',sans-serif}
+.bubble,.dock{background:var(--petBg);border:1px solid var(--petEdge);box-shadow:0 3px 8px #17121640;color:var(--petFg);border-radius:32px}
+.bubble{position:absolute;display:flex;align-items:center;top:5px;left:9px;width:calc(100% - 18px);height:56px;animation:pop .2s ease-out;font:13px/19px system-ui,sans-serif}
+.bubble button{cursor:pointer;background:transparent;border:none;color:inherit;padding:0;font:inherit}
+.bubble .notice{padding:6px 15px;flex:1;min-width:0;border-radius:30px;text-align:left;height:100%}
+.notice div{display:flex;gap:6px;align-items:center}
+.notice time{margin-left:auto;color:var(--petAccent);font-size:12px;font-variant-numeric:tabular-nums}
 .bubble strong,.bubble span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.bubble span{color:#615e56}.bubble i{display:inline-block;border-radius:50%;margin-right:7px;background:#3d83cd;width:9px;height:9px}
+.bubble span,.bubble small{color:var(--petMuted)}
+.bubble .cycle{display:grid;grid-template-columns:1fr 1fr;text-align:center;margin-right:11px}
+.bubble .cycle small{grid-column:span 2}
+.bubble .cycle svg{width:14px;height:14px;vertical-align:middle}
+.bubble .cycle button{width:23px;height:23px;border-radius:50%}
+.bubble i{flex:none;border-radius:50%;background:var(--petAccent);width:9px;height:9px}
 .bubble .done{background:#1da775}.bubble .approval{background:#d77b1f}.bubble .error{background:#ce4343}
-.dock{width:fit-content;display:flex;padding:3px;margin:2px auto}
+.dock{width:122px;display:flex;padding:3px;margin:2px auto;align-items:center;justify-content:center}
+.dock.shown{transform-origin:top center;animation:unfold .32s cubic-bezier(.17,.9,.36,1.37)}
+.dock.folded{animation:fold .22s ease-out;width:56px;padding:0;border:0;box-shadow:none;background:transparent}
+.dock.folded button{width:100%;height:21px;background:radial-gradient(ellipse 51% 22% at center,#15101c7a,transparent)}
+.dock.folded svg{opacity:0}
+.dock.folded:hover button,.dock.folded button:focus-visible{background:var(--petBg);color:var(--petAccent)}
+.dock.folded:hover svg,.dock.folded button:focus-visible svg{opacity:1}
 .dock button{cursor:pointer;background:transparent;border:none;border-radius:22px;display:grid;place-items:center;width:38px;height:30px;color:inherit}
-.dock button:hover,.bubble:hover{background:#fff1df}.dock svg{width:17px;stroke-width:2.25}
+.dock button:hover,.bubble button:hover{background:var(--petTone);color:var(--petAccent)}.dock svg{width:17px;stroke-width:2.25}
+.petHeart{position:absolute;color:var(--petAccent);top:8%;left:5%;filter:drop-shadow(0 2px 1px var(--petEdge));animation:heart 1.4s ease both;pointer-events:none}
+@keyframes heart{0%{translate:0 12px;scale:.2}23%{scale:1.2}72%{opacity:1}100%{opacity:0;translate:0 -7px}}
+@keyframes unfold{from{transform:scale(.36,.24);opacity:.55}}
+@keyframes fold{from{transform:translateY(4px) scale(.8)}}
 @keyframes blink{40%{opacity:.38;translate:0 -1px}}
 @keyframes pop{from{opacity:0;translate:0 2px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

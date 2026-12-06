@@ -111,7 +111,8 @@ try{
   await wait(()=>fs.existsSync(path.join(project,'result.txt'))&&fs.readFileSync(path.join(project,'result.txt'),'utf8').includes('TechCode'))
   await click('结束此终端')
   console.log('Diff, real ConPTY compilation and execution OK')
-  await click('VS Code 扩展')
+  await click('TechCode 扩展')
+  await click('VS Code')
   const info=await rpc('codeInfo')
   if(info.extensions.length){
     await w.getByLabel('搜索 VS Code 扩展').fill(info.extensions[0].id)

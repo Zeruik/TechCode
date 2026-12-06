@@ -1,0 +1,18 @@
+.goalBadge,.linkedFolder{display:flex;width:100%;align-items:center;gap:8px;padding:7px 12px;margin-bottom:5px;border-radius:10px;background:var(--tone);font-size:13px}
+.goalBadge b,.goalBadge svg{color:var(--warm)}.goalBadge span,.linkedFolder span{flex:1;min-width:0;text-align:start}
+.goalBadge small,.goalBody small{color:var(--sub);font-variant-numeric:tabular-nums}
+.dialog.goalDialog{display:flex;flex-direction:column;gap:16px;overflow:hidden}
+.goalBody{display:flex;flex-direction:column;gap:10px;overflow:auto;overflow-wrap:anywhere;padding:3px}
+.goalBody>*,.goalDialog footer,.goalDialog header{flex:none}
+.goalBody ol{margin:0;padding-left:22px;max-height:175px;overflow:auto;user-select:text}
+.goalBody ol li{padding:5px 0}
+.goalBody .goalBadge{cursor:default}
+.goalBody input,.goalBody textarea{border:1px solid var(--line2);border-radius:10px;padding:8px;width:90px}
+.goalBody textarea{display:block;margin-top:6px;width:100%;resize:vertical;min-height:60px;max-height:180px}
+.goalDialog footer{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:14px}
+.goalDialog .btn{display:inline-flex;gap:6px;align-items:center}
+.shell .slashHost{position:relative}
+.slashList{position:absolute;left:0;bottom:5px;width:min(345px,100%);padding:5px;z-index:16;border:1px solid var(--line2);border-radius:14px;overflow:auto;background:var(--card);box-shadow:var(--float)}
+.slashList button{width:100%;border-radius:8px;text-align:start;display:flex;align-items:center;padding:7px 9px;gap:10px;font-size:13px}
+.slashList button[aria-selected=true]{background:var(--tone);color:var(--warm)}
+.slashList button:hover{background:var(--hover)}.slashList small{margin-left:auto;color:var(--mute)}

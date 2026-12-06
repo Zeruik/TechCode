@@ -1,3 +1,5 @@
+import {LocalService} from './local-service.jsx'
+import {languages,tr} from './i18n.mjs'
 import {useState} from 'react'
 import {Check, CheckCircle2, ChevronDown, CircleAlert, Sun, Moon, Monitor, RefreshCw, ExternalLink, LockKeyhole, KeyRound, TerminalSquare, ArrowUpRight, ArrowRight, CircleDot, LoaderCircle} from 'lucide-react'
 import {Dialog,Logo,I,call,CopyBtn} from './widgets.jsx'
@@ -16,20 +18,14 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
   const [confirm,setConfirm]=useState(false)
   const [remember,R]=useState(s.saved[id]!=='session')
   const info=s.catalog[id],meta=info?.items.find(m=>m.id===model)
-  const p=providers[id],local=id==='local',can=local||Boolean(s.saved[id]||secret.trim())
-  const list=local?s.local:(s.cloudLists[id]?.length?s.cloudLists[id]:p.models)
+  const p=providers[id],can=Boolean(s.saved[id]||secret.trim())
+  const list=(s.cloudLists[id]?.length?s.cloudLists[id]:p.models)
   async function process(op){
     setBusy(true);setMsg(null)
     try{
       if(op==='remove'){
         sync(await call('removeKey',{id}))
         setSecret('');setConfirm(false);notify('已清除本机保存的密钥')
-      }else if(op==='local-refresh'){
-        await call('refresh')
-        const fresh=await call('init')
-        sync(fresh)
-        if(!fresh.local.length)throw Error('未发现支持工具调用的本地模型。请检查 Ollama 是否正在运行。')
-        if(!fresh.local.includes(model))setModel(fresh.local[0])
       }else{
         const use=op==='use'
         const next=await call('save',{id,model,key:secret,use,remember})
@@ -41,7 +37,7 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
           const res=await call('check',{id})
           sync(res)
           const found=res.cloudLists[id]?.includes(model.trim())
-          setMsg({good:true,text:local?'已确认模型文件在本机。':found?'密钥验证通过，模型在账户列表中。':'密钥验证通过。当前名称不在账户列表中，可从下拉列表重新选择。'})
+          setMsg({good:true,text:found?'密钥验证通过，模型在账户列表中。':'密钥验证通过。当前名称不在账户列表中，可从下拉列表重新选择。'})
         }
       }
     }catch(e){setMsg({good:false,text:e.message});sync(await call('init'))}
@@ -49,9 +45,9 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
   }
   return <div className="service">
     <div className="serviceTitle">
-      <h3>{p.profile}</h3><span className="tiny"><I icon={local?Monitor:LockKeyhole} size={14}/>{p.endpoint}</span>
+      <h3>{p.profile}</h3><span className="tiny"><I icon={LockKeyhole} size={14}/>{p.endpoint}</span>
     </div>
-    {!local&&<>
+    <>
       <div className="fieldTitle"><label htmlFor="key">API 密钥</label><button className="link" onClick={()=>call('console',{id})}>管理密钥<I icon={ExternalLink} size={13}/></button></div>
       <div className="inputField">
         <I icon={KeyRound} size={16}/>
@@ -60,27 +56,26 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
       <div className="subrow"><label className="toggle"><input type="checkbox" checked={remember} onChange={e=>R(e.target.checked)}/>在此 Windows 账户加密记住</label>
         {s.saved[id]&&(confirm?<span className="inline"><button className="link" onClick={()=>setConfirm(false)}>取消</button><button disabled={busy} className="link danger" onClick={()=>process('remove')}>确认清除</button></span>:<button className="link" onClick={()=>setConfirm(true)}>清除</button>)}</div>
         {!remember&&<p className="fine warm">应用后仅本次有效，退出即忘记此密钥，已保存的副本会清除。</p>}
-    </>}
+    </>
     <div className="fieldTitle"><label htmlFor="model">模型名称</label>
-      {local&&<button className="link" disabled={busy} onClick={()=>process('local-refresh')}><I icon={RefreshCw} size={14}/>刷新列表</button>}
     </div>
-    <div className={'inputField modelInput'+(local?' readOnly':'')}>
-      <input id="model" value={model} readOnly={local} autoComplete="off" spellCheck={false} onChange={e=>{setMsg(null);setModel(e.target.value)}}/>
+    <div className="inputField modelInput">
+      <input id="model" value={model} autoComplete="off" spellCheck={false} onChange={e=>{setMsg(null);setModel(e.target.value)}}/>
       <span className="selectArrow"><I icon={ChevronDown} size={16}/><select aria-label="从列表选择模型" value={list.includes(model)?model:''} onChange={e=>{setMsg(null);setModel(e.target.value)}}>
         <option value="" disabled>{list.length?'选择模型':'请先刷新列表'}</option>
         {list.map(m=><option key={m} value={m}>{id==='deepseek'?displayModel(m,info?.items.find(k=>k.id===m))+'  ·  '+m:m}</option>)}
       </select></span>
     </div>
-    <p className="fine">{local?'只列出支持工具调用的本机模型。上下文上限为 16K，适合短任务。':id==='openai'?'使用 OpenAI Responses。账户列表不保证每个模型都支持工具或所有思考档位。':displayModel(model,meta)+(model==='deepseek-flash'||flashAlias(model)?' · deepseek-v4-flash 是旧名称，官方使用 deepseek-flash。':' · 通过 DeepSeek 官方兼容接口调用。')}</p>
+    <p className="fine">{id==='openai'?'使用 OpenAI Responses。账户列表不保证每个模型都支持工具或所有思考档位。':displayModel(model,meta)+(model==='deepseek-flash'||flashAlias(model)?' · deepseek-v4-flash 是旧名称，官方使用 deepseek-flash。':' · 通过 DeepSeek 官方兼容接口调用。')}</p>
     {info?.time&&<div className="subrow"><span>{info.error?'上次成功更新':'模型目录已更新'} · {new Date(info.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>
-      {!local&&<span>{info.items.length} 个候选模型</span>}</div>}
+      <span>{info.items.length} 个候选模型</span></div>}
     {!msg&&info?.error&&<p className="fine danger">{info.error}</p>}
-    {!local&&!info?.error&&!meta&&info?.items.length>0&&<p className="fine warm">此名称不在最新账户目录中，可从右侧下拉列表重新选择。</p>}
+    {!info?.error&&!meta&&info?.items.length>0&&<p className="fine warm">此名称不在最新账户目录中，可从右侧下拉列表重新选择。</p>}
     {msg&&<div role="status" className={'notice '+(msg.good?'ok':'bad')}><I icon={msg.good?CheckCircle2:CircleAlert} size={16}/>{msg.text}</div>}
     <div className="actionrow">
-      <span className="minor">{local?'由本机提供算力':'云端请求按服务商规则计费'}</span>
-      <button className="btn" onClick={()=>process('test')} disabled={busy||!can}>{busy?<I icon={LoaderCircle} className="spin" size={15}/>:null}{secret.trim()?'保存并验证':local?'检查连接':'验证并刷新'}</button>
-      <button className="btn primary" disabled={busy||!can||local&&!list.includes(model)} onClick={()=>process('use')}>{secret.trim()?'保存并使用':'使用此模型'}</button>
+      <span className="minor">云端请求按服务商规则计费</span>
+      <button className="btn" onClick={()=>process('test')} disabled={busy||!can}>{busy?<I icon={LoaderCircle} className="spin" size={15}/>:null}{secret.trim()?'保存并验证':'验证并刷新'}</button>
+      <button className="btn primary" disabled={busy||!can} onClick={()=>process('use')}>{secret.trim()?'保存并使用':'使用此模型'}</button>
     </div>
   </div>
 }
@@ -94,18 +89,28 @@ export function Connections({s,initial,close,sync,notify}){
         <Logo id={k} large/><span><b>{providers[k].title}</b><small>{status(s,k)}</small></span>{k===s.provider&&<I icon={Check} size={14}/>}
       </button>)}
     </div>
-    <Service key={id} {...{s,id,close,sync,notify,busy,setBusy}}/>
+    {id==='local'?<LocalService {...{s,close,sync,busy,setBusy}}/>:<Service key={id} {...{s,id,close,sync,notify,busy,setBusy}}/>}
   </Dialog>
 }
 
 export function Preferences({s,close,theme,connect,notify,act}){
   const [busy,setBusy]=useState(false)
   return <>
+    <div className="lineChoice"><b>界面语言</b><select aria-label="界面语言" value={s.language||'zh-CN'} onChange={e=>act('language',{id:e.target.value})}>
+      {languages.map(([id,native])=><option lang={id} key={id} value={id}>{native}</option>)}
+    </select></div>
+    <p className="fine">切换后立即生效。已加载的代码编辑器菜单将在重启后切换。保留聊天原文。</p>
+    <label className="toggle"><input type="checkbox" checked={s.skillTips!==false} onChange={e=>act('skillTips',{value:e.target.checked})}/>根据草稿推荐本机技能</label>
     <div className="fieldTitle">外观</div>
     <div className="seg">{[['light','浅色',Sun],['dark','深色',Moon],['system','跟随系统',Monitor]].map(([key,label,icon])=><button key={key} className={s.theme===key?'current':''} onClick={()=>theme(key)}><I icon={icon} size={16}/>{label}</button>)}</div>
     <div className="fieldTitle">主题与视觉产出</div>
     <div className="seg">{[['red','红白'],['gold','金白']].map(([value,label])=><button key={value} className={value===(s.palette||'red')?'current':''} onClick={()=>act('palette',{value})}><i className={'swatch '+value}/>{label}</button>)}</div>
     <p className="fine">新任务的主 Agent 和子 Agent 会参考所选配色。未指定颜色时默认红白，明确要求和项目规范优先。</p>
+    <div className="fieldTitle">对话壁纸</div>
+    <div className="wallOptions" role="group" aria-label="对话壁纸">
+      {[['off','无壁纸'],['ridge','远山'],['tide','潮汐'],['aurora','极光'],['daily','每天轮换']].map(([value,name])=>
+        <button key={value} aria-pressed={(s.wallpaper||'off')===value} onClick={()=>act('wallpaper',{value})}><i data-wall={value}/>{tr(name)}</button>)}
+    </div>
     <div className="fieldTitle">桌宠</div>
     <div className="box">
       <div className="split">
@@ -154,6 +159,6 @@ export function Preferences({s,close,theme,connect,notify,act}){
       <hr/>
       <p>插件和技能需手动引用。已批准的命令和插件可访问项目外的文件和网络。程序不会自动上传到 GitHub。</p>
     </div>
-    <p className="fine foot">TechCode {s.version} · Windows · 简体中文</p>
+    <p className="fine foot">TechCode {s.version} · {s.os} · {languages.find(([id])=>id===(s.language||"zh-CN"))?.[1]}</p>
   </>
 }

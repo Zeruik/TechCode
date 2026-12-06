@@ -1,8 +1,9 @@
+import {tr} from './i18n.mjs'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {X,Check,Copy} from 'lucide-react'
 
 export const basename=p=>p?.split(/[\\/]/).filter(Boolean).at(-1) || ''
-export const projectName=(s,p=s.project)=>p===s.project&&s.standalone||(!s.projects?.includes(p)&&s.history?.some(c=>c.standalone&&c.project===p))?'独立对话':s.projectTitles?.[p]?.title||basename(p)
+export const projectName=(s,p=s.project)=>p===s.project&&s.standalone||(!s.projects?.includes(p)&&s.history?.some(c=>c.standalone&&c.project===p))?tr('独立对话'):s.projectTitles?.[p]?.title||basename(p)
 export const dots=(text,n=42)=>text?.length>n?text.slice(0,n-1)+'…':text
 export async function call(op,data){
   const res=await window.desktop.call(op,data)

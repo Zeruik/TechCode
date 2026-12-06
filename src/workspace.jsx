@@ -3,12 +3,13 @@ import {Dialog,I,IconBtn,Logo,projectName,call,CopyBtn} from './widgets.jsx'
 import {BookOpen,Boxes,Plug,FolderOpen,FolderPlus,Search,RefreshCw, Plus,Check,ChevronRight,ArrowLeft, X, ListChecks, CircleStop,LoaderCircle, ShieldCheck, Clock} from 'lucide-react'
 import {providers,effortFor,displayModel} from './providers.mjs'
 import {portrait,agentStatus} from './team.mjs'
+import {tr} from './i18n.mjs'
 export const jobName={approval:'待确认',queued:'排队中',running:'运行中',stopping:'停止中'}
 export function Parallel({s,act}){
   return <div className="split maxJobs">
-    <span>全局并发上限 <small>· 主、子 Agent 合计 {s.used} 个在用</small></span>
+    <span>全局并发上限 <small>· {tr('主、子 Agent 在用')} {s.used}</small></span>
     <select aria-label="并发上限" value={s.parallel} onChange={e=>act('parallel',{value:+e.target.value})}>
-      {Array.from({length:100},(_,i)=>i+1).map(n=><option key={n} value={n}>{n} 个</option>)}
+      {Array.from({length:100},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}
     </select>
   </div>
 }
@@ -21,12 +22,12 @@ export function Queue({s,act,close}){
       {rows.map(j=><section key={j.id}><div className="jobRow">
         <button onClick={()=>{act('open',{id:j.id});close()}}>
           <I icon={j.status==='approval'?ShieldCheck:j.status==='queued'?Clock:LoaderCircle} className={j.status==='approval'?'warm':j.status==='running'?'spin':''}/>
-          <span><b className="truncate">{j.title}</b><small className="truncate" title={j.project}>{projectName(s,j.project)} · {displayModel(j.model)} · {j.reason||jobName[j.status]}{j.waiting?' · 后续 '+j.waiting+' 条':''}</small></span>
+          <span><b translate="no" className="truncate">{j.title}</b><small className="truncate" title={j.project}>{projectName(s,j.project)} · {displayModel(j.model)} · {tr(j.reason||jobName[j.status])}{j.waiting?' · '+tr('后续消息')+' '+j.waiting:''}</small></span>
         </button>
         <IconBtn label={j.status==='queued'?'取消排队':'停止此任务'} icon={CircleStop} onClick={()=>act('stop',{id:j.id})}/>
       </div>{j.workers.map(c=><div className="workerRow" key={c.name}>
-        <img src={portrait(c.avatar)}/><b>{c.name}</b><span className="truncate muted">{displayModel(c.model)}</span><span className="spacer"/>{agentStatus[c.status]}
-        {['queued','running','approval'].includes(c.status)&&<IconBtn icon={CircleStop} label={'停止 '+c.name} onClick={()=>act('stopWorker',{chat:j.id,round:c.round})}/>}
+        <img src={portrait(c.avatar)}/><b translate="no">{c.name}</b><span className="truncate muted">{displayModel(c.model)}</span><span className="spacer"/>{tr(agentStatus[c.status])}
+        {['queued','running','approval'].includes(c.status)&&<IconBtn icon={CircleStop} label={tr('停止')+' '+c.name} onClick={()=>act('stopWorker',{chat:j.id,round:c.round})}/>}
       </div>)}</section>)}
       {!rows.length&&<p className="empty">当前没有运行中或排队的任务</p>}
     </div>
@@ -34,19 +35,20 @@ export function Queue({s,act,close}){
       <button className="btn primary" onClick={()=>{close();act('new')}}><I icon={Plus} size={15}/>新对话</button></div>
   </Dialog>
 }
+import {localStamp} from './local-profile.mjs'
 const kinds={skill:'技能',plugin:'插件包',mcp:'MCP 服务'}
 const icons={skill:BookOpen,plugin:Boxes,mcp:Plug}
-export function Extensions({s,close,act,notify,chosen,onChange}){
-  const [list,L]=useState([]),[busy,B]=useState(false),[query,Q]=useState(''),[tab,T]=useState('skill')
+export function Extensions({s,close,act,notify,chosen,onChange,go,initial=''}){
+  const [list,L]=useState([]),[busy,B]=useState(false),[query,Q]=useState(initial),[tab,T]=useState('skill')
   const [filter,H]=useState(null),[row,V]=useState(null),[body,D]=useState(''),[manage,A]=useState(false)
   const [checking,K]=useState(''),[result,R]=useState(null)
-  const context={project:s.project,provider:s.provider,model:s.models[s.provider]}
+  const context={project:s.project,provider:s.provider,model:s.models[s.provider],localStamp:s.provider==='local'?localStamp(s):undefined}
   const scan=async()=>{
     B(true)
     try{L(await call('scan'));V(null);H(null)}catch(e){notify(e.message)}finally{B(false)}
   }
-  useEffect(()=>{scan()},[s.project,s.provider,context.model,s.extraRoots.join('|')])
-  useEffect(()=>{R(null);return ()=>{call('cancelReview').catch(()=>{})}},[s.project,s.provider,context.model])
+  useEffect(()=>{scan()},[s.project,s.provider,context.model,context.localStamp,s.extraRoots.join('|')])
+  useEffect(()=>{R(null);return ()=>{call('cancelReview').catch(()=>{})}},[s.project,s.provider,context.model,context.localStamp])
   async function review(e){
     if(checking)return false
     K(e.name);R(null)
@@ -62,11 +64,11 @@ export function Extensions({s,close,act,notify,chosen,onChange}){
   }
   async function importFolder(check){
     if(!check)return act('addRoot',context)
-    K('本地插件');R(null)
+    K(tr('本地插件'));R(null)
     try{
       if(await act('addRoot',{...context,review:true})){
         await scan()
-        R({ok:true,name:'已关联目录',message:'当前可加载项未见明显风险'})
+        R({ok:true,name:tr('已关联目录'),message:tr('当前可加载项未见明显风险')})
       }
     }finally{K('')}
   }
@@ -84,19 +86,19 @@ export function Extensions({s,close,act,notify,chosen,onChange}){
     else if(!s.autoExtReview||e.reviewed||await review(e))onChange(v=>v.some(r=>r.id===e.id)?v:[...v,{kind:e.kind,id:e.id,name:e.name}])
   }
   return <Dialog title="插件与技能" close={close} styleName="extensions">
-    <div className="split">
+    <div className="split" style={{flexWrap:'wrap'}}>
       <label><input type="checkbox" checked={!!s.autoExtReview} disabled={!!checking} onChange={e=>act('reviewAuto',{value:e.target.checked})}/> 引用或添加目录前自动审核</label>
       <button className="link" disabled={!!checking} onClick={()=>importFolder(true)}><I icon={FolderPlus} size={15}/>审核并接入本地插件</button>
     </div>
-    <p className="fine">点盾牌可手动审核。{displayModel(context.model)} 会收到技能正文及 MCP 启动方式摘要，{s.provider==='local'?'在本机推理':'云端按用量计费'}。审核不检查程序、依赖或附属文件，也不会授予执行权限。结果仅在本次运行的当前项目与模型下有效。</p>
+    <p className="fine">{displayModel(context.model)} · {tr(s.provider==='local'?'本机接口':'云端按用量计费')}<br/>点盾牌可手动审核。模型会收到技能正文和 MCP 启动方式摘要。审核不检查程序、依赖或附属文件，也不会授予执行权限。结果仅对本次运行的当前项目和模型有效。</p>
     {checking?<div className="split" role="status"><span className="truncate"><I icon={LoaderCircle} size={14} className="spin"/> 正在审核 · {checking}</span><button className="link" onClick={()=>act('cancelReview')}>取消审核</button></div>
       :result&&<p className={'wrap '+(result.ok?'':'warm')} role="status">{result.name} · {result.message}</p>}
     {row?<div className="extDetail">
       <div className="split"><button className="link" onClick={()=>V(null)}><I icon={ArrowLeft}/>返回列表</button>
         <span className="tiny">{row.source}</span></div>
-      <h3>{row.name}</h3>
+      <h3 translate="no">{row.name}</h3>
       <div className="inputField"><code className="truncate" title={row.file}>{row.file}</code><CopyBtn text={row.file}/><IconBtn icon={FolderOpen} label="定位文件" onClick={()=>act('extDetail',{id:row.id,folder:true})}/></div>
-      <pre className="preview">{body}</pre>
+      <pre className="preview" translate="no">{body}</pre>
       {row.reason&&<p className="fine">{row.reason}</p>}
       <div className="actionrow"><button className="btn" onClick={()=>V(null)}>返回</button>{!row.reason&&<>
         <button className="btn" disabled={!!checking} onClick={()=>review(row)}><I icon={ShieldCheck} size={15}/>{row.reviewed?'重新审核':'AI 审核'}</button>
@@ -104,16 +106,16 @@ export function Extensions({s,close,act,notify,chosen,onChange}){
     </div>:manage?<div className="extDetail">
       <button className="link" onClick={()=>A(false)}><I icon={ArrowLeft}/>返回列表</button>
       <div className="fieldTitle">自动检索</div>
-      <div className="box"><p>新技能保存在 <code>{s.skillRoot}</code>。自动发现其他编程工具的技能、插件和 MCP 配置。请只引用可信来源。</p>
-      <hr/><p>个人技能保存在 <code className="wrap">{s.skillRoot}\技能名\SKILL.md</code>。也可以添加已有的技能目录或插件包。</p>
+      <div className="box"><p>自动发现其他编程工具的技能、插件和 MCP 配置。也可添加已有目录。请只引用可信来源。</p>
+      <hr/><p>{tr('本机技能')} · <code className="wrap">{s.skillRoot}\{tr('技能名称')}\SKILL.md</code></p>
       <button className="link" onClick={()=>act('skillFolder')}><I icon={FolderOpen} size={15}/>打开个人技能目录</button></div>
       <div className="fieldTitle">自定义目录 <button className="link" disabled={!!checking} onClick={()=>importFolder(s.autoExtReview)}><I icon={FolderPlus} size={15}/>添加目录</button></div>
       {s.extraRoots.map(root=><div className="split" key={root}><code className="truncate" title={root}>{root}</code>
         <IconBtn label="仅移除目录关联" icon={X} onClick={()=>act('dropRoot',{root})}/></div>)}
     </div>:<>
-      <div className="tabsLine">
+      <div className="tabsLine" style={{flexWrap:'wrap'}}>
         {filter?<button className="link truncate" onClick={()=>{H(null);Q('')}}><I icon={ArrowLeft} size={15}/>{filter.link}</button>:
-          <div className="seg mini">{Object.keys(kinds).map(k=><button key={k} className={tab===k?'current':''} onClick={()=>{T(k);Q('')}}>{kinds[k]} {list.filter(r=>r.kind===k).length}</button>)}</div>}
+          <div className="seg mini">{Object.keys(kinds).map(k=><button key={k} className={tab===k?'current':''} onClick={()=>{T(k);Q('')}}>{tr(kinds[k])} {list.filter(r=>r.kind===k).length}</button>)}</div>}
         <div className="spacer"/>
         <button className="link" onClick={()=>A(true)}><I icon={FolderOpen} size={15}/>目录</button>
         <IconBtn icon={RefreshCw} disabled={busy} label="重新检索" onClick={scan}/>
@@ -123,17 +125,18 @@ export function Extensions({s,close,act,notify,chosen,onChange}){
         {items.map(e=><div className="extRow" key={e.id}>
           <button className="extLabel" onClick={()=>preview(e)} title={e.file}>
             <I icon={icons[e.kind]} size={18}/>
-            <span><b className="truncate">{e.name}</b><small className="truncate">{e.reviewed?'已审核 · ':''}{e.source}{e.version?' · '+e.version:''}{e.reason?' · '+e.reason:''}</small></span>
+            <span><b translate="no" className="truncate">{e.name}</b><small className="truncate">{e.reviewed?tr('已审核')+' · ':''}{e.source}{e.version?' · '+e.version:''}{e.reason?' · '+tr(e.reason):''}</small></span>
           </button>
-          {!e.reason&&<IconBtn label={(e.reviewed?'重新审核 ':'AI 审核 ')+e.name} disabled={!!checking} icon={ShieldCheck} onClick={()=>review(e)}/>}
-          {e.kind==='plugin'||e.reason?<button className="link" onClick={()=>preview(e)}>{e.count?e.count+' 项':'详情'}<I icon={ChevronRight} size={14}/></button>:
-            <IconBtn label={(has(e)?'取消引用 ':'引用 ')+e.name} disabled={!!checking} icon={has(e)?Check:Plus} className={has(e)?'warm':''} onClick={()=>toggle(e)}/>}
+          {!e.reason&&<IconBtn label={tr(e.reviewed?'重新审核':'AI 审核')+' '+e.name} disabled={!!checking} icon={ShieldCheck} onClick={()=>review(e)}/>}
+          {e.kind==='plugin'||e.reason?<button className="link" onClick={()=>preview(e)}>{e.count?e.count+' '+tr('项'):tr('详情')}<I icon={ChevronRight} size={14}/></button>:
+            <IconBtn label={tr(has(e)?'取消引用':'引用')+' '+e.name} disabled={!!checking} icon={has(e)?Check:Plus} className={has(e)?'warm':''} onClick={()=>toggle(e)}/>}
         </div>)}
         {!items.length&&<p className="empty">{busy?'正在检索…':'没有匹配项，可添加目录或重新检索'}</p>}
       </div>
       <p className="fine">{tab==='skill'?'选中的 SKILL.md 会进入对话上下文，云端模型能看到该文档。项目外的关联文件需单独批准。':'只接入通用技能和无需额外凭据的本机 MCP 服务。专用工具、登录和脚本钩子不会自动移植。'}</p>
-      <div className="actionrow"><button className="link" disabled={!!checking} onClick={()=>onChange([])}>{chosen.length?'清空选择':''}</button>
-        <button className="btn primary" disabled={!!checking} onClick={close}>{chosen.length?'已选 '+chosen.length+' 项 · 完成':'完成'}</button></div>
+      <div className="actionrow" style={{flexWrap:'wrap'}}><button className="link" disabled={!!checking} onClick={()=>go({type:'workshop'})}><I icon={BookOpen} size={15}/>技能工坊</button>
+        {chosen.length>0&&<button className="btn" disabled={!!checking} onClick={()=>onChange([])}>清空选择</button>}
+        <button className="btn primary" disabled={!!checking} onClick={close}>{chosen.length?tr('已选')+' '+chosen.length+' '+tr('项')+' · '+tr('完成'):tr('完成')}</button></div>
     </>}
   </Dialog>
 }

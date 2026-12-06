@@ -1,17 +1,26 @@
 import {useRef,useLayoutEffect,useEffect,useState} from 'react'
+import {editorPack} from './editor-locales.mjs'
 let promise
 const script=name=>new Promise((resolve,reject)=>{
   const el=document.createElement('script')
-  el.src='./'+name+'.js';el.onload=resolve;el.onerror=reject;document.head.append(el)
+  el.src='./'+name;el.onload=resolve;el.onerror=reject;document.head.append(el)
 })
 export function engine(){
   return promise??=(async()=>{
     const style=document.createElement('link');style.rel='stylesheet';style.href='./monaco.css'
     document.head.append(style)
-    await script('locale');await script('monaco')
+    const pack=editorPack(document.documentElement.lang)
+    if(pack)await script(pack)
+    await script('monaco.js')
     if(!window.techEditor)throw Error()
     return window.techEditor
   })()
+}
+function colors(m,info,theme){
+  const selected=info.packs?.theme
+  if(!selected)return theme==='dark'?'vs-dark':'vs'
+  m.editor.defineTheme('techcode-palette',selected)
+  return 'techcode-palette'
 }
 export function CodeView({file,revision,change,info,theme,wrap,ctrl,status,notify}){
   const parent=useRef(),handlers=useRef()
@@ -51,11 +60,11 @@ export function CodeView({file,revision,change,info,theme,wrap,ctrl,status,notif
     return ()=>{content.dispose();markers.dispose();pos.dispose();file.viewState=view.saveViewState();view.dispose();ctrl.current=null}
   },[file,revision,m])
   useLayoutEffect(()=>{
-    m?.editor.setTheme(theme==='dark'?'vs-dark':'vs')
+    if(m)m.editor.setTheme(colors(m,info,theme))
     if(!revision&&ctrl.current){
       ctrl.current.updateOptions({fontSize:info.fontSize,wordWrap:wrap?'on':'off'})
       ctrl.current.getModel().updateOptions({tabSize:info.tabSize,insertSpaces:info.spaces})
     }
-  },[info,wrap,theme,m,revision])
+  },[info,wrap,theme,m,revision,file])
   return <div ref={parent} className="codeSurface">{!m&&<small>正在打开编辑器…</small>}</div>
 }

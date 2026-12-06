@@ -1,6 +1,8 @@
 import path from 'node:path'
 import {put,read} from './store.mjs'
-import {localItems,verifyLocal,checkCloud} from './models.mjs'
+import {checkCloud} from './models.mjs'
+import {inspectModel,localItems} from './local-transport.mjs'
+import {localProfile,localStamp} from './local-profile.mjs'
 import {hasSecret,providers} from './providers.mjs'
 const week=7*86400000
 export function due(row,now=Date.now()){
@@ -11,13 +13,15 @@ export class Catalog{
   constructor(dir,store,vault,request,emit){
     this.store=store;this.vault=vault;this.request=request;this.emit=emit
     this.file=path.join(dir,'catalog.json')
-    this.busy=new Map();this.localLevels=new Map();this.epochs={}
+    this.busy=new Map();this.epochs={}
     try{this.catalog=read(this.file,{})}catch{this.catalog={}}
     this.verified=Object.fromEntries(Object.entries(this.catalog).filter(([,v])=>v.time&&!v.error).map(([id])=>[id,true]))
   }
   view(){
-    const list=id=>(this.catalog[id]?.items||[]).map(x=>x.id)
-    return {catalog:this.catalog,verified:this.verified,saved:this.vault.status(),
+    const catalog={...this.catalog},verified={...this.verified}
+    if(this.localStamp!==localStamp(this.store.prefs)){delete catalog.local;delete verified.local}
+    const list=id=>(catalog[id]?.items||[]).map(x=>x.id)
+    return {catalog,verified,saved:this.vault.status(),
       local:list('local'),cloudLists:{openai:list('openai'),deepseek:list('deepseek')}}
   }
   publish(){
@@ -36,6 +40,10 @@ export class Catalog{
   }
   refresh(id){
     if(!Object.hasOwn(providers,id))throw Error('未知服务商。')
+    if(id==='local'&&this.localStamp!==localStamp(this.store.prefs)){
+      this.localStamp=localStamp(this.store.prefs)
+      this.invalidate(id)
+    }
     if(this.busy.has(id))return this.busy.get(id)
     const epoch=this.epochs[id]
     const pending=this.load(id,epoch).finally(()=>{if(this.busy.get(id)===pending)this.busy.delete(id)})
@@ -46,10 +54,7 @@ export class Catalog{
     try{
       let items
       if(id==='local'){
-        items=await localItems()
-        const name=this.store.prefs.models.local
-        if(items.some(m=>m.id===name))this.localLevels.set(name,await verifyLocal(name,new AbortController().signal))
-        for(const m of items)if(this.localLevels.has(m.id))m.levels=this.localLevels.get(m.id)
+        items=await this.localData(this.store.prefs.localService,this.store.prefs.models.local,false)
       }else items=await checkCloud(id,await this.vault.key(id),this.request)
       if(epoch!==this.epochs[id])return
       this.verified[id]=true
@@ -63,6 +68,23 @@ export class Catalog{
     }finally{
       if(epoch===this.epochs[id])this.publish()
     }
+  }
+  async localData(service,model,required=true){
+    const items=await localItems(service)
+    const index=items.findIndex(item=>item.id===model)
+    if(required||index>=0)items[index]=await inspectModel(model,service,undefined,items)
+    return items
+  }
+  async activate(service,model){
+    const profile=localProfile(service,model)
+    const items=await this.localData(profile,model)
+    this.store.select('local',model,profile)
+    this.busy.delete('local')
+    this.epochs.local=(this.epochs.local||0)+1
+    this.localStamp=localStamp(this.store.prefs)
+    this.catalog.local={items,time:Date.now()}
+    this.verified.local=true
+    this.publish()
   }
   auto(){
     const ids=['local']

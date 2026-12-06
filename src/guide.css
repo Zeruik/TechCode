@@ -1,0 +1,30 @@
+.helpPage .aboutBody > header{flex-wrap:wrap}
+.helpPage .aboutBody > header > button{margin-inline-start:auto}
+.dialog.plans.helpGuide{width:850px;height:min(610px, calc(100vh - 64px))}
+.guideFrame{flex:1;min-height:0;display:flex;flex-direction:column;gap:15px}
+.guideBar,.guideLinks{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.guideBar .inputField{width:min(100%,320px);height:38px;margin-inline-start:auto}
+.guidePage{min-height:0;display:grid;grid-template-columns:190px 1fr;gap:20px;flex:1}
+.guidePage > select{display:none}
+.guidePage nav,.guidePage article{overflow:auto;overscroll-behavior:contain;min-width:0}
+.guidePage nav{padding-inline-end:12px;border-inline-end:1px solid var(--line)}
+.guidePage nav button{display:block;width:100%;margin-block:2px;text-align:start;white-space:normal;padding:8px 11px}
+.guidePage button[aria-current=page]{background:var(--sel);font-weight:600}
+.guidePage article{padding:5px 10px;user-select:text;line-height:1.7;overflow-wrap:anywhere}
+.guidePage article h2{font-size:19px}
+.guideLinks{padding-top:10px}
+.guideLinks button.link{font-size:13px;white-space:normal;padding:3px 10px;border:1px solid var(--line2)}
+.guidePage article h3{font-size:14px;margin:16px 0 3px}
+.guidePage article p{color:var(--sub)}
+.guidePage dl{margin:0}
+.guidePage dl div{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0}
+.guidePage dd{margin:0}
+.guidePage kbd{background:var(--hover);border-radius:5px;padding:2px 7px;white-space:nowrap}
+.guideEmpty{text-align:center;color:var(--mute);margin:auto}
+.guideEmpty button{margin-top:14px}
+@media(max-width:670px){
+  .guideBar .inputField{width:auto;flex:1;min-width:160px}
+  .guidePage{display:flex;flex-direction:column;gap:8px}
+  .guidePage > select{display:block}
+  .guidePage nav{display:none}
+}

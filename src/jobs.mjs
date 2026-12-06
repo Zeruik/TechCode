@@ -1,9 +1,11 @@
+import {finishGoal} from './goals.mjs'
 import path from 'node:path'
 import {runAgent} from './framework.mjs'
 import {Slots} from './slots.mjs'
 import {redact,hasSecret} from './providers.mjs'
 import {randomUUID} from 'node:crypto'
 import {inside} from './paths.mjs'
+import {grantKey,rememberGrant} from './grants.mjs'
 
 export class Jobs{
   constructor(store,send,request){
@@ -26,9 +28,10 @@ export class Jobs{
     const flush=()=>{
       clearTimeout(timer)
       timer=null
-      this.send({type:'turn',chatId:chat.id,turn:t,pending:this.requests})
+      this.send({type:'turn',chatId:chat.id,turn:t,compression:chat.compression,pending:this.requests})
     }
     const find=id=>t.items.find(x=>x.kind==='tool'&&x.id===id)
+    const child=e=>e.round&&t.workers?.find(w=>w.round===e.round)
     const emit=e=>{
       if(controller.signal.aborted)return
       if(e.type==='session'){chat.session=e.session;this.store.save(chat)}
@@ -39,30 +42,72 @@ export class Jobs{
           t.items.push(item)
         }
         item.content=redact(item.content+e.delta)
-      }else if(e.type==='context')t.context={...t.context,...e.info,reduced:(t.context?.reduced||0)+(e.info.reduced||0)}
+      }else if(e.type==='context'&&!e.worker){
+        const {summary,...info}=e.info
+        t.context={...t.context,...info,reduced:(t.context?.reduced||0)+(info.reduced||0)}
+        if(info.used!=null){
+          // The next request has its own usage. Never display an older response as its measurement.
+          delete t.context.actual
+          delete t.context.output
+          if(info.reduced)t.context.toolCut={before:info.before,after:info.used}
+        }
+        if(e.compression!==undefined&&chat.compression!==e.compression){
+          chat.compression=e.compression
+          this.store.save(chat)
+        }
+      }
       else if(e.type==='lead')t.lead=e.person
       else if(e.type==='delegating')t.delegating=e.value
       else if(e.type==='usage'){
         attachments.record?.(e)
         t.tokens??={input:0,output:0}
         t.tokens.input+=Number(e.input)||0;t.tokens.output+=Number(e.output)||0
-        if(!e.worker&&e.input)t.context={...t.context,actual:e.input}
+        if(!e.worker&&e.input>0)t.context={...t.context,actual:e.input,output:e.output||0}
       }
       else if(e.type==='worker'){
         t.workers??=[]
-        const prev=t.workers.find(w=>w.name===e.worker.name)
-        if(prev){
-          if(prev.round!==e.worker.round)(prev.past??=[]).push({task:prev.task,result:prev.result,status:prev.status})
-          Object.assign(prev,e.worker)
-        }else t.workers.push(e.worker)
+        const index=t.workers.findIndex(w=>w.name===e.worker.name)
+        let w=t.workers[index]
+        if(!w||w.round!==e.worker.round){
+          const {past=[],...old}=w||{}
+          if(w)past.push(old)
+          w={start:Date.now(),past,trace:[],steps:0,chars:0}
+          t.workers[index<0?t.workers.length:index]=w
+        }
+        Object.assign(w,e.worker)
+        if(w.status==='running')w.runAt??=Date.now()
+        if(['done','stopped','error'].includes(w.status)){
+          w.end=Date.now()
+          for(const item of t.items)if(item.round===w.round&&!item.end)item.end=w.end
+        }
+        this.store.save(chat)
         this.changed=true
       }
+      else if(e.type==='workerStep'){
+        const w=child(e)
+        if(w)w.steps++
+      }
+      else if(e.type==='workerText'){
+        const w=child(e)
+        if(!w)return
+        // Store visible text only, apart from parent output. Never record private reasoning.
+        const room=64000-w.chars
+        if(e.delta.length>room)w.truncated=true
+        if(room<=0)return
+        if(w.trace.at(-1)?.id!==e.part)w.trace.push({kind:'text',id:e.part,start:Date.now(),content:''})
+        const message=w.trace.at(-1),delta=e.delta.slice(0,room)
+        w.chars+=delta.length
+        message.content=redact(message.content+delta)
+      }
       else if(e.type==='automatic')Object.assign(find(e.callId),{patch:e.patch,automatic:true})
-      else if(e.type==='tool')t.items.push({kind:'tool',id:e.callId,worker:e.worker,tool:e.tool,summary:e.summary})
+      else if(e.type==='tool'){
+        t.items.push({kind:'tool',id:e.callId,worker:e.worker,round:e.round,start:Date.now(),tool:e.tool,summary:e.summary})
+        if(e.round)child(e)?.trace.push({kind:'tool',id:e.callId})
+      }
       else if(e.type==='toolResult'){
         const item=find(e.callId)
         if(item){
-          item.failed=e.failed;item.done=true
+          item.failed=e.failed;item.done=true;item.end=Date.now()
           item.text=!e.failed&&item.tool==='Write'?'文件已写入。':
             !e.failed&&item.tool==='Edit'?'文件已修改。':
             e.text==='No files found'?'未找到匹配文件。':e.text
@@ -74,6 +119,13 @@ export class Jobs{
     const ask=(question,signal)=>new Promise(resolve=>{
       const id=question.callId
       if(!id||signal.aborted||this.pending.has(id))return resolve(false)
+      const hash=grantKey(chat,t,question)
+      if(hash&&chat.options?.mode==='review'&&chat.options.model===t.model&&chat.grants?.some(g=>g.hash===hash)){
+        const item=find(id)
+        if(item)Object.assign(item,{granted:true,patch:question.patch})
+        return resolve(true)
+      }
+      question.rememberable=!!hash
       const cancel=()=>answer(false)
       let deadline
       const answer=accepted=>{
@@ -107,14 +159,15 @@ export class Jobs{
           return active.map(x=>'用户补充指令\n'+x.text).join('\n')
         }})
     })
-      .then(({session})=>{chat.session=session;t.status='done'})
+      .then(({session,suggestion})=>{chat.session=session;t.status='done';if(suggestion)t.suggestion=suggestion})
       .catch(e=>{t.status=controller.signal.aborted?'stopped':'error';if(t.status==='error')t.error=e.message})
       .finally(()=>{
         this.deny()
         if(controller.signal.aborted)t.status='stopped'
         t.delegating=false
-        for(const w of t.workers||[])if(['running','queued','approval'].includes(w.status))w.status='stopped'
-        t.end=Date.now()
+        t.end=Date.now();finishGoal(t)
+        for(const w of t.workers||[])if(['running','queued','approval'].includes(w.status)){w.status='stopped';w.end=t.end}
+        for(const item of t.items)if(item.kind==='tool')item.end??=t.end
         try{this.store.save(chat)}catch{t.status='error';t.error='对话未保存，请检查磁盘空间。'}
         this.controller=null
         this.chat=null
@@ -128,7 +181,7 @@ const overlaps=(a,b)=>{
   const x=path.resolve(a).toLowerCase()+path.sep,y=path.resolve(b).toLowerCase()+path.sep
   return x.startsWith(y)||y.startsWith(x)
 }
-const conflict=(a,b)=>overlaps(a.chat.project,b.chat.project)&&(a.mode!=='read'||b.mode!=='read')
+const conflict=(a,b)=>a.roots.some(x=>b.roots.some(y=>overlaps(x,y)))&&(a.mode!=='read'||b.mode!=='read')
 
 export class Scheduler{
   constructor(store,send,request,agent=runAgent){
@@ -141,7 +194,8 @@ export class Scheduler{
   summary(){
     return [...this.entries.values()].map(({chat,job,reason})=>({
       id:chat.id,title:chat.title,project:chat.project,provider:chat.provider,reason,model:chat.turns.at(-1).model,
-      workers:(chat.turns.at(-1).workers||[]).map(({name,avatar,status,model,effort,round})=>({name,avatar,status,model,effort,round})),
+      start:chat.turns.at(-1).start||chat.turns.at(-1).at,
+      workers:(chat.turns.at(-1).workers||[]).map(({name,avatar,status,model,effort,round,start,end})=>({name,avatar,status,model,effort,round,start,end})),
       waiting:chat.followups?.length||0,
       status:!job?'queued':job.controller?.signal.aborted?'stopping':job.pending.size?'approval':'running'
     }))
@@ -154,7 +208,8 @@ export class Scheduler{
   }
   enqueue(chat,key,attachments){
     this.capacity(chat.id)
-    const entry={chat,mode:chat.turns.at(-1).mode,attachments,key}
+    const folders=chat.turns.at(-1).timer||chat.standalone?[]:this.store.prefs.folders?.[chat.project]||[]
+    const entry={chat,roots:[chat.project,...folders],mode:chat.turns.at(-1).mode,attachments,key}
     this.entries.set(chat.id,entry)
     this.drain()
   }
@@ -178,6 +233,7 @@ export class Scheduler{
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,
         allowFull:()=>t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
         allowWrite:()=>!['ask','full'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
+        folders:entry.roots.slice(1),
         chatMemory:chat.memory||'',memory:chat.standalone?'':this.store.prefs.memories?.[chat.project]||''},this.agent)
       entry.key=undefined
       job.done.finally(()=>{
@@ -186,7 +242,7 @@ export class Scheduler{
         if(!this.closing&&t.status==='done'&&chat.followups?.length&&!chat.paused){
           try{
             const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
-            const next=this.store.begin(chat.followups[0].text,[],{palette,effort,modelName,lead,team,policy,window,compact,access:t.access},
+            const next=this.store.begin(chat.followups[0].text,[],{palette,effort,modelName,lead,team,policy,window,compact,access:t.access,localService:t.localService},
               {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode,consume:true})
             this.enqueue(next,key,{})
             this.send({type:'reload'})
@@ -198,10 +254,14 @@ export class Scheduler{
     }
     this.announce()
   }
-  permission(id,turn,call,yes,choice){
+  permission(id,turn,call,yes,choice,grant){
     const e=this.get(id)
     if(id!==this.store.prefs.chat||e?.chat.turns.at(-1).id!==turn||!e?.job?.pending.has(call))throw Error('审批请求已失效，请回到对应对话。')
     const {question,answer}=e.job.pending.get(call)
+    if(grant!=null){
+      if(!question.rememberable||yes!==true||choice!=null)throw Error('无法记住此授权。')
+      rememberGrant(this.store,e.chat,e.chat.turns.at(-1),question,grant)
+    }
     if(question.tool==='AskUser'){
       if(!Number.isInteger(choice)||choice<0||choice>=question.options.length)throw Error('请选择一个有效方案。')
       answer({choice});return
@@ -238,7 +298,7 @@ export class Scheduler{
     e.chat.paused=true
     if(e.job){e.job.stop();this.announce();return}
     const t=e.chat.turns.at(-1)
-    t.status='stopped';t.end=Date.now()
+    t.status='stopped';t.end=Date.now();finishGoal(t)
     this.store.save(e.chat);this.entries.delete(id)
     this.send({type:'turn',chatId:id,turn:t,pending:[]})
     this.send({type:'finished',id,title:e.chat.title,status:'stopped'})

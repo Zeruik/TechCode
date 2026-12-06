@@ -1,3 +1,4 @@
+import {setLocale,tr} from './i18n.mjs'
 import {useState,useRef,useEffect,useLayoutEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import {PawPrint,ArrowUp,Square,Folder,ArrowUpRight,ChevronRight,X,SquarePen,LoaderCircle,ArrowDown,
@@ -7,9 +8,17 @@ import {modes,effortLabels,providers} from './providers.mjs'
 import {Markdown} from './chat.jsx'
 import {MicButton,Speak} from './voice-ui.jsx'
 import {portrait} from './team.mjs'
+import {clockText} from './companion-state.mjs'
+import {ListPlus,CornerUpRight} from 'lucide-react'
 import './style.css'
+import './pet-theme.css'
 import './quick.css'
 
+function Clock({start}){
+  const [now,N]=useState(Date.now())
+  useEffect(()=>{const id=setInterval(()=>N(Date.now()),1000);return ()=>clearInterval(id)},[])
+  return <time>{clockText(start,now)}</time>
+}
 function Turn({t,s,notify}){
   return <article className="qTurn">
     <div className="qUser">{t.prompt}{(t.files>0||t.extensions>0)&&<small>已附加引用 · 在主窗口查看</small>}</div>
@@ -24,7 +33,7 @@ function Quick(){
   const [s,S]=useState(),[draft,D]=useState(''),[err,E]=useState(''),[away,A]=useState(false),[sending,B]=useState(false)
   const drafts=useRef(new Map()),area=useRef(),scroll=useRef(),ime=useRef(false),stick=useRef(true),busy=useRef(false)
   const [picker,P]=useState(null),[mic,trigger]=useState(0)
-  const k=s?JSON.stringify([s.scope.project,s.scope.provider,s.scope.model,s.scope.chat]):''
+  const k=s?JSON.stringify([s.scope.project,s.scope.provider,s.scope.localStamp,s.scope.model,s.scope.chat]):''
   function edit(str){
     if(str)drafts.current.set(k,str)
     else drafts.current.delete(k)
@@ -37,7 +46,7 @@ function Quick(){
   }
   const focus=()=>requestAnimationFrame(()=>area.current?.focus())
   useLayoutEffect(()=>{P(null);D(drafts.current.get(k)||'');E('');bottom();if(k)focus()},[k])
-  useLayoutEffect(()=>{document.documentElement.dataset.theme=s?.theme||'system'},[s?.theme])
+  useLayoutEffect(()=>{Object.assign(document.documentElement.dataset,{theme:s?.theme||'system',palette:s?.palette||'red'})},[s?.theme,s?.palette])
   useLayoutEffect(()=>{
     const a=area.current
     if(a){a.style.height='auto';a.style.height=Math.min(92,Math.max(38,a.scrollHeight))+'px'}
@@ -73,6 +82,7 @@ function Quick(){
     addEventListener('pointerdown',outside)
     return ()=>{removeEventListener('keydown',key);removeEventListener('pointerdown',outside)}
   },[picker])
+  setLocale(s?.language)
   if(!s)return <div className="qCard"><span className="loading">{err||'正在打开快捷对话…'}</span></div>
   const {scope,pool,turns}=s,{project,provider,mode,model,effort}=scope
   const running=!!pool.status
@@ -80,12 +90,12 @@ function Quick(){
   const modelConfig=id=>act('expand',{models:true,id})
   const pick=type=>P(picker===type?null:type)
   const suggest=prompt=>{edit(prompt);focus()}
-  async function submit(){
-    if(running||!draft.trim()||busy.current)return
-    if(!s.connected){E('请先选择可用模型，或在主窗口检查连接。');P('model');return}
+  async function submit(kind='queue'){
+    if(!draft.trim()||busy.current||pool.status==='stopping')return
+    if(!running&&!s.connected){E(tr('请先选择可用模型，或在主窗口检查连接。'));P('model');return}
     busy.current=true;B(true)
     try{
-      if(await act('submit',{scope,prompt:draft.trim()})){
+      if(await act(running?'quickFollow':'submit',{scope,prompt:draft.trim(),kind})){
         drafts.current.delete(k);D('');bottom();focus()
       }
     }finally{busy.current=false;B(false)}
@@ -93,12 +103,14 @@ function Quick(){
   return <div className="qCard">
     <header className="qBar drag">
       <img width="24" height="24" alt="" src={portrait(s.lead.avatar)}/><b className="truncate">{s.lead.name}</b>
-      <span className="qProject" title={project}><Folder size={13}/><span className="truncate">{s.projectTitle||basename(project)}</span></span>
+      <span className="qProject" title={project}><Folder size={13}/><span className="truncate">{s.standalone?'独立对话':s.projectTitle||basename(project)}</span></span>
       <div className="spacer"/>
       <IconBtn icon={SquarePen} size={16} label="新对话" onClick={()=>act('fresh',{scope})}/>
       <IconBtn icon={ArrowUpRight} size={19} label="回到主窗口" onClick={expand}/>
       <IconBtn icon={X} label="收起快捷对话" onClick={()=>act('collapse')}/>
     </header>
+    {turns.length>0&&<div className="qStatus"><b className="truncate" title={s.title}>{s.title}</b>
+      {pool.waiting>0&&<span>{tr('排队')} · {pool.waiting}</span>}{running&&<Clock start={pool.start}/>}</div>}
     {pool.count>0&&<button className="approveHint" onClick={()=>act('review',{id:pool.target})}>
       <ShieldAlert size={16}/>{pool.status==='approval'?'当前任务等待确认':pool.count+' 个后台任务待确认'}
       <div className="spacer"/>到主窗口查看<ChevronRight size={14}/>
@@ -111,13 +123,13 @@ function Quick(){
         {s.more&&<button className="earlier" onClick={expand}>在主窗口查看更早的对话<ArrowUpRight size={12}/></button>}
         {turns.map(t=><Turn key={t.id} t={t} s={s} notify={E}/>)}
         {running&&pool.status!=='approval'&&<div className="qProg"><LoaderCircle size={13} className="spin"/>
-          {pool.status==='queued'?pool.reason||'正在排队':pool.status==='stopping'?'正在停止':turns.at(-1).tool||'正在回复…'}</div>}
+          {pool.status==='queued'?pool.reason||'正在排队':pool.status==='stopping'?'正在停止':tr(turns.at(-1).tool)||'正在回复…'}</div>}
       </div>:<div className="qHello">
         <div className="qArt"><Sparkle/><img alt="" draggable="false" src="./xiaoju-work.webp"/><Sparkle/></div>
         <h2>我在呢，想聊点什么？</h2>
         <div className="chips">
-          <button onClick={()=>suggest(s.lead.name+'，陪我聊聊吧。')}><MessageCircle size={14}/>聊聊天</button>
-          <button onClick={()=>suggest('看看当前项目的目录，告诉我可以从哪里入手。')}><ScanSearch size={14}/>看看项目</button>
+          <button onClick={()=>suggest(s.lead.name+tr('，陪我聊聊吧。'))}><MessageCircle size={14}/>聊聊天</button>
+          <button onClick={()=>suggest(tr('看看当前项目的目录，告诉我可以从哪里入手。'))}><ScanSearch size={14}/>看看项目</button>
         </div>
       </div>}
       {away&&<IconBtn className="qBottom" icon={ArrowDown} label="滚到底部" onClick={bottom}/>}
@@ -126,21 +138,24 @@ function Quick(){
       {err&&<div className="qError" role="alert">{err}</div>}
       <div className="qBox">
         <textarea aria-label="发给小橘" value={draft} maxLength={64000} rows={1} ref={area} readOnly={sending}
-          placeholder={running?'可以先写下一条消息…':turns.length?'继续聊…':'问问'+s.lead.name+'…'}
+          placeholder={running?'插入当前任务或排到下一轮…':turns.length?'继续聊…':'问问 '+s.lead.name+'…'}
           onChange={e=>edit(e.target.value)}
           onCompositionStart={()=>{ime.current=true}} onCompositionEnd={()=>{setTimeout(()=>{ime.current=false},50)}}
           onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&!ime.current&&e.keyCode!==229){e.preventDefault();submit()}}}/>
         <div className="qControls">
-          <button aria-label="切换模型" title={model+' · 切换模型'} className={'qModel'+(s.connected?'':' warm')} onClick={()=>pick('model')} disabled={running||sending}>
+          {running?<div className="qFollow">
+            <button title="插入当前任务，跳过主助手待确认的操作" disabled={!draft.trim()||sending||pool.status==='stopping'} onClick={()=>submit('insert')}><CornerUpRight size={15}/>插入</button>
+            <button title="排到下一轮 · Enter" disabled={!draft.trim()||sending||pool.status==='stopping'} onClick={()=>submit('queue')}><ListPlus size={15}/>排队</button>
+          </div>:<><button aria-label="切换模型" title={model+' · 切换模型'} className={'qModel'+(s.connected?'':' warm')} onClick={()=>pick('model')} disabled={sending}>
             <Logo id={provider}/><span className="truncate">{s.display}</span><ChevronDown size={12}/>
           </button>
           <button className="qEffort" aria-label="思考模式" title="思考模式" disabled={running||sending} onClick={()=>pick('think')}>
             <Brain size={14}/>思考 · {effortLabels[effort]||effort}<ChevronDown size={12}/>
-          </button>
+          </button></>}
           <div className="spacer"/>
           <MicButton s={s} trigger={mic} append={v=>edit(draft+v)} notify={E} configure={()=>act('voice')}/>
           {running?<button className="send" aria-label="停止任务" title="停止当前任务" onClick={()=>act('cancel',{scope})}><Square size={12} fill="currentColor"/></button>:
-            <button className="send" aria-label="发送" title="Enter 发送 · Shift + Enter 换行" disabled={sending||!draft.trim()} onClick={submit}><ArrowUp size={18} strokeWidth={2.4}/></button>}
+            <button className="send" aria-label="发送" title="Enter 发送 · Shift + Enter 换行" disabled={sending||!draft.trim()} onClick={()=>submit()}><ArrowUp size={18} strokeWidth={2.4}/></button>}
           {!running&&picker&&<div className={'qSelect '+picker}>
             {picker==='model'?<>
               <div className="split"><small>常用模型</small><button onClick={()=>modelConfig(provider)}>全部模型<ArrowUpRight size={13}/></button></div>
@@ -162,8 +177,8 @@ function Quick(){
           </div>}
         </div>
       </div>
-      <div className="qFoot"><ShieldCheck size={13}/>{mode==='read'?modes.read:scope.access==='full'?'完全访问':scope.access==='auto'?'允许修改':modes[mode]} <span>·</span> {provider==='local'?'本机运行':providers[provider].brand+' API'}
-        <div className="spacer"/>Enter 发送</div>
+      <div className="qFoot"><ShieldCheck size={13}/>{mode==='read'?modes.read:scope.access==='full'?'完全访问':scope.access==='auto'?'允许修改':modes[mode]} <span>·</span> {provider==='local'?'本机接口':providers[provider].brand+' API'}
+        <div className="spacer"/>{running?tr('排到下一轮 · Enter'):tr('Enter 发送')}</div>
     </footer>
   </div>
 }

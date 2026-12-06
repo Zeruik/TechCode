@@ -1,3 +1,4 @@
+import {tr,language} from './i18n.mjs'
 import {useState,useEffect,useRef} from 'react'
 import {PanelRightClose} from 'lucide-react'
 import {ArrowLeft,ArrowRight,RotateCw,X,Globe,Lock,ArrowUpRight,House,Search,BookOpen,GitFork,Package,ChevronDown} from 'lucide-react'
@@ -21,7 +22,12 @@ export function Web({hide}){
     addEventListener('keydown',keys)
     return ()=>{off();removeEventListener('keydown',keys)}
   },[])
-  useEffect(()=>{T(s.url||'');Q('');E('')},[s.url])
+  const [last,L]=useState(''),[slow,H]=useState(false)
+  useEffect(()=>{T(s.pending||s.url||'')},[s.pending,s.url])
+  useEffect(()=>{
+    H(false)
+    if(s.busy){const id=setTimeout(()=>H(true),8000);return ()=>clearTimeout(id)}
+  },[s.busy,s.pending])
   useEffect(()=>{
     let last
     function layout(){
@@ -40,23 +46,24 @@ export function Web({hide}){
     return ()=>{size.disconnect();dom.disconnect();removeEventListener('resize',layout);call('web',{kind:'layout',rect:null}).catch(()=>{})}
   },[!!s.url])
   function go(kind,url){E('');call('web',{kind,url,engine:engine.id}).catch(e=>E(e.message))}
-  function submit(e,value){e.preventDefault();if(value.trim())go('address',value)}
-  function home(){T('');Q('');E('');if(s.url||s.busy)go('home');else homeInput.current?.focus()}
+  function submit(e,value){e.preventDefault();if(value.trim()){L(value);go('address',value)}}
+  function home(){T('');Q('');L('');E('');if(s.url||s.busy)go('home');else homeInput.current?.focus()}
   function choose(id){
     const next=engineFor(id)
     setEngine(next)
+    if(s.url&&last){T(last);input.current.focus()}
     try{localStorage.setItem(engineKey,next.id)}catch{E('未能记住搜索引擎，本次仍可使用。')}
   }
   const chooser=<label className="webPicker" title="切换搜索引擎"><Search size={14}/>
     <select aria-label="搜索引擎" value={engine.id} onChange={e=>choose(e.target.value)}>
       {engines.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}
     </select><ChevronDown size={13}/></label>
-  const hint='用'+engine.name+'搜索或输入网址'
+  const hint=language()==='zh-CN'?'用'+engine.name+'搜索或输入网址':tr('搜索或输入网址')+' · '+tr(engine.name)
   return <section className="webPane">
     <div className="webHead"><Globe size={15}/><b>浏览器</b><span className="spacer"/>{s.extension?<button onClick={()=>go('marketItem',s.extension)}>在 VS Code 打开</button>:s.url?chooser:<span title="退出 TechCode 后清除网页会话"><Lock size={12}/> 临时会话</span>}
     <IconBtn label="收起右侧栏" icon={PanelRightClose} onClick={hide}/>
     <IconBtn label="关闭网页" icon={X} onClick={()=>go('close')}/></div>
-    <form className="webBar" onSubmit={e=>submit(e,text)}>
+    <form className="webBar" onSubmit={e=>submit(e,input.current.value)}>
       <IconBtn type="button" icon={ArrowLeft} label="后退" disabled={!s.back} onClick={()=>go('back')}/>
       <IconBtn type="button" icon={ArrowRight} label="前进" disabled={!s.forward} onClick={()=>go('forward')}/>
       <IconBtn type="button" icon={s.busy?X:RotateCw} label={s.busy?'停止加载':'刷新'} disabled={!s.url&&!s.busy} onClick={()=>go(s.busy?'halt':'reload')}/>
@@ -64,11 +71,12 @@ export function Web({hide}){
       <label><Globe size={15}/><input ref={input} value={text} onChange={e=>T(e.target.value)} onFocus={e=>e.target.select()} autoComplete="off" spellCheck={false} aria-label="网址" placeholder={hint}/></label>
       <IconBtn type="submit" label="访问" icon={ArrowUpRight}/>
     </form>
-    {(error||s.error)&&<div role="alert" className="webError">{error||s.error}</div>}
+    {s.busy&&<progress className="webLoading" aria-label="正在加载"/>}
+    {(error||s.error||slow)&&<div role="alert" className="webError">{tr(error||s.error||'加载较慢，可以重试或切换搜索引擎。')} {last&&<button className="btn" onClick={()=>go('address',last)}>重试</button>}</div>}
     <div className="webViewport" ref={host}>{s.url===''&&<div className="webWelcome">
       <div className="webStart">
         <h2><img alt="" src="techcode.ico"/>TechCode</h2>
-        <form className="webSearch" onSubmit={e=>submit(e,query)}>
+        <form className="webSearch" onSubmit={e=>submit(e,homeInput.current.value)}>
           <input ref={homeInput} aria-label="首页搜索" placeholder={hint} spellCheck={false} autoComplete="off" autoFocus value={query} onChange={e=>Q(e.target.value)}/>
           <div>{chooser}<span className="spacer"/><IconBtn type="submit" icon={ArrowRight} label="搜索或访问" disabled={!query.trim()}/></div>
         </form>

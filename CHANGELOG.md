@@ -1,0 +1,41 @@
+# TechCode 版本记录 · Changelog
+
+[简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
+
+## 1.6.0
+
+### 简体中文
+
+- **平台与更新** 扩展至 macOS Apple 芯片及 Intel、Linux x64 DEB。稳定版校验发行者 Ed25519 签名和 SHA-256。Windows x64 支持原位置更新，macOS 和 Linux 校验后显示安装包供用户手动升级。Windows 安装包未做 Authenticode 签名。macOS 应用仅临时签名，未经 Apple 公证。
+- **本机模型** 新增兼容 OpenAI Chat Completions 的回环服务、模型检测、上下文设置和纯聊天选项。保留 Ollama 支持，按服务地址隔离模型配置和历史。
+- **工作区** 左栏支持显示导航名称、折叠分组、整项目置顶、手动排序、未读、归档与恢复。右键可创建对话分支。项目可关联额外目录，关联目录的文件写入需逐次确认。
+- **任务与权限** 新增有继续次数上限的目标模式，保留进度和证据，暂停后可继续，由用户验收。可记住和撤销当前对话的单项操作授权。右栏列出活跃和历史子 Agent 的分派、工具、用时及结果，可单独停止。
+- **复用与记忆** 通过验收的任务可提炼为技能，可先查看拟发送的内容，再核对草稿差异。技能工坊支持版本比较和恢复。输入时可显示本机推荐，记忆面板可查看、执行或还原上下文压缩。
+- **界面与工具** 增加十种离线语言、可搜索的 F1 指南、每日轮换壁纸。桌宠显示任务用时，可切换目标、插入指令和排队。代码编辑器可导入 Open VSX 静态配色，微软 Marketplace 扩展由 VS Code 运行。
+
+### English
+
+- **Platforms and updates** Added macOS packages for Apple silicon and Intel, and a Linux x64 DEB. Stable releases use Ed25519 publisher signatures and SHA-256. Windows x64 updates in place. macOS and Linux reveal the verified package for manual installation. Windows lacks Authenticode signing. macOS uses ad-hoc signing without Apple notarization.
+- **Local models** Added loopback servers compatible with OpenAI Chat Completions, model detection, context settings and chat-only mode. Ollama remains supported. Model settings and chat history are scoped to the local endpoint.
+- **Workspace** Added navigation labels, collapsible groups, project pinning, manual ordering, unread status, archiving and restoration. Branch from the chat menu. Link extra folders to a project with confirmation for every file write there.
+- **Tasks and permissions** Goal mode has a continuation limit, records evidence, can pause and resume, and leaves acceptance to the user. Remember or revoke exact operations per chat. Inspect active and past worker assignments, tools, durations and results in the right panel. Stop individual workers.
+- **Reuse and memory** Turn accepted work into skills, preview the outgoing request, review a draft diff, compare revisions and restore an earlier version. Get local skill suggestions while typing. Inspect, run or undo context compaction.
+- **Interface and tools** Added ten offline interface languages, searchable F1 help and daily wallpaper rotation. The companion shows elapsed time and lets you switch tasks, steer a running turn or queue a reply. Import static editor colors from Open VSX. Microsoft Marketplace extensions run in VS Code.
+
+## 1.5.0
+
+独立对话与项目记忆分开管理。增加插件与技能审核、公开仓库的匿名更新检查与安装包校验。
+
+Separated independent chats and project memory. Added extension and skill reviews, anonymous public release checks and package verification.
+
+## 1.4.0
+
+整合 Monaco 编辑器、项目对话、定时任务和签名更新。
+
+Integrated Monaco, project chats, schedules and signed updates.
+
+## 1.3.0
+
+提供简体中文桌面工作台、Agent 协作与 Windows 安装向导。
+
+Introduced the Simplified Chinese desktop workspace, agent collaboration and Windows setup wizard.

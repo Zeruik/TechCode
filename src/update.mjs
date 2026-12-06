@@ -12,15 +12,20 @@ export function newer(a,b){
   for(let n=0;n<3;n++)if(left[n]!==right[n])return +left[n]>+right[n]
   return false
 }
-export function payload(v,hash){return Buffer.from(repo+'\n'+v+'\nx64\n'+hash+'\n')}
-export function verifyRelease(v,hash,signature,key=publicKey){
+export const buildId=process.platform==='win32'?'x64':process.platform+'-'+process.arch
+export function payload(v,hash,target=buildId){return Buffer.from(repo+'\n'+v+'\n'+target+'\n'+hash+'\n')}
+export function verifyRelease(v,hash,signature,key=publicKey,target=buildId){
   if(!sem.test(v)||!/^[\da-f]{64}$/.test(hash)||!/^[a-zA-Z0-9+/]{86}==$/.test(signature))return false
-  return verify(null,payload(v,hash),createPublicKey({key:Buffer.from(key,'base64'),type:'spki',format:'der'}),Buffer.from(signature,'base64'))
+  return verify(null,payload(v,hash,target),createPublicKey({key:Buffer.from(key,'base64'),type:'spki',format:'der'}),Buffer.from(signature,'base64'))
 }
 const base='https://api.github.com/repos/'+repo+'/releases/'
 const max=280*1024*1024
 const positive=n=>Number.isSafeInteger(n)&&n>0
-const filename=v=>'TechCode-'+v+'-x64-Setup.exe'
+export function filename(v,id=buildId){
+  const suffix={x64:'x64-Setup.exe','linux-x64':'linux-x64.deb','darwin-arm64':'macOS-arm64.dmg','darwin-x64':'macOS-x64.dmg'}[id]
+  if(!suffix)throw Error('不支持的系统架构。')
+  return 'TechCode-'+v+'-'+suffix
+}
 function stable(r){
   const v=typeof r?.tag_name==='string'&&r.tag_name.slice(1)
   if(!v||r.tag_name!=='v'+v||r.draft||r.prerelease||!sem.test(v)||!Array.isArray(r.assets))throw Error('没有有效的稳定版。')
@@ -138,7 +143,7 @@ export class Updates{
     this.ready=null
   }
   view(){
-    return {...this.info,busy:!!this.busy,ready:!!this.ready,progress:this.progress??null,available:newer(this.info.v,this.version)}
+    return {...this.info,manual:process.platform!=='win32',busy:!!this.busy,ready:!!this.ready,progress:this.progress??null,available:newer(this.info.v,this.version)}
   }
   emit(){this.send({type:'updater',update:this.view()})}
   setting(value){

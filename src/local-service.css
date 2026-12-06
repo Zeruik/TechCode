@@ -1,0 +1,12 @@
+.localService fieldset{padding:0;margin:0;border:0;min-width:0}
+.localService .localPresets,.localService .localFields{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px}
+.localPresets .btn{flex:1;white-space:nowrap}
+.localPresets [aria-pressed=true]{border-color:currentColor;font-weight:600}
+.localPresets span{color:#219369}
+.localFields .inputField{flex:1 1 200px;min-width:0}
+.localService select,.localService input[type=number]{max-width:100%;font:inherit;color:inherit;background:var(--panel);padding:6px 8px;border:1px solid var(--line);border-radius:8px}
+#localModel{width:100%}
+#localContext{width:min(45%,155px)}
+.localService .toggle{margin:5px 15px 2px 0;display:inline-flex;white-space:normal}
+.localService .fieldTitle{margin:11px 0 7px}
+
