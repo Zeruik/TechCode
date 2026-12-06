@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+export const fileKey=p=>process.platform==='win32'?p.toLowerCase():p
 const fileErr='请选择项目内的普通文件或文件夹。'
 let dataRoot
 export const protectData=folder=>{dataRoot=path.resolve(folder).toLowerCase()}

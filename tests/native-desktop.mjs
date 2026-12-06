@@ -7,9 +7,10 @@ import {version} from '../src/team.mjs'
 const base=fs.realpathSync(fs.mkdtempSync('test-profile-')),project=path.join(base,'Project')
 fs.mkdirSync(project)
 new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false})
-const executablePath=process.platform==='darwin'?path.resolve('out/native/TechCode.app/Contents/MacOS/Electron'):'/opt/TechCode/techcode'
+const executablePath=process.platform==='darwin'?path.resolve('out/native/TechCode.app/Contents/MacOS/TechCode'):'/opt/TechCode/techcode'
 const app=await _electron.launch({executablePath,args:['--start-hidden'],env:{...process.env,LOCALAPPDATA:base,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1'}})
 try{
+  assert.ok(await app.evaluate(({app})=>app.isPackaged))
   const w=await app.firstWindow()
   await (await app.browserWindow(w)).evaluate(x=>x.webContents.setBackgroundThrottling(false))
   const call=async(op,a={})=>{

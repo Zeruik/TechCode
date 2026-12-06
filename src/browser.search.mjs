@@ -8,6 +8,12 @@ export const engines=[
 ]
 export const engineFor=id=>engines.find(e=>e.id===id)||engines[0]
 
+// Detect known verification redirects without inspecting a user's search or
+// page contents. Never repeat a query or switch providers automatically.
+export function searchChallenge(url){
+  return /^https:\/\/(?:www\.google\.(?:com|com\.hk)\/sorry\/|(?:cn|www)\.bing\.com\/(?:turing|challenge)\/|wappass\.baidu\.com\/(?:static\/)?(?:captcha|verify)|bioc-static\.cdn\.bcebos\.com\/)/i.test(url||'')
+}
+
 // Inspect escaped text too, without rewriting the user's URL or search terms.
 function inspect(value){
   if(typeof value!=='string'||!value.trim()||value.length>4096)throw Error('请输入有效的网址或关键词。')

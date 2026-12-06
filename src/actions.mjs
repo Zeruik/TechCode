@@ -6,7 +6,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import {SSEClientTransport} from '@modelcontextprotocol/sdk/client/sse.js'
-import {toolCheck,inside,preview} from './paths.mjs'
+import {toolCheck,inside,preview,fileKey} from './paths.mjs'
 import {hasSecret,redact} from './providers.mjs'
 import {version} from './team.mjs'
 export const gitBash=process.platform!=='win32'?['/bin/bash','/usr/bin/bash'].find(f=>fs.existsSync(f)):[path.join(process.env.ProgramFiles||'','Git','bin','bash.exe'),
@@ -184,7 +184,7 @@ export async function execute(c,call,exec){
   if(tool==='Glob'||tool==='Grep'){c.announce(summary);return scan(project,full,args,tool==='Grep',signal)}
   const trusted=!c.worker&&mode==='review'&&!!c.allowFull?.()
   if(tool==='Bash'){await ask(summary,undefined,trusted&&!c.folders?.length);return command(args.command,project,signal)}
-  if(!['Write','Edit'].includes(tool)||c.worker&&!c.writeSet.has(full.toLowerCase()))throw Error('未分配此文件的写入权限。')
+  if(!['Write','Edit'].includes(tool)||c.worker&&!c.writeSet.has(fileKey(full)))throw Error('未分配此文件的写入权限。')
   if(/(^|[\\/])\.(?:claude|codex)[\\/]skills[\\/]/i.test(summary))throw Error('请使用 CreateSkill 创建 TechCode 技能。')
   const read=()=>fs.existsSync(full)?preview(project,full,700000):null
   const before=read()

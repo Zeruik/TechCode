@@ -3,7 +3,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {marker,suggestionStream,cleanBlocks} from './suggestions.mjs'
 import {basics,execute,plugins,gitBash} from './actions.mjs'
 import {modelStep} from './gateway.mjs'
-import {inside} from './paths.mjs'
+import {inside,fileKey} from './paths.mjs'
 import {agentName,pickFace,leadFor,avatars,version} from './team.mjs'
 import {providers,hasSecret,redact,validateModel} from './providers.mjs'
 import {Slots} from './slots.mjs'
@@ -58,9 +58,9 @@ async function coordinate(c,args,workers,delegateId){
     if(!Array.isArray(files)||files.length>24)throw Error('分配的文件范围无效。')
     const writeSet=new Set()
     for(const file of files){
-      const full=inside(c.project,file,true).toLowerCase()
+      const actual=inside(c.project,file,true),full=actual.toLowerCase()
       if(!file||full===c.project.toLowerCase()||paths.has(full))throw Error('不能同时分配相同文件。')
-      if(c.mode==='review'){paths.add(full);writeSet.add(full)}
+      if(c.mode==='review'){paths.add(full);writeSet.add(fileKey(actual))}
     }
     const face=team.faces?.find(i=>!used.has(i))??t.avatar
     const worker=workers.get(name)||{name,avatar:pickFace(face,used),history:[]}
@@ -94,7 +94,7 @@ async function coordinate(c,args,workers,delegateId){
         // the lead with the original call ID, cancellation signal and content recheck.
         ask:async(question,s)=>{
           if(!['Write','Edit'].includes(question.tool)||!question.patch||c.hasInserts?.()||
-            !writeSet.has(inside(c.project,question.summary,true).toLowerCase()))return false
+            !writeSet.has(fileKey(inside(c.project,question.summary,true))))return false
           set('approval')
           try{return await c.ask({...question,lead:lead.name,requestedBy:worker.name,round},s)}
           finally{set('running')}
@@ -148,7 +148,7 @@ async function loop(c,messages){
     }
     let expected=expectedFileTool(c),retry=false,failedSteps=0
     const failures=new Map()
-    const split=!c.worker&&/^\/分工(?:\s|$)/.test(c.prompt)
+    const split=!c.worker&&/^\/(?:分工|team)(?:\s|$)/.test(c.prompt)
     if(split&&!tools.has('Delegate'))throw Error('先在 Agent 协作中启用分派，再使用 /分工。')
     for(let i=0;i<(c.worker?14:32);i++){
       const part=randomUUID()

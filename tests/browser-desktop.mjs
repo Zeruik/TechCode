@@ -5,16 +5,23 @@ import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
+import {createRequire} from 'node:module'
+import {searchChallenge} from '../src/browser.search.mjs'
+
+assert(searchChallenge('https://www.google.com/sorry/index'))
+assert(searchChallenge('https://bioc-static.cdn.bcebos.com/verify/'))
+assert(!searchChallenge('https://www.baidu.com/s?wd=challenge'))
 
 fs.mkdirSync('qa',{recursive:true})
 const base=fs.mkdtempSync(path.resolve('qa/browser-')),project=path.join(base,'Project')
 fs.mkdirSync(project)
 new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false})
 const dev=process.argv.includes('--dev')
-const executablePath=path.resolve(dev?'node_modules/electron/dist/electron.exe':process.argv.includes('--install')?'../TechCode.exe':'out/TechCode/TechCode.exe')
+const executablePath=dev?createRequire(import.meta.url)('electron'):path.resolve(process.env.TECHCODE_EXE||(process.argv.includes('--install')?'../TechCode.exe':'out/TechCode/TechCode.exe'))
 const app=await _electron.launch({executablePath,args:[...(dev?[path.resolve('build/app')]:[]),'--start-hidden'],
   env:{...process.env,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1',LOCALAPPDATA:base}})
-const server=createServer((_,res)=>res.end('<p>Local web page</p>'))
+const seen=[]
+const server=createServer((req,res)=>{seen.push(req.url);res.end('<p>Local web page</p>')})
 try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   const w=await app.firstWindow(),win=await app.browserWindow(w),errors=[]
@@ -25,7 +32,10 @@ try{
   const search=w.getByLabel('首页搜索'),engine=w.getByLabel('搜索引擎',{exact:true})
   const state=()=>w.evaluate(async()=>(await window.desktop.call('web',{kind:'webState'})).value)
   const address='127.0.0.1:'+server.address().port+'/docs'
-  const loaded=()=>w.waitForFunction(url=>document.querySelector('.webBar input')?.value===url,'http://'+address)
+  const loaded=(url='http://'+address)=>w.waitForFunction(async url=>{
+    const {value}=await window.desktop.call('web',{kind:'webState'})
+    return value?.url===url&&!value.busy&&document.querySelector('.webBar input')?.value===url
+  },url)
   await click('TechCode 浏览器')
   await search.waitFor()
   await engine.selectOption('baidu')
@@ -34,13 +44,39 @@ try{
   await w.locator('.webError').waitFor()
   assert.equal((await state()).url,'')
   await search.fill(address)
+  // Some IMEs send a form submission while accepting a suggestion. Neither
+  // the homepage nor the address bar may transmit text during composition.
+  async function compose(field){
+    await field.evaluate(el=>{
+      el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))
+      el.form.requestSubmit()
+      el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}))
+    })
+    assert(!(await state()).pending)
+  }
+  await compose(search)
+  assert(!seen.includes('/docs'))
   await search.press('Enter')
   await loaded()
   await click('收起右侧栏')
   assert.equal((await state()).url,'http://'+address)
+  const hiddenPage=await app.evaluate(async({webContents},url)=>{
+    const wc=webContents.getAllWebContents().find(v=>v.getURL()===url)
+    return wc?.executeJavaScript('document.querySelector("p").textContent')
+  },'http://'+address)
+  assert.equal(hiddenPage,'Local web page')
   await click('TechCode 浏览器')
   await loaded()
   assert.equal(await engine.inputValue(),'baidu')
+  const next=new URL('http://'+address+'?q=中文').href
+  const bar=w.getByLabel('网址',{exact:true})
+  await bar.fill(address+'?q=中文')
+  await compose(bar)
+  assert(!seen.some(url=>url.includes('?q=')))
+  await click('访问');await loaded(next)
+  await click('后退');await loaded()
+  await click('前进');await loaded(next)
+  await click('后退');await loaded()
   await click('浏览器首页')
   await search.waitFor()
   assert.equal((await state()).url,'')
@@ -59,4 +95,5 @@ try{
 }finally{
   server.closeAllConnections();server.close()
   await app.close()
+  fs.rmSync(base,{recursive:true,force:true,maxRetries:4})
 }

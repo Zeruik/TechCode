@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {execute} from '../src/actions.mjs'
 import {grantKey} from '../src/grants.mjs'
+import {safeProject} from '../src/paths.mjs'
 import {Store} from '../src/store.mjs'
 import {startGoal,finishGoal,report,proceed} from '../src/goals.mjs'
 import {runAgent} from '../src/framework.mjs'
@@ -86,6 +87,10 @@ test('Linked roots enforce individual file approvals even in full access, remain
   assert.equal(questions[0].linked,true)
   assert.equal(questions[0].summary,file)
   assert.equal(grantKey({project},{mode},{tool:'Write',...questions[0]}),null)
+  for(const dir of ['.git','.ssh','.aws/config'])assert.throws(()=>safeProject(path.resolve(folder,dir)))
+  await assert.rejects(call('Bash',{command:'echo permission-test'}),/拒绝/)
+  assert.equal(questions[1].linked,true)
+  assert.equal(grantKey({project},{mode},{tool:'Bash',...questions[1]}),null)
   await assert.rejects(call('Write',write,{confirm(){fs.writeFileSync(file,'newer');return true}}),/修改/)
   assert.equal(fs.readFileSync(file,'utf8'),'newer')
 })

@@ -4,7 +4,7 @@ export const providers = {
   deepseek: { title:'DeepSeek', brand:'DeepSeek', profile:'DeepSeek', models:['deepseek-flash','deepseek-v4-pro'], endpoint:'api.deepseek.com', keys:'https://platform.deepseek.com/api_keys' },
   local: { title:'本地模型', brand:'本地模型', profile:'本地模型', models:['qwen3.5:4b'], endpoint:'127.0.0.1' }
 }
-export const toolLabels = {Read:'读取文件', Glob:'查找文件', Grep:'搜索内容', Edit:'修改文件', Write:'写入文件', Bash:'运行命令',Delegate:'分派子 Agent',AskUser:'询问方案'}
+export const toolLabels = {GoalStatus:'记录进度',Read:'读取文件', Glob:'查找文件', Grep:'搜索内容', Edit:'修改文件', Write:'写入文件', Bash:'运行命令',Delegate:'分派子 Agent',AskUser:'询问方案'}
 export const modes = { review:'逐项确认', read:'只读分析' }
 export const flashAlias = id => ['deepseek-v4-flash','deepseek-v4-flash-vision-exp'].includes(id)
 export function displayModel(m='',meta) {

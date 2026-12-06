@@ -3,7 +3,7 @@ import {useState,useEffect,useRef} from 'react'
 import {PanelRightClose} from 'lucide-react'
 import {ArrowLeft,ArrowRight,RotateCw,X,Globe,Lock,ArrowUpRight,House,Search,BookOpen,GitFork,Package,ChevronDown} from 'lucide-react'
 import {IconBtn,call} from './widgets.jsx'
-import {engines,engineFor} from './browser.search.mjs'
+import {engines,engineFor,searchChallenge} from './browser.search.mjs'
 import './style.css'
 import './browser.css'
 const engineKey='techcode.searchEngine'
@@ -11,7 +11,7 @@ const links=[[GitFork,'GitHub','https://github.com/'],[BookOpen,'MDN','https://d
 export function Web({hide}){
   const [s,S]=useState({}),[text,T]=useState(''),[error,E]=useState(''),input=useRef(),host=useRef()
   const [engine,setEngine]=useState(()=>{try{return engineFor(localStorage.getItem(engineKey))}catch{return engines[0]}})
-  const [query,Q]=useState(''),homeInput=useRef()
+  const [query,Q]=useState(''),homeInput=useRef(),composing=useRef(false)
   useEffect(()=>{
     const off=window.desktop.listen(e=>{
       if(e.web)S(e.web)
@@ -46,7 +46,11 @@ export function Web({hide}){
     return ()=>{size.disconnect();dom.disconnect();removeEventListener('resize',layout);call('web',{kind:'layout',rect:null}).catch(()=>{})}
   },[!!s.url])
   function go(kind,url){E('');call('web',{kind,url,engine:engine.id}).catch(e=>E(e.message))}
-  function submit(e,value){e.preventDefault();if(value.trim()){L(value);go('address',value)}}
+  function submit(e,value){
+    e.preventDefault()
+    if(!composing.current&&value.trim()){L(value);go('address',value)}
+  }
+  const challenge=searchChallenge(s.url)
   function home(){T('');Q('');L('');E('');if(s.url||s.busy)go('home');else homeInput.current?.focus()}
   function choose(id){
     const next=engineFor(id)
@@ -59,7 +63,11 @@ export function Web({hide}){
       {engines.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}
     </select><ChevronDown size={13}/></label>
   const hint=language()==='zh-CN'?'用'+engine.name+'搜索或输入网址':tr('搜索或输入网址')+' · '+tr(engine.name)
-  return <section className="webPane">
+  return <section className="webPane"
+    onCompositionStart={()=>{composing.current=true}}
+    onCompositionEnd={()=>{composing.current=false}}
+    onBlur={()=>{composing.current=false}}
+    onKeyDown={e=>{if(e.key==='Enter'&&(e.nativeEvent.isComposing||e.keyCode===229))e.preventDefault()}}>
     <div className="webHead"><Globe size={15}/><b>浏览器</b><span className="spacer"/>{s.extension?<button onClick={()=>go('marketItem',s.extension)}>在 VS Code 打开</button>:s.url?chooser:<span title="退出 TechCode 后清除网页会话"><Lock size={12}/> 临时会话</span>}
     <IconBtn label="收起右侧栏" icon={PanelRightClose} onClick={hide}/>
     <IconBtn label="关闭网页" icon={X} onClick={()=>go('close')}/></div>
@@ -72,7 +80,10 @@ export function Web({hide}){
       <IconBtn type="submit" label="访问" icon={ArrowUpRight}/>
     </form>
     {s.busy&&<progress className="webLoading" aria-label="正在加载"/>}
-    {(error||s.error||slow)&&<div role="alert" className="webError">{tr(error||s.error||'加载较慢，可以重试或切换搜索引擎。')} {last&&<button className="btn" onClick={()=>go('address',last)}>重试</button>}</div>}
+    {(error||s.error||slow||challenge)&&<div role="alert" className="webError">
+      {tr(error||s.error||(challenge?'搜索引擎要求验证。请在网页中完成验证，或切换引擎后重试。':'加载较慢，可以重试或切换搜索引擎。'))}
+      {last&&<button className="btn" onClick={()=>go('address',last)}>重试</button>}
+    </div>}
     <div className="webViewport" ref={host}>{s.url===''&&<div className="webWelcome">
       <div className="webStart">
         <h2><img alt="" src="techcode.ico"/>TechCode</h2>

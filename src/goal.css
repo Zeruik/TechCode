@@ -16,3 +16,5 @@
 .slashList button{width:100%;border-radius:8px;text-align:start;display:flex;align-items:center;padding:7px 9px;gap:10px;font-size:13px}
 .slashList button[aria-selected=true]{background:var(--tone);color:var(--warm)}
 .slashList button:hover{background:var(--hover)}.slashList small{margin-left:auto;color:var(--mute)}
+
+.goalBody progress{accent-color:var(--accent);width:100%;height:6px}

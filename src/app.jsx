@@ -416,8 +416,8 @@ function App(){
         <span className="spacer"/>
         <IconBtn icon={GoalIcon} label="目标模式" size={16} onClick={openGoal}/>
         <IconBtn icon={MessagesSquare} label="引用其他对话" size={15} onClick={()=>M({type:'share'})}/>
-        {team.enabled&&!locked&&<button className={'control '+(draft.startsWith('/分工 ')?'warm':'')} title="要求主 Agent 先分派子任务"
-          onClick={()=>{D(v=>v.startsWith('/分工 ')?v.slice(4):'/分工 '+v);focus()}}>先分工</button>}
+        {team.enabled&&!locked&&<button className={'control '+(/^\/(?:team|分工) /.test(draft)?'warm':'')} title="要求主 Agent 先分派子任务"
+          onClick={()=>{D(v=>/^\/(?:team|分工) /.test(v)?v.slice(v.indexOf(' ')+1):(!s.language||s.language==='zh-CN'?'/分工 ':'/team ')+v);focus()}}>先分工</button>}
         <button className={'control '+(team.enabled?'warm':'')} title="Agent 协作" onClick={()=>settings('team')}><I icon={Users} size={15}/><span className="hideTiny">{team.enabled?'协作 · '+team.limit:'协作'}</span></button>
         <button className="control" title={'上下文估算 · '+growth.used.toLocaleString()+' / '+growth.size.toLocaleString()} aria-label="查看上下文" onClick={()=>settings('memory')}><I icon={CircleGauge} size={15}/>{growth.percent}%</button>
       </div>
