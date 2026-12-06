@@ -77,6 +77,44 @@ test('question deadline accepts only a proposal, never tool permissions',async()
   }finally{await jobs.stopAll()}
   assert.equal(out[1],false)
 })
+test('a custom answer holds the deadline, validates text and can never grant permissions',async()=>{
+  const project=temp(),store=new Store(path.join(project,'test'),project)
+  const chat=store.begin('测试',[]),out=[],ids=[chat.id,chat.turns[0].id]
+  const jobs=new Scheduler(store,()=>{},null,async({ask,controller})=>{
+    for(const [tool,callId] of [['AskUser','1'],['AskUser','2'],['Bash','3']])
+      out.push(await ask({tool,callId,until:Date.now()+150,options:['a','b']},controller.signal))
+    return {session:'test'}
+  })
+  const ready=async id=>{
+    for(let i=0;i<200;i++){
+      const p=jobs.get(chat.id)?.job?.pending.get(id)
+      if(p)return p.question
+      await delay(5)
+    }
+    assert.fail('No pending request')
+  }
+  const reply=(...a)=>jobs.replyQuestion(...ids,...a)
+  jobs.enqueue(chat,'',{})
+  try{
+    const q=await ready('1')
+    reply('1','edit')
+    assert.equal(q.until,null)
+    await delay(200)
+    assert.equal(out.length,0)
+    assert.throws(()=>jobs.permission(...ids,'1',undefined,0))
+    for(const text of ['  ',1,{},'x'.repeat(2001),'sk-'+'x'.repeat(24),'ghp_'+'B'.repeat(20),'密码：abc','x\u202ehide'])
+      assert.throws(()=>reply('1','submit',text),/凭据/)
+    assert.throws(()=>jobs.replyQuestion(ids[0],'wrong-turn','1','submit','yes'))
+    assert.throws(()=>jobs.replyQuestion('wrong-chat',ids[1],'1','submit','yes'))
+    reply('1','submit','  先核对\n再继续  ')
+    assert.throws(()=>reply('1','submit','stale'))
+    await ready('2');reply('2','edit');reply('2','back')
+    await ready('3')
+    assert.deepEqual(out,[{text:'先核对\n再继续'},{choice:0,auto:true}])
+    for(const kind of ['edit','back','submit'])assert.throws(()=>reply('3',kind,'yes'))
+  }finally{await jobs.stopAll()}
+  assert.equal(out[2],false)
+})
 test('timers persist claims, skip overlap and downtime, retain history on restart',async()=>{
   const dir=temp(),now=new Date(2026,2,6,12).getTime()
   let calls=0

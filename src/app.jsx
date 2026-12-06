@@ -1,6 +1,7 @@
 import {useEffect,useState,useRef,useLayoutEffect} from 'react'
+import {useWallpaper} from './wallpapers.jsx'
 import {Commands} from './commands.jsx'
-import {Target as GoalIcon} from 'lucide-react'
+import {ShieldHalf, Target as GoalIcon} from 'lucide-react'
 import {GoalBadge,GoalDialog,FolderDialog} from './goal-ui.jsx'
 import {createRoot} from 'react-dom/client'
 import {nextPrompt} from './suggestions.mjs'
@@ -11,6 +12,7 @@ import {PanelLeft,PanelRight,PanelLeftClose,SquarePen,Search,Settings,Plus,Folde
 import {Puzzle,ListChecks,Brain,Hourglass,PawPrint,Globe,Users,CalendarClock,ChartColumn,ListPlus,CornerUpRight,CircleGauge} from 'lucide-react'
 import {scope} from './companion-state.mjs'
 import {providers,modes,displayModel,effortFor,effortLabels} from './providers.mjs'
+import {EffortSlider} from './effort.jsx'
 import {Queue,Extensions,ModelList,jobName} from './workspace.jsx'
 import {I,Pop,Logo,IconBtn,Dialog,call,dots,basename,projectName} from './widgets.jsx'
 import {Connections,status} from './settings.jsx'
@@ -154,13 +156,15 @@ function Archived({s,act,close}){
     </div>
   </Dialog>
 }
-function SearchDialog({s,close,act}){
+function SearchDialog({s,close,act,workspace}){
   const [v,V]=useState(''),[sel,S]=useState(0)
-  const rows=s.history.filter(c=>(c.title+' '+projectName(s,c.project)+' '+c.project).toLowerCase().includes(v.toLowerCase())).slice(0,80)
+  const history=workspace?s.history.filter(c=>c.project===workspace):s.history
+  const rows=history.filter(c=>(c.title+' '+projectName(s,c.project)+' '+c.project).toLowerCase().includes(v.toLowerCase())).slice(0,80)
   const results=useRef()
   useEffect(()=>{results.current?.children[sel]?.scrollIntoView({block:'nearest'})},[sel])
-  const choose=c=>{close();act('open',{id:c.id})}
-  return <Dialog title="搜索对话" close={close} styleName="searchModal">
+  const choose=c=>{close();act('open',{id:c.id,workspace})}
+  return <Dialog title={tr(workspace?'工作目录中的对话':'搜索对话')} close={close} styleName="searchModal">
+    {workspace&&<small className="pathLine" title={workspace}>{workspace}</small>}
     <div className="inputField"><I icon={Search}/><input autoFocus value={v} placeholder="搜索对话标题或项目名称" onChange={e=>{V(e.target.value);S(0)}} onKeyDown={e=>{
       if(e.nativeEvent.isComposing||!rows.length)return
       if(e.key==='Enter')choose(rows[sel])
@@ -168,7 +172,7 @@ function SearchDialog({s,close,act}){
     }}/></div>
     <div className="searchResults" ref={results}>{rows.map((r,i)=><button className={i===sel?'sel':''} key={r.id} onClick={()=>choose(r)}>
       <Logo id={r.provider}/><span className="truncate">{r.title}</span><small title={r.project}>{dots(projectName(s,r.project),15)}</small>
-    </button>)}{!rows.length&&<p className="empty">{s.history.length?'没有匹配的对话':'开始对话后就可以在这里搜索'}</p>}</div>
+    </button>)}{!rows.length&&<p className="empty">{history.length?'没有匹配的对话':'开始对话后就可以在这里搜索'}</p>}</div>
   </Dialog>
 }
 
@@ -178,7 +182,16 @@ function App(){
   const [modal,M]=useState(null),[pop,P]=useState(null),[toast,T]=useState(''),[bootErr,B]=useState('')
   const area=useRef(),timer=useRef(),ignoreEnter=useRef(false),sending=useRef(false)
   const [chosen,C]=useState([]),drafts=useRef(new Map()),chatRef=useRef()
+  // Keep unfinished answers only in renderer memory while the request is pending.
+  const replies=useRef(new Map())
+  useEffect(()=>{
+    for(const [id,chat] of replies.current){
+      if(chat.id===s?.chat?!s.pending.some(q=>q.callId===id):!s?.pool.some(j=>j.id===chat.id))
+        replies.current.delete(id)
+    }
+  },[s?.chat,s?.pending,s?.pool])
   const [code,codeMode]=useState(false),[unsaved,dirty]=useState(0)
+  const activeTab=useRef(null)
   const [pane,AUX]=useState(''),[webAlive,live]=useState(false),[webWidth,WW]=useState(480)
   const [selection,chooseAgent]=useState(null)
   const [docs,DOC]=useState([]),[doc,Doc]=useState('')
@@ -200,14 +213,7 @@ function App(){
   useEffect(()=>{
     if(draftKey)drafts.current.set(draftKey,{draft,files,chosen})
   },[draftKey,draft,files,chosen])
-  useEffect(()=>{
-    const paint=()=>{
-      const d=new Date(),day=Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000)
-      document.documentElement.dataset.wall=s?.wallpaper==='daily'?['ridge','aurora','tide'][day%3]:s?.wallpaper||'off'
-    }
-    paint()
-    if(s?.wallpaper==='daily'){const id=setInterval(paint,60000);return ()=>clearInterval(id)}
-  },[s?.wallpaper])
+  useWallpaper(s)
   useLayoutEffect(()=>{
     document.documentElement.dataset.palette=s?.palette||'red'
     document.documentElement.dataset.theme=s?.theme||'system'
@@ -227,7 +233,7 @@ function App(){
     F(next.slice(0,16));focus()
   }
   async function act(op,a){
-    P(null)
+    if(op!=='effort')P(null)
     try{
       const data=await call(op,a)
       if(!data)return
@@ -237,7 +243,8 @@ function App(){
         if(op==='group'&&a.id){drafts.current.delete(a.id);F([]);C([])}
         if(op==='send'||(op==='new'&&!s.chat)){drafts.current.delete(draftKey);D('');F([]);C([])}
         S(data)
-        if(['send','open','project','new'].includes(op)||s.project!==data.project)focus()
+        if(code&&['project','workspaceChat','open'].includes(op))showPane('agent')
+        if(['send','open','project','new','workspaceChat'].includes(op)||s.project!==data.project)focus()
         if(op==='select'&&s.provider!==data.provider&&s.current)notify('服务商已切换 · 在新对话中继续')
       }
       return data
@@ -246,7 +253,7 @@ function App(){
   async function follow(kind){
     if(!draft.trim())return
     if(files.length||chosen.length){notify('排队和插入仅支持文字，请先移除附件。');return}
-    if(await act('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind}))D('')
+    if(await act('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,editor:code?activeTab.current:undefined}))D('')
   }
   async function send(goal){
     const prompt=goal?.text?goal.text+(draft.trim()&&draft.trim()!==goal.text?'\n\n'+draft.trim():''):draft.trim()
@@ -255,7 +262,7 @@ function App(){
     if(s.provider!=='local'&&!s.saved[s.provider]){connect(s.provider);return}
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
     sending.current=true
-    try{return await act('send',{...scope(s),goal:goal?.text?goal:undefined,prompt,files,extensions:chosen.map(x=>x.id)})}finally{sending.current=false}
+    try{return await act('send',{...scope(s),editor:code?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files,extensions:chosen.map(x=>x.id)})}finally{sending.current=false}
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{
@@ -339,9 +346,11 @@ function App(){
   const effort=effortFor(s),approvals=s.pool.filter(j=>j.status==='approval')
   const policy=policyFor(s),growth=capacity(s,draft),team=teamFor(s)
   const access=mode==='read'?'read':!s.access||s.access==='default'?(policy.writes?'auto':'ask'):s.access
+  const grants=current?.grants?.filter(g=>!!g.assist===(access==='assist'))||[]
   const levels=[
     ['read',BookOpen,'只读分析','仅阅读和搜索工作目录'],
     ['ask',ShieldCheck,'逐项确认','修改文件和运行命令前询问'],
+    ['assist',ShieldHalf,tr('帮我批准'),tr('自动批准小型笔记改动，代码和命令先询问')],
     ['auto',FileCode2,'允许修改','普通文件自动写入，命令仍需确认'],
     ['full',Terminal,'完全访问','主 Agent 可直接写入文件和运行命令']
   ]
@@ -374,7 +383,7 @@ function App(){
       <IconBtn icon={Pencil} label="取回消息" size={14} onClick={async()=>{if(await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})){D(v=>[v,q.text].filter(Boolean).join('\n'));focus()}}}/>
       <IconBtn icon={X} size={14} label="取消消息" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})}/>
     </div>)}</div>}
-    {s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act}
+    {s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act} replies={replies.current}
       grant={request=>M({type:'grant',request,scope:scope(s)})}/>}
     <>
       <div className="composer">
@@ -393,7 +402,7 @@ function App(){
         <div className="toolsbar">
           <IconBtn icon={Plus} size={20} className="add" label="引用项目文件" disabled={locked} onClick={()=>act('attach')}/>
           <IconBtn icon={Puzzle} size={17} className="attachSkill" label="引用插件或技能" onClick={()=>M({type:'ext'})}/>
-          <button className="control permission" title="任务权限" onClick={locked?()=>settings('policy'):menu('mode')}><I icon={level[1]}/>{level[2]}{current?.grants?.length>0&&' +'+current.grants.length}<I icon={ChevronDown} size={13}/></button>
+          <button className="control permission" title="任务权限" onClick={locked?()=>settings('policy'):menu('mode')}><I icon={level[1]}/>{level[2]}{grants.length>0&&' +'+grants.length}<I icon={ChevronDown} size={13}/></button>
           <div className="spacer"/>
           {locked&&draft.trim()?<>
             <button className="control" title="当前工具结束后应用新指令" onClick={()=>follow('insert')}><I icon={CornerUpRight}/>插入</button>
@@ -447,7 +456,7 @@ function App(){
             </div></section>}
         </div>
   return <div className={'shell '+(side?'hasSide ':'')+(panel?'hasPanel ':'')+(code?'coding':'')}>
-    {code?<Editor key={project} {...{s,project,act,add,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:M}}/>:<>
+    {code?<Editor key={project} {...{s,project,activeTab,act,add,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:M}}/>:<>
     {side&&<Sidebar {...{s,act,modal:M,menu,connect,hide:()=>{P(null);L(false)}}}/>}
     <main>
       <header className="topbar drag">
@@ -482,11 +491,8 @@ function App(){
         <hr/>{menuAction(SlidersHorizontal,'配置模型与密钥',()=>connect(provider))}
         {current&&<div className="popNote">更换服务商会新建对话</div>}
       </>)}
-      {pop.type==='effort'&&<>
-        <div className="popTitle">思考模式 · {displayModel(model,effort.meta)}</div>
-        {effort.list.map(value=><button key={value} onClick={()=>act('effort',{value})}><span>{effortLabels[value]||value}</span>{value===effort.value&&<I icon={Check} size={15}/>}</button>)}
-        <hr/><div className="popNote">{model.startsWith('gpt-6')?'这款模型不提供关闭选项。':effort.list.length<=1?'未检测到可调档位。':'设定会按模型保存在本机。'}更高强度可能耗时更长、消耗更多令牌。</div>
-      </>}
+      {pop.type==='effort'&&<EffortSlider key={draftKey+model+effort.list.join('/')} {...effort} model={displayModel(model,effort.meta)}
+        models={()=>P({...pop,type:'model'})} save={value=>!locked&&act('effort',{scope:scope(s),value})}/>}
       {pop.type==='mode'&&<><div className="popTitle">当前对话的权限</div>
         {levels.map(([id,icon,label,details])=><button className="popOption" key={id} aria-pressed={access===id} onClick={()=>{
           if(id==='full'){P(null);if(access!==id)M({type:'trust',scope:scope(s)})}
@@ -575,7 +581,7 @@ function App(){
     {modal?.type==='timed'&&<Timetable initial={modal.initial} s={s} act={act} close={closeModal}/>}
     {modal?.type==='ext'&&<Extensions go={M} initial={modal.name} s={s} act={act} chosen={chosen} onChange={C} close={closeModal} notify={notify}/>}
     {modal?.type==='queue'&&<Queue s={s} act={act} close={closeModal}/>}
-    {modal?.type==='search'&&<SearchDialog s={s} close={closeModal} act={act}/>}
+    {modal?.type==='search'&&<SearchDialog s={s} close={closeModal} act={act} workspace={code?project:undefined}/>}
     {modal?.type==='rename'&&<Dialog title={modal.path?'重命名项目':'重命名对话'} styleName="rename" close={closeModal}>
       <form onSubmit={async e=>{
         e.preventDefault()

@@ -31,8 +31,14 @@ export function estimate(value){
 }
 const msg=(role,text)=>({role,content:[{type:'text',text}]})
 const excerpt=(s,n)=>s.length<=n?s:s.slice(0,Math.floor(n*.6))+'…'+s.slice(-Math.floor(n*.4))
+// Keep the original file reference with its own turn, never with the next turn's active tab.
+export function editorHint(tab){
+  if(!tab?.name)return ''
+  return '发送时的编辑器文件 '+JSON.stringify(tab.name)+(tab.dirty?'（有未保存的修改）':'')+'。\n'
+}
 function toPair(t){
-  const question=[t.prompt,...(t.inserts||[]).filter(e=>e.used).map(e=>e.text)].join('\n')
+  const origin=t.originProject?'历史工作目录中的记录，请重新核实文件。\n':''
+  const question=[origin+editorHint(t.editor)+t.prompt,...(t.inserts||[]).filter(e=>e.used).map(e=>editorHint(e.editor)+e.text)].join('\n')
   const text=t.items.filter(x=>x.kind==='text').map(x=>x.content).join('\n')
   const files=[...new Set(t.items.filter(x=>x.kind==='tool'&&x.patch&&x.done&&!x.failed).map(x=>x.summary))]
   const result=[text,files.length?'已修改 '+files.join(', '):'',t.status!=='done'?'任务未完成':''].filter(Boolean).join('\n')||'任务已结束。'

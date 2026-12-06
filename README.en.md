@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md)
 
-TechCode **1.6.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. The app includes its own task engine, a browser and a desktop companion. Connect your OpenAI or DeepSeek account, or run a model on your computer.
+TechCode **1.7.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. The app includes its own task engine, a browser and a desktop companion. Connect your OpenAI or DeepSeek account, or run a model on your computer.
 
 ![Editor and project chat](docs/code.png)
 
@@ -33,12 +33,26 @@ Closing the window keeps tasks running by default when the system tray is availa
 ## Chats and projects
 
 - Type `/` to open the command menu. Use `/goal` to set a goal, `/team` to request delegation and `/capture` to bring clipboard text into your draft. After a task, press Tab to fill in a suggested next step. Review it before sending.
-- Use **Ctrl + N** for an independent chat or the pencil beside a project for a chat inside it. Right-click a chat to join, move to or leave a project. Existing files stay where they are. Pause linked schedules and edit them after a move. Sending a chat to the recycle bin requires confirmation and leaves the workspace intact.
+- In chat mode, use **Ctrl + N** for an independent chat or the pencil beside a project for a chat inside it. Right-click a chat to join, move to or leave a project. Existing files stay where they are. Pause linked schedules and edit them after a move. Sending a chat to the recycle bin requires confirmation and leaves the workspace intact.
 - Pin a project with its chats, or pin an independent chat. Collapse groups or hide navigation labels. Recent activity determines the default order. Drag within a group or press **Alt + ↑ / ↓** to persist a manual order. Mark chats unread, archive and restore them, or branch from a finished reply.
 - Automatic titles use the first message after the first successful turn. A manually named chat or project keeps its name. Naming may use an extra model request and can be disabled. Changing the displayed name preserves the folder path.
 - Chats keep their own history, model and agent settings. Switching providers or local endpoints starts a separate chat. To share selected completed turns, insert just their question and reply text into another draft. Check the recipient and text before sending.
 - Project settings can link up to eight extra folders. Commands start in the primary folder. Each lead-agent file write in a linked folder requires approval. Sub-agents have read-only file access there. Review shell commands separately.
-- Choose light, dark or system appearance, red or gold accents, and a fixed or daily rotating wallpaper. Agents can use your palette for visual work when the project or prompt specifies no colors.
+- Click the model name in the composer to switch models. Open the effort control and drag the slider, use the arrow keys or reset to the model's default. Available levels depend on the model. Higher levels may use more tokens.
+
+### Chats in the editor
+
+The Agent panel on the right shows the current folder and chat title. When you open another folder, previous chats and files stay where they are. Use the history icon to reopen a chat in the current folder or **＋** to start one there. In code mode, Ctrl + N creates a file.
+
+**Path on** is enabled by default. For example, if you open `src/app.js` and ask “Why does this file throw an error?”, the model receives the file's relative path and save status. It can then read the file on disk within its permissions. **Unsaved edits are never included automatically.** Save first if you want those edits reviewed. Turning the switch off leaves the working directory visible to the model and file permissions unchanged.
+
+### Appearance and wallpapers
+
+Choose light, dark or system appearance and red or gold accents. Agents can use your palette for visual work when the project or prompt specifies no colors.
+
+**Settings → Chat wallpaper** offers 12 offline designs, including nine new illustrations. Choose a thumbnail or rotate the designs daily by local date. Drag the slider to preview opacity from 1% to 100% (initially 65%). Wallpaper is off by default. When enabled, it appears in chat and the editor's Agent panel. The code editor keeps its own theme.
+
+![Chat wallpaper gallery and opacity preview](docs/wallpapers.png)
 
 ## Goals, collaboration and schedules
 
@@ -78,6 +92,10 @@ Suggestions use local keywords and usage history. You must explicitly attach a r
 ## Permissions and private data
 
 The default is per-action confirmation. For planning questions, you can wait for a reply, adopt the recommendation after three minutes or skip questions. A timeout cannot approve a pending tool request.
+
+Choose **Write my own answer** to pause the timer and enter up to 2,000 characters. Click **Send answer** or press Ctrl / ⌘ + Enter. **Back to choices** keeps the draft and resumes the timer where it left off. Leave out API keys and other credentials. Answering a question grants no tool permissions.
+
+**Approve for me** uses local rules with no extra model requests. In an interactive turn, the lead can automatically create or make small edits to plain `.md` or `.txt` notes in the primary folder up to eight times. Review the changes in the tool history. Denying an action stops automatic note approvals for the rest of the turn. The rules exclude code, commands, linked folders, workers and schedules. This mode keeps its own exact grants and ignores those from other modes.
 
 You can remember an exact command or an identical file change for the current chat, primary folder, platform and model. Inspect and revoke grants in project permissions. An identical command may behave differently as files or the environment change. Project write access covers ordinary files. Full access permits the lead to run commands and write primary-folder files in the current chat. Workers and schedules do not inherit full access. Browser, plugin, skill, memory, scheduling and linked-folder write tools still require separate approval.
 

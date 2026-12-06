@@ -1,3 +1,4 @@
+import {assistNote} from './assisted.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {spawn} from 'node:child_process'
@@ -27,7 +28,7 @@ export const basics=[
   fn('Remember','仅用户要求记住时申请追加。默认存到当前对话。用户明确要求项目共享时才指定 scope 为 project。禁止存私人资料和密钥。',{text:str,scope:{type:'string',enum:['chat','project']}},'text'),
   fn('Schedule','用户要求定时任务时提议创建计划。time 是本机当地时间 YYYY-MM-DDTHH:mm，rule 为 once、hour、day、work (工作日)、week。target 为 current 继续本对话或 new 每次新建对话。使用本轮平台和模型，必须经用户确认。',{title:str,prompt:str,time:str,rule:str,target:str},'title prompt time rule target'),
   fn('CreateSkill','在 TechCode 的 Skills 目录中新建技能。name 使用英文小写和连字符，instructions 为正文。',{name:str,description:str,instructions:str},'name description instructions'),
-  fn('AskUser','询问方案选择。给出 2 至 5 个选项，第一个是安全、可逆的推荐方案。禁止用于权限批准、索取凭据或作出不可逆决定。',
+  fn('AskUser','询问方案选择。给出 2 至 5 个选项，第一个是安全、可逆的推荐方案。界面自动提供自填答案。禁止用于权限批准、索取凭据或作出不可逆决定。',
     {question:str,options:{type:'array',items:str,minItems:2,maxItems:5}},'question options'),
   fn('Delegate','并行委派独立任务，等待结果。按 name 重用子 Agent 追加指令。可选 avatar 为 0–16 的头像编号。写入只限 files 中逐个列出的文件，未指定时只读。',
     {leadName:str,leadAvatar:int,tasks:{type:'array',minItems:1,maxItems:10,items:obj({
@@ -115,7 +116,7 @@ export async function execute(c,call,exec){
   if(raw.length>900000||hasSecret(raw)||/[\u202a-\u202e\u2066-\u2069]/.test(raw))throw Error('参数过大或包含敏感内容，已阻止操作。')
   const ask=async(summary,patch,auto=false)=>{
     c.announce(summary)
-    if(auto)c.auto(patch)
+    if(auto)c.auto(patch,auto==='assist')
     else if(!await c.confirm({summary,patch,...(tool==='Bash'&&c.folders?.length?{linked:true}:{})}))throw Error('用户拒绝了操作。不要改用其他方式重试。')
     signal.throwIfAborted()
   }
@@ -160,7 +161,7 @@ export async function execute(c,call,exec){
       if(path.isAbsolute(rel)||rel.split(path.sep).includes('..'))continue
       const full=inside(root,file,tool==='Write')
       if(c.worker&&['Write','Edit'].includes(tool))throw Error('子 Agent 不能修改关联目录。')
-      return execute({...c,project:root,folders:[],allowFull:null,allowWrite:null,
+      return execute({...c,project:root,folders:[],allowFull:null,allowWrite:null,allowAssist:null,
         announce:x=>c.announce(root+' · '+x),confirm:q=>c.confirm({...q,summary:full,linked:true})}, {name:tool,input:args})
     }
   }
@@ -185,6 +186,8 @@ export async function execute(c,call,exec){
   const trusted=!c.worker&&mode==='review'&&!!c.allowFull?.()
   if(tool==='Bash'){await ask(summary,undefined,trusted&&!c.folders?.length);return command(args.command,project,signal)}
   if(!['Write','Edit'].includes(tool)||c.worker&&!c.writeSet.has(fileKey(full)))throw Error('未分配此文件的写入权限。')
+  const checkBuffer=()=>{if(c.isDirty?.(full))throw Error('文件有未保存的编辑，已阻止写入。')}
+  checkBuffer()
   if(/(^|[\\/])\.(?:claude|codex)[\\/]skills[\\/]/i.test(summary))throw Error('请使用 CreateSkill 创建 TechCode 技能。')
   const read=()=>fs.existsSync(full)?preview(project,full,700000):null
   const before=read()
@@ -199,7 +202,9 @@ export async function execute(c,call,exec){
   if(typeof after!=='string'||Buffer.byteLength(after)>700000||hasSecret(before||'')||hasSecret(after))throw Error('内容无效、过长或可能包含密钥。')
   const patch={before,after,replaceAll:!!args.replace_all}
   const simple=!/(^|[\\/])\.|(?:^|[\\/])(?:AGENTS|CLAUDE|SKILL)\.md$|\.(exe|dll|lnk|cmd|bat|ps1|reg|url|msi|vbs)$/i.test(summary)
-  await ask(summary,patch,trusted||mode==='review'&&simple&&c.allowWrite?.()&&!!after.trim())
+  const assisted=mode==='review'&&!c.worker&&!c.timer&&!c.plan&&simple&&c.allowAssist?.()&&assistNote(tool,summary,patch)
+  await ask(summary,patch,assisted?'assist':trusted||mode==='review'&&simple&&c.allowWrite?.()&&!!after.trim())
+  checkBuffer()
   inside(project,full,true)
   if(read()!==before)throw Error('文件在等待期间被修改，请重新读取并确认。')
   fs.mkdirSync(path.dirname(full),{recursive:true})

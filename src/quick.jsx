@@ -5,6 +5,7 @@ import {PawPrint,ArrowUp,Square,Folder,ArrowUpRight,ChevronRight,X,SquarePen,Loa
   ShieldCheck,ShieldAlert,Sparkle,Brain,MessageCircle,ScanSearch,Check,ChevronDown} from 'lucide-react'
 import {IconBtn,CopyBtn,Logo,call,basename} from './widgets.jsx'
 import {modes,effortLabels,providers} from './providers.mjs'
+import {EffortSlider} from './effort.jsx'
 import {Markdown} from './chat.jsx'
 import {MicButton,Speak} from './voice-ui.jsx'
 import {portrait} from './team.mjs'
@@ -53,7 +54,7 @@ function Quick(){
     if(stick.current)bottom()
   },[draft,s])
   async function act(op,args){
-    E('');P(null)
+    E('');if(op!=='think')P(null)
     try{return await call(op,args)}
     catch(e){E(e.message)}
   }
@@ -168,16 +169,12 @@ function Quick(){
                 </button>
               })}
               <p className="fine">切换服务商会新建对话，云端按用量计费。</p>
-            </>:<>
-              <div className="split"><small>思考模式</small></div>
-              {s.efforts.map(value=><button key={value} className={value===effort?'sel':''} onClick={()=>act('think',{scope,value})}>
-                {effortLabels[value]||value}<div className="spacer"/>{value===effort&&<Check size={15}/>}
-              </button>)}
-            </>}
+            </>:<EffortSlider key={k+s.efforts.join('/')} value={effort} list={s.efforts} defaultValue={s.defaultEffort}
+              model={s.display} models={()=>P('model')} save={value=>act('think',{scope,value})}/>}
           </div>}
         </div>
       </div>
-      <div className="qFoot"><ShieldCheck size={13}/>{mode==='read'?modes.read:scope.access==='full'?'完全访问':scope.access==='auto'?'允许修改':modes[mode]} <span>·</span> {provider==='local'?'本机接口':providers[provider].brand+' API'}
+      <div className="qFoot"><ShieldCheck size={13}/>{mode==='read'?modes.read:scope.access==='full'?'完全访问':scope.access==='assist'?tr('帮我批准'):scope.access==='auto'?'允许修改':modes[mode]} <span>·</span> {provider==='local'?'本机接口':providers[provider].brand+' API'}
         <div className="spacer"/>{running?tr('排到下一轮 · Enter'):tr('Enter 发送')}</div>
     </footer>
   </div>

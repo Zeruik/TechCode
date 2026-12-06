@@ -8,6 +8,7 @@ export function grantKey(chat,turn,q){
   if(q.tool==='Bash'){if(q.patch)return null}
   else if(!['Write','Edit'].includes(q.tool)||typeof q.patch?.after!=='string')return null
   const scope=[chat.id,chat.project,chat.provider,turn.model,turn.localService,q.tool,q.summary,q.patch?.before,q.patch?.after]
+  if(turn.access==='assist')scope.push('assist')
   return createHash('sha256').update(JSON.stringify(scope)).digest('hex')
 }
 export function rememberGrant(store,chat,turn,q,grant){
@@ -21,7 +22,7 @@ export function rememberGrant(store,chat,turn,q,grant){
   }else{
     const saved=chat.grants||[]
     if(saved.length>=100)throw Error('请先移除部分已记住的授权。')
-    chat.grants=[...saved.filter(x=>x.hash!==hash),{hash,tool:q.tool,summary:q.summary,turn:turn.id,call:q.callId}]
+    chat.grants=[...saved.filter(x=>x.hash!==hash),{hash,assist:turn.access==='assist',tool:q.tool,summary:q.summary,turn:turn.id,call:q.callId}]
     store.save(chat)
   }
 }

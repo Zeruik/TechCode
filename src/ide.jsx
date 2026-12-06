@@ -27,20 +27,20 @@ function MicrosoftExtensions({info,close,act,project,refresh}){
       {!rows.length&&<p className="fine">没有匹配的本机扩展。</p>}</div>
   </>
 }
-function Tree({folder='',open,active,reload,depth=0}){
+function Tree({project,folder='',open,active,reload,depth=0}){
   const [s,S]=useState(),[dirs,D]=useState({})
   useEffect(()=>{
     let alive=true
-    call('list',{name:folder}).then(v=>alive&&S(v)).catch(e=>alive&&S({error:e.message}))
+    call('list',{project,name:folder}).then(v=>alive&&S(v)).catch(e=>alive&&S({error:e.message}))
     return ()=>{alive=false}
-  },[folder,reload])
+  },[project,folder,reload])
   return <div className="codeTree">
     {s?.items?.map(o=><div key={o.path}>
       <button className={active===o.path?'sel':''} title={o.path} onClick={()=>o.dir?D({...dirs,[o.name]:!dirs[o.name]}):open(o.path)}>
         {o.dir?<>{dirs[o.name]?<ChevronDown size={13}/>:<ChevronRight size={13}/>}<Folder size={15}/></>:<FileIcon name={o.name}/>}
         <span className="truncate">{o.name}</span>
       </button>
-      {o.dir&&dirs[o.name]&&depth<32&&<Tree folder={o.path} depth={depth+1} {...{open,active,reload}}/>}
+      {o.dir&&dirs[o.name]&&depth<32&&<Tree folder={o.path} depth={depth+1} {...{project,open,active,reload}}/>}
     </div>)}
     <small>{s?.error||(!s?'正在读取…':s.more?'显示前 300 项':!s.items.length?'目录为空':'')}</small>
   </div>
@@ -89,7 +89,7 @@ function width(key,def){
   return [n,v=>{localStorage['ide.'+key]=v;N(v)}]
 }
 const fmt=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})
-export function Editor({s,project,add,act,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:dialog}){
+export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:dialog}){
   if(!buffers.has(project))buffers.set(project,{tabs:[],index:0,shells:[],shell:0})
   const b=buffers.get(project),f=b.tabs[b.index],ctrl=useRef(),outer=useRef()
   const [info,I]=useState({tabSize:4,spaces:true,fontSize:14,extensions:[]}),[modal,M]=useState(''),[,N]=useState(0)
@@ -105,6 +105,11 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,agentPanel,a
   const [bottom,O]=useState(b.bottom||''),[status,A]=useState({})
   const [explorer,E]=width('explorer',232),[right,G]=width('right',362),[height,Z]=width('height',216)
   const [q,Q]=useState(''),[rows,Y]=useState([]),[rev,V]=useState(null),[cmd,U]=useState(''),[options,J]=useState([]),[fold,F]=useState(false)
+  const [shareTab,Share]=useState(()=>localStorage['ide.shareTab']!=='off')
+  useLayoutEffect(()=>{
+    activeTab.current=!rev&&shareTab&&f?{project,name:f.name,dirty:!!f.dirty}:{project}
+    return ()=>{activeTab.current=null}
+  },[project,shareTab,rev,f,f?.dirty])
   const narrow=()=>innerWidth<970
   const redraw=()=>N(i=>i+1)
   const refresh=()=>act('codeInfo').then(v=>v&&I(v))
@@ -113,13 +118,14 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,agentPanel,a
   const changes=()=>T('更改记录')
   const select=i=>{b.index=i;V(null);redraw()}
   function change(){
-    const count=[...buffers.values()].flatMap(x=>x.tabs).filter(x=>x.dirty).length
-    dirty(count);call('editDirty',{count});redraw()
+    const files=[...buffers.entries()].flatMap(([root,{tabs}])=>tabs.filter(t=>t.dirty).map(t=>[root,t.name]))
+    dirty(files.length);call('editDirty',{count:files.length,files});redraw()
   }
   const allowed=async f=>!f?.dirty||await act('discard')
   async function open(name,create=false,force=false,line){
     if(!create&&!/\.(?:md|csv|tsv)$/i.test(name)&&peek(name)){close();return}
-    const existing=b.tabs.findIndex(t=>t.name.toLowerCase()===name.toLowerCase())
+    const same=(a,b)=>s.os==='Windows'?a.toLowerCase()===b.toLowerCase():a===b
+    const existing=b.tabs.findIndex(t=>same(t.name,name))
     if(existing>=0&&!force){
       if(line&&f===b.tabs[existing]&&ctrl.current){ctrl.current.setPosition({lineNumber:line,column:1});ctrl.current.revealLineInCenter(line)}
       else b.tabs[existing].targetLine=line
@@ -128,7 +134,7 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,agentPanel,a
     if(force&&!await allowed(f))return
     const v=await act('editOpen',{project,name,create})
     if(!v)return
-    const i=b.tabs.findIndex(t=>t.name.toLowerCase()===v.name.toLowerCase())
+    const i=b.tabs.findIndex(t=>same(t.name,v.name))
     const ix=i>=0?i:b.tabs.length
     if(i<0||force){
       if(force&&b.tabs[ix]?.model){const old=b.tabs[ix].model;setTimeout(()=>old.dispose(),80)}
@@ -189,11 +195,15 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,agentPanel,a
   const left=()=>T(side?'':'资源管理器')
   const lower=()=>panel(bottom?'':b.shells.length?'终端':'问题')
   const chat=()=>showCode(false)
+  const openFolder=()=>act('project',{keepCurrent:true})
+  const selectChat=()=>dialog({type:'search'})
+  const shareLabel=tr('附带当前文件路径')
+  const shareHint=tr('发送时只附带相对路径和保存状态。AI 可按权限读取磁盘文件，无法看到未保存的正文。')
   const ext=()=>M('plugins')
   const helper=()=>dialog({type:'help'})
   const editor=id=>()=>{const v=ctrl.current;if(!v)return notify('先打开一个可编辑文件');v.focus();v.trigger('techcode',id,null)}
   const commands={
-    文件:[['新建文件',()=>M('file'),'Ctrl N'],['打开文件夹',()=>act('project'),'Ctrl O'],['保存',save,'Ctrl S'],['在 VS Code 中打开项目',()=>act('openCode',{project})],['返回对话',chat],['退出',()=>act('quit'),'Ctrl Q']],
+    文件:[['新建文件',()=>M('file'),'Ctrl N'],['打开文件夹',openFolder,'Ctrl O'],['保存',save,'Ctrl S'],['在 VS Code 中打开项目',()=>act('openCode',{project})],['返回对话',chat],['退出',()=>act('quit'),'Ctrl Q']],
     编辑:[['撤销',editor('undo'),'Ctrl Z'],['重做',editor('redo'),'Ctrl Y'],['查找',editor('actions.find'),'Ctrl F'],['替换',editor('editor.action.startFindReplaceAction'),'Ctrl H'],['项目搜索',()=>T('搜索'),'Ctrl Shift F']],
     选择:[['全选',editor('editor.action.selectAll'),'Ctrl A'],['添加下一个匹配项',editor('editor.action.addSelectionToNextFindMatch'),'Ctrl D']],
     查看:[['命令面板',()=>M('cmd'),'Ctrl Shift P'],['切换侧栏',left,'Ctrl B'],['切换底部面板',lower,'Ctrl J'],['切换右侧栏',aux],['更改记录',changes],['浏览器',()=>act('browser')],['TechCode 扩展',ext],['切换深浅主题',()=>H(theme==='dark'?'light':'dark')]],
@@ -255,9 +265,9 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,agentPanel,a
             <button onClick={()=>F(!fold)} title={project} onContextMenu={projectMenu}><Glyph name={fold?'chevron-right':'chevron-down'}/><b className="truncate">{projectName(s)}</b></button>
             <Btn icon="new-file" label="新建文件" onClick={()=>M('file')}/>
             <Btn icon="refresh" label="刷新目录" onClick={()=>R(n=>n+1)}/>
-            <Btn icon="folder-opened" label="打开文件夹" onClick={()=>act('project')}/>
+            <Btn icon="folder-opened" label="打开文件夹" onClick={openFolder}/>
           </div>
-          <div className="filesArea">{!fold&&<Tree open={open} reload={reload} active={f?.name}/>}</div>
+          <div className="filesArea">{!fold&&<Tree project={project} open={open} reload={reload} active={f?.name}/>}</div>
           <button className="sideBottom" onClick={changes}><Glyph name="chevron-right"/> 时间线</button>
         </>}
         {side==='搜索'&&<><input className="ideSearch" value={q} autoFocus placeholder="搜索项目内容" onChange={e=>Q(e.target.value)}/>
@@ -301,7 +311,7 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,agentPanel,a
         </>:<div className="ideHome"><div>
           <h1>TechCode</h1><span>代码工作台</span>
           <article><section><h3>开始</h3>
-            {[['new-file','新建文件…',()=>M('file')],['folder-opened','打开文件夹…',()=>act('project')],['go-to-file','查找项目文件…',()=>M('pick')],['terminal','打开终端',terminal]].map(([icon,name,go])=><button key={icon} onClick={go}><Glyph name={icon}/>{name}</button>)}
+            {[['new-file','新建文件…',()=>M('file')],['folder-opened','打开文件夹…',openFolder],['go-to-file','查找项目文件…',()=>M('pick')],['terminal','打开终端',terminal]].map(([icon,name,go])=><button key={icon} onClick={go}><Glyph name={icon}/>{name}</button>)}
             <h3>最近</h3>{s.projects.slice(0,5).map(p=><button key={p} title={p} onClick={()=>p===project?T('资源管理器'):act('project',{path:p})}><span className="truncate">{projectName(s,p)}</span></button>)}
           </section>
           <section><h3>快捷操作</h3>{['命令面板','项目搜索','运行文件或项目','编译或检查','切换底部面板'].map(name=>{
@@ -328,16 +338,27 @@ export function Editor({s,project,add,act,notify,dirty,locked,agent,agentPanel,a
             <button className={pane==='web'?'chosen':webAlive?'liveWeb':''} onClick={()=>act('browser')}>浏览器</button>
             <div className="spacer"/>
             {docPane&&<Btn icon="preview" label="最近预览" onClick={()=>showPane("docs")}/>}
-            <Btn icon="add" label="新建对话" onClick={()=>{showPane('agent');act('new')}}/>
-            <Btn icon="history" label="搜索对话" onClick={()=>dialog({type:'search'})}/>
+            <Btn icon="add" label="在工作目录中新建对话" onClick={()=>act('workspaceChat',{project})}/>
+            <Btn icon="history" label="工作目录中的对话" onClick={selectChat}/>
             <Btn icon="screen-full" label="返回主对话" onClick={chat}/>
             <Btn icon="close" label="隐藏辅助栏" onClick={()=>showPane('')}/>
           </div>
+          {pane==='agent'&&<div className="ideBinding">
+            <button className="ideCrumb" title={project+' · '+(s.current?.title||tr('新对话'))} onClick={selectChat}>
+              <Glyph name="folder"/><span className="truncate">{projectName(s)}</span><ChevronRight size={13}/>
+              <b className="truncate" translate="no">{s.current?.title||tr('新对话')}</b><ChevronDown size={13}/>
+            </button>
+            {f&&!rev&&<button className="shareTab" title={shareHint+'\n'+f.name} aria-label={shareLabel} aria-pressed={shareTab}
+              onClick={()=>{localStorage['ide.shareTab']=shareTab?'off':'on';Share(!shareTab)}}>
+              <Glyph name={shareTab?'check':'circle-slash'}/><span>{tr(shareTab?'附带路径':'不附带路径')}</span>
+              <b className="truncate" translate="no">{f.name}</b>{f.dirty&&<small>未保存</small>}
+            </button>}
+          </div>}
           {pane==='web'?<Web hide={()=>showPane('')}/>:pane==='docs'?docPane:pane==='workers'?agentPanel:agent}
         </aside></>}
     </div>
     <footer className="vsStatus">
-      <button title="打开项目" onClick={()=>act('project')}><Glyph name="remote"/></button>
+      <button title="打开项目" onClick={openFolder}><Glyph name="remote"/></button>
       <button title="更改记录" onClick={changes}><Glyph name="history"/> {f?.dirty?'未保存':'时间线'}</button>
       <button title="问题" onClick={()=>panel('问题')}><Glyph name="error"/> {errors.filter(e=>e.severity===8).length} <Glyph name="warning"/> {errors.filter(e=>e.severity===4).length}</button>
       <span className="spacer"/>

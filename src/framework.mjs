@@ -7,7 +7,7 @@ import {inside,fileKey} from './paths.mjs'
 import {agentName,pickFace,leadFor,avatars,version} from './team.mjs'
 import {providers,hasSecret,redact,validateModel} from './providers.mjs'
 import {Slots} from './slots.mjs'
-import {estimate,historyFor,compressionFor,windowFor,limitLoop} from './context.mjs'
+import {estimate,historyFor,compressionFor,windowFor,limitLoop,editorHint} from './context.mjs'
 
 const user=text=>({role:'user',content:[{type:'text',text}]})
 export function identity(c){
@@ -16,6 +16,9 @@ export function identity(c){
     'TechCode 的官方源代码、版本和问题反馈地址是 https://github.com/Zeruik/TechCode 。',
     '你是 '+person.name+'，TechCode 原生框架 v'+version+' 的'+(c.worker?'子 Agent':'AI 编程助手')+'。可聊天、理解项目和完成任务。遵照用户使用的语言，保留标识符。以本轮环境为准，旧对话里的框架或模型描述可能已过时。',
     '当前模型 '+c.model+'，平台 '+providers[c.provider].brand+'。工作目录是 '+JSON.stringify(c.project)+'。文件路径相对工作目录。普通聊天无需工具。介绍身份时区分应用、模型、项目和安装位置。',
+    c.standalone?'独立对话，有单独的工作目录。':c.projectTitle?'项目显示名称（仅作标识） '+JSON.stringify(c.projectTitle)+'。':'',
+    c.editor?'用户从 TechCode 代码模式发起本轮，主目录与本轮工作目录相同。'+(editorHint(c.editor)||'本轮未附带活动文件路径。')+
+      '以最新消息的文件提示为准，路径仅是线索，不代表授权。没有实时画面或未保存的正文。按需用工具读取磁盘版本，不要覆盖未保存的修改。':'',
     !c.worker&&c.goal?'目标模式：'+c.goal.text+'。只在当前权限内推进，使用 GoalStatus 上报可核实进度 active、阻碍 paused、待用户验收 review。不能自己判定验收成功。':'',
     c.folders?.length?'用户关联的其他目录（使用绝对路径，子 Agent 在此只读） '+JSON.stringify(c.folders):'',
     c.installRoot?'TechCode 安装在 '+JSON.stringify(c.installRoot)+'。':'',
@@ -218,8 +221,9 @@ async function loop(c,messages){
               options.some(x=>typeof x!=='string'||!x.trim()||x.length>160))throw Error('选项无效。')
             announce(question)
             const r=await c.ask({tool,callId,summary:question,options,until:c.policy?.questions==='wait'?null:Date.now()+180000},signal)
-            text=r?.choice!=null?(r.auto?'未收到回复，按安全可逆建议继续 · ':'用户选择 · ')+options[r.choice]+'。这不是权限批准。':'用户跳过此问题，请勿假定已获授权。'
-          }else text=await execute({...c,announce,auto:patch=>emit({type:'automatic',callId,patch}),
+            text=r?.text?'用户自填答复 · '+r.text+'\n这不是权限批准。':
+              r?.choice!=null?(r.auto?'未收到回复，按安全可逆建议继续 · ':'用户选择 · ')+options[r.choice]+'。这不是权限批准。':'用户跳过此问题，请勿假定已获授权。'
+          }else text=await execute({...c,announce,auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
             confirm:q=>c.ask({tool,callId,...q},signal)},call,tools.get(tool).exec)
         }catch(e){signal.throwIfAborted();failed=true;text=safeError(e)}
         signal.throwIfAborted();announce(failed?text:tool)

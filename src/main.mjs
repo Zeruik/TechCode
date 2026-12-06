@@ -11,6 +11,7 @@ import {ExtensionReview,reviewItems} from './extension-review.mjs'
 import {inside,listing,preview,safeProject,protectData} from './paths.mjs'
 import {providers,modes,hasSecret,validateModel,redact,effortFor} from './providers.mjs'
 import {historyFor,occupancy,windowFor} from './context.mjs'
+import {wallAssets,validWall,wallLevel} from './wallpapers.mjs'
 import {editorAssets} from './editor-locales.mjs'
 import {localStamp,localProfile} from './local-profile.mjs'
 import {discoverLocal,localItems} from './local-transport.mjs'
@@ -32,7 +33,7 @@ import {byTime,reorder} from './sidebar-state.mjs'
 import {languages,setLocale,tr} from './i18n.mjs'
 import {Updates} from './update.mjs'
 import {WebPanel} from './browser.mjs'
-import {editorFile,codeInfo,openCode} from './editor.mjs'
+import {editorFile,editorContext,codeInfo,openCode} from './editor.mjs'
 import {EditorPacks,registry,marketQuery} from './editor-packs.mjs'
 import {matches,scope} from './companion-state.mjs'
 
@@ -64,6 +65,8 @@ let win,store,vault,jobs,engine='',catalog,lock=false,ctrl=false,pet,first
 const web=new WebPanel(icon)
 let trashPreview
 let dirty=0,titles
+let dirtyFiles=new Set()
+const dirtyKey=f=>process.platform==='linux'?f:f.toLowerCase()
 const updates=new Updates(dir,app.getVersion(),event=>emit(event),net)
 const timeline=new Timeline(dir,e=>emit(e))
 const shells=new Shells(app.isPackaged,e=>{if(win&&!win.isDestroyed())win.webContents.send('change',e)})
@@ -185,7 +188,9 @@ async function action(op,a={}){
       if(a.kind==='marketItem'&&a.url&&a.url===web.state()?.extension)return openCode(store.prefs.project,a.url)
       return web.bar(a.kind,a)
     case 'browser':return web.show()
-    case 'editDirty':dirty=+a.count||0;return true
+    case 'editDirty':
+      dirtyFiles=new Set((a.files||[]).map(([root,name])=>dirtyKey(path.resolve(root,name))))
+      dirty=+a.count||0;return true
     case 'tty':case 'presets':case 'timeline':case 'searchFiles':
       if(a.project!==p.project)throw Error('项目已改变，请重新打开。')
       if(op==='tty')return shells.handle(p.project,a)
@@ -212,7 +217,11 @@ async function action(op,a={}){
     case 'quick':return pet.showQuick()
     case 'quit':app.quit();return true
     case 'stop':jobs.stop(a.id||p.chat);return true
+    case 'replyQuestion':
+      jobs.replyQuestion(a.chat,a.turn,a.id,a.kind,a.text)
+      return true
     case 'permission':
+      if(a.text!=null)throw Error('该操作需要明确授权。')
       if(a.grant!=null&&(!matches(scope(view()),a.scope)||a.grant==='full'&&a.trust!==true))throw Error('对话或权限已改变，请重新确认。')
       jobs.permission(a.chat,a.turn,a.id,a.yes,a.choice,a.grant)
       return a.grant?state():true
@@ -257,7 +266,9 @@ async function action(op,a={}){
       return new Uint8Array(fs.readFileSync(path))
     }
     case 'view':return redact(preview(p.project,a.name))
-    case 'list':return listing(p.project,a.name||'.')
+    case 'list':
+      if(a.project&&a.project!==p.project)throw Error('项目已改变，请重新打开。')
+      return listing(p.project,a.name||'.')
     case 'explore':
       if(!fs.statSync(p.project).isDirectory())throw Error('找不到项目目录。')
       if(await shell.openPath(p.project))throw Error('打开项目失败。')
@@ -298,7 +309,7 @@ async function action(op,a={}){
       }
       case 'policy':
         if(a.project!==p.project||!['wait','auto','none'].includes(a.questions))throw Error('请重新检查项目和权限。')
-        store.change({...(!!a.writes!==policyFor(p).writes&&p.access!=='full'?{access:'default'}:{}),policies:{...p.policies,[p.project]:{writes:!!a.writes,questions:a.questions}}});break
+        store.change({...(!!a.writes!==policyFor(p).writes&&!['full','assist'].includes(p.access)?{access:'default'}:{}),policies:{...p.policies,[p.project]:{writes:!!a.writes,questions:a.questions}}});break
       case 'chatMemory':{
         const c=jobs.get(p.chat)?.chat||store.get(p.chat)
         if(!c||c.id!==a.id||typeof a.text!=='string'||a.text.length>4000||hasSecret(a.text))throw Error('请检查对话与记忆内容，不能写入密钥。')
@@ -329,7 +340,7 @@ async function action(op,a={}){
         if(a.force&&p.chat&&!jobs.get(p.chat)){const c=store.get(p.chat);c.forceCompact=true;store.save(c)}
         break
       }
-      case 'follow':jobs.follow(a.id,a.turn,a.kind,a.text,a.item);break
+      case 'follow':jobs.follow(a.id,a.turn,a.kind,a.text,a.item,editorContext(p.project,a.editor));break
       case 'voice':
         store.change({voice:voiceOptions(a)});break
       case 'schedule':{
@@ -340,8 +351,11 @@ async function action(op,a={}){
         if(!a.writes)cfg.policy={...cfg.policy,writes:false}
         timers.create(a,cfg);break
       }
+      case 'wallOpacity':
+        if(wallLevel(a.value)!==a.value)throw Error()
+        store.change({wallOpacity:a.value});break
       case 'wallpaper':
-        if(!['off','aurora','tide','ridge','daily'].includes(a.value))throw Error()
+        if(!validWall(a.value))throw Error()
         store.change({wallpaper:a.value});break
       case 'palette':
         if(!['red','gold'].includes(a.value))throw Error()
@@ -426,6 +440,7 @@ async function action(op,a={}){
         if(a.value)catalog.auto()
         break
       case 'effort':{
+        if(a.scope&&!matches(scope(view()),a.scope))throw Error('对话或设置已更改，请核对后重试。')
         const {list}=effortFor({...p,...catalog.view()})
         if(!list.includes(a.value))throw Error('该模型不支持此思考档位。')
         store.change({effort:{...p.effort,[teamKey(p)]:a.value}})
@@ -447,7 +462,8 @@ async function action(op,a={}){
       }
       case 'dropRoot':store.change({extraRoots:p.extraRoots.filter(r=>r!==a.root)});break
       case 'new':store.newChat();break
-      case 'open':store.open(a.id);break
+      case 'workspaceChat':store.newInWorkspace(a.project);break
+      case 'open':store.open(a.id,a.workspace);break
       case 'manage':{
         const entry=jobs.get(a.id)
         if(entry&&a.type!=='rename')throw Error('请等本对话完成后再管理。')
@@ -504,7 +520,7 @@ async function action(op,a={}){
           root=res.filePaths[0]
         }else if(root===first)root=prepareProject(first)
         else if(!p.projects.includes(root))throw Error('请通过文件选择器打开项目。')
-        store.project(root);break
+        store.project(root,a.keepCurrent===true);break
       }
       case 'hideProject':{
         const projects=p.projects.filter(dir=>dir!==a.path)
@@ -517,7 +533,7 @@ async function action(op,a={}){
       }
       case 'mode':
         if(!Object.hasOwn(modes,a.id))throw Error()
-        if(a.access&&!['ask','auto','full','default'].includes(a.access))throw Error()
+        if(a.access&&!['ask','assist','auto','full','default'].includes(a.access))throw Error()
         if(a.access==='full'&&(!a.trust||a.id!=='review'||!matches(scope(view()),a.scope)))throw Error('对话或权限已改变，请重新确认。')
         if(p.chat&&(!a.access||a.access==='ask'||a.id==='read')){
           const c=jobs.get(p.chat)?.chat||store.get(p.chat)
@@ -592,7 +608,8 @@ async function action(op,a={}){
         if(!p.standalone&&p.autoTitles!==false&&!p.projectTitles?.[p.project]&&![...store.history.values()].some(c=>c.project===p.project))
           projectTitle(store,p.project,{title:path.basename(p.project),source:'pending'})
         const goal=a.goal?startGoal(a.goal,store.get(p.chat)):undefined
-        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),goal,access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions})
+        const editor=editorContext(p.project,a.editor)
+        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions})
         if(p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
         jobs.enqueue(chat,key,attachments)
         break
@@ -633,6 +650,7 @@ function start(){
   jobs.nameChat=(id,key)=>titles.run(id,key).catch(()=>{})
 
   jobs.runtime={installRoot:windows?root:path.dirname(process.execPath),skillRoot,web,timeline,
+    isDirty:full=>dirtyFiles.has(dirtyKey(full)),
     remember:(project,text,chatId)=>{
       if(chatId){
         const c=jobs.get(chatId)?.chat
@@ -724,7 +742,7 @@ function start(){
   })
   protocol.handle('techcode',req=>{
     const u=new URL(req.url),f=u.pathname.slice(1)
-    if(req.method!=='GET'||u.host!=='desktop'||!(editorAssets.has(f)||/^(index\.html|(ui|monaco|pdf|worker-(ts|css|html|json|editor|office|pdf))\.(js|css)|(openai|deepseek|local)\.svg|(xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
+    if(req.method!=='GET'||u.host!=='desktop'||!(wallAssets.has(f)||editorAssets.has(f)||/^(index\.html|(ui|monaco|pdf|worker-(ts|css|html|json|editor|office|pdf))\.(js|css)|(openai|deepseek|local)\.svg|(xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
     const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp',ico:'image/x-icon'}[path.extname(f).slice(1)]
     return new Response(fs.readFileSync(path.join(app.getAppPath(),f)),{headers:{'content-type':type,'x-content-type-options':'nosniff',...(f.startsWith('worker')?{'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'none'"}:{})}})
   })

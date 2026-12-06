@@ -6,6 +6,9 @@ import {redact,hasSecret} from './providers.mjs'
 import {randomUUID} from 'node:crypto'
 import {inside} from './paths.mjs'
 import {grantKey,rememberGrant} from './grants.mjs'
+import {sensitive} from './extensions.mjs'
+import {editorContext} from './editor.mjs'
+import {editorHint} from './context.mjs'
 
 export class Jobs{
   constructor(store,send,request){
@@ -99,7 +102,7 @@ export class Jobs{
         w.chars+=delta.length
         message.content=redact(message.content+delta)
       }
-      else if(e.type==='automatic')Object.assign(find(e.callId),{patch:e.patch,automatic:true})
+      else if(e.type==='automatic')Object.assign(find(e.callId),{patch:e.patch,automatic:true,assisted:!!e.assisted})
       else if(e.type==='tool'){
         t.items.push({kind:'tool',id:e.callId,worker:e.worker,round:e.round,start:Date.now(),tool:e.tool,summary:e.summary})
         if(e.round)child(e)?.trace.push({kind:'tool',id:e.callId})
@@ -140,8 +143,28 @@ export class Jobs{
         flush()
         resolve(accepted)
       }
-      this.pending.set(id,{answer,question})
-      if(question.tool==='AskUser'&&question.until)deadline=setTimeout(()=>answer({choice:0,auto:true}),Math.max(0,question.until-Date.now()))
+      const pending={answer,question}
+      this.pending.set(id,pending)
+      if(question.tool==='AskUser'){
+        const arm=()=>{
+          if(question.until)deadline=setTimeout(()=>answer({choice:0,auto:true}),Math.max(0,question.until-Date.now()))
+        }
+        pending.compose=editing=>{
+          if(editing===!!question.editing)return
+          question.editing=editing
+          if(editing&&question.until){
+            clearTimeout(deadline)
+            question.remaining=Math.max(0,question.until-Date.now())
+            question.until=null
+          }else if(!editing&&question.remaining!=null){
+            question.until=Date.now()+question.remaining
+            delete question.remaining
+            arm()
+          }
+          flush()
+        }
+        arm()
+      }
       signal.addEventListener('abort',cancel,{once:true})
       flush()
     })
@@ -156,7 +179,7 @@ export class Jobs{
         hasInserts:()=>pending().length>0,steer:()=>{
           const active=pending()
           active.forEach(x=>x.used=true)
-          return active.map(x=>'用户补充指令\n'+x.text).join('\n')
+          return active.map(x=>'用户补充指令\n'+editorHint(x.editor)+x.text).join('\n')
         }})
     })
       .then(({session,suggestion})=>{chat.session=session;t.status='done';if(suggestion)t.suggestion=suggestion})
@@ -232,8 +255,10 @@ export class Scheduler{
       const t=chat.turns.at(-1)
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,
         allowFull:()=>t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
-        allowWrite:()=>!['ask','full'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
+        allowAssist:()=>t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,
+        allowWrite:()=>!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
         folders:entry.roots.slice(1),
+        projectTitle:!chat.standalone&&this.store.prefs.projectTitles?.[chat.project]?.title,
         chatMemory:chat.memory||'',memory:chat.standalone?'':this.store.prefs.memories?.[chat.project]||''},this.agent)
       entry.key=undefined
       job.done.finally(()=>{
@@ -242,7 +267,8 @@ export class Scheduler{
         if(!this.closing&&t.status==='done'&&chat.followups?.length&&!chat.paused){
           try{
             const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
-            const next=this.store.begin(chat.followups[0].text,[],{palette,effort,modelName,lead,team,policy,window,compact,access:t.access,localService:t.localService},
+            const editor=editorContext(chat.project,chat.followups[0].editor)
+            const next=this.store.begin(chat.followups[0].text,[],{editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,localService:t.localService},
               {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode,consume:true})
             this.enqueue(next,key,{})
             this.send({type:'reload'})
@@ -254,22 +280,34 @@ export class Scheduler{
     }
     this.announce()
   }
-  permission(id,turn,call,yes,choice,grant){
+  activeRequest(id,turn,call){
     const e=this.get(id)
     if(id!==this.store.prefs.chat||e?.chat.turns.at(-1).id!==turn||!e?.job?.pending.has(call))throw Error('审批请求已失效，请回到对应对话。')
-    const {question,answer}=e.job.pending.get(call)
+    return {e,...e.job.pending.get(call)}
+  }
+  replyQuestion(id,turn,call,kind,text){
+    const {question,answer,compose}=this.activeRequest(id,turn,call)
+    if(question.tool!=='AskUser'||!compose||question.worker)throw Error('该操作需要明确授权。')
+    if(kind==='edit'||kind==='back'){compose(kind==='edit');return}
+    if(kind!=='submit'||!question.editing||typeof text!=='string'||!text.trim()||text.length>2000||
+      /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]|(?:密码|口令|密钥)\s*[:：=]\s*\S+/i.test(text)||sensitive(text))
+      throw Error('请填写有效答复，最多 2000 字，不含凭据。')
+    answer({text:text.trim()})
+  }
+  permission(id,turn,call,yes,choice,grant){
+    const {e,question,answer}=this.activeRequest(id,turn,call)
     if(grant!=null){
       if(!question.rememberable||yes!==true||choice!=null)throw Error('无法记住此授权。')
       rememberGrant(this.store,e.chat,e.chat.turns.at(-1),question,grant)
     }
     if(question.tool==='AskUser'){
-      if(!Number.isInteger(choice)||choice<0||choice>=question.options.length)throw Error('请选择一个有效方案。')
+      if(question.editing||yes!=null||!Number.isInteger(choice)||choice<0||choice>=question.options.length)throw Error('请选择一个有效方案。')
       answer({choice});return
     }
     if(choice!=null)throw Error('该操作需要明确授权。')
     answer(yes===true)
   }
-  follow(id,last,kind,text,item){
+  follow(id,last,kind,text,item,editor){
     if(!id||id!==this.store.prefs.chat)throw Error('对话已切换。')
     const e=this.get(id),c=e?.chat||this.store.get(id),t=c.turns.at(-1)
     if(last!==t.id)throw Error('任务已变化，请重试。')
@@ -278,7 +316,7 @@ export class Scheduler{
     else{
       if(!e||!['running','queued'].includes(t.status)||e.job?.controller?.signal.aborted)throw Error('任务已经结束，请直接发送。')
       if(typeof text!=='string'||!text.trim()||text.length>24000||hasSecret(text))throw Error('消息为空、过长或包含密钥。')
-      const proposed={text:text.trim(),id:randomUUID()}
+      const proposed={text:text.trim(),id:randomUUID(),editor}
       if(kind==='queue'){
         if(c.followups.length>=24)throw Error('最多排队 24 条。')
         if(c.paused&&c.followups.length)throw Error('请先处理暂停的排队消息。')

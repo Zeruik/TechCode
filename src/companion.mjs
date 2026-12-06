@@ -260,7 +260,7 @@ export class Companion{
         }
         if(op==='choose'||op==='think'){
           if(this.jobs.get(current.chat))throw Error('请先打开新对话，再调整模型。')
-          if(op==='think')s=await this.action('effort',{value:a.value})
+          if(op==='think')s=await this.action('effort',{scope:a.scope,value:a.value})
           else{
             const pick=favorites(view).find(o=>o.id===a.id&&o.model===a.model&&o.ready)
             if(!pick)throw Error('请先在主窗口配置该模型。')
@@ -274,7 +274,7 @@ export class Companion{
         }
         if(!s)return false
         post(this.win,{type:'sync',info:s})
-        this.sync(true)
+        this.sync(op!=='think')
         return true
       }
     }

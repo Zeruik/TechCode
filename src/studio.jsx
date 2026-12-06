@@ -4,6 +4,8 @@ import {useState,useEffect} from 'react'
 import {Settings,Users,ShieldCheck,Brain,ChartColumn,AudioLines,ArrowUpRight,Plus,CalendarClock,
   Pause,Play,Trash2,History,Clock,Check,Folder,ArrowLeft,ChevronsDown,SlidersHorizontal} from 'lucide-react'
 import {Dialog,IconBtn,I,Logo,projectName,call} from './widgets.jsx'
+import {Image as Photo} from 'lucide-react'
+import {WallpaperGallery} from './wallpapers.jsx'
 import {Preferences} from './settings.jsx'
 import {providers,displayModel,effortFor,effortLabels,modes} from './providers.mjs'
 import {teamFor,teamKey,leadFor,policyFor,avatars,portrait,workerModels,levelsFor,agentStatus} from './team.mjs'
@@ -67,15 +69,17 @@ function Policy({s,act}){
   const grants=s.current?.grants||[]
   const revoke=hash=>act('revokeGrant',{id:s.chat,project:s.project,hash})
   return <>
-    {s.chat&&(grants.length>0||s.access==='full')&&<div className="box savedGrants">
+    {s.chat&&(grants.length>0||s.access==='full'||s.access==='assist')&&<div className="box savedGrants">
       <div className="sectionTop"><h3>当前对话的权限</h3>
         <button className="link danger" onClick={()=>revoke('')}>撤销全部授权</button></div>
+      {s.access==='assist'&&<b className="warm">帮我批准</b>}
       {s.access==='full'&&<b className="warm">完全访问</b>}
       {grants.map(g=><div className="split" key={g.hash}>
-        <code className="truncate" title={g.summary}>{g.tool} · {g.summary}</code>
+        <code className="truncate" title={g.summary}>{g.assist&&tr('帮我批准')+' · '}{g.tool} · {g.summary}</code>
         <button className="btn" onClick={()=>revoke(g.hash)}>撤销</button>
       </div>)}
     </div>}
+    <p className="fine">帮我批准仅在本机检查。本轮最多自动批准 8 次主目录内的小型 .txt 或 .md 笔记改动。工具记录可查看差异。本模式的单项授权单独保存。</p>
     <h3>{s.standalone?'独立对话权限':'项目权限'}</h3><p className="pathLine">{s.project}</p>
     <div className="box"><label className="toggle"><input type="checkbox" checked={p.writes} onChange={e=>update({writes:e.target.checked})}/>始终允许此目录普通文件的写入与修改</label>
       <p className="fine">只读模式仍然有效。开启后下一轮生效，关闭立即生效。已有文件可能被覆盖，请备份重要内容。</p>
@@ -187,14 +191,14 @@ function Usage(){
     <p className="fine">按本机日期统计此版本起模型返回的聊天用量。缓存包含在输入中，思考包含在输出中。语音和未返回用量的请求不计入 Token 合计。</p>
   </>
 }
-const tabs=[['general','常规',Settings,Preferences],['team','Agent 协作',Users,Team],['policy','项目权限',ShieldCheck,Policy],['memory','记忆与上下文',Brain,Memory],['voice','语音',AudioLines,VoiceSettings],['usage','用量统计',ChartColumn,Usage]]
+const tabs=[['general','常规',Settings,Preferences],['wall','对话壁纸',Photo,WallpaperGallery],['team','Agent 协作',Users,Team],['policy','项目权限',ShieldCheck,Policy],['memory','记忆与上下文',Brain,Memory],['voice','语音',AudioLines,VoiceSettings],['usage','用量统计',ChartColumn,Usage]]
 export function Studio(props){
   const [tab,T]=useState(props.tab||'general')
   const Body=tabs.find(t=>t[0]===tab)[3]
   return <Dialog title="设置" close={props.close} styleName="studio pref">
     <div className="studioLayout">
       <div className="studioNav">{tabs.map(([k,n,Icon])=><button key={k} className={tab===k?'sel':''} onClick={()=>T(k)}><I icon={Icon}/>{n}</button>)}</div>
-      <div className="studioPane" key={tab+props.s.project+teamKey(props.s)}><Body {...props}/></div>
+      <div className="studioPane" key={tab+props.s.project+teamKey(props.s)}><Body {...props} tabTo={T}/></div>
     </div>
   </Dialog>
 }

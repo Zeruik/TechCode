@@ -1,4 +1,5 @@
 import {LocalService} from './local-service.jsx'
+import {WallShortcut} from './wallpapers.jsx'
 import {languages,tr} from './i18n.mjs'
 import {useState} from 'react'
 import {Check, CheckCircle2, ChevronDown, CircleAlert, Sun, Moon, Monitor, RefreshCw, ExternalLink, LockKeyhole, KeyRound, TerminalSquare, ArrowUpRight, ArrowRight, CircleDot, LoaderCircle} from 'lucide-react'
@@ -93,7 +94,7 @@ export function Connections({s,initial,close,sync,notify}){
   </Dialog>
 }
 
-export function Preferences({s,close,theme,connect,notify,act}){
+export function Preferences({s,tabTo,close,theme,connect,notify,act}){
   const [busy,setBusy]=useState(false)
   return <>
     <div className="lineChoice"><b>界面语言</b><select aria-label="界面语言" value={s.language||'zh-CN'} onChange={e=>act('language',{id:e.target.value})}>
@@ -106,11 +107,7 @@ export function Preferences({s,close,theme,connect,notify,act}){
     <div className="fieldTitle">主题与视觉产出</div>
     <div className="seg">{[['red','红白'],['gold','金白']].map(([value,label])=><button key={value} className={value===(s.palette||'red')?'current':''} onClick={()=>act('palette',{value})}><i className={'swatch '+value}/>{label}</button>)}</div>
     <p className="fine">新任务的主 Agent 和子 Agent 会参考所选配色。未指定颜色时默认红白，明确要求和项目规范优先。</p>
-    <div className="fieldTitle">对话壁纸</div>
-    <div className="wallOptions" role="group" aria-label="对话壁纸">
-      {[['off','无壁纸'],['ridge','远山'],['tide','潮汐'],['aurora','极光'],['daily','每天轮换']].map(([value,name])=>
-        <button key={value} aria-pressed={(s.wallpaper||'off')===value} onClick={()=>act('wallpaper',{value})}><i data-wall={value}/>{tr(name)}</button>)}
-    </div>
+    <WallShortcut s={s} onClick={()=>tabTo('wall')}/>
     <div className="fieldTitle">桌宠</div>
     <div className="box">
       <div className="split">

@@ -28,8 +28,16 @@ export function efforts(provider,model,meta){
 export function effortFor(s,provider=s.provider,model=s.models[provider]){
   const meta=s.catalog?.[provider]?.items.find(m=>m.id===model)
   const list=efforts(provider,model,meta)
-  const pref=s.effort?.[modelKey(s,provider,model)] || (provider==='deepseek'?(meta?.default||'high'):provider==='local'?list[0]:'auto')
-  return {meta,list,value:list.includes(pref)?pref:list[0]}
+  const fallback=provider==='deepseek'?(meta?.default||'high'):provider==='local'?list[0]:'auto'
+  const defaultValue=list.includes(fallback)?fallback:list[0]
+  const pref=s.effort?.[modelKey(s,provider,model)] || defaultValue
+  return {meta,list,defaultValue,value:list.includes(pref)?pref:defaultValue}
+}
+// A catalog may return strengths in reverse order. Only expose reported values.
+export function sliderLevels(list){
+  const rank=['auto','none','minimal','low','enabled','medium','high','xhigh','max','ultra']
+  const index=v=>rank.includes(v)?rank.indexOf(v):rank.length
+  return [...new Set(list)].sort((a,b)=>index(a)-index(b))
 }
 export function toolName(id){return id?.startsWith('mcp__')?'调用插件':({Remember:'保存项目记忆',Schedule:'创建定时任务',CreateSkill:'创建技能',Browser:'操作浏览器'})[id]||toolLabels[id]||id}
 export const redact=s=>String(s??'').replace(/sk-[\w-]{16,}/gi,'[密钥已隐藏]')

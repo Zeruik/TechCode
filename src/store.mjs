@@ -137,9 +137,16 @@ export class Store{
     put(this.file,prefs)
     this.prefs=prefs
   }
-  project(root){
+  newInWorkspace(root){
+    if(root!==this.prefs.project)throw Error('项目已改变，请重新打开。')
+    safeProject(root)
+    inside(root,'.')
+    this.change({chat:null,access:'ask'})
+  }
+  project(root,keepCurrent=false){
     root=fs.realpathSync.native(root)
     safeProject(root)
+    if(keepCurrent&&root===this.prefs.project)return
     if(!path.isAbsolute(root)||root===path.parse(root).root||root.startsWith('\\\\')||!fs.statSync(root).isDirectory())throw Error('请选择本机磁盘上的项目文件夹。')
     const projects=[root,...this.prefs.projects.filter(p=>p!==root)]
     if(path.dirname(root).toLowerCase()===this.loose.toLowerCase()&&uuid.test(path.basename(root)))throw Error('此目录属于独立对话，请从对话菜单选择加入项目。')
@@ -155,9 +162,11 @@ export class Store{
     }
     this.change({...local,...(model!==this.prefs.models[id]&&this.prefs.access==='full'?{access:'ask'}:{}),provider:id,models:{...this.prefs.models,[id]:model},chat:change?null:this.prefs.chat})
   }
-  open(id){
+  open(id,workspace){
     const chat=this.get(id)
     if(!chat)throw Error('无法读取此对话。')
+    if(workspace!==undefined&&(workspace!==this.prefs.project||workspace!==chat.project))
+      throw Error('项目已改变，请重新打开。')
     if(chat.archived)throw Error('请先恢复已归档的对话。')
     if(chat.unread){chat.unread=false;this.save(chat)}
     const saved=chat.options||chat.turns.findLast(t=>!t.timer)||chat.turns.at(-1)

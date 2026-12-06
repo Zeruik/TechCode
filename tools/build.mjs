@@ -6,6 +6,8 @@ import {createPackage,extractFile} from '@electron/asar'
 import {NtExecutable,NtExecutableResource} from 'pe-library'
 import {Data,Resource} from 'resedit'
 import {checkParser,parserAlias} from './check-parser.mjs'
+import {illustrated,wallAssets} from '../src/wallpapers.mjs'
+import sharp from 'sharp'
 import {editorPacks,editorAssets} from '../src/editor-locales.mjs'
 
 const meta=JSON.parse(fs.readFileSync('package.json'))
@@ -15,6 +17,11 @@ fs.mkdirSync(root,{recursive:true})
 fs.writeFileSync(root+'/package.json',JSON.stringify({name,productName,version,main:'main.mjs',type:'module'}))
 for(const f of ['index.html','preload.cjs'])fs.copyFileSync('src/'+f,root+'/'+f)
 await (await import('sharp')).default('assets/xiaoju.webp').resize(512,512,{fit:'contain',background:'#00000000'}).png().toFile(root+'/techcode.png')
+for(const [id] of illustrated){
+  const src='wall-'+id+'.webp'
+  fs.copyFileSync('assets/'+src,root+'/'+src)
+  await sharp('assets/'+src).resize(360).webp({quality:77}).toFile(root+'/thumb-'+id+'.webp')
+}
 const art=['techcode.ico','xiaoju.webp','xiaoju-sleep.webp','xiaoju-work.webp',...Array.from({length:16},(_,i)=>'agent-'+(i+1)+'.webp')]
 for(const f of art)fs.copyFileSync('assets/'+f,root+'/'+f)
 for(const id of ['pet','quick'])fs.writeFileSync(root+'/'+id+'.html',fs.readFileSync('src/companion.html','utf8').replaceAll('ROLE',id).replace('小橘',id==='browser'?'浏览器':'小橘'))
@@ -54,7 +61,7 @@ if(fs.existsSync('assets/lobehub-license.txt'))legal+=fs.readFileSync('assets/lo
 legal+='\nBrazilian Portuguese editor strings adapted from https://github.com/microsoft/vscode-loc\n'+fs.readFileSync('assets/vscode-loc-license.txt','utf8')
 fs.writeFileSync(root+'/NOTICE.txt',legal)
 if(process.argv.includes('--package')){
-  const allowed=['techcode.png','NOTICE.txt','index.html','main.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
+  const allowed=[...wallAssets,'techcode.png','NOTICE.txt','index.html','main.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
     'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','pdf.js','worker-pdf.js','monaco.js','monaco.css',...editorAssets,...Object.keys(workers).map(x=>x+'.js')]
   for(const f of fs.readdirSync(root)){
     if(!allowed.includes(f))throw Error('Unexpected packaged file')

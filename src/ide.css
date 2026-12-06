@@ -84,6 +84,16 @@
 .aux{max-width:min(55vw,calc(100vw - 322px));flex:none}
 .withFiles .aux{max-width:clamp(306px,calc(70vw - 330px),54vw)}
 .auxHead{border-bottom:1px solid var(--line)}
+.ideBinding{display:flex;flex:none;flex-direction:column;padding:4px 10px;border-bottom:1px solid var(--line);background:var(--bg)}
+.ideBinding button,.tabSnapshot{display:flex;align-items:center;gap:6px;min-width:0;padding:4px 7px;border-radius:6px;text-align:left;font-size:12px;color:var(--sub)}
+.ideBinding button:hover{background:var(--hover)}
+.ideBinding .ideCrumb>span{max-width:45%;color:var(--fg)}
+.ideBinding b{flex:1;font-weight:500}
+.ideBinding svg,.ideBinding i,.tabSnapshot svg{flex:none}
+.ideBinding .shareTab[aria-pressed=true] i,.ideBinding .shareTab[aria-pressed=true]>span{color:var(--warm)}
+.ideBinding .shareTab[aria-pressed=false] b{text-decoration:line-through}
+.ideBinding small,.tabSnapshot small{color:var(--warm);white-space:nowrap}
+.tabSnapshot{align-self:flex-end;max-width:90%;background:var(--nav)}
 .aux .width{width:calc(100% - 24px)}
 .aux .dock{padding-bottom:4px}.aux .stage{min-height:0}
 .agentWelcome{flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;overflow:auto}

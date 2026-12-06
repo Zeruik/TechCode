@@ -76,9 +76,9 @@ export function favorites(s){
   })
 }
 export function brief(s){
-  const curr=scope(s),turns=s.current?.turns||[],{meta,list}=effortFor(s)
+  const curr=scope(s),turns=s.current?.turns||[],{meta,list,defaultValue}=effortFor(s)
   return {scope:curr,language:s.language,standalone:!!s.standalone,projectTitle:s.standalone?'独立对话':s.projectTitles?.[s.project]?.title,theme:s.theme,palette:s.palette,voice:s.voice,lead:leadFor(s),title:s.current?.title||'新对话',engine:!!s.engine,
-    display:displayModel(curr.model,meta),choices:favorites(s),efforts:list,
+    display:displayModel(curr.model,meta),choices:favorites(s),efforts:list,defaultEffort:defaultValue,
     connected:curr.provider==='local'?s.local.includes(curr.model):!!s.saved[curr.provider],
     more:turns.length>8,turns:turns.slice(-8).map(briefTurn),pool:quickPool(s.pool,curr.chat)}
 }

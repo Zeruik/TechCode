@@ -2,6 +2,24 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 1.7.0
+
+### 简体中文
+
+- **编辑器对话跟随工作目录。** 切换文件夹后，可在右侧选回该目录的对话或新建对话。发送时默认附带当前文件的相对路径和保存状态，可随时关闭。未保存的正文不会自动发送。
+- **新增 9 款插画壁纸。** 图库现有 12 款离线壁纸，支持固定或每天轮换。拖动滑块可预览 1%–100% 的不透明度，对话页和编辑器的 Agent 面板共用设置。
+- **思考强度支持滑块和方向键。** 可一键选择快速档位或恢复默认，档位随模型变化。
+- **方案选项支持「自行填写」。** 编辑回答时暂停倒计时，返回选项会保留草稿并继续计时。回答不会批准工具操作。
+- **新增「帮我批准」。** 本机规则仅为交互任务的主 Agent 自动批准主目录内的小型笔记改动，每轮最多 8 次。工具记录保留差异。此模式单独管理单项授权，不沿用其他模式的授权。
+
+### English
+
+- **Editor chats follow the working folder.** After switching folders, reopen a chat in that folder or start one from the Agent panel. Messages include the active file's relative path and save status by default. You can turn this off. Unsaved text is never included automatically.
+- **Nine new illustrated wallpapers** bring the offline gallery to 12 designs. Choose a fixed image or daily rotation. Preview opacity from 1% to 100% and use the same settings in chat and the editor's Agent panel.
+- **Adjust reasoning effort** with a slider or arrow keys. Jump to the fastest setting or reset to the default. Levels depend on the model.
+- **Write your own answer** to a multiple-choice question. The timer pauses while you write. Returning to the choices keeps the draft and resumes the countdown. Replies cannot authorize tool calls.
+- **Approve for me** uses local rules for small note changes by the lead in the primary folder, up to eight per interactive turn. Review diffs in the tool history. This mode keeps separate exact grants and ignores those from other modes.
+
 ## 1.6.0
 
 ### 简体中文

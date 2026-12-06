@@ -9,6 +9,18 @@ import {hasSecret} from './providers.mjs'
 
 const digest=s=>createHash('sha256').update(s).digest('hex')
 const maxSize=1800000
+// A turn can identify the active tab, but never copy arbitrary editor fields or buffer contents.
+// Revalidate a queued tab against the current root when it is consumed.
+export function editorContext(project,tab){
+  if(tab==null)return
+  if(tab.project!==project)throw Error('项目已改变，请重新打开。')
+  if(tab.name==null)return {project}
+  if(typeof tab.name!=='string'||!tab.name||tab.name.length>2048||path.isAbsolute(tab.name)||hasSecret(tab.name))
+    throw Error('请核对当前项目和文件名。')
+  const full=inside(project,tab.name,tab.dirty===true)
+  if(fs.existsSync(full)&&!fs.statSync(full).isFile())throw Error('请选择项目内的普通文件或文件夹。')
+  return {project,name:path.relative(project,full),dirty:tab.dirty===true}
+}
 export function editorFile(project,op,a,timeline){
   if(project!==a.project||!a.name?.trim())throw Error('请核对当前项目和文件名。')
   const file=inside(project,a.name,true),name=path.relative(project,file)

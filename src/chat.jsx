@@ -51,23 +51,56 @@ export function Changes({patch}){
     <pre>{diff.map((d,i)=><span key={i} className={d.added?'added':d.removed?'removed':''}>{d.value.replace(/\n$/,'').split('\n').map(x=>(d.added?'+ ':d.removed?'− ':'  ')+x).join('\n')}</span>)}</pre>
   </div>
 }
-export function Approval({q,act,more,chat,turn,grant}){
-  const [wait,setWait]=useState(false)
+function AskUserCard({q,act,chat,turn,replies}){
+  const [draft,D]=useState(replies.get(q.callId)?.text||''),[busy,B]=useState(false)
   const [now,N]=useState(Date.now())
   useEffect(()=>{
     if(!q.until)return
+    N(Date.now())
     const id=setInterval(()=>N(Date.now()),500);return()=>clearInterval(id)
   },[q.until])
+  const target={chat,turn,id:q.callId}
+  async function respond(kind,choice){
+    if(busy||kind==='submit'&&!draft.trim())return
+    B(true)
+    try{
+      if(kind==='choose')await act('permission',{...target,choice})
+      else await act('replyQuestion',{...target,kind,...(kind==='submit'?{text:draft}:{})})
+    }finally{B(false)}
+  }
+  const status=q.remaining!=null?tr('倒计时已暂停'):q.until?
+    tr('{seconds} 秒后选择推荐项').replace('{seconds}',Math.max(0,Math.ceil((q.until-now)/1000))):tr('等待选择')
+  return <div className="approval askCard" role="region" aria-label="方案选择">
+    <div className="split"><b>方案选择</b><small>{status}</small></div>
+    <div className="reviewScroll" key={q.editing?'write':'choose'}>
+      <p className="wrap">{q.summary}</p>
+      {!q.editing&&q.options.map((name,i)=><button key={i} disabled={busy} className="answerBtn" onClick={()=>respond('choose',i)}>
+        <span>{name}</span>{!i&&<small>推荐</small>}</button>)}
+    </div>
+    {q.editing&&<textarea autoFocus aria-label="自行填写" rows={2} maxLength={2000} readOnly={busy}
+      placeholder="写下你的答案，请勿填写密钥" value={draft} onChange={e=>{
+        const text=e.target.value
+        replies.set(q.callId,{id:chat,text});D(text)
+      }} onKeyDown={e=>{
+        if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.nativeEvent.isComposing&&e.keyCode!==229){
+          e.preventDefault();e.stopPropagation();respond('submit')
+        }
+      }}/>}
+    <div className="actionrow">
+      <button className="link" title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:chat})}>停止任务</button>
+      {q.editing?<><button className="btn" disabled={busy} onClick={()=>respond('back')}>返回选项</button>
+      <button className="btn primary" disabled={busy||!draft.trim()} title="Ctrl + Enter" onClick={()=>respond('submit')}>提交回答</button></>:
+        <button className="btn" disabled={busy} onClick={()=>respond('edit')}><FilePenLine size={15}/>自行填写</button>}
+    </div>
+  </div>
+}
+export function Approval({q,act,more,chat,turn,grant,replies}){
+  const [wait,setWait]=useState(false)
   async function answer(yes){
     setWait(true)
     try{await act('permission',{chat,turn,id:q.callId,yes})}finally{setWait(false)}
   }
-  if(q.tool==='AskUser')return <div className="approval">
-    <div className="split"><b>方案选择</b><small>{q.until?Math.max(0,Math.ceil((q.until-now)/1000))+' 秒后选择推荐项':'等待选择'}</small></div>
-    <div className="reviewScroll"><p className="wrap">{q.summary}</p>
-    {q.options.map((name,i)=><button key={i} className="answerBtn" onClick={()=>act('permission',{chat,turn,id:q.callId,choice:i})}>{name}{!i&&<small>推荐</small>}</button>)}
-    </div><button className="link" title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:chat})}>停止任务</button>
-  </div>
+  if(q.tool==='AskUser')return <AskUserCard {...{q,act,chat,turn,replies}}/>
   return <div className="approval" role="region" aria-label="等待确认">
     <div className="inline"><I icon={ShieldCheck}/><b>{language()==='zh-CN'?'是否允许':tr('等待确认')+' · '}{q.worker?q.worker+' · ':''}{toolName(q.tool)}{language()==='zh-CN'?'？':''}</b>{more>0&&<span className="minor">+{more}</span>}</div>
     <div className="reviewScroll" tabIndex={0}>
@@ -96,7 +129,7 @@ export function Tool({item:x,running,child=false}){
       <I icon={ChevronRight} size={14} className="expand"/>
     </summary>
     {open&&<div>
-      {(x.automatic||x.granted)&&<small>已使用记住的授权</small>}<pre>{x.summary}</pre>
+      {x.assisted?<small>本机规则已批准笔记改动</small>:(x.automatic||x.granted)&&<small>已使用记住的授权</small>}<pre>{x.summary}</pre>
       {x.patch&&<Changes patch={x.patch}/>}
       {x.text&&<pre className="toolOutput">{x.text}</pre>}
     </div>}
@@ -156,6 +189,9 @@ function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify
     <div className="user">
       {!!t.files.length&&<div className="fileTags">{t.files.map(f=><span className="fileTag" title={f} key={f} onClick={()=>{if(!t.originProject||t.originProject===s.project)peek?.(f)}}><I icon={FileText} size={14}/>{basename(f)}</span>)}</div>}
       {!!t.extensions?.length&&<div className="fileTags">{t.extensions.map(x=><span className="fileTag" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span></span>)}</div>}
+      {t.editor?.name&&!t.files.includes(t.editor.name)&&<span className="tabSnapshot" title={t.editor.project+' · '+t.editor.name}>
+        <I icon={FileText} size={14}/><span className="truncate" translate="no">{t.editor.name}</span>{t.editor.dirty&&<small>未保存</small>}
+      </span>}
       <div className="bubble">{t.prompt}</div>
       <div className="userTools">
         <CopyBtn text={t.prompt}/>
@@ -164,7 +200,7 @@ function Turn({s,t,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify
     </div>
     <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小橘'}</b><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
     {!!t.context?.count&&<small>已压缩 {t.context.count} 轮历史 · 可在上下文中查看</small>}
-    {t.inserts?.map(item=><div className="steer" key={item.id}><small>{item.used?'已插入':running?'等待插入':'未执行'}</small> {item.text}</div>)}
+    {t.inserts?.map(item=><div className="steer" key={item.id}><small>{item.used?'已插入':running?'等待插入':'未执行'}</small> {item.editor?.name&&<small title={item.editor.name}>{basename(item.editor.name)}</small>} {item.text}</div>)}
     <Activity t={t} running={running} showAgents={showAgents} peek={!t.originProject||t.originProject===s.project?peek:null}/>
     {t.status==='error'&&<div className="notice bad"><I icon={CircleAlert}/>{t.error}</div>}
     {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>已停止任务</p>}
