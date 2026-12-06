@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
 import {execFileSync} from 'node:child_process'
 import {createPackage} from '@electron/asar'
 import {filename} from '../src/update.mjs'
@@ -41,7 +42,17 @@ export async function pack(root,version){
     run('codesign','--verify','--deep','--strict',app)
     fs.symlinkSync('/Applications',stage+'/Applications')
     run('hdiutil','create','-volname','TechCode','-srcfolder',stage,'-format','UDZO',out)
-    run('hdiutil','verify',out)
+    // DiskImages may briefly hold the device after create, particularly on hosted runners.
+    for(let attempt=0;;attempt++){
+      try{
+        const output=execFileSync('hdiutil',['verify',out],{encoding:'utf8',env:{...process.env,LC_ALL:'C'},stdio:['ignore','pipe','pipe']})
+        process.stdout.write(output)
+        break
+      }catch(error){
+        if(attempt>=4||!/Resource temporarily unavailable|Resource busy/i.test(String(error.stderr)))throw error
+        await delay(1000*2**attempt)
+      }
+    }
   }else{
     fs.renameSync(app+'/electron',app+'/techcode')
     fs.chmodSync(app+'/chrome-sandbox',0o4755)
