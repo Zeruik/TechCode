@@ -98,6 +98,7 @@ try{
   await rpc('select',{id:'openai',model:'gpt-6.1-sol'})
   await rpc('team',{key:'openai/gpt-6.1-sol',lead:{name:'乙',avatar:2},effort:'medium',team:{enabled:false}})
   await w.reload()
+  await level('逐项确认')
   await send('对话乙',[['Write',{file_path:'sample.txt',content:'two'}]])
   await wait(s=>s.pending[0]?.tool==='Write')
   await click('拒绝')
