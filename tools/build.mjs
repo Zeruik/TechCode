@@ -16,15 +16,15 @@ const root='build/app'
 fs.mkdirSync(root,{recursive:true})
 fs.writeFileSync(root+'/package.json',JSON.stringify({name,productName,version,main:'main.mjs',type:'module'}))
 for(const f of ['index.html','preload.cjs'])fs.copyFileSync('src/'+f,root+'/'+f)
-await (await import('sharp')).default('assets/xiaoju.webp').resize(512,512,{fit:'contain',background:'#00000000'}).png().toFile(root+'/techcode.png')
+await (await import('sharp')).default('assets/xiaohong.webp').resize(512,512,{fit:'contain',background:'#00000000'}).png().toFile(root+'/techcode.png')
 for(const [id] of illustrated){
   const src='wall-'+id+'.webp'
   fs.copyFileSync('assets/'+src,root+'/'+src)
   await sharp('assets/'+src).resize(360).webp({quality:77}).toFile(root+'/thumb-'+id+'.webp')
 }
-const art=['techcode.ico','xiaoju.webp','xiaoju-sleep.webp','xiaoju-work.webp',...Array.from({length:16},(_,i)=>'agent-'+(i+1)+'.webp')]
+const art=['techcode.ico','xiaohong.webp','xiaoju.webp','xiaoju-sleep.webp','xiaoju-work.webp',...Array.from({length:16},(_,i)=>'agent-'+(i+1)+'.webp')]
 for(const f of art)fs.copyFileSync('assets/'+f,root+'/'+f)
-for(const id of ['pet','quick'])fs.writeFileSync(root+'/'+id+'.html',fs.readFileSync('src/companion.html','utf8').replaceAll('ROLE',id).replace('小橘',id==='browser'?'浏览器':'小橘'))
+for(const id of ['pet','quick'])fs.writeFileSync(root+'/'+id+'.html',fs.readFileSync('src/companion.html','utf8').replaceAll('ROLE',id))
 for(const [k,f] of Object.entries({local:'ollama',openai:'openai',deepseek:'deepseek-color'}))
   fs.copyFileSync('node_modules/@lobehub/icons-static-svg/icons/'+f+'.svg',root+'/'+k+'.svg')
 const common={plugins:[localizePlugin],bundle:true,metafile:true,logLevel:'info',legalComments:'eof',charset:'utf8'}

@@ -1,4 +1,6 @@
 :root,body,#app{background:transparent}
+.petAsk{flex-shrink:0;max-height:36vh;overflow:auto;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:13px}.petAsk pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}.petAsk button{margin:2px}.petAsk summary{font-weight:600;cursor:pointer}.petAsk textarea{width:100%}
+
 .qCard{
   --peach:var(--petTone);
   --rust:var(--petAccent);

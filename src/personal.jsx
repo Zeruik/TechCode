@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {tr} from './i18n.mjs'
-import {avatars,portrait} from './team.mjs'
+import {avatars,portrait,defaultAvatar} from './team.mjs'
 export function Personal({s,act}){
   const [name,N]=useState(s.persona?.name||''),[bio,B]=useState(s.persona?.bio||'')
   return <div className="profileCard box">
@@ -12,7 +12,7 @@ export function Personal({s,act}){
   </div>
 }
 export function PetStyle({s,act}){
-  const v=s.petStyle||{},[name,N]=useState(v.name||''),avatar=v.avatar||0
+  const v=s.petStyle||{},[name,N]=useState(v.name||''),avatar=v.avatar??defaultAvatar
   return <details className="petStyle"><summary>名字和头像</summary>
     <div className="faces">{avatars.map((a,i)=><button aria-pressed={avatar===i} className={avatar===i?'chosen':''} title={tr(a)} key={a} onClick={()=>act('petStyle',{name:v.name||'',avatar:i})}><img src={portrait(i)} alt={tr(a)}/></button>)}</div>
     <div className="split"><input maxLength={16} aria-label="昵称" placeholder={tr(avatars[avatar])} value={name} onChange={e=>N(e.target.value)}/>

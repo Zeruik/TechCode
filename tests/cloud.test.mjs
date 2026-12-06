@@ -42,6 +42,17 @@ function wire(provider,calls,answer='测试结束'){
 }
 
 for(const provider of ['openai','deepseek']){
+  test(provider+' can read one enabled skill on demand without loading the body initially or logging an extra copy',async()=>{
+    const row={id:'1'.repeat(32),kind:'skill',name:'story-outline',builtin:true,file:'techcode://skills/story-outline',source:'TechCode · Built-in',description:'Summarize public articles',body:'Private synthetic skill-body fixture'}
+    const mock=wire(provider,[{name:'UseSkill',args:{name:row.name}}]),events=[]
+    await runAgent({provider,model:providers[provider].models[0],key:keys[provider],prompt:'Summarize the task',project:process.cwd(),mode:'read',effort:'medium',
+      request:mock.request,controller:new AbortController(),emit:e=>events.push(e),skillCatalog:()=>[row],discover:()=>[row],skillOptions:()=>({enabled:true,permitted:true}),ask:assert.fail})
+    assert.equal(mock.visits.length,2)
+    const first=JSON.stringify(mock.visits[0].body)
+    assert(first.includes(row.name)&&!first.includes(row.body)&&JSON.stringify(mock.visits[1].body).includes(row.body))
+    assert.equal(events.find(e=>e.type==='loadedSkill')?.ref.id,row.id)
+    assert(!JSON.stringify(events).includes(row.body))
+  })
   test(provider+' hides the suggestion in the same model call and stops repeated identical failures',async()=>{
     const events=[],opts={provider,model:providers[provider].models[0],key:keys[provider],prompt:'测试',project:process.cwd(),
       mode:'read',controller:new AbortController(),emit:e=>events.push(e)}

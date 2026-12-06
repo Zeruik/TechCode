@@ -2,26 +2,32 @@
 AppId={code:InstallId}
 AppName=TechCode
 AppPublisher=TechABJ
-AppPublisherURL=https://github.com/Zeruik
+AppPublisherURL=https://github.com/Zeruik/TechCode
+AppSupportURL=https://github.com/Zeruik/TechCode/issues
+AppUpdatesURL=https://github.com/Zeruik/TechCode/releases/latest
 VersionInfoCopyright=Copyright (C) 2026 TechABJ (@Zeruik)
-AppVersion=1.8.0
-AppVerName=TechCode 1.8.0
+AppVersion=1.9.0
+AppVerName=TechCode 1.9.0
 DefaultDirName={code:DefaultTechCodeDir}
 DefaultGroupName=TechCode
 LicenseFile=..\assets\agreement.txt
 DisableProgramGroupPage=yes
-DisableDirPage=no
+DisableDirPage=auto
 DisableWelcomePage=no
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
 UsePreviousLanguage=no
 UsePreviousPrivileges=no
 OutputDir=..\out
-OutputBaseFilename=TechCode-1.8.0-x64-Setup
+OutputBaseFilename=TechCode-1.9.0-x64-Setup
 SetupIconFile=..\assets\techcode.ico
 WizardImageFile=..\assets\setup.png
 WizardSmallImageFile=..\assets\installer.png
 UninstallDisplayIcon={app}\techcode.ico
+#ifdef TechCodeSign
+SignTool=TechCodeSign
+SignedUninstaller=yes
+#endif
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -61,6 +67,12 @@ var
 procedure InitializeWizard;
 begin
   WizardForm.WelcomeLabel1.Font.Color := $3614BB;
+  if FileExists(AddBackslash(WizardDirValue) + 'TechCode.exe') then
+  begin
+    WizardForm.WelcomeLabel1.Caption := '升级 TechCode';
+    WizardForm.WelcomeLabel2.Caption := '已找到现有安装，将在原位置升级。' + #13#10#13#10 +
+      WizardDirValue + #13#10#13#10 + '请先保存草稿与文件并结束任务。若程序正在运行，安装向导会列出需要关闭的应用；你也可以先返回保存。升级保留项目、技能和个人数据。';
+  end;
   WizardForm.FinishedHeadingLabel.Font.Color := $3614BB;
   WizardForm.PageNameLabel.Font.Color := $3614BB;
 end;
@@ -174,13 +186,13 @@ begin
     Exit;
   end;
   if CurUninstallStep = usUninstall then
-    ForgetProfile := MsgBox('是否同时删除个人记录？' + #13#10 + Profile + #13#10#13#10 +
-      '选「否」保留全部数据，重新安装后可继续使用。' + #13#10 +
-      '选「是」永久删除对话记录和附件副本、文件历史、模型密钥、浏览器个人会话与密码、定时任务、用量和个人设置。' + #13#10#13#10 +
-      '项目、独立对话的工作文件、技能、签发材料和其他目录始终保留。',mbConfirmation,MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    ForgetProfile := TaskDialogMsgBox('卸载后怎样处理个人记录？', Profile + #13#10#13#10 +
+      '项目、工作文件和个人技能将保留。', mbConfirmation, MB_YESNOCANCEL, ['保留个人记录（推荐）'#13#10'以后重新安装时可以继续使用。',
+       '永久删除个人记录'#13#10'移除聊天、附件副本、密钥、浏览器记录、定时任务及设置。', '保留记录'], 0) = IDNO;
   if (CurUninstallStep <> usPostUninstall) or not ForgetProfile then Exit;
   RemoveRecord(Profile + '\preferences.json');
   RemoveRecord(Profile + '\vault.json');
+  RemoveRecord(Profile + '\update-state.json');
   RemoveRecord(Profile + '\web-logins.json');
   RemoveRecord(Profile + '\catalog.json');
   RemoveRecord(Profile + '\schedules.json');
@@ -222,6 +234,20 @@ begin
     Result := ExpandConstant('{localappdata}\Programs\TechCode');
 end;
 
+function ShouldSkipPage(PageID: Integer): Boolean;
+var
+  Existing: String;
+begin
+  Existing := RemoveBackslashUnlessRoot(WizardDirValue);
+  Result := ((PageID = wpSelectDir) or (PageID = wpSelectTasks)) and
+    PlainPath(Existing + '\TechCode.exe') and IsProfile(Existing + '\Data');
+end;
+
+procedure InitializeUninstallProgressForm;
+begin
+  UninstallProgressForm.PageNameLabel.Font.Color := $3614BB;
+end;
+
 procedure RemoveOwnedLink(Location, Executable: String);
 var
   Wsh, Link: Variant;
@@ -237,6 +263,9 @@ begin
   end;
 end;
 
+procedure RefreshShellItem(Event: Longint; Flags: Cardinal; Item: String; Reserved: Cardinal);
+  external 'SHChangeNotify@shell32.dll stdcall';
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Old, NewExe: String;
@@ -248,6 +277,10 @@ begin
     RemoveOwnedLink(ExpandConstant('{userdesktop}\TechCode.lnk'), NewExe);
   if not WizardIsTaskSelected('startmenu') then
     RemoveOwnedLink(ExpandConstant('{userprograms}\TechCode.lnk'), NewExe);
+  if WizardIsTaskSelected('desktopicon') then
+    RefreshShellItem($00002000, $0005, ExpandConstant('{userdesktop}\TechCode.lnk'), 0);
+  if WizardIsTaskSelected('startmenu') then
+    RefreshShellItem($00002000, $0005, ExpandConstant('{userprograms}\TechCode.lnk'), 0);
   Old := ExpandConstant('{app}\ClaudeCodeCodex.exe');
   if FileExists(Old) and FileExists(NewExe) then
     if CompareText(GetSHA256OfFile(Old),'25fc80b49a7d77c32fe9ba33da369770aed77733a65df32f774655b944e64400') = 0 then

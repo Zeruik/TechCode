@@ -90,7 +90,7 @@ try{
   await click('在工作目录中新建对话')
   const fresh=await wait(v=>v.chat===null)
   assert.equal(fresh.project,a)
-  assert.equal(fresh.access,'ask')
+  assert.equal(fresh.access,'auto')
   await click('附带当前文件路径')
   await send('新任务')
   assert.doesNotMatch(JSON.stringify(await last()),/main.ts|第一份报告|unsent buffer/)

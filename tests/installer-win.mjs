@@ -32,7 +32,7 @@ function build(simulate){
   if(simulate){
     // Drive the consented branch only in this stripped-down fixture.
     src=src.replace('if UninstallSilent then Exit;', 'ForgetProfile := True;')
-      .replace(/  if CurUninstallStep = usUninstall then[\s\S]+?IDYES;/,'')
+      .replace(/  if CurUninstallStep = usUninstall then[\s\S]+?IDNO;/,'')
       .replace(/  if Failed then MsgBox[^\n]+/, '')
   }
   assert(!/Software\\TechABJ|local\.techcode\.desktop|local\.claudecodecodex\.desktop|\[Icons\]|\[Run\]|\{userdesktop\}|\{userprograms\}|\{localappdata\}|E:\\TechCode'|#include/.test(src))

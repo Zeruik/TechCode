@@ -10,7 +10,7 @@ const data=path.join(base,'TechCode'),root=path.join(base,'项目','TechCode')
 fs.mkdirSync(root,{recursive:true})
 const store=new Store(data,root)
 store.project(root)
-store.change({autoModels:false})
+store.change({autoModels:false,freshAccess:'ask',access:'ask'})
 const setup=process.argv.includes('--install')?(process.env.TECHCODE_EXE||path.resolve('../TechCode.exe')):process.argv.includes('--bundle')?path.resolve('out/TechCode/TechCode.exe'):null
 const errors=[]
 async function open(){

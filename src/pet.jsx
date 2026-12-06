@@ -2,7 +2,7 @@ import {setLocale,tr} from './i18n.mjs'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Check,MessageCircle,ShieldAlert,TriangleAlert,SquarePen,AudioLines,ChevronUp,ChevronDown,ChevronLeft,ChevronRight,Heart} from 'lucide-react'
-import {portrait,avatars} from './team.mjs'
+import {portrait,avatars,defaultAvatar} from './team.mjs'
 import {clockText} from './companion-state.mjs'
 import './pet-theme.css'
 import './pet.css'
@@ -63,7 +63,7 @@ function Cat(){
     if(phase==='drop'||phase==='cancel')pointer.current=null
     call('drag',{x:e.screenX,y:e.screenY,phase})
   }
-  const avatar=s.look?.avatar||0,name=s.look?.name||tr(avatars[avatar])
+  const avatar=s.look?.avatar??defaultAvatar,name=s.look?.name||tr(avatars[avatar])
   const pose=s.count&&!s.confirm?'work':sleep&&!hover?'sleep':'ready'
   const status=s.confirm?s.confirm+tr(' 个任务待确认'):s.count?s.count+tr(' 个任务进行中'):tr(ended==='error'?'任务失败':ended==='done'?'已完成':'')
   const desc=tr({done:'任务已完成',error:'任务失败',approval:'等待你的确认',queued:'任务排队中',running:'运行中',stopped:'任务已停止',stopping:'正在停止'}[n?.status])
@@ -83,7 +83,7 @@ function Cat(){
       <button title="下一项任务" onClick={()=>step(1)}><ChevronRight/></button>
     </div>}
   </div>}
-  <button className={'cat '+pose} title={name+(status?' · '+status:'')+'\n单击对话 · 拖动挪位 · 右键菜单'+'\n'+tr('按住 Shift 摸摸头')} aria-label={avatar||s.look?.name?name+' · '+tr('对话'):tr('与小橘对话')}
+  <button className={'cat '+pose} title={name+(status?' · '+status:'')+'\n单击对话 · 拖动挪位 · 右键菜单'+'\n'+tr('按住 Shift 摸摸头')} aria-label={avatar!==defaultAvatar||s.look?.name?name+' · '+tr('对话'):tr('与小红对话')}
     onPointerEnter={()=>H(true)} onPointerLeave={()=>H(false)}
     onPointerDown={e=>move(e,'start')} onPointerMove={e=>move(e,'move')} onPointerUp={e=>move(e,'drop')}
     onLostPointerCapture={e=>move(e,'cancel')} onPointerCancel={e=>move(e,'cancel')}

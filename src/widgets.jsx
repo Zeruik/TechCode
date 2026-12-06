@@ -1,4 +1,5 @@
 import {tr} from './i18n.mjs'
+import {useDialogDrag} from './dialog-drag.jsx'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {X,Check,Copy} from 'lucide-react'
 
@@ -28,7 +29,14 @@ export function CopyBtn({text,label='复制'}){
   }}/>
 }
 export function Dialog({close,children,title,styleName=''}) {
-  const wrap=useRef()
+  const wrap=useRef(),drag=useDialogDrag(wrap)
+  useLayoutEffect(()=>{
+    const el=wrap.current
+    const mark=()=>{el.toggleAttribute('data-head-pinned',el.scrollTop>2);el.toggleAttribute('data-foot-pinned',el.scrollHeight-el.clientHeight-el.scrollTop>2)}
+    const ro=new ResizeObserver(mark),mo=new MutationObserver(mark)
+    ro.observe(el);mo.observe(el,{childList:true,subtree:true});el.addEventListener('scroll',mark,{passive:true});mark()
+    return ()=>{ro.disconnect();mo.disconnect();el.removeEventListener('scroll',mark)}
+  },[])
   useEffect(()=>{
     const focus=document.activeElement
     const panel=wrap.current
@@ -47,7 +55,7 @@ export function Dialog({close,children,title,styleName=''}) {
   },[])
   return <div className="scrim" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}>
     <section ref={wrap} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={'dialog '+styleName}>
-      <header><h2>{title}</h2><IconBtn icon={X} label="关闭" onClick={close}/></header>
+      <header {...drag.handle}><h2 {...drag.heading}>{title}</h2><IconBtn icon={X} label="关闭" onClick={close}/></header>
       {children}
     </section>
   </div>

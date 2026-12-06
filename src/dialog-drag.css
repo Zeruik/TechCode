@@ -1,0 +1,7 @@
+.scrim>.dialog{position:relative;left:var(--dialog-x,0);top:var(--dialog-y,0)}
+.dialog>header{cursor:grab;touch-action:none;user-select:none}
+.dialog[data-moving]>header{cursor:grabbing}
+.dialog>header h2{border-radius:5px;outline-offset:3px}
+.dialog>header h2:focus-visible{outline:2px solid var(--warm)}
+.dialog>header button{cursor:pointer}
+@media(prefers-reduced-motion:reduce){.scrim>.dialog{animation:none!important}}

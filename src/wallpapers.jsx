@@ -1,11 +1,17 @@
 import {useLayoutEffect,useRef,useState} from 'react'
-import {Check,ChevronRight,CalendarDays,ImageOff,Image as Picture} from 'lucide-react'
+import {Check,ChevronRight,CalendarDays,ImageOff,Image as Picture,ImagePlus,RotateCcw,Trash2} from 'lucide-react'
 import {tr} from './i18n.mjs'
-import {artStyle,wallpapers,currentWall,wallLevel} from './wallpapers.mjs'
+import {dimensions,safeArea,strippedWebP} from './wall-image.mjs'
+import {artStyle,wallpapers,currentWall,wallLevel,surfaceLevel,privateID} from './wallpapers.mjs'
 import './wallpapers.css'
 
+const ranges=[
+  ['wall','壁纸不透明度'],['cards','输入框与卡片'],['left','左侧面板'],['right','右侧面板']
+]
+const prop=k=>'--'+k+'-opacity'
+const level=(s,k)=>k==='wall'?wallLevel(s?.wallOpacity):surfaceLevel(k,s?.wallSurface?.[k])
 function name(id){
-  return tr(id==='daily'?'每天轮换':wallpapers.find(row=>row[0]===id)?.[1]||'无壁纸')
+  return tr(id==='private'?'本机图片':id==='daily'?'每天轮换':wallpapers.find(row=>row[0]===id)?.[1]||'无壁纸')
 }
 export function useWallpaper(s){
   useLayoutEffect(()=>{
@@ -13,47 +19,114 @@ export function useWallpaper(s){
     const paint=()=>{
       const id=currentWall(s?.wallpaper)
       root.dataset.wall=id
-      const style=artStyle(id)
-      for(const prop of ['--wall-art','--wall-focus'])root.style.setProperty(prop,style[prop]||'')
-      root.style.setProperty('--wall-opacity',wallLevel(s?.wallOpacity)+'%')
+      root.dataset.liquid=s?.glass&&s.liquidGlass?'on':'off'
+      const style=artStyle(id,false,s?.privateWall)
+      for(const k of ['--wall-art','--wall-focus'])root.style.setProperty(k,style[k]||'')
+      for(const [k] of ranges)root.style.setProperty(prop(k),level(s,k)+'%')
     }
     paint()
     if(s?.wallpaper==='daily'){const timer=setInterval(paint,60000);return ()=>clearInterval(timer)}
-  },[s?.wallpaper,s?.wallOpacity])
+  },[s?.wallpaper,s?.wallOpacity,s?.privateWall,s?.glass,s?.liquidGlass,s?.wallSurface?.left,s?.wallSurface?.right,s?.wallSurface?.cards])
+}
+export function SurfaceLook({s,act}){
+  const active=s.glass?s.liquidGlass?2:1:0
+  return <div className="visualSwitch seg">{['TechCode','毛玻璃','液态玻璃'].map((label,i)=>
+    <button key={i} className={active===i?'current':''} aria-pressed={active===i}
+      onClick={()=>act('glass',{value:i>0,liquid:i===2})}>{tr(label)}</button>)}</div>
 }
 export function WallShortcut({s,onClick}){
   const id=currentWall(s.wallpaper)
   return <button className="wallShortcut" onClick={onClick}>
-    <i className="wallThumb" data-wall={id} style={artStyle(id,true)}>{id==='off'&&<Picture size={20}/>}</i>
-    <strong>{tr('对话壁纸')}</strong><span className="spacer"/>
+    <i className="wallThumb" data-wall={id} style={artStyle(id,true,s.privateWall)}>{id==='off'&&<Picture size={20}/>}</i>
+    <strong>{tr('工作区壁纸')}</strong><span className="spacer"/>
     <span>{name(s.wallpaper)}</span><ChevronRight size={16}/>
   </button>
 }
-export function WallpaperGallery({s,act}){
-  const id=s.wallpaper||'off',value=wallLevel(s.wallOpacity),active=currentWall(id)
-  const range=useRef(),[density,D]=useState(value)
-  useLayoutEffect(()=>{D(value)},[value])
+function Opacity({s,act,k,label,disabled}){
+  const value=level(s,k),ref=useRef(),lastInput=useRef(null),saving=useRef(false),pending=useRef(null),[density,D]=useState(value)
+  const change=n=>{D(n);document.documentElement.style.setProperty(prop(k),n+'%')}
   useLayoutEffect(()=>{
-    const slider=range.current
-    const save=()=>act('wallOpacity',{value:Number(slider.value)})
+    if(lastInput.current==null||value===lastInput.current){
+      ref.current.value=value;D(value)
+    }
+  },[value])
+  useLayoutEffect(()=>{
+    const slider=ref.current
+    const save=async()=>{
+      pending.current=lastInput.current??Number(slider.value)
+      if(saving.current)return
+      saving.current=true
+      try{
+        while(pending.current!=null){
+          const n=pending.current;pending.current=null
+          const result=await act(k==='wall'?'wallOpacity':'wallSurface',{key:k,value:n})
+          if(ref.current&&lastInput.current===n){
+            lastInput.current=null
+            ref.current.value=result?n:value;change(result?n:value)
+          }
+        }
+      }finally{saving.current=false}
+    }
     slider.addEventListener('change',save)
     return ()=>slider.removeEventListener('change',save)
-  },[act])
+  },[act,value,k])
+  return <label className="wallRange"><span>{tr(label)}</span>
+    <input ref={ref} data-opacity={k} type="range" min={k==='wall'?1:50} max="100" step="1" disabled={disabled} aria-label={tr(label)}
+      defaultValue={value} onInput={e=>{lastInput.current=Number(e.target.value);change(lastInput.current)}}
+      onPointerCancel={()=>{lastInput.current=null;ref.current.value=value;change(value)}}/>
+    <output>{disabled?'—':density+'%'}</output>
+  </label>
+}
+// Decode as a raster in the isolated renderer, strip metadata and downsample large photos locally.
+async function raster(file){
+  if(file.size>20*1024*1024)throw Error()
+  const head=new Uint8Array(await file.slice(0,1048576).arrayBuffer())
+  if(!safeArea(...dimensions(head)))throw Error()
+  const bitmap=await createImageBitmap(file)
+  try{
+    if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>50000000)throw Error()
+    const scale=Math.min(1,4096/Math.max(bitmap.width,bitmap.height))
+    const canvas=document.createElement('canvas')
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale))
+    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height)
+    const blob=await new Promise(ok=>canvas.toBlob(ok,'image/webp',.91))
+    return strippedWebP(new Uint8Array(await blob.arrayBuffer()))
+  }finally{bitmap.close()}
+}
+export function WallpaperGallery({s,act,notify}){
+  const id=s.wallpaper||'off',active=currentWall(id),local=privateID(s.privateWall)
+  const picker=useRef(),[busy,B]=useState(false)
   const select=value=>act('wallpaper',{value})
+  const choose=async e=>{
+    const file=e.target.files[0];e.target.value=''
+    if(!file)return
+    B(true)
+    try{const bytes=await raster(file);if(picker.current)await act('wallImage',{bytes})}
+    catch{notify(tr('图片格式或大小不支持。'))}
+    finally{B(false)}
+  }
   return <section className="wallGallery">
     <div className="wallMode">
-      <h3>{tr('对话壁纸')}</h3>
-      {[[ImageOff,'off'],[CalendarDays,'daily']].map(([Icon,k])=><button key={k} className="btn" aria-pressed={id===k} onClick={()=>select(k)}><Icon size={15}/>{name(k)}</button>)}
+      <h3>{tr('工作区壁纸')}</h3>
+      {[[ImageOff,'off'],[CalendarDays,'daily']].map(([Icon,k])=><button key={k} className="btn" aria-pressed={id===k} disabled={busy} onClick={()=>select(k)}><Icon size={15}/>{name(k)}</button>)}
+      <input type="file" accept="image/png,image/jpeg,image/webp" hidden ref={picker} onChange={choose}/>
+      <button className="btn" title={tr('仅保存在本机')+' · JPEG / PNG / WebP · 20 MB'} disabled={busy} onClick={()=>picker.current.click()}><ImagePlus size={15}/>{tr(local?'更换图片':'添加图片')}</button>
     </div>
-    <div className="wallPreview" data-wall={active} style={{...artStyle(active),'--wall-opacity':density+'%'}}>
-      <b>{name(active)}</b><span>TechCode</span>
+    <div className="wallPreview" data-wall={active} style={artStyle(active,false,s.privateWall)} aria-hidden="true">
+      <i><b>TechCode</b><em/><em/><em/></i>
+      <span>{name(active)}</span>
+      <i><em/><em/></i>
     </div>
-    <label className="wallRange"><span>{tr('壁纸不透明度')}</span>
-      <input ref={range} type="range" min={1} max={100} step={1} disabled={id==='off'} value={density} onChange={e=>D(Number(e.target.value))}/>
-      <output>{id==='off'?'—':density+'%'}</output>
-    </label>
-    <div className="wallGrid" role="group" aria-label="对话壁纸">
-      {wallpapers.map(([key])=><button key={key} aria-pressed={key===id} onClick={()=>select(key)}>
+    <div className="wallOptions">
+      <div className="wallControls">{ranges.map(([k,label])=><Opacity key={k} {...{s,act,k,label}} disabled={id==='off'}/>)}</div>
+      <button className="iconBtn" title="恢复默认" aria-label="恢复默认" onClick={()=>act('wallDefaults')} disabled={id==='off'}><RotateCcw size={16}/></button>
+    </div>
+    <SurfaceLook s={s} act={act}/>
+    {local&&<div className="localWallRow"><button className="btn" aria-pressed={id==='private'} disabled={busy} onClick={()=>select('private')}>
+      <i className="wallThumb" style={artStyle('private',true,s.privateWall)}/>{name('private')}
+    </button><small>{tr('仅保存在本机')}</small><button className="iconBtn" title="移除本机壁纸" aria-label="移除本机壁纸" disabled={busy} onClick={()=>act('wallImage',{bytes:null})}><Trash2 size={15}/></button></div>}
+    <div className="wallGrid" role="group" aria-label="工作区壁纸">
+      {wallpapers.map(([key])=><button key={key} aria-pressed={key===id} disabled={busy} onClick={()=>select(key)}>
         <i className="wallThumb" data-wall={key} style={artStyle(key,true)}>
           {key===id&&<Check aria-hidden size={20}/>}
         </i>

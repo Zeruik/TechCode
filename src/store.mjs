@@ -4,6 +4,7 @@ import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {providers,relayURL,validateModel,validateKey,hasSecret} from './providers.mjs'
 import {inside,safeProject} from './paths.mjs'
+import {migratedWall} from './wallpapers.mjs'
 import {checkMedia,invalid} from './attachments.mjs'
 
 export function read(file,def){
@@ -82,8 +83,9 @@ const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 function choices(p){
   const model=p.models[p.provider],k=modelKey(p)
   return {model,...(p.provider==='relay'?{relay:p.relay}:{}),...(p.provider==='local'?{localService:localProfile(p.localService,model)}:{}),
-    mode:p.mode,access:p.access,effort:p.effort?.[k],team:p.teams?.[k],lead:p.lead}
+    mode:p.mode,access:p.access,...(p.access==='full'&&p.fullGrant?{fullGrant:p.fullGrant}:{}),effort:p.effort?.[k],team:p.teams?.[k],lead:p.lead}
 }
+const initialAccess=p=>['auto','assist'].includes(p.freshAccess)?p.freshAccess:'ask'
 export class Store{
   constructor(dir,firstProject){
     this.file=path.join(dir,'preferences.json')
@@ -91,12 +93,15 @@ export class Store{
     this.legacyLoose=path.join(path.dirname(firstProject),'Chats')
     this.fresh=!fs.existsSync(this.file)
     this.base=path.join(dir,'chats')
+    const pristine=this.fresh&&!['chats','vault.json','usage.json','schedules.json','catalog.json','editor-packs.json','pet.json','web-logins.json'].some(f=>fs.existsSync(path.join(dir,f)))
     fs.mkdirSync(this.base,{recursive:true})
     this.prefs=read(this.file,{
-      theme:'light',project:firstProject,projects:[firstProject],chat:null,
+      theme:'light',project:firstProject,projects:[firstProject],chat:null,...(pristine?{freshAccess:'auto',access:'auto'}:{access:'ask'}),
       provider:'local',models:Object.fromEntries(Object.entries(providers).map(([k,v])=>[k,v.models[0]])),mode:'review'
     })
     this.prefs={parallel:50,effort:{},autoModels:true,extraRoots:[],...this.prefs}
+    if(this.prefs.wallpaper&&migratedWall(this.prefs.wallpaper)!==this.prefs.wallpaper)
+      this.change({wallpaper:migratedWall(this.prefs.wallpaper)})
     for(const [id,p] of Object.entries(providers))this.prefs.models[id]??=p.models[0]||''
     if(!this.prefs.parallelCustom)this.prefs.parallel=50
     this.history=new Map();this.skillUses=new Map()
@@ -127,7 +132,7 @@ export class Store{
   get(id){return id?read(path.join(this.dir(id),'chat.json'),null):null}
   index(c){
     const tail=c.turns.at(-1)
-    if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.flatMap(t=>(t.extensions||[]).filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
+    if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c
     this.history.set(id,{id,title,provider,project,pinned,updated,standalone,archived,unread})}
   isLoose(root){
@@ -146,7 +151,7 @@ export class Store{
   newChat(){
     const p=this.prefs
     const reuse=path.dirname(p.project)===this.loose&&path.basename(p.project).startsWith(new Date().toLocaleDateString('sv-SE').replaceAll('-','')+'-chat-')&&!p.chat&&p.standalone&&fs.existsSync(p.project)&&!fs.readdirSync(inside(p.project,'.')).length&&![...this.history.values()].some(c=>c.project===p.project)
-    this.change({chat:null,project:reuse?p.project:this.workspace(),standalone:true,access:'ask',mode:'review'})
+    this.change({chat:null,project:reuse?p.project:this.workspace(),standalone:true,access:initialAccess(p),mode:'review'})
   }
   rememberOptions(c=this.get(this.prefs.chat)){
     if(c&&c.id===this.prefs.chat){c.options=choices(this.prefs);this.save(c)}
@@ -154,6 +159,7 @@ export class Store{
   save(c){put(path.join(this.dir(c.id),'chat.json'),c);this.index(c)}
   change(data){
     const prefs={...this.prefs,...data}
+    if(prefs.access!=='full')delete prefs.fullGrant
     put(this.file,prefs)
     this.prefs=prefs
   }
@@ -161,7 +167,7 @@ export class Store{
     if(root!==this.prefs.project)throw Error('项目已改变，请重新打开。')
     safeProject(root)
     inside(root,'.')
-    this.change({chat:null,access:'ask'})
+    this.change({chat:null,access:this.prefs.policies?.[root]?'ask':initialAccess(this.prefs)})
   }
   project(root,keepCurrent=false){
     root=fs.realpathSync.native(root)
@@ -170,7 +176,7 @@ export class Store{
     if(!path.isAbsolute(root)||root===path.parse(root).root||root.startsWith('\\\\')||!fs.statSync(root).isDirectory())throw Error('请选择本机磁盘上的项目文件夹。')
     const projects=[root,...this.prefs.projects.filter(p=>p!==root)]
     if(this.isLoose(root))throw Error('此目录属于独立对话，请从对话菜单选择加入项目。')
-    this.change({project:root,projects,chat:null,standalone:false,access:'default'})
+    this.change({project:root,projects,chat:null,standalone:false,access:this.prefs.policies?.[root]||!this.prefs.freshAccess?'default':initialAccess(this.prefs)})
   }
   select(id,model,service=this.prefs.localService){
     validateModel(id,model)
@@ -196,7 +202,7 @@ export class Store{
     const k=modelKey(local,provider,model)
     safeProject(project)
     const projects=standalone||this.prefs.projects.includes(project)?this.prefs.projects:[project,...this.prefs.projects]
-    this.change({...local,chat:id,provider,project,projects,standalone,mode:saved.mode,access:chat.options?.access||'default',
+    this.change({...local,chat:id,provider,project,projects,standalone,mode:saved.mode,access:chat.options?.access||'default',fullGrant:chat.options?.fullGrant||null,
       lead:saved.lead,effort:{...this.prefs.effort,[k]:saved.effort},teams:{...this.prefs.teams,[k]:saved.team},models:{...this.prefs.models,[provider]:model}})
   }
   mediaFile(id,m,create=false){

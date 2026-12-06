@@ -14,7 +14,7 @@ for(const dir of [a,b])fs.mkdirSync(dir)
 const store=new Store(data,a)
 store.project(b)
 store.select('local','test-model')
-store.change({autoModels:false,autoTitles:false,theme:'light',railLabels:true})
+store.change({autoModels:false,autoTitles:false,freshAccess:'ask',access:'ask',theme:'light',railLabels:true})
 fs.writeFileSync(path.join(data,'pet.json'),JSON.stringify({enabled:false}))
 function fixture(title){
   store.project(a)

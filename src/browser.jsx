@@ -4,14 +4,16 @@ import {PanelRightClose,Maximize2,Minimize2,Plus,Settings as Gear} from 'lucide-
 import {ArrowLeft,ArrowRight,RotateCw,X,Globe,Lock,ArrowUpRight,House,Search,BookOpen,GitFork,Package,ChevronDown} from 'lucide-react'
 import {IconBtn,call} from './widgets.jsx'
 import {engines,engineFor,searchChallenge} from './browser.search.mjs'
+import {useReading,ReadingButton,ReadingNotice,ReadingArticle,ReadingPrefs} from './browser.reading.jsx'
 import './style.css'
 import './browser.css'
 const engineKey='techcode.searchEngine'
-function Personal({s,go}){
+function Personal({s,go,reading}){
   const [confirm,set]=useState('')
   const ops=[['clearSession','清除个人会话'],['clearLogins','删除全部密码']]
   if(s.saved)ops.unshift(['forgetLogin','删除本网站密码'])
   return <div className="webPrefs">
+    <ReadingPrefs r={reading}/>
     <button className="btn" onClick={()=>go('create',{personal:true})}><Lock size={14}/>新建个人标签页</button>
     <p>个人标签页在本机保留网站数据，AI 浏览工具无法访问。密码仅在你点击后加密保存或填写。请自行登录和完成验证。</p>
     {s.origin&&<form onSubmit={e=>{
@@ -37,6 +39,7 @@ export function Web({hide}){
   const [engine,setEngine]=useState(()=>{try{return engineFor(localStorage.getItem(engineKey))}catch{return engines[0]}})
   const [query,Q]=useState(''),homeInput=useRef(),composing=useRef(false)
   const [prefs,P]=useState(false),[focus,F]=useState(false),actions=useRef()
+  const reading=useReading(s),reader=reading.value.status==='ready'
   actions.current=kind=>{
     if(kind==='web-new')go('create')
     if(kind==='web-remove')go('remove',{id:s.id})
@@ -77,14 +80,15 @@ export function Web({hide}){
       const key=JSON.stringify(rect)
       if(last===key)return
       last=key
-      call('web',{kind:'layout',rect,tab:s.id}).catch(()=>{})
+      call('web',{kind:'layout',rect,tab:s.id,reader}).catch(()=>{})
     }
     layout()
     const size=new ResizeObserver(layout),dom=new MutationObserver(layout)
     size.observe(host.current);dom.observe(document.body,{childList:true,subtree:true})
     addEventListener('resize',layout)
-    return ()=>{size.disconnect();dom.disconnect();removeEventListener('resize',layout);call('web',{kind:'layout',rect:null,tab:s.id}).catch(()=>{})}
-  },[!!s.url,s.id,focus,prefs])
+    return ()=>{size.disconnect();dom.disconnect();removeEventListener('resize',layout)}
+  },[!!s.url,s.id,focus,prefs,reader])
+  useEffect(()=>()=>{if(s.id)call('web',{kind:'layout',rect:null,tab:s.id}).catch(()=>{})},[s.id])
   function go(kind,url){
     E('')
     return call('web',{kind,tab:s.id,origin:s.origin,revision:s.revision,engine:engine.id,...(typeof url==='object'?url:{url})}).then(ok=>{
@@ -128,13 +132,14 @@ export function Web({hide}){
     <div className="webTools">
       <button onClick={()=>P(!prefs)} title="浏览器设置" aria-label="浏览器设置"><Gear size={14}/><span>{tr(s.personal?'个人会话':'临时会话')}</span></button>
       <span className="spacer"/>
+      {!prefs&&s.url&&!s.personal&&<ReadingButton r={reading}/>}
       <select aria-label="网页缩放" value={s.zoom??1} onChange={e=>go('zoom',{value:Number(e.target.value)})}>
         <option value={0}>适应宽度</option>
         {[65,80,100,125,150].map(n=><option value={n/100} key={n}>{n}%</option>)}
       </select>
       {s.extension?<button onClick={()=>go('marketItem',s.extension)}>在 VS Code 打开</button>:s.url&&chooser}
     </div>
-    {prefs&&<Personal key={s.id+':'+s.revision} s={s} go={go}/>}
+    {prefs&&<Personal key={s.id+':'+s.revision} s={s} go={go} reading={reading}/>}
     {s.autoSite&&<div className="webError"><button onClick={()=>go('revoke')}>撤销网站授权</button> · {s.autoSite}</div>}
     <form className="webBar" onSubmit={e=>submit(e,input.current.value)}>
       <IconBtn type="button" icon={ArrowLeft} label="后退" disabled={!s.back} onClick={()=>go('back')}/>
@@ -149,7 +154,8 @@ export function Web({hide}){
       {tr(error||s.error||(challenge?'搜索引擎要求验证。请在网页中完成验证，或切换引擎后重试。':'加载较慢，可以重试或切换搜索引擎。'))}
       {last&&<button className="btn" onClick={()=>go('address',last)}>重试</button>}
     </div>}
-    <div className="webViewport" ref={host}>{s.url===''&&<div className="webWelcome">
+    <ReadingNotice r={reading}/>
+    <div className="webViewport" ref={host}>{reader&&<ReadingArticle v={reading.value}/>}{s.url===''&&<div className="webWelcome">
       <div className="webStart">
         <h2><img alt="" src="techcode.ico"/>TechCode</h2>
         <form className="webSearch" onSubmit={e=>submit(e,homeInput.current.value)}>

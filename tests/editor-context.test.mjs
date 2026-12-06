@@ -30,7 +30,7 @@ test('An IDE chat stays in the selected folder, without inheriting trust or the 
   store.newInWorkspace(a)
   assert.equal(store.prefs.chat,null)
   assert.equal(store.prefs.project,a)
-  assert.equal(store.prefs.access,'ask')
+  assert.equal(store.prefs.access,'auto')
   store.project(b,true)
   assert.throws(()=>store.open(prior.id,b))
   assert.throws(()=>store.open(prior.id,a))

@@ -1,4 +1,5 @@
-import {useState,useEffect} from 'react'
+import {useState,useEffect,useRef} from 'react'
+import {scope} from './companion-state.mjs'
 import {Dialog,I,IconBtn,Logo,projectName,call,CopyBtn} from './widgets.jsx'
 import {BookOpen,Boxes,Plug,FolderOpen,FolderPlus,Search,RefreshCw, Plus,Check,ChevronRight,ArrowLeft, X, ListChecks, CircleStop,LoaderCircle, ShieldCheck, Clock} from 'lucide-react'
 import {providers,effortFor,displayModel} from './providers.mjs'
@@ -42,25 +43,45 @@ export function Extensions({s,close,act,notify,chosen,onChange,go,initial=''}){
   const [list,L]=useState([]),[busy,B]=useState(false),[query,Q]=useState(initial),[tab,T]=useState('skill')
   const [filter,H]=useState(null),[row,V]=useState(null),[body,D]=useState(''),[manage,A]=useState(false)
   const [checking,K]=useState(''),[result,R]=useState(null)
+  const [draft,U]=useState(null),ref=useRef(),rev=useRef(0),flagSeq=useRef(0)
+  ref.current={list,row}
   const context={project:s.project,provider:s.provider,relay:s.relay,model:s.models[s.provider],localStamp:s.provider==='local'?localStamp(s):undefined}
   const scan=async()=>{
-    B(true)
-    try{L(await call('scan'));V(null);H(null)}catch(e){notify(e.message)}finally{B(false)}
+    const n=++rev.current;B(true)
+    try{const rows=await call('scan');if(n===rev.current){L(rows);V(null);H(null);U(null)}}catch(e){notify(e.message)}finally{B(false)}
+  }
+  async function flags(){
+    const n=rev.current,rows=ref.current.list.map(({id,children,reason,kind,builtin,name})=>({id,children,kind,reason,builtin,name}))
+    if(!rows.length)return
+    const seq=++flagSeq.current
+    const status=await call('extFlags',{rows}).catch(()=>({}))
+    if(n!==rev.current||seq!==flagSeq.current)return
+    const update=x=>x?{...x,...status[x.id]}:null
+    L(v=>v.map(update));V(update)
   }
   useEffect(()=>{scan()},[s.project,s.provider,context.model,context.relay,context.localStamp,s.extraRoots.join('|')])
-  useEffect(()=>{R(null);return ()=>{call('cancelReview').catch(()=>{})}},[s.project,s.provider,context.model,context.relay,context.localStamp])
-  async function review(e){
-    if(checking)return false
-    K(e.name);R(null)
+  useEffect(()=>{
+    R(null)
+    const off=window.desktop.listen(e=>{if(e.type==='extCheck')flags()})
+    return ()=>{off();rev.current++}
+  },[s.project,s.provider,context.model,context.relay,context.localStamp])
+  async function review(e,copy=false){
+    if(e.checking)return
+    const n=rev.current;R(null)
     try{
-      const v=await call('reviewExt',{...context,id:e.id})
+      const v=await call('reviewExt',{...context,id:e.id,draft:copy})
+      if(n!==rev.current)return
+      if(copy){U({id:e.id,name:'skill-'+e.id.slice(0,8),description:e.description||e.name,body:v.body});return}
       R({...v,name:e.name})
-      return v.ok
-    }catch(err){R({name:e.name,message:err.message,ok:false});return false}
-    finally{
-      const updated=await call('scan').catch(()=>[])
-      L(updated);V(r=>updated.find(item=>item.id===r?.id)||null);K('')
-    }
+    }catch(err){if(n===rev.current)R({name:e.name,message:err.message,ok:false})}
+    finally{if(n===rev.current)flags()}
+  }
+  async function setting(row,kind,value){
+    const saved=await act('skillSetting',{id:row.id,scope:scope(s),kind,value,...(kind==='copy'?draft:{})})
+    if(!saved)return
+    if(kind==='copy'){U(null);Q(draft.name);await scan();return}
+    await flags()
+    if(kind==='enable'&&value&&s.autoExtReview&&!row.builtin&&!row.reviewed&&!row.trusted&&!row.checking)review(row)
   }
   async function importFolder(check){
     if(!check)return act('addRoot',context)
@@ -79,30 +100,50 @@ export function Extensions({s,close,act,notify,chosen,onChange,go,initial=''}){
   }
   const has=e=>chosen.some(r=>r.id===e.id)
   async function toggle(e){
-    if(checking)return
-    if(has(e))onChange(chosen.filter(r=>r.id!==e.id))
+    if(has(e))onChange(v=>v.filter(r=>r.id!==e.id))
     else if(s.mode==='read'&&e.kind==='mcp')notify('请切换到逐项确认后再添加插件。')
     else if(chosen.length>=6)notify('每轮最多引用 6 个扩展。')
-    else if(!s.autoExtReview||e.reviewed||await review(e))onChange(v=>v.some(r=>r.id===e.id)?v:[...v,{kind:e.kind,id:e.id,name:e.name}])
+    else{
+      onChange(v=>v.length>=6||v.some(r=>r.id===e.id)?v:[...v,{kind:e.kind,id:e.id,name:e.name}])
+      if(s.autoExtReview&&!e.builtin&&!e.reviewed&&!e.trusted&&!e.checking)review(e)
+    }
   }
+  const pending=list.filter(x=>x.kind!=='plugin'&&x.checking).length
+  const label=e=>tr(e.checking?jobName[e.checking]:e.trusted?'跳过 AI 审核':e.risk|| (e.reviewed?'已审核':''))
   return <Dialog title="插件与技能" close={close} styleName="extensions">
     <div className="split" style={{flexWrap:'wrap'}}>
       <label><input type="checkbox" checked={!!s.autoExtReview} disabled={!!checking} onChange={e=>act('reviewAuto',{value:e.target.checked})}/> 引用或添加目录前自动审核</label>
       <button className="link" disabled={!!checking} onClick={()=>importFolder(true)}><I icon={FolderPlus} size={15}/>审核并接入本地插件</button>
     </div>
     <p className="fine">{displayModel(context.model)} · {tr(s.provider==='local'?'本机接口':'云端按用量计费')}<br/>点盾牌可手动审核。模型会收到技能正文和 MCP 启动方式摘要。审核不检查程序、依赖或附属文件，也不会授予执行权限。结果仅对本次运行的当前项目和模型有效。</p>
-    {checking?<div className="split" role="status"><span className="truncate"><I icon={LoaderCircle} size={14} className="spin"/> 正在审核 · {checking}</span><button className="link" onClick={()=>act('cancelReview')}>取消审核</button></div>
-      :result&&<p className={'wrap '+(result.ok?'':'warm')} role="status">{result.name} · {result.message}</p>}
+    {(checking||pending>0)?<div className="split" role="status"><span className="truncate"><I icon={LoaderCircle} size={14} className="spin"/> 正在审核 · {checking||pending}</span><button className="link" onClick={()=>act('cancelReview')}>取消审核</button></div>
+      :result&&<p className={'wrap '+(result.ok?'':'warm')} role="status">{result.name} · {tr(result.message)}</p>}
     {row?<div className="extDetail">
       <div className="split"><button className="link" onClick={()=>V(null)}><I icon={ArrowLeft}/>返回列表</button>
         <span className="tiny">{row.source}</span></div>
       <h3 translate="no">{row.name}</h3>
       <div className="inputField"><code className="truncate" title={row.file}>{row.file}</code><CopyBtn text={row.file}/>{!row.builtin&&<IconBtn icon={FolderOpen} label="定位文件" onClick={()=>act('extDetail',{id:row.id,folder:true})}/>}</div>
+      <div className="skillReviewBody">
       <pre className="preview" translate="no">{body}</pre>
+      {!row.reason&&row.kind!=='plugin'&&<div className="skillControls">
+        {row.kind==='skill'&&<label><input type="checkbox" checked={!!row.enabled} onChange={e=>setting(row,'enable',e.target.checked)}/>所有对话可按需调用</label>}
+        <label><input type="checkbox" checked={!!row.trusted} onChange={e=>setting(row,'trust',e.target.checked)}/>跳过 AI 审核</label>
+        {row.risk&&<strong className="warm">{tr(row.risk)}</strong>}
+        <p className="fine">跳过审核限当前项目、模型和版本。启用按需调用后，主模型可以读取技能全文。两者都不授权运行命令或插件。</p>
+        {row.kind==='skill'&&<button className="link" disabled={!!row.checking} onClick={()=>review(row,true)}>请 AI 起草低风险副本</button>}
+      </div>}
+      {draft?.id===row.id&&<div className="skillControls">
+        <input placeholder="技能名称" value={draft.name} onChange={e=>U({...draft,name:e.target.value})}/>
+        <input placeholder="描述" value={draft.description} onChange={e=>U({...draft,description:e.target.value})}/>
+        <textarea value={draft.body} onChange={e=>U({...draft,body:e.target.value})}/>
+        <p className="fine">请核对风险。副本不会覆盖原件或自动启用。</p>
+        <button className="btn" onClick={()=>setting(row,'copy')}>保存副本</button>
+      </div>}
+      </div>
       {row.reason&&<p className="fine">{row.reason}</p>}
       <div className="actionrow"><button className="btn" onClick={()=>V(null)}>返回</button>{!row.reason&&<>
-        <button className="btn" disabled={!!checking} onClick={()=>review(row)}><I icon={ShieldCheck} size={15}/>{row.reviewed?'重新审核':'AI 审核'}</button>
-        <button className="btn primary" disabled={!!checking} onClick={()=>{toggle(row);V(null)}}>{has(row)?'取消引用':'本轮引用'}</button></>}</div>
+        <button className="btn" disabled={!!row.checking} onClick={()=>review(row)}><I icon={ShieldCheck} size={15}/>{row.reviewed?'重新审核':'AI 审核'}</button>
+        <button className="btn primary" onClick={()=>{toggle(row);V(null)}}>{has(row)?'取消引用':'本轮引用'}</button></>}</div>
     </div>:manage?<div className="extDetail">
       <button className="link" onClick={()=>A(false)}><I icon={ArrowLeft}/>返回列表</button>
       <div className="fieldTitle">自动检索</div>
@@ -125,18 +166,19 @@ export function Extensions({s,close,act,notify,chosen,onChange,go,initial=''}){
         {items.map(e=><div className="extRow" key={e.id}>
           <button className="extLabel" onClick={()=>preview(e)} title={e.file}>
             <I icon={icons[e.kind]} size={18}/>
-            <span><b translate="no" className="truncate">{e.name}</b><small className="truncate">{e.reviewed?tr('已审核')+' · ':''}{e.source}{e.version?' · '+e.version:''}{e.reason?' · '+tr(e.reason):''}</small></span>
+            <span><b translate="no" className="truncate">{e.name}</b><small className={'truncate '+(e.risk?'warm':'')}>{[label(e),e.enabled&&tr('按需调用'),e.source,e.version,tr(e.reason||'')].filter(Boolean).join(' · ')}</small></span>
           </button>
-          {!e.reason&&<IconBtn label={tr(e.reviewed?'重新审核':'AI 审核')+' '+e.name} disabled={!!checking} icon={ShieldCheck} onClick={()=>review(e)}/>}
+          {!e.reason&&(e.checking?<IconBtn label={tr('取消审核')+' '+e.name} icon={CircleStop} onClick={()=>act('cancelReview',{id:e.children?.find(id=>list.find(r=>r.id===id)?.checking)||e.id})}/>:
+            <IconBtn label={tr(e.reviewed?'重新审核':'AI 审核')+' '+e.name} icon={ShieldCheck} onClick={()=>review(e)}/>)}
           {e.kind==='plugin'||e.reason?<button className="link" onClick={()=>preview(e)}>{e.count?e.count+' '+tr('项'):tr('详情')}<I icon={ChevronRight} size={14}/></button>:
-            <IconBtn label={tr(has(e)?'取消引用':'引用')+' '+e.name} disabled={!!checking} icon={has(e)?Check:Plus} className={has(e)?'warm':''} onClick={()=>toggle(e)}/>}
+            <IconBtn label={tr(has(e)?'取消引用':'引用')+' '+e.name} icon={has(e)?Check:Plus} className={has(e)?'warm':''} onClick={()=>toggle(e)}/>}
         </div>)}
         {!items.length&&<p className="empty">{busy?'正在检索…':'没有匹配项，可添加目录或重新检索'}</p>}
       </div>
       <p className="fine">{tab==='skill'?'选中的 SKILL.md 会进入对话上下文，云端模型能看到该文档。项目外的关联文件需单独批准。':'只接入通用技能和无需额外凭据的本机 MCP 服务。专用工具、登录和脚本钩子不会自动移植。'}</p>
       <div className="actionrow" style={{flexWrap:'wrap'}}><button className="link" disabled={!!checking} onClick={()=>go({type:'workshop'})}><I icon={BookOpen} size={15}/>技能工坊</button>
-        {chosen.length>0&&<button className="btn" disabled={!!checking} onClick={()=>onChange([])}>清空选择</button>}
-        <button className="btn primary" disabled={!!checking} onClick={close}>{chosen.length?tr('已选')+' '+chosen.length+' '+tr('项')+' · '+tr('完成'):tr('完成')}</button></div>
+        {chosen.length>0&&<button className="btn" onClick={()=>onChange([])}>清空选择</button>}
+        <button className="btn primary" onClick={close}>{chosen.length?tr('已选')+' '+chosen.length+' '+tr('项')+' · '+tr('完成'):tr('完成')}</button></div>
     </>}
   </Dialog>
 }

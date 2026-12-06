@@ -6,6 +6,7 @@ import {redact,hasSecret} from './providers.mjs'
 import {randomUUID} from 'node:crypto'
 import {inside} from './paths.mjs'
 import {grantKey,rememberGrant} from './grants.mjs'
+import {fullConsent} from './full-consent.mjs'
 import {sensitive} from './extensions.mjs'
 import {editorContext} from './editor.mjs'
 import {editorHint} from './context.mjs'
@@ -60,6 +61,7 @@ export class Jobs{
         }
       }
       else if(e.type==='lead')t.lead=e.person
+      else if(e.type==='loadedSkill'){(t.usedSkills??=[]).push(e.ref);this.store.save(chat)}
       else if(e.type==='delegating')t.delegating=e.value
       else if(e.type==='usage'){
         attachments.record?.(e)
@@ -253,12 +255,16 @@ export class Scheduler{
       },this.request)
       entry.job=job;active.push(entry)
       const t=chat.turns.at(-1)
+      const extended=()=>t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full'&&
+        chat.options.fullGrant===fullConsent(this.store.prefs,chat.project,chat.provider,t.model,t.relay,t.localService)&&
+        JSON.stringify([...entry.roots.slice(1)].sort())===JSON.stringify([...(this.store.prefs.folders?.[chat.project]||[])].sort())
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,
+        allowExpanded:extended,
         persona:this.store.prefs.persona,
         readOnly:()=>t.plan||t.mode==='read'||(!t.timer&&chat.options?.mode==='read'),
         allowFull:()=>t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
         allowAssist:()=>t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,
-        allowWrite:()=>!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
+        allowWrite:()=>!t.plan&&!(t.timer&&t.access==='auto')&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
         folders:entry.roots.slice(1),
         projectTitle:!chat.standalone&&this.store.prefs.projectTitles?.[chat.project]?.title,
         chatMemory:chat.memory||'',memory:chat.standalone?'':this.store.prefs.memories?.[chat.project]||''},this.agent)

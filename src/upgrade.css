@@ -1,0 +1,6 @@
+.releaseCard,.installPrompt{background:linear-gradient(125deg,color-mix(in srgb,var(--warm) 10%,var(--bg)),var(--bg) 70%);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.releaseCard h3,.installPrompt h3{margin:0;font-size:17px}
+.releaseTrack{display:grid;gap:6px;margin:10px 0}.releaseTrack progress{width:100%;height:7px;accent-color:var(--warm)}
+.releaseTrack small{color:var(--sub);font-variant-numeric:tabular-nums}.releaseNumbers{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.releaseNumbers b{font-size:20px;color:var(--warm)}.releaseNumbers img{width:36px;height:36px;object-fit:contain}.releaseOptions{display:grid;gap:7px;margin:12px 0}.releaseOptions .toggle{line-height:1.5}
+.installPrompt footer{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.upgradeButton{flex-wrap:wrap}.autoUpdateNotice .actionrow{flex-wrap:wrap}

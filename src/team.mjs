@@ -1,14 +1,15 @@
 import {efforts,effortFor,validateModel,hasSecret} from './providers.mjs'
 import {windowFor} from './context.mjs'
 import {modelKey,localProfile} from './local-profile.mjs'
-export const version='1.8.0'
-export const avatars=['小橘','青蛙','企鹅','小熊','白兔','狐狸','考拉','章鱼','熊猫','小猪','小鸡','猫头鹰','恐龙','雪犬','瓢虫','蜜蜂','鲸鱼']
-export const portrait=i=>Number.isInteger(i)&&i>0&&i<avatars.length?'./agent-'+i+'.webp':'./xiaoju.webp'
+export const version='1.9.0'
+export const avatars=['小橘','青蛙','企鹅','小熊','白兔','狐狸','考拉','章鱼','熊猫','小猪','小鸡','猫头鹰','恐龙','雪犬','瓢虫','蜜蜂','鲸鱼','小红']
+export const defaultAvatar=17
+export const portrait=(i=defaultAvatar)=>i===0?'./xiaoju.webp':Number.isInteger(i)&&i>0&&i<defaultAvatar?'./agent-'+i+'.webp':'./xiaohong.webp'
 export function agentName(name){
   if(typeof name!=='string'||!/^[\p{L}\p{N} ·_-]{1,16}$/u.test(name.trim())||hasSecret(name))throw Error('名字请用 1–16 个汉字、字母或数字。')
   return name.trim()
 }
-export const leadFor=s=>s.lead||{name:'小橘',avatar:0,automatic:true}
+export const leadFor=s=>s.lead||{name:'小红',avatar:defaultAvatar,automatic:true}
 export const policyFor=s=>({writes:false,questions:'auto',...(s.policies?.[s.project]||{})})
 export const teamKey=s=>modelKey(s)
 export function workerLevels(provider,model,meta){

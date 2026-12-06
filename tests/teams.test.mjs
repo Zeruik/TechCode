@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import {runAgent} from '../src/framework.mjs'
-import {validateTeam,teamFor,levelsFor} from '../src/team.mjs'
+import {validateTeam,teamFor,levelsFor,defaultAvatar} from '../src/team.mjs'
 import {Slots} from '../src/slots.mjs'
 import {historyFor,limitLoop,windowFor} from '../src/context.mjs'
 const state={provider:'openai',models:{openai:'gpt-6.2-astra',local:'qwen:4b',deepseek:'deepseek-v4-pro'},
@@ -59,7 +59,7 @@ for(const cap of [1,4,50])test('10 workers, unique portraits, follow-up context,
   assert.equal(f.slots.used,0)
   const workers=f.events.filter(e=>e.type==='worker'&&e.worker.status==='done').map(e=>e.worker)
   assert.equal(workers.length,11)
-  assert.equal(new Set([0,...workers.map(w=>w.avatar)]).size,11)
+  assert.equal(new Set([defaultAvatar,...workers.map(w=>w.avatar)]).size,11)
   assert.equal(f.events.filter(e=>e.type==='usage'&&e.worker).length,11)
 })
 test('duplicate files, escaping paths and changing the provider never dispatch',async()=>{

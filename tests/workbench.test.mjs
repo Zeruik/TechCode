@@ -41,7 +41,7 @@ test('History is scoped and snapshots and searches exclude protected material',a
 })
 test('Only stable releases with valid signatures may be installed',async()=>{
   const hash='f'.repeat(64),v='1.4.0',name='TechCode-1.4.0-x64-Setup.exe'
-  const r={tag_name:'v'+v,assets:[{name,id:1,size:20,digest:'sha256:'+hash},{name:name+'.sig',size:89,id:2}]}
+  const r={tag_name:'v'+v,assets:[{name,id:1,size:8*1024*1024,digest:'sha256:'+hash},{name:name+'.sig',size:89,id:2}]}
   assert.equal(release(r).v,v)
   assert.throws(()=>release({...r,assets:r.assets.slice(0,1)}))
   assert.throws(()=>release({...r,prerelease:true}))

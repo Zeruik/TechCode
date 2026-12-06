@@ -55,6 +55,27 @@
 .runList{display:flex;flex-direction:column;margin:7px}
 .runList button{padding:8px 7px;overflow-wrap:anywhere;text-align:left}
 .cmdText{width:100%;font:13px/1.55 var(--mono);min-height:88px}
+.runDialog{width:min(640px,94vw);max-height:90vh;display:flex;flex-direction:column;overflow:hidden}
+.runDialog>header,.runFooter{flex:none}
+.dialog.runDialog>header{position:static;box-shadow:none;margin-bottom:12px}
+.runBody{min-height:0;overflow:auto;padding-right:4px}
+.runRoot,.runFooter,.runTools summary,.runToolRows,.terminalPane header{display:flex;align-items:center;gap:8px}
+.runRoot{justify-content:space-between}
+.runRoot>div{min-width:0}.runRoot small,.runRoot code{display:block;overflow-wrap:anywhere}
+.runRoot button{flex:none}
+.runField{display:grid;gap:5px;margin-top:12px}
+.runToolRows{flex-wrap:wrap;margin:8px 0}
+.runToolRows select:nth-child(2){flex:1}
+.runDialog select,.terminalPane select{min-width:0;max-width:100%;color:inherit;background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:6px}
+.runTools{margin-top:12px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.runTools summary{cursor:pointer;overflow-wrap:anywhere}
+.runTools code{font-size:11px;color:var(--mute);overflow-wrap:anywhere;min-width:0;flex:1}
+.runFooter{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);flex-wrap:wrap}
+.terminalPane{display:flex;flex-direction:column;width:100%;min-width:0;min-height:0;background:var(--bg);border-left:1px solid var(--line)}
+.terminalPane header{padding:5px 8px;border-bottom:1px solid var(--line);min-height:36px}.terminalPane header select{max-width:110px}
+.terminalPane header b{flex:1}.terminalPane .iconBtn{flex:none}
+.recentRoots{padding:6px 10px;color:var(--sub);max-height:30%;overflow:auto;border-top:1px solid var(--line)}
+.recentRoots summary{cursor:pointer;font-size:12px}.recentRoots button{display:block;text-align:left;margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .central{container-type:inline-size;overflow:hidden}
 .editHead{height:35px;padding-right:7px;box-shadow:inset 0 -1px var(--line)}
 .editTabs{min-width:0;flex:1;overflow-x:auto;scrollbar-width:none}

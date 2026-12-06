@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 fs.mkdirSync('qa',{recursive:true})
 const base=fs.mkdtempSync(path.resolve('qa/assist-')),project=path.join(base,'Project')
 fs.mkdirSync(project)
-new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false})
+new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false,freshAccess:'ask',access:'ask'})
 const dev=process.argv.includes('--dev')
 const executablePath=path.resolve(dev?'node_modules/electron/dist/electron.exe':process.argv.includes('--install')?'../TechCode.exe':'out/TechCode/TechCode.exe')
 const app=await _electron.launch({executablePath,args:[...(dev?[path.resolve('build/app')]:[]),'--start-hidden'],

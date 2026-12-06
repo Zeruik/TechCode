@@ -84,7 +84,7 @@ export function sliderLevels(list){
   const index=v=>rank.includes(v)?rank.indexOf(v):rank.length
   return [...new Set(list)].sort((a,b)=>index(a)-index(b))
 }
-export function toolName(id){return id?.startsWith('mcp__')?'调用插件':({Remember:'保存项目记忆',Schedule:'创建定时任务',Environment:'本机环境',Discover:'插件与技能',Search:'搜索',ImportExtension:'导入扩展',CreateSkill:'创建技能',CreateOffice:'创建文档',Computer:'操作所选窗口',Browser:'操作浏览器'})[id]||toolLabels[id]||id}
+export function toolName(id){return id?.startsWith('mcp__')?'调用插件':({UseSkill:'按需调用',Remember:'保存项目记忆',Schedule:'创建定时任务',Environment:'本机环境',Discover:'插件与技能',Search:'搜索',ImportExtension:'导入扩展',CreateSkill:'创建技能',CreateOffice:'创建文档',Computer:'操作所选窗口',Browser:'操作浏览器'})[id]||toolLabels[id]||id}
 const secrets=/(?:sk-|xai-|key_)[\w-]{16,}|\b[a-f0-9]{32}\.[a-z0-9_-]{12,}|\beyJ[\w-]{12,}\.[\w-]{12,}\.[\w-]{12,}/i
 export const redact=s=>String(s??'').replace(new RegExp(secrets,'gi'),'[密钥已隐藏]')
 export const hasSecret=s=>secrets.test(s)

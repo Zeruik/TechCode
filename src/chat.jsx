@@ -98,6 +98,7 @@ export function Approval({q,act,more,chat,turn,grant,replies}){
     <div className="reviewScroll" tabIndex={0}>
     {q.requestedBy&&<p className="fine wrap">{tr('主 Agent {lead} 代 {agent} 申请授权').replace('{lead}',()=>q.lead).replace('{agent}',()=>q.requestedBy)}</p>}
     <pre className="subject">{q.summary}</pre>
+    {q.skillBody&&<details><summary>本轮模型会收到技能全文</summary><pre className="subject" translate="no">{q.skillBody}</pre></details>}
     {q.webOrigin&&<p className="fine wrap"><b>{q.webOrigin}</b>{' · '}本轮授权允许主 Agent 在当前标签页读取、填写、点击和提交。可随时撤销。</p>}
     {q.patch&&<Changes patch={q.patch}/>}
     {q.tool==='Bash'&&<p className="fine">命令将以当前 Windows 账户权限运行，可能访问项目外的文件或网络。</p>}
@@ -106,7 +107,7 @@ export function Approval({q,act,more,chat,turn,grant,replies}){
       <button className="link" title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:chat})}>停止任务</button>
       <button className="btn" disabled={wait} onClick={()=>answer(false)}>拒绝</button>
       {q.webOrigin&&<button className="btn" disabled={wait} onClick={()=>act('approveWeb',{chat,turn,id:q.callId})}>本轮允许此网站</button>}
-      {q.rememberable&&<button className="btn" disabled={wait} onClick={()=>grant({chat,turn,id:q.callId,summary:q.summary,tool:q.tool,linked:q.linked,roots:q.roots})}>始终允许…</button>}
+      {q.rememberable&&<button className="btn" disabled={wait} onClick={()=>grant({chat,turn,id:q.callId,summary:q.summary,tool:q.tool,method:!!q.methodKey,linked:q.linked,roots:q.roots})}>始终允许…</button>}
       <button className="btn primary" disabled={wait} onClick={()=>answer(true)}>允许一次</button>
     </div>
   </div>
@@ -183,7 +184,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
     <div className="user">
       <MediaTags media={t.media} preview={m=>previewMedia?.(m,t)}/>
       {!!t.files.length&&<div className="fileTags">{t.files.map(f=><span className="fileTag" title={f} key={f} onClick={()=>{if(!t.originProject||t.originProject===s.project)peek?.(f)}}><I icon={FileText} size={14}/>{basename(f)}</span>)}</div>}
-      {!!t.extensions?.length&&<div className="fileTags">{t.extensions.map(x=><span className="fileTag" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span></span>)}</div>}
+      {!!(t.usedSkills?.length||t.extensions?.length)&&<div className="fileTags">{[...t.extensions||[],...t.usedSkills||[]].map(x=><span className="fileTag" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span></span>)}</div>}
       {t.editor?.name&&!t.files.includes(t.editor.name)&&<span className="tabSnapshot" title={t.editor.project+' · '+t.editor.name}>
         <I icon={FileText} size={14}/><span className="truncate" translate="no">{t.editor.name}</span>{t.editor.dirty&&<small>未保存</small>}
       </span>}
@@ -193,7 +194,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
         <IconBtn size={15} icon={SquarePen} label="放回输入框" disabled={locked} onClick={()=>edit(t)}/>
       </div>
     </div>
-    <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小橘'}</b><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
+    <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小红'}</b><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
     {!!t.context?.count&&<small>已压缩 {t.context.count} 轮历史 · 可在上下文中查看</small>}
     {t.inserts?.map(item=><div className="steer" key={item.id}><small>{item.used?'已插入':running?'等待插入':'未执行'}</small> {item.editor?.name&&<small title={item.editor.name}>{basename(item.editor.name)}</small>} {item.text}</div>)}
     <Activity t={t} running={running} showAgents={showAgents} peek={!t.originProject||t.originProject===s.project?peek:null}/>

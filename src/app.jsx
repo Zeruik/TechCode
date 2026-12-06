@@ -1,6 +1,7 @@
 import {useEffect,useState,useRef,useLayoutEffect} from 'react'
 import {useWallpaper} from './wallpapers.jsx'
 import {Commands} from './commands.jsx'
+import {newShell,terminalPool,TerminalPane} from './tty.jsx'
 import {ShieldHalf, Target as GoalIcon} from 'lucide-react'
 import {GoalBadge,GoalDialog,FolderDialog} from './goal-ui.jsx'
 import {createRoot} from 'react-dom/client'
@@ -42,6 +43,7 @@ import {Editor} from './ide.jsx'
 import './style.css'
 import './studio.css'
 import './ide.css'
+import './surfaces.css'
 
 function ago(at){
   const days=(Date.now()-at)/86400000
@@ -112,7 +114,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
     </div>
   })
   return <aside className={'sidebar '+(labels?'labels':'compact')}>
-    <div className="brand drag"><button className="brandPet" aria-label="小橘" title="与小橘对话" onClick={()=>act('quick')}><img src="./xiaoju.webp" alt=""/></button><b>TechCode</b>
+    <div className="brand drag"><button className="brandPet" aria-label="小红" title="打开快捷对话" onClick={()=>act('quick')}><img src="./xiaohong.webp" alt=""/></button><b>TechCode</b>
       <IconBtn icon={labels?ChevronsLeft:ChevronsRight} aria-expanded={labels} label={labels?'隐藏导航名称':'显示导航名称'} onClick={()=>act('sideLabels',{value:!labels})}/>
       <IconBtn icon={PanelLeftClose} label="收起侧栏" onClick={hide}/>
     </div>
@@ -200,7 +202,7 @@ function App(){
   const [pane,AUX]=useState(''),[webAlive,live]=useState(false),[webWidth,WW]=useState(480)
   const [selection,chooseAgent]=useState(null)
   const [docs,DOC]=useState([]),[doc,Doc]=useState('')
-  useLayoutEffect(()=>{DOC([]);Doc('');AUX(old=>old==='docs'?'':old)},[s?.project])
+  useLayoutEffect(()=>{DOC([]);Doc('');AUX(old=>old==='docs'||old==='terminal'?'':old)},[s?.project])
   function peek(name){
     if(!previewable(name))return false
     DOC(old=>old.includes(name)?old:[...old.slice(-11),name]);Doc(name)
@@ -208,6 +210,18 @@ function App(){
   }
   function showPane(id){R(false);AUX(id)}
   function showCode(v){codeMode(v);showPane(v?'agent':'');P(null)}
+  function toggleTerminal(){
+    if(pane==='terminal'){AUX('');focus();return}
+    const p=terminalPool(s.project)
+    if(!p.shells.length){p.shell=0;p.shells.push(newShell(s.project))}
+    showPane('terminal')
+  }
+  function diagnose(note){
+    showPane('agent')
+    D(value=>'/plan '+note+(value?'\n\n'+value:''))
+    focus()
+  }
+  const picked=useRef(null)
   const locked=['running','queued'].includes(s?.current?.turns.at(-1)?.status)
   const draftKey=s?(s.chat||s.project+'/'+s.provider+(s.provider==='relay'?s.relay:'')):null
   chatRef.current=s?.chat
@@ -234,12 +248,13 @@ function App(){
   }
   const uploads=useMedia({key:draftKey,project:s?.project,chat:s?.chat,files,F,locked,notify,M,focus})
   const {media,add}=uploads
+  useLayoutEffect(()=>{
+    const other=[...drafts.current.entries()].some(([k,v])=>k!==draftKey&&(v.draft?.trim()||v.files?.length||v.chosen?.length))
+    document.documentElement.dataset.updateClear=s&&!other&&!unsaved&&!uploads.hasDraft&&!uploads.busy&&!draft.trim()&&!files.length&&!chosen.length&&!sending.current?'1':'0'
+  })
   async function act(op,a){
     if(op!=='effort')P(null)
     try{
-      if(op==='updateInstall'&&(uploads.hasDraft||uploads.busy||[...drafts.current.values()].some(v=>v.draft?.trim()||v.files?.length||v.chosen?.length))){
-        if(!confirm(tr('重启会丢失未发送的草稿。仍要继续吗？')))return
-      }
       const data=await call(op,a)
       if(!data)return
       if(op==='attach')add(data)
@@ -247,6 +262,7 @@ function App(){
       if(data.history){
         if(op==='group'&&a.id){drafts.current.delete(a.id);uploads.clear(a.id);F([]);C([])}
         if(op==='send'||(op==='new'&&!s.chat)){drafts.current.delete(draftKey);uploads.clear(draftKey);D('');F([]);C([])}
+        if(op==='workspaceFile')picked.current={project:data.project,name:data.openFile}
         S(data)
         if(code&&['project','workspaceChat','open'].includes(op))showPane('agent')
         if(['send','open','project','new','workspaceChat'].includes(op)||s.project!==data.project)focus()
@@ -278,6 +294,7 @@ function App(){
       if(e.type==='computer'){S(prev=>prev&&({...prev,...e.info}));if(e.message)notify(tr(e.message));return}
       if(e.type==='tty')return
       if(e.type==='finished'&&e.id!==chatRef.current)notify((e.status==='done'?'已完成':e.status==='error'?'任务失败':'已停止')+' · '+dots(e.title,22))
+      if(e.type==='install-error')notify('未能启动安装程序，请从发布记录手动安装。')
       if(e.type==='pet-error')notify('桌宠暂时不可用，请在设置中重新开启。')
       if(e.type==='route'){
         P(null);M(e.target==='models'?{type:'connect',id:e.id}:e.target==='voice'?{type:'pref',tab:'voice'}:null)
@@ -312,7 +329,9 @@ function App(){
   },[draft,side,panel,code,pane,s?.chat,Boolean(s?.pending.length)])
   useEffect(()=>{
     function key(e){
-      if(e.isComposing||e.defaultPrevented||!s||code&&e.target.closest?.('.codeSurface,.terminalView')&&!pop&&!modal)return
+      if(e.isComposing||e.defaultPrevented||!s)return
+      if(!code&&!modal&&!pop&&e.ctrlKey&&e.key==='\u0060'){e.preventDefault();toggleTerminal();return}
+      if(e.target.closest?.('.codeSurface,.terminalView')&&!pop&&!modal)return
       if(e.key==='Escape'){
         if(pop){pop.anchor.focus();P(null)}
         else if(modal)closeModal()
@@ -378,7 +397,7 @@ function App(){
     }}}/>
   const tips=locked||s.skillTips===false||draft.trim().length<3?[]:
     suggestSkills(skills.filter(k=>!chosen.some(c=>c.name===k.name)),draft,Object.fromEntries(skills.map(r=>[r.id,r])),2)
-  const petTitle=!s.language||s.language==='zh-CN'?'与'+leadFor(s).name+'对话':tr('对话')+' · '+(s.lead?.name||tr('小橘'))
+  const petTitle=!s.language||s.language==='zh-CN'?'与'+leadFor(s).name+'对话':tr('对话')+' · '+(s.lead?.name||tr('小红'))
   const suggestion=!locked&&!draft&&!media.length&&!uploads.busy&&!files.length&&!chosen.length&&!current?.followups?.length&&nextPrompt(current?.turns.at(-1),tr)
   const turnGoal=current?.turns.findLast(t=>t.goal)
   const openGoal=()=>M({type:'goal'})
@@ -468,8 +487,8 @@ function App(){
             </div></section>}
         </div>
   return <div className={'shell '+(s.glass?'glass ':'')+(side?'hasSide ':'')+(panel?'hasPanel ':'')+(code?'coding':'')}>
-    <div className="brandIntro" aria-hidden="true" onAnimationEnd={e=>{if(e.target===e.currentTarget)e.target.style.display='none'}}><img alt="" src="./xiaoju.webp"/><strong>TechCode</strong></div>
-    {code?<Editor key={project} {...{s,project,activeTab,act,add,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:M}}/>:<>
+    <div className="brandIntro" aria-hidden="true" onAnimationEnd={e=>{if(e.target===e.currentTarget)e.target.style.display='none'}}><img alt="" src="./xiaohong.webp"/><strong>TechCode</strong></div>
+    {code?<Editor key={project} {...{s,project,activeTab,picked,diagnose,act,add,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:M}}/>:<>
     {side&&<Sidebar {...{s,act,modal:M,menu,connect,hide:()=>{P(null);L(false)}}}/>}
     <main>
       <header className="topbar drag">
@@ -486,11 +505,12 @@ function App(){
         {doc&&<IconBtn icon={FileText} label="最近预览" onClick={()=>showPane(pane==='docs'?'':'docs')}/>}
         <IconBtn icon={Globe} label="TechCode 浏览器" className={pane==='web'?'sel':webAlive?'liveWeb':''} onClick={()=>pane==='web'?AUX(''):act('browser')}/>
         <IconBtn icon={FolderOpen} label="在资源管理器中打开" onClick={()=>act('explore')}/>
+        <IconBtn icon={Terminal} label="打开终端" className={pane==='terminal'?'sel':''} onClick={toggleTerminal}/>
         <IconBtn icon={PanelRight} label="项目文件与改动" className={panel?'sel':''} onClick={()=>{AUX('');R(!panel)}}/>
       </header>
       <div className="body">
         {agent}
-        {['web','docs','workers'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:<Web hide={()=>AUX('')}/>}</aside></>}
+        {['web','docs','workers','terminal'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:pane==='terminal'?<TerminalPane key={project} s={s} notify={notify} hide={()=>AUX('')}/>:<Web hide={()=>AUX('')}/>}</aside></>}
         {panel&&<Panel key={project} s={s} peek={peek} add={add} close={()=>R(false)} act={act}/>}
       </div>
     </main></>}
@@ -509,7 +529,7 @@ function App(){
         models={()=>P({...pop,type:'model'})} save={value=>!locked&&act('effort',{scope:scope(s),value})}/>}
       {pop.type==='mode'&&<><div className="popTitle">当前对话的权限</div>
         {levels.map(([id,icon,label,details])=><button className="popOption" key={id} aria-pressed={access===id} onClick={()=>{
-          if(id==='full'){P(null);if(access!==id)M({type:'trust',scope:scope(s)})}
+          if(id==='full'){P(null);M({type:'trust',scope:scope(s),extended:access==='full'&&!!s.current?.options?.fullGrant})}
           else act('mode',{id:id==='read'?'read':'review',access:id==='read'?'ask':id})
         }}><I icon={icon}/><span><b>{label}</b><small>{details}</small></span>{access===id&&<I icon={Check} size={15}/>}</button>)}
         <hr/>{menuAction(BookOpen,'本轮只读规划  /plan',()=>{P(null);D(v=>v.startsWith('/plan ')?v:'/plan '+v);focus()})}
@@ -558,19 +578,20 @@ function App(){
     </Pop>}
     {modal?.type==='archive'&&<Archived s={s} close={closeModal} act={act}/>}
     {modal?.type==='computer'&&<ComputerPanel s={s} close={closeModal} act={act}/>}
-    {modal?.type==='upgrade'&&<Upgrade s={s} close={closeModal} act={act}/>}
+    {modal?.type==='upgrade'&&<Upgrade s={s} confirm={modal.confirm} close={closeModal} act={act}/>}
     {modal?.type==='detach'&&<Dialog title="移出项目" close={closeModal} styleName="choice">
       <b className="wrap">{modal.c.title}</b><p>对话将出现在「最近对话」，使用新的独立工作目录。保留历史和对话记忆，不再加载项目记忆。原文件留在原处。</p>
       <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button><button className="btn primary" onClick={async()=>{if(await act('group',{id:modal.c.id,detach:true}))closeModal()}}>移出项目</button></div>
     </Dialog>}
     {modal?.type==='grant'&&<Dialog title="记住本对话的授权" close={closeModal} styleName="choice grants">
       <div className="grantsCopy">
-        {modal.request.tool==='Search'?<p>只记住本对话中相同的搜索引擎和关键词。</p>:<p>仅允许此目录下完全相同的命令或文件改动。可在权限设置中撤销。</p>}
+        {!modal.request.method&&(modal.request.tool==='Search'?<p>只记住本对话中相同的搜索引擎和关键词。</p>:<p>仅允许此目录下完全相同的命令或文件改动。可在权限设置中撤销。</p>)}
         {modal.request.tool==='Bash'&&<p className="warm">命令将以当前 Windows 账户权限运行，可能访问项目外的文件或网络。</p>}
         <p className="pathLine">{modal.scope.project}</p>
         <pre className="subject">{modal.request.summary}</pre>
         {modal.request.roots?.map((root,i)=><p key={i} className="pathLine">{root}</p>)}
-        {!modal.request.linked&&modal.request.tool!=='Search'&&<button className="link danger" onClick={()=>M({...modal,type:'trust'})}>本对话始终允许文件和命令…</button>}
+        {modal.request.method&&<p className="fine">允许此 MCP 方法在本对话中使用不同参数，可能修改外部资料。插件仍须逐轮启动确认。</p>}
+        {!modal.request.method&&!modal.request.linked&&modal.request.tool!=='Search'&&<button className="link danger" onClick={()=>M({...modal,type:'trust'})}>本对话始终允许文件和命令…</button>}
       </div>
       <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button>
         <button className="btn primary" onClick={async()=>{if(await act('permission',{...modal.request,yes:true,grant:'exact',scope:modal.scope}))closeModal()}}>始终允许此操作</button>
@@ -579,8 +600,11 @@ function App(){
     {modal?.type==='trust'&&<Dialog title="为当前对话开启完全访问？" close={closeModal} styleName="choice">
       <p>主 Agent 可以直接改写文件，运行当前 Windows 账户有权执行的命令。命令没有沙箱，能访问工作目录外的文件和网络，可能造成资料泄露或丢失。</p>
       <p className="pathLine">{s.project}</p><p className="fine">仅在信任模型和任务资料时启用。当前对话会记住此选择。浏览器、插件、保存记忆和创建定时任务仍须确认。定时执行和子 Agent 不继承完全访问。</p>
+      {!modal.request&&<label><input type="checkbox" checked={!!modal.extended} onChange={e=>M({...modal,extended:e.target.checked})}/>同时授权分派文件和当前关联目录</label>}
+      {modal.extended&&<div className="fine"><p>子 Agent 可修改明确分配的主目录普通文件。主 Agent 可写入下列关联目录的普通文件，命令无需再次确认。MCP 方法可在调用时单独授权。</p>
+        {(s.folders?.[s.project]||[]).map(f=><div className="pathLine" key={f}>{f}</div>)}</div>}
       <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button><button className="btn primary" onClick={async()=>{
-        const auth={trust:true,scope:modal.scope}
+        const auth={trust:true,scope:modal.scope,extended:!!modal.extended}
         const ok=modal.request?await act('permission',{...modal.request,...auth,yes:true,grant:'full'}):await act('mode',{...auth,id:'review',access:'full'})
         if(ok)closeModal()
       }}>开启完全访问</button></div>

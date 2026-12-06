@@ -108,7 +108,7 @@ try{
       await cat.waitForFunction(id=>document.documentElement.lang===id,locale,{timeout:8000})
     }
     assert.equal((await rpc('init')).language,locale)
-    assert.equal(await cat.locator('.cat').getAttribute('aria-label'),tr('与小橘对话'))
+    assert.equal(await cat.locator('.cat').getAttribute('aria-label'),tr('与小红对话'))
     assert.equal(await dialog().getByLabel(tr('界面语言')).inputValue(),locale)
     assert.equal(await w.locator('.btnSettings').innerText(),tr('设置'))
     await fits(locale,'settings','.studio,.studioPane,.studioNav,.studioNav button,.studioPane .box','.studio > header button')

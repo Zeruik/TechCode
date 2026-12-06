@@ -1,3 +1,4 @@
+import {petRequest,petDecision} from './pet-request.mjs'
 import {providers} from './providers.mjs'
 import {tr} from './i18n.mjs'
 import {app, BrowserWindow, screen, Menu, Tray,nativeImage} from 'electron'
@@ -68,7 +69,7 @@ export class Companion{
       try{this.configure(change)}catch{this.main();post(this.win,{type:'pet-error'})}
     }
     return Menu.buildFromTemplate([
-      {label:'与小橘对话',click:()=>this.showQuick()},
+      {label:tr('快捷对话'),click:()=>this.showQuick()},
       {label:'打开 TechCode',click:()=>this.main()},
       {type:'separator'},
       {label:'桌宠大小',submenu:Object.entries(petLabels).map(([size,label])=>({label:tr(label),type:'radio',checked:size===p.size,click:apply({size})}))},
@@ -179,7 +180,7 @@ export class Companion{
     }
     if(e.type==='pool'||e.type==='finished')this.signal(e.type==='finished'?e.status:undefined)
     if(!this.open)return
-    if(e.type==='turn'&&e.chatId===this.jobs.store.prefs.chat)post(this.quick,{type:'brief-turn',chat:e.chatId,turn:briefTurn(e.turn)})
+    if(e.type==='turn'&&e.chatId===this.jobs.store.prefs.chat)post(this.quick,{type:'brief-turn',chat:e.chatId,turn:briefTurn(e.turn),request:petRequest(e.pending?.[0])})
     if(e.type==='pool')post(this.quick,{type:'brief-pool',pool:quickPool(e.pool,this.jobs.store.prefs.chat)})
     if(e.type==='catalog'||e.type==='status')this.sync()
   }
@@ -238,6 +239,13 @@ export class Companion{
         return true
       }
       if(op==='copy')return this.action('copy',{text:a.text})
+      if(op==='petDecision'){
+        const s=this.view(),where=scope(s)
+        if(!matches(where,a.scope))throw Error('对话或权限已改变，请重新确认。')
+        const {question}=this.jobs.activeRequest(where.chat,where.last,a.call)
+        petDecision(this.jobs,petRequest(question),where,a)
+        this.sync();return true
+      }
       if(op==='review'){
         if(!this.jobs.get(a.id)?.job?.pending.size)throw Error('这项确认已处理。')
         if(this.jobs.store.prefs.chat!==a.id){

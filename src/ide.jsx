@@ -2,10 +2,11 @@ import {tr} from './i18n.mjs'
 import {useRef,useState,useEffect,useLayoutEffect} from 'react'
 import {CodeView,engine} from './code-view.jsx'
 import {Web,Split} from './browser.jsx'
-import {newShell,Console} from './tty.jsx'
+import {newShell,Console,terminalPool} from './tty.jsx'
 import '../node_modules/@vscode/codicons/dist/codicon.css'
 import {Files,Folder,ChevronRight,ChevronDown,CodeXml,Blocks,ExternalLink,FolderOpen,FileCode2,X,Plus,Save,RotateCw,Paperclip,Search,ArrowUpRight,FolderTree,WrapText,Braces} from 'lucide-react'
 import {IconBtn,call,Dialog,basename,projectName} from './widgets.jsx'
+import {RunDialog} from './run-dialog.jsx'
 import {CodeExtensions} from './editor-market.jsx'
 function MicrosoftExtensions({info,close,act,project,refresh}){
   const [q,Q]=useState(''),v=q.trim(),search=v.toLowerCase()
@@ -89,8 +90,9 @@ function width(key,def){
   return [n,v=>{localStorage['ide.'+key]=v;N(v)}]
 }
 const fmt=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})
-export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:dialog}){
-  if(!buffers.has(project))buffers.set(project,{tabs:[],index:0,shells:[],shell:0})
+export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:dialog}){
+  if(!buffers.has(project))buffers.set(project,{tabs:[],index:0})
+  const term=terminalPool(project)
   const b=buffers.get(project),f=b.tabs[b.index],ctrl=useRef(),outer=useRef()
   const [info,I]=useState({tabSize:4,spaces:true,fontSize:14,extensions:[]}),[modal,M]=useState(''),[,N]=useState(0)
   const [bar,B]=useState(null),[side,T]=useState(window.innerWidth>970||!f?'资源管理器':''),[reload,R]=useState(0),[wrap,W]=useState(null)
@@ -104,7 +106,7 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
   },[])
   const [bottom,O]=useState(b.bottom||''),[status,A]=useState({})
   const [explorer,E]=width('explorer',232),[right,G]=width('right',362),[height,Z]=width('height',216)
-  const [q,Q]=useState(''),[rows,Y]=useState([]),[rev,V]=useState(null),[cmd,U]=useState(''),[options,J]=useState([]),[fold,F]=useState(false)
+  const [q,Q]=useState(''),[rows,Y]=useState([]),[rev,V]=useState(null),[fold,F]=useState(false)
   const [shareTab,Share]=useState(()=>localStorage['ide.shareTab']!=='off')
   useLayoutEffect(()=>{
     activeTab.current=!rev&&shareTab&&f?{project,name:f.name,dirty:!!f.dirty}:{project}
@@ -142,6 +144,10 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
     }
     select(ix);change();close();if(narrow())T('')
   }
+  useEffect(()=>{
+    const next=picked.current
+    if(next?.project===project){picked.current=null;open(next.name)}
+  },[project,s.openFile,s])
   async function save(){
     if(!f?.dirty||rev)return true
     const content=f.content
@@ -155,16 +161,15 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
     change()
     if(tab.model)setTimeout(()=>tab.model.dispose(),80)
   }
-  const tty=(command='')=>{
-    if(b.shells.length>=8)return notify('请先结束一个终端')
-    b.shell=b.shells.length;b.shells.push(newShell(project,command));panel('终端');redraw()
+  const tty=(command='',target)=>{
+    if(term.shells.length>=8)return notify('请先结束一个终端')
+    term.shell=term.shells.length;term.shells.push(newShell(project,command,target));panel('终端');redraw()
   }
-  const terminal=()=>b.shells.length?panel('终端'):tty()
+  const terminal=()=>term.shells.length?panel('终端'):tty()
   const launch=async mode=>{
     if(rev){notify('请先退出对比，打开要运行的文件。');return}
     if(f?.dirty){notify('请先保存当前文件，再运行或编译。');return}
-    const o=await act('presets',{project,name:f?.name})
-    if(o){J(o[mode]);U(o[mode][0]||'');M(mode)}
+    M(mode)
   }
   useEffect(()=>{refresh();engine().catch(()=>{})},[project])
   useLayoutEffect(()=>{
@@ -193,7 +198,7 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
   useEffect(()=>{document.querySelector('.editTabs .sel')?.scrollIntoView({inline:'nearest'})},[f,rev])
   const aux=()=>showPane(pane?'':'agent')
   const left=()=>T(side?'':'资源管理器')
-  const lower=()=>panel(bottom?'':b.shells.length?'终端':'问题')
+  const lower=()=>panel(bottom?'':term.shells.length?'终端':'问题')
   const chat=()=>showCode(false)
   const openFolder=()=>act('project',{keepCurrent:true})
   const selectChat=()=>dialog({type:'search'})
@@ -203,13 +208,13 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
   const helper=()=>dialog({type:'help'})
   const editor=id=>()=>{const v=ctrl.current;if(!v)return notify('先打开一个可编辑文件');v.focus();v.trigger('techcode',id,null)}
   const commands={
-    文件:[['新建文件',()=>M('file'),'Ctrl N'],['打开文件夹',openFolder,'Ctrl O'],['保存',save,'Ctrl S'],['在 VS Code 中打开项目',()=>act('openCode',{project})],['返回对话',chat],['退出',()=>act('quit'),'Ctrl Q']],
+    文件:[['打开文件',()=>act('workspaceFile',{project})],['新建文件',()=>M('file'),'Ctrl N'],['打开文件夹',openFolder,'Ctrl O'],['保存',save,'Ctrl S'],['在 VS Code 中打开项目',()=>act('openCode',{project})],['返回对话',chat],['退出',()=>act('quit'),'Ctrl Q']],
     编辑:[['撤销',editor('undo'),'Ctrl Z'],['重做',editor('redo'),'Ctrl Y'],['查找',editor('actions.find'),'Ctrl F'],['替换',editor('editor.action.startFindReplaceAction'),'Ctrl H'],['项目搜索',()=>T('搜索'),'Ctrl Shift F']],
     选择:[['全选',editor('editor.action.selectAll'),'Ctrl A'],['添加下一个匹配项',editor('editor.action.addSelectionToNextFindMatch'),'Ctrl D']],
     查看:[['命令面板',()=>M('cmd'),'Ctrl Shift P'],['切换侧栏',left,'Ctrl B'],['切换底部面板',lower,'Ctrl J'],['切换右侧栏',aux],['更改记录',changes],['浏览器',()=>act('browser')],['TechCode 扩展',ext],['切换深浅主题',()=>H(theme==='dark'?'light':'dark')]],
     转到:[['转到文件',()=>M('pick'),'Ctrl P'],['转到行',editor('editor.action.gotoLine'),'Ctrl G'],['转到符号',editor('editor.action.quickOutline'),'Ctrl Shift O']],
     运行:[['运行文件或项目',()=>launch('run'),'F5'],['编译或检查',()=>launch('build'),'Ctrl Shift B']],
-    终端:[['新建 PowerShell',()=>tty()],['显示终端',terminal,'Ctrl \u0060']],
+    终端:[['新建终端',()=>tty()],['显示终端',terminal,'Ctrl \u0060']],
     帮助:[['帮助与版权',helper],['检查更新',helper],['定时任务',()=>dialog({type:'timed'})],['设置',()=>dialog({type:'pref'}),'Ctrl ,']]
   }
   useEffect(()=>{
@@ -227,7 +232,7 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
     return ()=>{removeEventListener('keydown',key,true);removeEventListener('pointerdown',outside)}
   })
 
-  const shell=b.shells[b.shell],errors=!f||rev?[]:status.errors||[]
+  const shell=term.shells[term.shell],errors=!f||rev?[]:status.errors||[]
   const logo=<img src="techcode.ico" alt="TechCode"/>
   const activity=[['资源管理器','files','文件目录'],['搜索','search','搜索项目'],['更改记录','source-control','更改记录'],['运行与编译','debug-alt','运行与编译']]
   function menu(name){return <div className={'menuSlot '+(name==='菜单'?'allMenu':'')} key={name}>
@@ -263,11 +268,16 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
         {side==='资源管理器'&&<>
           <div className="folderGroup">
             <button onClick={()=>F(!fold)} title={project} onContextMenu={projectMenu}><Glyph name={fold?'chevron-right':'chevron-down'}/><b className="truncate">{projectName(s)}</b></button>
+            <Btn icon="go-to-file" label="打开文件" onClick={()=>act('workspaceFile',{project})}/>
             <Btn icon="new-file" label="新建文件" onClick={()=>M('file')}/>
             <Btn icon="refresh" label="刷新目录" onClick={()=>R(n=>n+1)}/>
             <Btn icon="folder-opened" label="打开文件夹" onClick={openFolder}/>
           </div>
           <div className="filesArea">{!fold&&<Tree project={project} open={open} reload={reload} active={f?.name}/>}</div>
+          <details className="recentRoots"><summary>最近文件夹</summary>
+            {s.projects.slice(0,7).map(p=><button key={p} title={p} onClick={()=>p!==project&&act('project',{path:p,keepCurrent:true})}>{projectName(s,p)}</button>)}
+            <button onClick={openFolder}>打开文件夹…</button>
+          </details>
           <button className="sideBottom" onClick={changes}><Glyph name="chevron-right"/> 时间线</button>
         </>}
         {side==='搜索'&&<><input className="ideSearch" value={q} autoFocus placeholder="搜索项目内容" onChange={e=>Q(e.target.value)}/>
@@ -281,7 +291,7 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
           <button onClick={()=>launch('build')}><Glyph name="tools"/> 编译或检查</button>
           <button onClick={terminal}><Glyph name="terminal"/> 打开终端</button>
           <button onClick={()=>act('openCode',{project})}><Glyph name="link-external"/> 在 VS Code 中打开</button>
-          <small className="quiet">命令在本机 PowerShell 中执行。请先安装项目所需工具链。</small>
+          <small className="quiet">可读取本机与项目的 VS Code 配置，确认命令后运行。</small>
         </div>}
       </aside><Split name="侧栏宽度" resize={dx=>E(clamp(explorer+dx,170,420))}/></>}
       <section className="central">
@@ -311,7 +321,7 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
         </>:<div className="ideHome"><div>
           <h1>TechCode</h1><span>代码工作台</span>
           <article><section><h3>开始</h3>
-            {[['new-file','新建文件…',()=>M('file')],['folder-opened','打开文件夹…',openFolder],['go-to-file','查找项目文件…',()=>M('pick')],['terminal','打开终端',terminal]].map(([icon,name,go])=><button key={icon} onClick={go}><Glyph name={icon}/>{name}</button>)}
+            {[['go-to-file','打开文件',()=>act('workspaceFile',{project})],['new-file','新建文件…',()=>M('file')],['folder-opened','打开文件夹…',openFolder],['go-to-file','查找项目文件…',()=>M('pick')],['terminal','打开终端',terminal]].map(([icon,name,go])=><button key={icon} onClick={go}><Glyph name={icon}/>{name}</button>)}
             <h3>最近</h3>{s.projects.slice(0,5).map(p=><button key={p} title={p} onClick={()=>p===project?T('资源管理器'):act('project',{path:p})}><span className="truncate">{projectName(s,p)}</span></button>)}
           </section>
           <section><h3>快捷操作</h3>{['命令面板','项目搜索','运行文件或项目','编译或检查','切换底部面板'].map(name=>{
@@ -323,8 +333,8 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
           <div className="bottomPane" style={{height}}>
             <header><button className={bottom==='问题'?'chosen':''} onClick={()=>panel('问题')}>问题 {errors.length||''}</button>
               <button className={bottom==='终端'?'chosen':''} onClick={terminal}>终端</button><span className="spacer"/>
-              {bottom==='终端'&&shell&&<><select aria-label="切换终端" value={b.shell} onChange={e=>{b.shell=+e.target.value;redraw()}}>{b.shells.map((sh,i)=><option key={sh.id} value={i}>{i+1}　{s.os==='Windows'?'PowerShell':'Bash'}</option>)}</select>
-                <Btn label="结束此终端" icon="trash" onClick={()=>{shell.close();b.shells.splice(b.shell,1);b.shell=Math.max(0,b.shell-1);if(!b.shells.length)panel('');redraw()}}/></>}
+              {bottom==='终端'&&shell&&<><select aria-label="切换终端" value={term.shell} onChange={e=>{term.shell=+e.target.value;redraw()}}>{term.shells.map((sh,i)=><option key={sh.id} value={i}>{i+1}　{tr('终端')}</option>)}</select>
+                <Btn label="结束此终端" icon="trash" onClick={()=>{shell.close();term.shells.splice(term.shell,1);term.shell=Math.max(0,term.shell-1);if(!term.shells.length)panel('');redraw()}}/></>}
               <Btn label="新建终端" icon="add" onClick={()=>tty()}/><Btn label="收起底部面板" icon="close" onClick={()=>panel('')}/>
             </header>
             {bottom==='终端'&&shell?<Console session={shell} notify={notify} theme={theme}/>:<div className="issues">{errors.length?errors.map((e,i)=><button key={i} onClick={()=>{ctrl.current.setPosition({lineNumber:e.startLineNumber,column:e.startColumn});ctrl.current.revealLineInCenter(e.startLineNumber);ctrl.current.focus()}}>{e.message}　[{e.startLineNumber}, {e.startColumn}]</button>):'当前文件未报告问题。'}</div>}
@@ -368,13 +378,9 @@ export function Editor({s,project,activeTab,add,act,notify,dirty,locked,agent,ag
       <button title="任务队列" onClick={()=>dialog({type:'queue'})}><Glyph name={s.pool.some(x=>x.status==='approval')?'bell-dot':'bell'}/></button>
     </footer>
     {['cmd','pick'].includes(modal)&&<Picker {...{commands,project,open,mode:modal,close}}/>}
-    {['build','run'].includes(modal)&&<Dialog title={modal==='build'?'编译或检查':'运行文件或项目'} close={close}>
-      <p className="fine wrap">工作目录　{project}</p>
-      <div className="runList">{options.map(k=><button onClick={()=>U(k)} key={k}>{k}</button>)}</div>
-      <textarea className="cmdText" aria-label="执行命令" placeholder="输入 PowerShell 命令" maxLength={1900} value={cmd} onChange={e=>U(e.target.value)}/>
-      <p className="fine">将在新终端中以你的 Windows 权限运行。命令和代码可访问文件与网络。请确认来源可信。</p>
-      <div className="actionrow"><button className="btn" onClick={close}>取消</button><button disabled={!cmd.trim()} className="btn primary" onClick={()=>{close();tty(cmd)}}>在终端执行</button></div>
-    </Dialog>}
+    {['build','run'].includes(modal)&&<RunDialog key={project+modal} name={f?.name||''} {...{project,mode:modal,act,close,locked}}
+      onRun={(cmd,target)=>{close();tty(cmd,target)}} onPick={()=>act('workspaceFile',{project})}
+      diagnose={note=>{close();diagnose(note)}}/>}
     {modal==='file'&&<Dialog title="新建文件" close={close}><form onSubmit={e=>{e.preventDefault();open(e.target.file.value,true)}}>
       <div className="inputField"><input name="file" required autoFocus placeholder="项目相对路径，如 src/main.py"/></div>
       <p className="fine">按 Ctrl + S 后才会写入磁盘。</p><div className="actionrow"><button className="btn primary">开始编辑</button></div>

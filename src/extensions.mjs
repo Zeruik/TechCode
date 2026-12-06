@@ -90,6 +90,14 @@ function mcpConfig(row,root,project){
 }
 
 // Inspect known layouts only. No packages, shell snippets, hooks or dependencies run at scan time.
+let builtinCache
+export function bundledSkills(){
+  return builtinCache??=(typeof TECHCODE_SKILLS==='undefined'?[]:TECHCODE_SKILLS).map(body=>{
+    const {name,description}=yaml(body.split('---')[1]),file='techcode://skills/'+name
+    const id=hash(file.toLowerCase()+':skill:'+name+'\n'+hash(body)).slice(0,32)
+    return {kind:'skill',source:'TechCode · Built-in',builtin:true,name,file,description,body,id}
+  })
+}
 export function discover(project,extras=[],home=os.homedir(),shared){
   const rows=[],files=new Set(),visited=new Set()
   function add(row,digest=''){
@@ -106,7 +114,7 @@ export function discover(project,extras=[],home=os.homedir(),shared){
     const match=/^---[^\S\r\n]*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/.exec(body)
     if(match)try{front=yaml(match[1],{maxAliasCount:0,logLevel:'silent'})||{}}catch{}
     const name=front.name||path.basename(path.dirname(file))
-    const reason=sensitive(body)?'可能包含密钥，已停用':body.length>56000?'技能文档过长，暂不加载':''
+    const reason=sensitive(body)?'可能包含密钥，已停用':/[\0\ufffd\u202a-\u202e\u2066-\u2069]/.test(body)?'技能含疑似凭据、隐藏字符或无效文本，不能审核。':body.length>56000?'技能文档过长，暂不加载':''
     add({kind:'skill',source,file,name,description:reason||clean(front.description,280),reason,body:reason?'':body},hash(body))
   }
   function skillDir(p,source,depth=2){
@@ -175,10 +183,7 @@ export function discover(project,extras=[],home=os.homedir(),shared){
   // With no home, inspect only the chosen import directory.
   if(home!==null){
     if(shared){
-      for(const body of typeof TECHCODE_SKILLS==='undefined'?[]:TECHCODE_SKILLS){
-        const {name,description}=yaml(body.split('---')[1])
-        add({kind:'skill',source:'TechCode · Built-in',builtin:true,name,file:'techcode://skills/'+name,description,body},hash(body))
-      }
+      rows.push(...bundledSkills())
       skillDir(shared,'TechCode')
       for(const root of directories(shared))if(/^import-[0-9a-f]{16}$/.test(path.basename(root)))mcp(join(root,'mcp.json'),'TechCode',root)
     }
@@ -207,12 +212,12 @@ export function selectExtensions(rows,ids,mode){
     if(!row||row.reason||row.kind==='plugin')throw Error('所选扩展已变化或不可用，请重新选择。')
     const {kind,name,file}=row
     extensions.push({kind,name,id,...(kind==='skill'&&row.source==='TechCode'?{personal:true}:{})})
-    if(kind==='skill')skills.push({name,dir:row.builtin?'':path.dirname(file),body:row.body})
+    if(kind==='skill')skills.push({id,name,dir:row.builtin?'':path.dirname(file),body:row.body})
     else{
       if(mode==='read')throw Error('只读分析不能启动 MCP 插件。请切换到逐项确认。')
       const tag='tc'+id.slice(0,8)
       mcpServers[tag]=row.config
-      services.push({tag,name,file,startup:row.startup})
+      services.push({id,tag,name,file,startup:row.startup})
     }
   }
   if(skills.reduce((n,s)=>n+s.body.length,0)>60000)throw Error('所选技能总长度过大，请减少数量。')

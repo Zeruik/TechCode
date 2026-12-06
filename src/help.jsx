@@ -1,3 +1,4 @@
+import './upgrade.css'
 import {useState} from 'react'
 import {Dialog} from './widgets.jsx'
 import {ArrowUpRight,RefreshCw,Download,ShieldCheck,CircleHelp,ExternalLink} from 'lucide-react'
@@ -9,7 +10,7 @@ export function Help({s,close,act,go,initial=false}){
   const link=(id,label)=><button className="inline link" onClick={()=>act('helpLink',{id})}>{tr(label)}<ArrowUpRight size={14}/></button>
   return <Dialog title="关于 TechCode" close={close} styleName="plans helpPage">
     <div className="aboutBody">
-      <header><img src="xiaoju.webp" width={58} alt="小橘"/><div><h2>TechCode <small>v{s.version}</small></h2><span>TechCode · {s.os} {s.arch}</span></div>
+      <header><img src="xiaohong.webp" width={58} alt="小红"/><div><h2>TechCode <small>v{s.version}</small></h2><span>TechCode · {s.os} {s.arch}</span></div>
         <button className="btn" onClick={()=>G(true)}><CircleHelp size={16}/>使用指南</button></header>
       <div className="split"><b>TechABJ</b>{link('profile','GitHub @Zeruik')}</div>
       <p className="fine">工程 · 机器人 · AI · 嵌入式开发</p>
@@ -17,11 +18,14 @@ export function Help({s,close,act,go,initial=false}){
         <div className="split"><b>软件更新</b>{link('releases','发布记录')}</div>
         <p>{u.busy?tr('正在连接或下载，请稍候…'):u.error?tr(u.error):u.cached?tr('当前安装 v')+s.version:u.available?tr('可升级至 v')+u.v:u.time?tr('无需升级 · 最新发布 v')+u.v:tr('当前安装 v')+s.version}</p>
         {u.cached&&<p className="fine">{tr('上次成功检查')} · v{u.v} · {new Date(u.verifiedAt).toLocaleString()}</p>}
-        <label className="toggle"><input type="checkbox" checked={!!u.auto} onChange={e=>act('updateAuto',{value:e.target.checked})}/>启动时和每天检查更新，有新版时提醒</label>
-        <p className="fine">直接连接公开的 GitHub Releases，无需登录。校验发布签名和 SHA-256 后，需你确认才会安装。模型目录在「设置」中单独管理。</p>
+        <div className="releaseOptions"><label className="toggle"><input type="checkbox" checked={!!u.auto} onChange={e=>act('updateAuto',{value:e.target.checked})}/>每天首次启动时检查更新</label>
+          <label className="toggle"><input type="checkbox" disabled={!u.auto} checked={!!u.autoDownload} onChange={e=>act('updateConfigure',{download:e.target.checked})}/>发现新版本后自动下载</label>
+          {!u.manual&&<label className="toggle"><input type="checkbox" disabled={!u.auto||!u.autoDownload} checked={!!u.idleInstall} onChange={e=>act('updateConfigure',{idle:e.target.checked})}/>空闲五分钟后自动安装并重新打开</label>}</div>
+        {u.idleInstall&&<p className="fine">仅在没有任务、终端、草稿和未保存文件时升级。选择稍后会跳过本次自动安装。</p>}
+        <p className="fine">更新来自官方 GitHub Releases。安装前会核对发布签名和 SHA-256。可随时关闭空闲安装。</p>
         <div className="inline">
           <button className="btn" disabled={u.busy} onClick={()=>act('updateCheck')}><RefreshCw size={14}/>检查更新</button>
-          {u.available&&<UpgradeAction u={u} act={act}/>}
+          {u.available&&<UpgradeAction s={s} act={act} go={()=>go({type:'upgrade',confirm:true})}/>}
         </div>
       </section>
       <div className="copyright">
@@ -34,25 +38,29 @@ export function Help({s,close,act,go,initial=false}){
   </Dialog>
 }
 
-function UpgradeAction({u,act}){
-  const start=async()=>{
-    const latest=u.ready?u:await act('updateDownload')
-    if(latest?.ready)await act('updateInstall')
-  }
-  return <span className="upgradeButton">
-    {u.busy&&u.progress!=null&&<progress max={100} value={u.progress} aria-label="下载进度"/>}
-    <button className="btn primary" disabled={u.busy||!u.available} onClick={start}>
-      {u.ready?<ShieldCheck size={15}/>:<Download size={15}/>}
-      {u.busy?u.progress==null?tr('正在校验…'):u.progress+'%':u.manual?tr('下载并显示安装包'):u.ready?tr('安装已验证的更新'):tr('下载并安装')}
-    </button>
-  </span>
+function Track({u}){
+  if(!u.busy||u.progress==null)return null
+  return <div className="releaseTrack" aria-live="polite"><progress max={100} value={u.progress} aria-label="下载进度"/><small>{u.progress}% {u.size? ' · '+((u.received||0)/1048576).toFixed(1)+' / '+(u.size/1048576).toFixed(1)+' MiB':''}</small></div>
 }
-export function Upgrade({s,close,act}){
+function UpgradeAction({s,act,go}){
   const u=s.update
-  return <Dialog title="TechCode 有新版本" close={close} styleName="choice">
-    <div className="split"><b>v{s.version}　→　v{u.v}</b><button className="inline link" onClick={()=>act('helpLink',{id:'releases'})}>查看更新说明<ArrowUpRight size={15}/></button></div>
-    {u.manual?<p>验证后打开所在文件夹。请退出应用，再手动替换程序。</p>:<p>校验签名与文件完整性后，由你确认退出并安装。会保留工作目录、聊天、密钥和设置，完成后自动重新打开。</p>}
+  return <div className="upgradeButton"><Track u={u}/><button className="btn primary" disabled={u.busy||!u.available}
+    onClick={()=>u.ready?(u.manual?act('updateInstall',{version:u.v,confirmed:true}):go()):act('updateDownload')}>
+    {u.ready?<ShieldCheck size={15}/>:<Download size={15}/>}
+    {u.busy?tr('正在校验…'):u.ready?(u.manual?tr('显示安装包'):tr('安装已验证的更新')):tr('下载安装包')}
+  </button></div>
+}
+export function Upgrade({s,close,act,confirm=false}){
+  const u=s.update,[armed,A]=useState(confirm?u.v:'')
+  const later=()=>{act('updateDefer');close()}
+  const asking=!!armed&&armed===u.v&&u.ready
+  return <Dialog title={asking?tr('准备重启升级'):tr('TechCode 有新版本')} close={later} styleName={'choice '+(asking?'installConfirm':'autoUpdateNotice')}>
+    <div className="releaseCard"><div className="releaseNumbers"><img src="./xiaohong.webp" alt=""/><span>v{s.version}</span> → <b>v{u.v}</b></div>
+      {asking?<><h3>退出、安装并重新打开</h3><p>请先保存草稿和文件。安装会保留聊天、项目、技能和设置。</p></>:<button className="inline link" onClick={()=>act('helpLink',{id:'releases'})}>查看更新说明<ArrowUpRight size={15}/></button>}
+    </div>
+    {!asking&&(u.manual?<p>验证后打开所在文件夹。请退出应用，再手动替换程序。</p>:<p>下载完成后可自行选择安装时间。</p>)}
     {u.error&&<p className="warm">{tr(u.error)}</p>}
-    <div className="actionrow"><button className="btn" autoFocus onClick={close}>稍后</button><UpgradeAction u={u} act={act}/></div>
+    <div className="actionrow"><button className="btn" autoFocus onClick={later}>稍后</button>
+      {asking?<button className="btn primary" onClick={()=>act('updateInstall',{version:u.v,confirmed:true})}>退出并安装</button>:<UpgradeAction {...{s,act}} go={()=>A(u.v)}/>}</div>
   </Dialog>
 }

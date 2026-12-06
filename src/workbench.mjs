@@ -1,3 +1,4 @@
+import {runSetup,executable,shellArgs} from './run-profile.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
@@ -59,55 +60,45 @@ export async function findIn(p,{q='',content=false}){
   return list.slice(0,120)
 }
 const win=process.platform==='win32'
-const quote=x=>!win?"'"+x.replaceAll("'", "'\\''")+"'":"'"+x.replaceAll("'","''").replace(/[‘’‛‚]/g,c=>c+c)+"'"
-export function presets(p,file){
-  const run=[],build=[]
-  const ext=path.extname(file||'').toLowerCase()
-  if(file){
-    const f=quote('.'+path.sep+path.relative(p,inside(p,file)))
-    const bin=quote('.'+path.sep+file.slice(0,-ext.length)+(win?'.exe':'.out'))
-    if(ext==='.py'){run.push('python '+f);build.push('python -m py_compile '+f)}
-    if(['.js','.cjs','.mjs','.ts'].includes(ext)){run.push('node '+f);build.push(ext==='.ts'?'tsc --noEmit '+f:'node --check '+f)}
-    if(['.c','.cc','.cpp','.cxx'].includes(ext)){
-      const cc=(ext==='.c'?'gcc':'g++')+' '+f+' -o '+bin
-      build.push(cc);run.push(!win?cc+' && '+bin:cc+'; if ($? -and $LASTEXITCODE -eq 0) { & '+bin+' }')
-    }
-    if(ext==='.java'){run.push('java '+f);build.push('javac '+f)}
-    if(ext==='.ps1')run.push((win?'& ':'pwsh ')+f)
-    if(ext==='.html')run.push('python -m http.server 8000 --bind 127.0.0.1')
-  }
-  const has=f=>{try{return fs.statSync(inside(p,f)).isFile()}catch{return false}}
-  if(has('Cargo.toml')){run.push('cargo run');build.push('cargo build')}
-  if(has('go.mod')){run.push('go run .');build.push('go build .')}
-  if(has('CMakeLists.txt'))build.push(!win?'cmake -S . -B build && cmake --build build':'cmake -S . -B build; if ($?) { cmake --build build }')
-  try{
-    const pkg=JSON.parse(preview(p,'package.json'))
-    for(const k of ['build','dev','start','test'])if(pkg.scripts?.[k])(k==='build'?build:run).push((win?'npm.cmd run ':'npm run ')+k)
-  }catch{}
-  return {run,build}
+export function presets(project,file){
+  const {targets}=runSetup(project,file)
+  return Object.fromEntries(Object.entries(targets).map(([mode,list])=>[mode,list.map(t=>t.command)]))
 }
 export class Shells{
   sessions=new Map()
   constructor(packaged,send){this.packaged=packaged;this.send=send}
-  close(){for(const p of this.sessions.values())try{p.kill()}catch{}}
-  handle(project,{op,id,data,cols=80,rows=25,command=''}) {
+  close(){
+    const active=[...this.sessions.values()]
+    this.sessions.clear()
+    for(const proc of active)try{proc.kill()}catch{}
+  }
+  handle(project,{op,id,data,cols=80,rows=25,command='',target},selected) {
     const p=this.sessions.get(id)
+    if(p&&p.project!==project)throw Error('项目已改变，请重新打开。')
     if(op==='stop'){p?.kill();this.sessions.delete(id);return true}
     if(op==='data'){if(p&&typeof data==='string'&&data.length<=80000)p.write(data);return true}
     cols=Math.max(2,Math.min(500,cols|0));rows=Math.max(2,Math.min(240,rows|0))
     if(op==='resize'){p?.resize(cols,rows);return true}
     if(op!=='new'||p||!id||typeof command!=='string'||command.length>1900||hasSecret(command))throw Error('请检查终端命令。')
     if(this.sessions.size>=8)throw Error('已有 8 个终端，请先终止不再使用的会话。')
+    if(target){
+      const {targets,missing}=runSetup(project,target.name,{selected})
+      if(missing||!['run','build'].includes(target.mode)||!targets[target.mode].some(o=>o.command===command&&(!o.tool||o.executable)))
+        throw Error('请重新选择运行环境。')
+    }
     const cwd=inside(project,'.')
-    const ps=!win?'/bin/bash':path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+    const override=!command&&selected?.shell
+    if(override&&(!executable(override)||!shellArgs(override)))throw Error('请重新选择运行环境。')
+    const ps=override||(!win?'/bin/bash':path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'))
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/KEY|TOKEN|PASSWORD|SECRET|NODE_OPTIONS|ELECTRON|CREDENTIAL/i.test(k)))
-    const args=!win?(command?['-c',command+'\nexec /bin/bash -i']:['-i']):['-NoLogo','-NoProfile','-NoExit']
+    const args=override?shellArgs(override):!win?(command?['-c',command+'\nexec /bin/bash -i']:['-i']):['-NoLogo','-NoProfile','-NoExit']
     if(command&&win)args.push('-EncodedCommand',Buffer.from(command,'utf16le').toString('base64'))
     const pty=createRequire(import.meta.url)(this.packaged?path.join(process.resourcesPath,'terminal/lib/index.js'):'node-pty')
     const proc=pty.spawn(ps,args,{name:'xterm-256color',cols,rows,env,cwd,useConpty:true,useConptyDll:false})
+    proc.project=project
     this.sessions.set(id,proc)
     proc.onData(data=>this.send({type:'tty',data,id}))
-    proc.onExit(({exitCode})=>{this.sessions.delete(id);this.send({type:'tty',exitCode,id})})
+    proc.onExit(({exitCode})=>{if(this.sessions.get(id)===proc){this.sessions.delete(id);this.send({type:'tty',exitCode,id})}})
     return true
   }
 }

@@ -344,6 +344,13 @@ details.tool[open]{border-color:var(--line);background:var(--card)}
 .extLabel>span,.jobRow>button>span{min-width:0}
 .extRow small,.jobRow small{font-size:12px;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-top:2px}
 .extDetail{margin-top:15px}
+.skillReviewBody{max-height:clamp(120px,40vh,480px);overflow:auto}
+.extDetail .skillReviewBody .preview{max-height:160px}
+.skillControls{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px 0}
+.skillControls label{display:flex;align-items:center;gap:8px}
+.skillControls>input,.skillControls>textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px}
+.skillControls textarea{min-height:120px;resize:vertical}
+.dialog.extensions .actionrow{position:sticky;bottom:-2px;background:var(--card);padding:8px 0}
 .extDetail h3{margin:16px 0 9px;overflow-wrap:anywhere}
 .extDetail code{font-size:12px}
 .extDetail .inputField .truncate{flex:1}

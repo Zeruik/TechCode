@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md)
 
-TechCode **1.8.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
+TechCode **1.9.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
 
 ![Editor and project chat](docs/code.png)
 
@@ -48,11 +48,18 @@ The Agent panel on the right shows the current folder and chat title. When you o
 
 **Path on** is enabled by default. For example, if you open `src/app.js` and ask “Why does this file throw an error?”, the model receives the file's relative path and save status. It can then read the file on disk within its permissions. **Unsaved edits are never included automatically.** Save first if you want those edits reviewed. Turning the switch off leaves the working directory visible to the model and file permissions unchanged.
 
+### New in 1.9
+
+- **Appearance**　The red Xiaohong mascot is the default. Existing custom names and avatars are preserved, and the original orange cat remains available. Choose from nine illustrations or a local image. Adjust wallpaper, card and sidebar opacity independently. Drag a dialog title to move it or double-click to center it.
+- **Tools and permissions**　Enable trusted skills on demand across chats. The lead model can see the full text of skills it loads. Commands and plugins still require their own permissions. Set default permissions for new chats and respond to approval requests from the companion.
+- **Editor and browser**　Open recent VS Code folders and inspect runtimes, commands and terminals before running a project. Translate public web pages with local Ollama and switch back without losing page state.
+- **Updates**　Daily checks use signed release metadata. Opt into automatic downloads and, on Windows, in-place installation and relaunch after five idle minutes. Active tasks, unsaved work and open terminals block automatic installation.
+
 ### Appearance and wallpapers
 
 Choose light, dark or system appearance and red or gold accents. Agents can use your palette for visual work when the project or prompt specifies no colors.
 
-**Settings → Chat wallpaper** offers 12 offline designs, including nine new illustrations. Choose a thumbnail or rotate the designs daily by local date. Drag the slider to preview opacity from 1% to 100% (initially 65%). Wallpaper is off by default. When enabled, it appears in chat and the editor's Agent panel. The code editor keeps its own theme.
+**Settings → Workspace wallpaper** offers nine offline illustrations with optional daily rotation. Wallpaper is off by default. Import a JPEG, PNG or WebP up to 20 MB. TechCode strips metadata and saves a private copy. Replacing or removing it leaves your original intact. A single image spans the window. Use the four sliders to adjust the image, cards and each sidebar. The editor keeps its theme. To move a dialog by keyboard, focus its title, then use the arrow keys or press Home to center it.
 
 ![Chat wallpaper gallery and opacity preview](docs/wallpapers.png)
 
@@ -133,9 +140,9 @@ Windows attempts migration from earlier data locations. Setup can find a previou
 
 ## Updates
 
-The app checks public GitHub Releases anonymously at startup and daily by default. A newer stable release triggers an idle-time prompt. Manual checks and the automatic check switch are in Help. TechCode checks version, platform, architecture, Ed25519 signature and SHA-256. It downloads to `Data/updates` and rechecks the package before use.
+By default, the app checks signed release metadata on the first launch of the day and notifies you of newer stable releases. Manual checks and the automatic check switch are in Help. TechCode checks version, platform, architecture, Ed25519 signature and SHA-256. It downloads to `Data/updates` and rechecks the package before use.
 
-- **Windows** installs in place and relaunches after confirmation. Save files, close terminals and finish tasks first. No uninstall is required.
+- **Windows** installs in place and relaunches after confirmation or when idle installation is enabled. Save files, close terminals and finish tasks first. No uninstall is required.
 - **macOS and Linux** reveal the verified file. Save your work, quit TechCode and replace the app or upgrade the DEB with the package manager. User data stays outside the app.
 
 ## Development

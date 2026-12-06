@@ -91,7 +91,7 @@ try{
 
   await w.locator('.sidebar nav button').first().click()
   const blank=await wait(s=>!s.chat)
-  assert.equal(blank.access,'ask')
+  assert.equal(blank.access,'auto')
   assert.notEqual(blank.project,a.project)
   assert.equal(path.dirname(blank.project),store.loose)
   assert((await raw('mode',{id:'review',access:'full',trust:true,scope:scope(a)})).error)

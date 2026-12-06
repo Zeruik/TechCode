@@ -5,6 +5,8 @@ import {addressUrl,browserUrl,searchChallenge,engines} from './browser.search.mj
 import {WebLogins,fillLogin,loginSite} from './browser.logins.mjs'
 import {redact,hasSecret} from './providers.mjs'
 import {extensionId} from './editor.mjs'
+import {OfflineReader,publicPage,publicIP,extractReading} from './translate.mjs'
+import {language} from './i18n.mjs'
 const allowed=url=>{try{checkedUrl(url);return true}catch{return false}}
 const resultSites=new Set(['https://cn.bing.com',...engines.map(e=>new URL(e.url).origin)])
 const home='about:blank'
@@ -12,12 +14,32 @@ const titles={open:'打开网址',read:'发送网页可见文字和控件给当�
 const prefs={sandbox:true,nodeIntegration:false,contextIsolation:true,webviewTag:false,devTools:false,spellcheck:false}
 export class WebPanel{
   constructor(dir,protect){
-    this.revision=0;this.tabs=[];this.sessions=new Set()
+    this.revision=0;this.tabs=[];this.sessions=new Set();this.reader=new OfflineReader()
     if(dir)this.logins=new WebLogins(dir,protect)
   }
-  bind(win){this.win=win}
+  bind(win){this.win=win;win.on('hide',()=>this.cancelReading());win.on('minimize',()=>this.cancelReading())}
+  cancelReading(){this.readJob?.abort();this.readJob=null}
+  async translatePage(a){
+    const wc=this.wc,tab=this.tab,at=this.address(),rev=this.revision,lang=language()
+    this.cancelReading()
+    const ctl=this.readJob=new AbortController(),signal=AbortSignal.any([ctl.signal,AbortSignal.timeout(110000)])
+    const valid=()=>this.readJob===ctl&&!signal.aborted&&wc&&!wc.isDestroyed()&&wc===this.wc&&a.tab===tab.id&&a.revision===rev&&rev===this.revision&&lang===language()&&
+      !tab.personal&&this.readableView&&this.win.isVisible()&&!this.win.isMinimized()&&at===this.address()&&!this.pending&&!wc.isLoadingMainFrame()
+    const sample=()=>wc.executeJavaScriptInIsolatedWorld(915,[{code:'('+extractReading.toString()+')('+JSON.stringify(at)+')'}])
+    try{
+      if(!valid()||!publicPage(at))return {status:'private'}
+      const s=wc.session
+      if(tab.publicOrigin!==new URL(at).origin||(await s.cookies.get({url:at})).length||!valid())return {status:'private'}
+      const page=await sample()
+      if(!valid()||page.status)return {status:page.status||'cancelled'}
+      const result=await this.reader.translate(page,lang,a.model,signal)
+      if(!valid()||(await s.cookies.get({url:at})).length||!valid()||JSON.stringify(page)!==JSON.stringify(await sample())||!valid())return {status:'changed'}
+      return {status:'ready',...result}
+    }catch(e){return {status:ctl.signal.aborted?'cancelled':e.status||'failed'}}
+    finally{if(this.readJob===ctl)this.readJob=null}
+  }
   notice(type){if(this.win&&!this.win.isDestroyed())this.win.webContents.send('change',{type,web:this.state()})}
-  layout(rect){
+  layout(rect,reader=false){
     const w=this.win,view=this.view
     if(!view)return false
     const z=w.webContents.getZoomFactor()
@@ -31,7 +53,9 @@ export class WebPanel{
       this.tab.width=wide;this.scale()
     }
     if(!visible&&this.wc.isFocused())w.webContents.focus()
-    view.setVisible(visible)
+    this.readableView=visible
+    if(!visible)this.cancelReading()
+    view.setVisible(visible&&!reader)
     return visible
   }
   scale(){
@@ -61,7 +85,7 @@ export class WebPanel{
       this.tabs.splice(this.tabs.indexOf(tab),1)
       if(!tab.wc.isDestroyed())tab.wc.close()
     }
-    if(!this.tabs.length)this.notice('web-close')
+    if(!this.tabs.length){this.reader.cache.clear();this.notice('web-close')}
     else if(!this.tab)this.select(this.tabs.at(-1))
     else this.sync()
   }
@@ -79,6 +103,15 @@ export class WebPanel{
         sessionWeb.setPermissionRequestHandler((wc,p,done)=>done(false))
         sessionWeb.setDevicePermissionHandler(()=>false)
         sessionWeb.on('will-download',e=>e.preventDefault())
+        if(!personal)sessionWeb.webRequest.onResponseStarted(d=>{
+          if(d.resourceType!=='mainFrame')return
+          const t=this.tabs.find(t=>!t.wc.isDestroyed()&&t.wc.id===d.webContentsId)
+          if(!t)return
+          // Inspect the address actually used, without another DNS or HTTP request.
+          const denied=Object.entries(d.responseHeaders||{}).some(([key,vals])=>
+            key.toLowerCase()==='cache-control'&&vals.some(v=>/private|no-store/i.test(v)))
+          t.publicOrigin=!denied&&d.statusCode===200&&d.method==='GET'&&d.ip&&publicIP(d.ip)&&publicPage(d.url)?new URL(d.url).origin:null
+        })
         sessionWeb.webRequest.onBeforeRequest((d,reply)=>{
           const local=!['mainFrame','subFrame'].includes(d.resourceType)&&/^(data:|blob:|wss:)/.test(d.url)
           reply({cancel:!local&&!(d.resourceType==='mainFrame'&&d.url===home)&&!allowed(d.url)})
@@ -112,6 +145,7 @@ export class WebPanel{
       wc.on('render-process-gone',()=>this.close(tab.id))
       for(const event of ['will-frame-navigate','will-redirect'])wc.on(event,e=>{if(!allowed(e.url))e.preventDefault()})
       wc.on('did-start-navigation',(_e,url,_inPlace,main)=>{
+        if(main&&!_inPlace)tab.publicOrigin=null
         if(main&&this.wc===wc){
           if(this.grant&&loginSite(url)!==this.grant.site)this.revoke()
           this.changed()
@@ -125,13 +159,14 @@ export class WebPanel{
           this.goingHome=false;this.scale()
         }
       })
+      wc.on('did-navigate-in-page',(_e,url,main)=>{if(main&&this.wc===wc)this.changed()})
       wc.on('page-title-updated',()=>this.sync())
       for(const event of ['did-navigate','did-navigate-in-page','did-stop-loading','did-start-loading'])wc.on(event,()=>this.sync())
       wc.on('did-fail-load',(_e,code,_description,_url,main)=>{if(main&&this.wc===wc&&code!==-3){this.error='无法载入网页 · '+code;this.sync()}})
       this.select(tab)
       return true
   }
-  changed(){this.revision++;this.refs=null;this.error=''}
+  changed(){this.cancelReading();this.revision++;this.refs=null;this.error=''}
   address(){
     const url=this.wc?.getURL()
     return this.goingHome||url===home?'':url||''
@@ -159,11 +194,14 @@ export class WebPanel{
   sync(){this.notice('web-state')}
   async bar(op,a={}){
     if(op==='webState')return this.state()
-    if(op==='layout')return (!a.tab||a.tab===this.tab?.id)&&this.layout(a.rect)
+    if(op==='layout')return (!a.tab||a.tab===this.tab?.id)&&this.layout(a.rect,a.reader===true)
+    if(op==='translationModels')return this.reader.models(AbortSignal.timeout(3500)).catch(()=>[])
     if(op==='close'){this.close();return true}
     if(op==='revoke'){this.revoke();return true}
     if(!this.wc)throw Error('网页已关闭。')
     if(a.tab&&a.tab!==this.tab.id)throw Error('标签页已切换。')
+    if(op==='translate')return this.translatePage(a)
+    if(op==='cancelTranslation'){this.cancelReading();return true}
     const tab=this.tab,wc=this.wc,h=wc.navigationHistory
     if(op==='create')return this.create(a.personal===true)
     if(op==='remove'&&this.tabs.some(t=>t.id===a.id)){this.close(a.id);return true}

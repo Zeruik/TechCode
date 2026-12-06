@@ -1,8 +1,5 @@
 [data-wall=off]{--wall-art:none}
 [data-wall=daily]{--wall-art:linear-gradient(120deg,#639d9b,#6e84b8,#eeb576)}
-[data-wall=aurora]{--wall-art:radial-gradient(ellipse at 92% 12%,#a3efbc,transparent 52%),radial-gradient(ellipse at 10% 84%,#957ce5,transparent 60%),linear-gradient(160deg,#758cc4,#74c1c3)}
-[data-wall=ridge]{--wall-art:linear-gradient(161deg,transparent 71%,#44576b 71.1%),linear-gradient(24deg,#70808a 32%,transparent 32.1%),linear-gradient(144deg,transparent 54%,#b79b8b 54.1%),radial-gradient(circle at 67% 36%,#ffdfac 6%,transparent 6.2%),linear-gradient(#edab86,#ffeac3)}
-[data-wall=tide]{--wall-art:radial-gradient(165% 90% at 90% 124%,#4477b9 65%,transparent 65.3%),radial-gradient(150% 85% at 5% 105%,#53bbc3 62%,transparent 62.4%),linear-gradient(#a8e0ca,#7399db)}
 
 .wallGallery{container-type:inline-size}
 .wallShortcut,.wallMode,.wallRange{display:flex;width:100%;align-items:center;gap:10px}
@@ -13,30 +10,76 @@
 .wallMode h3{margin-right:auto}.wallMode button{font-size:13px}
 .wallGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .wallGrid button{min-width:0;display:grid;grid-template-columns:1fr;align-content:start;gap:2px;border-radius:12px;white-space:normal;padding:3px;border:1px solid var(--line2)}
-.wallGallery button[aria-pressed=true]{background:var(--tone);border-color:var(--warm);color:var(--warm)}
+.wallGallery :is(.wallGrid,.localWallRow,.wallMode) button[aria-pressed=true]{background:var(--tone);border-color:var(--warm);color:var(--warm)}
 .wallGrid span{padding:3px 1px;font-size:12px;line-height:1.3;overflow-wrap:anywhere}
 .wallThumb{display:block;aspect-ratio:16/10;position:relative;border-radius:9px;background-color:var(--bg);background-image:var(--wall-art);background-size:cover;background-position:center}
 .wallThumb svg:not(:only-child),.wallGrid svg{position:absolute;right:6px;bottom:6px;background:var(--accent);color:white;padding:3px;border:1px solid white;border-radius:50%}
-.wallRange{font-size:13px;margin:13px 0;flex-wrap:wrap}
-.wallRange input{flex:1;cursor:pointer;accent-color:var(--accent);min-width:100px}
-.wallRange output{width:40px;text-align:end;font-variant-numeric:tabular-nums}
-.wallPreview{height:clamp(130px,23vh,155px);border-radius:14px;border:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-end;padding:14px}
-.wallPreview b,.wallPreview span{font-size:13px;background:#14161aba;color:white;padding:4px 10px;border-radius:9px}
-@container(max-width:490px){.wallGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@container(max-width:340px){.wallGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.wallPreview,:root[data-wall]:not([data-wall=off]) .stage{
+.wallOptions{display:flex;align-items:center;gap:8px;margin-top:12px}
+.wallControls{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:8px 18px}
+.wallRange{display:grid;grid-template-columns:1fr auto;gap:2px;font-size:13px}
+.wallRange input{grid-row:2;grid-column:1/-1;width:100%;margin:0;accent-color:var(--accent);cursor:pointer}
+.wallRange input:disabled{cursor:default}
+.wallRange output{text-align:end;font-variant-numeric:tabular-nums}
+.wallPreview{height:clamp(110px,19vh,148px);border-radius:14px;border:1px solid var(--line);display:grid;grid-template-columns:23% 1fr 21%;overflow:hidden}
+.wallPreview b{display:block;font:600 13px system-ui}
+.wallPreview i{min-width:0;overflow:hidden;padding:14px;background:var(--leftSurface);color:var(--fg)}
+.wallPreview i:last-child{background:var(--rightSurface)}
+.wallPreview em{display:block;height:4px;margin:12px 0;border-radius:4px;background:currentColor;opacity:.32}
+.wallPreview em:last-child{width:60%}
+.wallPreview span{align-self:end;font-size:13px;background:var(--readSurface);margin:0 6% 12px;text-align:center;border:1px solid var(--line);padding:8px;border-radius:13px}
+.visualSwitch button{white-space:normal}
+.localWallRow{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.localWallRow small{color:var(--mute);flex:1}
+.localWallRow .wallThumb{width:42px;border-radius:5px}
+@container(max-width:490px){.wallGrid{grid-template-columns:repeat(3,minmax(0,1fr))}.wallPreview i{padding-inline:5px}.wallPreview b{font-size:11px}}
+@container(max-width:360px){.wallGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.wallControls{grid-template-columns:1fr}.wallPreview b{display:none}}
+
+:root[data-wall]:not([data-wall=off]) .shell,.wallPreview{
   --veil:color-mix(in srgb,transparent var(--wall-opacity,65%),var(--bg));
-  --readSurface:color-mix(in srgb,var(--bg) 96%,transparent);
+  --readSurface:color-mix(in srgb,var(--card) var(--cards-opacity,90%),transparent);
+  --leftSurface:color-mix(in srgb,var(--nav) var(--left-opacity,95%),transparent);
+  --rightSurface:color-mix(in srgb,var(--card) var(--right-opacity,95%),transparent);
+  --surfaceBlur:blur(5px);
+  --mute:light-dark(#514f4b,#c7c4bf);
   background-color:var(--bg);
   background-image:linear-gradient(var(--veil),var(--veil)),var(--wall-art);
   background-size:cover;background-repeat:no-repeat;background-position:var(--wall-focus,50%) center
 }
-:root[data-wall]:not([data-wall=off]) .stage{
-  & .history article{background:var(--readSurface);border-radius:18px;margin:12px auto 0;padding-inline:clamp(11px,2cqw,23px);box-shadow:var(--shadow)}
-  & :is(.context,.goalBadge,.followList){background:var(--readSurface);border-radius:12px}
+:root[data-wall]:not([data-wall=off]) .shell{
+  &.glass{--surfaceBlur:blur(18px) saturate(140%)}
+  & :is(main,.stage,.rail,.workbench,.aux){background:transparent}
+  & :is(.sidebar,.primarySide,.activities){background:var(--leftSurface);backdrop-filter:var(--surfaceBlur)}
+  & :is(.filepanel,.webPane,.documents:not(.fullDoc),.agentsPane:not(.wideAgents),.auxHead,.aux:has(.stage)){
+    background:var(--rightSurface);backdrop-filter:var(--surfaceBlur)
+  }
+  & .aux:has(.stage)>.auxHead{background:transparent;backdrop-filter:none}
+  & .documents:not(.fullDoc)>header{background:transparent}
+  & :is(.topbar,.ideTitle,.ideHome,.pathBar,.composer,.approval,.context,.goalBadge,.followList,.suggestions button,.start h1,.agentWelcome){
+    background:var(--readSurface);backdrop-filter:var(--surfaceBlur)
+  }
+  & :is(.topbar,.ideTitle){border-bottom:1px solid var(--line)}
+  & :is(.context,.goalBadge,.followList){border-radius:12px}
   & .context{margin-top:5px;padding:3px 6px;color:var(--sub)}
-  & .start h1{width:fit-content;align-self:center;margin-inline:auto;border-radius:16px;padding:5px 20px;background:var(--readSurface)}
-  & .agentWelcome{margin:auto 16px;flex:0 1 auto;border-radius:16px;background:var(--readSurface);padding:16px 8px}
+  & .start h1{width:fit-content;align-self:center;margin-inline:auto;border-radius:16px;padding:5px 20px}
+  & .agentWelcome{margin:auto 16px;flex:0 1 auto;border-radius:16px;padding:16px 8px}
+  & .history article{background:transparent;border:0;box-shadow:none;backdrop-filter:none}
+  & .history :is(.markdown p,.markdown ul,.markdown ol){width:fit-content;max-width:100%;padding:3px 8px;border-radius:7px;background:var(--readSurface)}
+  & .history :is(.byline,.turnFoot,.working,.activity>summary){width:fit-content;max-width:100%;padding:3px 6px;border-radius:9px;background:var(--readSurface)}
   & .goalBadge{border:1px solid var(--line2)}
-  & .history{--mute:light-dark(#5c5751,#c1beb8)}
+}
+:root[data-liquid=on] .shell.glass{
+  --surfaceBlur:blur(12px) saturate(172%);
+  --sheen:light-dark(#fff8,#fff1);
+  & :is(.composer,.dialog,.pop,.sidebar,.filepanel,.context,.wallPreview i,.wallPreview span){
+    background-image:linear-gradient(142deg,var(--sheen),transparent 29%,transparent 71%,var(--sheen));
+    box-shadow:inset 1px 1px light-dark(#fff,#ffffff35),inset -1px -1px light-dark(#fff9,#fff2),0 7px 20px #1416321c;
+    border-color:light-dark(#fff9,#ffffff2a)
+  }
+}
+.glass .wallPreview :is(i,span){backdrop-filter:blur(5px)}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  :root[data-wall] .shell,.wallPreview{
+    --readSurface:var(--card)!important;--leftSurface:var(--nav)!important;--rightSurface:var(--card)!important;
+    --surfaceBlur:none!important;--sheen:transparent!important
+  }
 }

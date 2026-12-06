@@ -74,7 +74,10 @@ export async function research(c,tool,a,ask){
   }
   if(tool==='Discover'){
     const match=(a.query||'').toLowerCase()
-    return JSON.stringify(c.discover(c.project).filter(r=>r.name.toLowerCase().includes(match)).slice(0,36).map(({name,kind,reason,builtin})=>({name,kind,builtin:!!builtin,enabled:!reason})))
+    return JSON.stringify(c.discover(c.project).filter(r=>r.name.toLowerCase().includes(match)).slice(0,36).map(r=>{
+      const {name,kind,reason,builtin}=r,opt=kind==='skill'&&c.skillOptions?.(c,r)
+      return {name,kind,builtin:!!builtin,enabled:opt?opt.enabled&&opt.permitted:!reason,...(opt?{id:r.id,reviewRequired:!opt.permitted}:{})}
+    }))
   }
   if(c.mode!=='review'||c.readOnly?.())throw Error('请在允许操作的模式下使用。')
   if(tool==='Search'){

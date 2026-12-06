@@ -1,7 +1,7 @@
 import {LocalService} from './local-service.jsx'
 import {PetStyle} from './personal.jsx'
-import {portrait,avatars} from './team.mjs'
-import {WallShortcut} from './wallpapers.jsx'
+import {portrait,avatars,defaultAvatar} from './team.mjs'
+import {WallShortcut,SurfaceLook} from './wallpapers.jsx'
 import {languages,tr} from './i18n.mjs'
 import {useState} from 'react'
 import {Check, CheckCircle2, ChevronDown, CircleAlert, Sun, Moon, Monitor, RefreshCw, ExternalLink, LockKeyhole, KeyRound, TerminalSquare, ArrowUpRight, ArrowRight, CircleDot, LoaderCircle} from 'lucide-react'
@@ -130,12 +130,12 @@ export function Preferences({s,tabTo,close,theme,connect,notify,act}){
     <div className="fieldTitle">主题与视觉产出</div>
     <div className="seg">{[['red','红白'],['gold','金白']].map(([value,label])=><button key={value} className={value===(s.palette||'red')?'current':''} onClick={()=>act('palette',{value})}><i className={'swatch '+value}/>{label}</button>)}</div>
     <p className="fine">新任务的主 Agent 和子 Agent 会参考所选配色。未指定颜色时默认红白，明确要求和项目规范优先。</p>
-    <div className="visualSwitch seg"><button className={!s.glass?'current':''} onClick={()=>act('glass',{value:false})}>TechCode</button><button className={s.glass?'current':''} onClick={()=>act('glass',{value:true})}>毛玻璃</button></div>
+    <SurfaceLook s={s} act={act}/>
     <WallShortcut s={s} onClick={()=>tabTo('wall')}/>
     <div className="fieldTitle">桌宠</div>
     <div className="box">
       <div className="split">
-        <span className="inline"><img width="32" height="32" alt="" src={portrait(s.petStyle?.avatar)}/><b>{s.petStyle?.name||tr(avatars[s.petStyle?.avatar||0])}</b></span>
+        <span className="inline"><img width="32" height="32" alt="" src={portrait(s.petStyle?.avatar)}/><b>{s.petStyle?.name||tr(avatars[s.petStyle?.avatar??defaultAvatar])}</b></span>
         <label className="toggle"><input type="checkbox" checked={s.pet.enabled} onChange={e=>act('pet',{enabled:e.target.checked})}/>显示桌宠</label>
       </div>
       <p className="fine">单击打开快捷对话，拖动可挪位置。主窗口顶部的猫爪也能打开对话。</p>

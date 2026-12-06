@@ -1,0 +1,33 @@
+/* Keep sticky bars on the same material as their dialog, including in the IDE. */
+body:has(.shell.glass), :root[data-wall]:not([data-wall=off]) body {
+  --panel-tint:color-mix(in srgb,var(--card) 80%,transparent);
+  --panel-bar:color-mix(in srgb,var(--card) 23%,transparent);
+  --panel-field:color-mix(in srgb,var(--card) 43%,transparent);
+  --panel-line:color-mix(in srgb,var(--fg) 14%,transparent);
+  --panel-blur:blur(18px) saturate(132%);
+}
+:is(body:has(.shell.glass), :root[data-wall]:not([data-wall=off]) body) {
+  & .dialog {
+    background-color:var(--panel-tint);backdrop-filter:var(--panel-blur);
+    border-color:var(--panel-line);
+  }
+  & .dialog>header, & .dialog .actionrow {
+    background:transparent;box-shadow:none;backdrop-filter:none;
+  }
+  & .dialog[data-head-pinned]>header, & .dialog[data-foot-pinned] .actionrow {background-color:var(--panel-tint);backdrop-filter:var(--panel-blur)}
+  & .dialog>header {border-radius:7px 7px 0 0}
+  & .dialog .actionrow {border-radius:0 0 7px 7px}
+  & .dialog :is(.studioNav,.fieldWrap,.inputField,.modelInput,.searchbox,.searchBox,.box,.releaseCard,.installPrompt),
+  & .dialog :is(textarea,select,input:not([type=checkbox],[type=range],[type=radio],[type=color],[type=hidden])) {
+    background-color:var(--panel-field);border-color:var(--panel-line);
+  }
+  & .dialog :is(.inputField,.modelInput) :is(input,button) {background:transparent}
+  & .dialog :is(.inputField,.modelInput):focus-within {border-color:var(--warm);outline:2px solid color-mix(in srgb,var(--warm) 22%,transparent)}
+  & .dialog .providerTab[aria-selected=true] {border-color:var(--warm);background:color-mix(in srgb,var(--warm) 9%,transparent)}
+  & :is(.ideMenu,.palette) {background:var(--panel-tint);backdrop-filter:var(--panel-blur)}
+}
+@media (prefers-reduced-transparency:reduce),(forced-colors:active) {
+  :is(body:has(.shell.glass),:root[data-wall]:not([data-wall=off]) body) {
+    --panel-tint:var(--card);--panel-field:var(--card);--panel-bar:var(--card);--panel-blur:none;
+  }
+}

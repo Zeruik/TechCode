@@ -58,3 +58,15 @@
 .webPrefs form{display:flex;flex-wrap:wrap;gap:8px;border:1px solid var(--line);padding:12px;background:var(--card);border-radius:12px;margin:12px 0}
 .webPrefs input,.webPrefs strong{width:100%;padding:8px;overflow-wrap:anywhere}
 .webPrefs>div button:first-child{margin-right:auto;color:var(--red)}
+.webPrefs>.readingPrefs{display:block;border-bottom:1px solid var(--line);padding:3px 0 12px;margin-bottom:12px}
+.readingPrefs label,.readingPrefs>div,.readingNote,.readingArticle header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.readingPrefs label{color:var(--fg);font-weight:600;cursor:pointer}
+.readingPrefs label input{width:16px;padding:0;accent-color:var(--warm)}
+.readingPrefs select{min-width:0;max-width:100%;flex:1 0 110px;background:var(--nav);color:var(--fg);padding:5px;border-radius:8px}
+.readingNote{font-size:12px;line-height:1.5;background:var(--nav);color:var(--fg);padding:7px 12px;overflow-wrap:anywhere}
+.readingNote .btn{padding:3px 7px}
+.readingArticle{position:absolute;inset:0;overflow:auto;overflow-wrap:anywhere;user-select:text;font-size:15px;line-height:1.82;color:var(--fg);padding:0 max(20px,calc((100% - 680px)/2)) 25px}
+.readingArticle header{padding:12px 0;color:var(--warm);border-bottom:1px solid var(--line);font-size:13px}
+.readingArticle small{color:var(--sub);font-size:12px}
+.readingArticle p{white-space:pre-line}
+.readingArticle p:first-of-type{font-size:17px;font-weight:600}

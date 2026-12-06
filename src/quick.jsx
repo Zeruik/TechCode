@@ -9,6 +9,7 @@ import {EffortSlider} from './effort.jsx'
 import {Markdown} from './chat.jsx'
 import {MicButton,Speak} from './voice-ui.jsx'
 import {portrait} from './team.mjs'
+import {PetRequest} from './pet-request.jsx'
 import {clockText} from './companion-state.mjs'
 import {ListPlus,CornerUpRight} from 'lucide-react'
 import './style.css'
@@ -66,7 +67,7 @@ function Quick(){
       if(e.type==='brief'){latest=true;S(e.data);if(e.focus)focus()}
       if(e.type==='brief-pool')S(v=>v?{...v,pool:e.pool}:v)
       if(e.type==='brief-turn')S(v=>v&&e.chat===v.scope.chat&&e.turn.id===v.scope.last?
-        {...v,turns:[...v.turns.slice(0,-1),e.turn]}:v)
+        {...v,request:e.request,turns:[...v.turns.slice(0,-1),e.turn]}:v)
     })
     const consume=()=>call('consumeMic').then(ok=>ok&&trigger(v=>v+1)).catch(()=>{})
     call('brief').then(v=>{if(!latest)S(v);consume()}).catch(e=>{if(!latest)E(e.message)})
@@ -83,6 +84,7 @@ function Quick(){
     addEventListener('pointerdown',outside)
     return ()=>{removeEventListener('keydown',key);removeEventListener('pointerdown',outside)}
   },[picker])
+  useLayoutEffect(()=>{document.documentElement.dataset.updateClear=!sending&&!drafts.current.size&&!draft&&!picker?'1':'0'})
   setLocale(s?.language)
   if(!s)return <div className="qCard"><span className="loading">{err||'正在打开快捷对话…'}</span></div>
   const {scope,pool,turns}=s,{project,provider,mode,model,effort}=scope
@@ -116,6 +118,7 @@ function Quick(){
       <ShieldAlert size={16}/>{pool.status==='approval'?'当前任务等待确认':pool.count+' 个后台任务待确认'}
       <div className="spacer"/>到主窗口查看<ChevronRight size={14}/>
     </button>}
+    {s.request&&<PetRequest key={s.request.call} {...{s,act}}/>}
     <div className="qBody">
       {turns.length?<div ref={scroll} className="qScroll" onScroll={e=>{
         const box=e.currentTarget
@@ -126,7 +129,7 @@ function Quick(){
         {running&&pool.status!=='approval'&&<div className="qProg"><LoaderCircle size={13} className="spin"/>
           {pool.status==='queued'?pool.reason||'正在排队':pool.status==='stopping'?'正在停止':tr(turns.at(-1).tool)||'正在回复…'}</div>}
       </div>:<div className="qHello">
-        <div className="qArt"><Sparkle/><img alt="" draggable="false" src="./xiaoju-work.webp"/><Sparkle/></div>
+        <div className="qArt"><Sparkle/><img alt="" draggable="false" src={portrait(s.lead.avatar)}/><Sparkle/></div>
         <h2>我在呢，想聊点什么？</h2>
         <div className="chips">
           <button onClick={()=>suggest(s.lead.name+tr('，陪我聊聊吧。'))}><MessageCircle size={14}/>聊聊天</button>
@@ -138,7 +141,7 @@ function Quick(){
     <footer>
       {err&&<div className="qError" role="alert">{err}</div>}
       <div className="qBox">
-        <textarea aria-label="发给小橘" value={draft} maxLength={64000} rows={1} ref={area} readOnly={sending}
+        <textarea aria-label={s.lead.name==='小红'?tr('发给小红'):tr('对话')+' · '+s.lead.name} value={draft} maxLength={64000} rows={1} ref={area} readOnly={sending}
           placeholder={running?'插入当前任务或排到下一轮…':turns.length?'继续聊…':'问问 '+s.lead.name+'…'}
           onChange={e=>edit(e.target.value)}
           onCompositionStart={()=>{ime.current=true}} onCompositionEnd={()=>{setTimeout(()=>{ime.current=false},50)}}

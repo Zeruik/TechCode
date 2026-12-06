@@ -21,7 +21,7 @@ try{
   assert(await win.evaluate(w=>!w.isDestroyed()&&!w.isVisible()))
   assert(await pw.evaluate(w=>w.isVisible()&&w.isAlwaysOnTop()))
   const popup=e.waitForEvent('window',{timeout:8000})
-  await cat.getByRole('button',{name:'与小橘对话'}).click()
+  await cat.getByRole('button',{name:'与小红对话'}).click()
   const q=await popup
   await q.locator('textarea').waitFor()
   await q.getByRole('button',{name:'回到主窗口'}).click()

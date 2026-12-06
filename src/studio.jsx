@@ -78,6 +78,10 @@ function Policy({s,act,levels,access,trust}){
   const grants=s.current?.grants||[]
   const revoke=hash=>act('revokeGrant',{id:s.chat,project:s.project,hash})
   return <>
+    <label className="lineChoice"><b>新对话默认权限</b><select value={s.freshAccess||'ask'} onChange={e=>act('freshAccess',{value:e.target.value})}>
+      <option value="ask">逐项确认</option><option value="assist">帮我批准</option><option value="auto">允许修改</option>
+    </select></label>
+    <p className="fine">{tr(s.freshAccess==='auto'?'普通文件自动写入，命令仍需确认':s.freshAccess==='assist'?'自动批准小型笔记改动，代码和命令先询问':'修改文件和运行命令前询问')}</p>
     <div className="lineChoice"><b>任务权限</b><select aria-label="任务权限" value={access} onChange={e=>{
       const v=e.target.value
       if(v==='full')trust()
@@ -206,7 +210,7 @@ function Usage(){
     <p className="fine">按本机日期统计此版本起模型返回的聊天用量。缓存包含在输入中，思考包含在输出中。语音和未返回用量的请求不计入 Token 合计。</p>
   </>
 }
-const tabs=[['general','常规',Settings,Preferences],['profile','个人资料',Users,Personal],['wall','对话壁纸',Photo,WallpaperGallery],['team','Agent 协作',Users,Team],['policy','项目权限',ShieldCheck,Policy],['memory','记忆与上下文',Brain,Memory],['voice','语音',AudioLines,VoiceSettings],['usage','用量统计',ChartColumn,Usage]]
+const tabs=[['general','常规',Settings,Preferences],['profile','个人资料',Users,Personal],['wall','工作区壁纸',Photo,WallpaperGallery],['team','Agent 协作',Users,Team],['policy','项目权限',ShieldCheck,Policy],['memory','记忆与上下文',Brain,Memory],['voice','语音',AudioLines,VoiceSettings],['usage','用量统计',ChartColumn,Usage]]
 export function Studio(props){
   const [tab,T]=useState(props.tab||'general')
   const Body=tabs.find(t=>t[0]===tab)[3]
