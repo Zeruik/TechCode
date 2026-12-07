@@ -30,6 +30,8 @@ TechCode **2.2.1** 是支持 Windows、macOS 和 Linux 的桌面编程工作台�
 | Windows x64 | `x64-Setup.exe` | 简体中文安装向导提供协议、路径、桌面与开始菜单快捷方式选项。 |
 | macOS，Apple 芯片 | `macOS-arm64.dmg` | 打开磁盘映像，将 TechCode 拖入 Applications。 |
 | macOS，Intel | `macOS-x64.dmg` | 同上，请选择 Intel 版。 |
+| 统信 UOS 桌面 V20 x64 | `UOS-desktop-x64.deb` | 用系统包管理器安装或覆盖升级。 |
+| 银河麒麟桌面 V10 SP1 x64 | `Kylin-desktop-x64.deb` | 用系统包管理器安装或覆盖升级。 |
 | Linux x64，Debian 或 Ubuntu | `linux-x64.deb` | 用系统包管理器安装本地 DEB。 |
 
 Windows 安装包没有 Authenticode 签名。macOS 应用使用临时签名，尚无 Developer ID 签名或 Apple 公证。系统可能提示无法验证发布者。SHA-256 可分别用 `Get-FileHash`、`shasum -a 256` 或 `sha256sum` 核对。文件名、签名或摘要不符时请停止安装。

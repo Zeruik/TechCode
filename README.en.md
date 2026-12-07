@@ -23,6 +23,8 @@ Choose a package from [GitHub Releases](https://github.com/Zeruik/TechCode/relea
 | Windows x64 | `x64-Setup.exe` | The Simplified Chinese setup wizard lets you review the agreement, pick a location and choose desktop and Start menu shortcuts. |
 | macOS, Apple silicon | `macOS-arm64.dmg` | Open the disk image and drag TechCode to Applications. |
 | macOS, Intel | `macOS-x64.dmg` | Follow the same steps using the Intel build. |
+| UOS Desktop V20 x64 | `UOS-desktop-x64.deb` | Install or upgrade with the system package manager. |
+| Kylin Desktop V10 SP1 x64 | `Kylin-desktop-x64.deb` | Install or upgrade with the system package manager. |
 | Linux x64, Debian or Ubuntu | `linux-x64.deb` | Install the local DEB with your system package manager. |
 
 Use `Get-FileHash` on Windows, `shasum -a 256` on macOS or `sha256sum` on Linux. Each package also has a detached Ed25519 signature for the in-app updater. Windows releases lack an Authenticode signature. macOS builds are ad-hoc signed and have neither a Developer ID signature nor Apple notarization. Your OS may warn that the publisher is unverified. Stop if the filename, hash or signature does not match.
