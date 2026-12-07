@@ -38,6 +38,7 @@ import {Evolution} from './evolve.mjs'
 import {byTime,reorder} from './sidebar-state.mjs'
 import {languages,setLocale,tr} from './i18n.mjs'
 import {Updates} from './update.mjs'
+import {installedTarget,installNative} from './native-update.mjs'
 import {WebPanel} from './browser.mjs'
 import {Computer} from './desktop.mjs'
 import {fullConsent} from './full-consent.mjs'
@@ -104,7 +105,7 @@ const accounts=new Accounts({vault:new IdentityVault(dir,safeStorage),isolated,o
 const patchDesk=new LogicRepairs({dir,version:app.getVersion(),protect:safeStorage,disabled:process.argv.includes('--no-local-repairs')})
 const repairInference=!isolated||process.env.TECHCODE_TEST_LOCAL_REPAIR==='1'
 const repairs=new RepairDesk({version:app.getVersion(),isolated,settings:()=>store.prefs,save:value=>store.change({displayRepairs:value}),open:url=>shell.openExternal(url)})
-const updates=new Updates(dir,app.getVersion(),event=>emit(event),net)
+const updates=new Updates(dir,app.getVersion(),event=>emit(event),net,{target:installedTarget()})
 const timeline=new Timeline(dir,e=>emit(e))
 const shells=new Shells(app.isPackaged,e=>{if(win&&!win.isDestroyed())win.webContents.send('change',e)})
 const request=(url,opts)=>net.fetch(url,{...opts,bypassCustomProtocolHandlers:true})
@@ -217,7 +218,7 @@ function blocking(){
 async function installVerified(idle,expected){
   if(!app.isPackaged||isolated)throw Error('请在已安装的应用中升级。')
   if(!updates.ready||updates.ready.v!==expected||updates.busy||ctrl)return false
-  if(!windows){if(!idle)shell.showItemInFolder(updates.installer());return !idle}
+  if(!windows&&idle)return false
   const held=()=>installBlocked(blocking(),idle)
   if(installChecking)return false
   installChecking=true
@@ -225,6 +226,22 @@ async function installVerified(idle,expected){
     if(held()||!await rendererClear(win,pet?.quick,idle)||held()){
       if(!idle)throw Error('请先保存草稿和文件，结束任务、终端及录音后重试。')
       return false
+    }
+    if(!windows){
+      if(!updates.installedExecutable){
+        const file=updates.installer()
+        updates.installing=true;updates.info.error=null;updates.emit()
+        try{updates.installedExecutable=await installNative(file,expected)}
+        catch{
+          updates.info.error='系统安装未完成，请检查授权或软件包管理器后重试。'
+          throw Error(updates.info.error)
+        }finally{updates.installing=false;updates.emit()}
+      }
+      // A system installer can remain open while the user starts more work.
+      if(held()||!await rendererClear(win,pet?.quick,false)||held())return true
+      ctrl=true
+      app.relaunch({execPath:updates.installedExecutable,args:[]});app.quit()
+      return true
     }
     const file=updates.installer()
     if(expected!==updates.ready.v||held())return false
@@ -998,6 +1015,7 @@ async function start(){
     }
   })
   app.on('before-quit',e=>{
+    if(updates.installing){e.preventDefault();win.show();return}
     if(ctrl||!dirty&&!jobs.running&&!shells.sessions.size){pet.quitting=true;return}
     e.preventDefault()
     showExit()

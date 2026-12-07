@@ -19,11 +19,11 @@ export function Help({s,close,act,go,initial=false}){
       <p className="fine">工程 · 机器人 · AI · 嵌入式开发</p>
       <section className="aboutUpdate">
         <div className="split"><b>软件更新</b>{link('releases','发布记录')}</div>
-        <p>{u.busy?tr('正在连接或下载，请稍候…'):u.error?tr(u.error):u.cached?tr('当前安装 v')+s.version:u.available?tr('可升级至 v')+u.v:u.time?tr('无需升级 · 最新发布 v')+u.v:tr('当前安装 v')+s.version}</p>
+        <p>{u.restart?tr('更新已安装，请保存工作后重新打开 TechCode。'):u.installing?tr('正在安装…'):u.busy?tr('正在连接或下载，请稍候…'):u.error?tr(u.error):u.cached?tr('当前安装 v')+s.version:u.available?tr('可升级至 v')+u.v:u.time?tr('无需升级 · 最新发布 v')+u.v:tr('当前安装 v')+s.version}</p>
         {u.cached&&<p className="fine">{tr('上次成功检查')} · v{u.v} · {new Date(u.verifiedAt).toLocaleString()}</p>}
         <div className="releaseOptions"><label className="toggle"><input type="checkbox" checked={!!u.auto} onChange={e=>act('updateAuto',{value:e.target.checked})}/>每天首次启动时检查更新</label>
           <label className="toggle"><input type="checkbox" disabled={!u.auto} checked={!!u.autoDownload} onChange={e=>act('updateConfigure',{download:e.target.checked})}/>发现新版本后自动下载</label>
-          {!u.manual&&<label className="toggle"><input type="checkbox" disabled={!u.auto||!u.autoDownload} checked={!!u.idleInstall} onChange={e=>act('updateConfigure',{idle:e.target.checked})}/>空闲五分钟后自动安装并重新打开</label>}</div>
+          {u.idleSupported&&<label className="toggle"><input type="checkbox" disabled={!u.auto||!u.autoDownload} checked={!!u.idleInstall} onChange={e=>act('updateConfigure',{idle:e.target.checked})}/>空闲五分钟后自动安装并重新打开</label>}</div>
         {u.idleInstall&&<p className="fine">仅在没有任务、终端、草稿和未保存文件时升级。选择稍后会跳过本次自动安装。</p>}
         <p className="fine">更新来自官方 GitHub Releases。安装前会核对发布签名和 SHA-256。可随时关闭空闲安装。</p>
         <div className="inline">
@@ -48,9 +48,9 @@ function Track({u}){
 function UpgradeAction({s,act,go}){
   const u=s.update
   return <div className="upgradeButton"><Track u={u}/><button className="btn primary" disabled={u.busy||!u.available}
-    onClick={()=>u.ready?(u.manual?act('updateInstall',{version:u.v,confirmed:true}):go()):act('updateDownload')}>
+    onClick={()=>u.ready?go():act('updateDownload')}>
     {u.ready?<ShieldCheck size={15}/>:<Download size={15}/>}
-    {u.busy?tr('正在校验…'):u.ready?(u.manual?tr('显示安装包'):tr('安装已验证的更新')):tr('下载安装包')}
+    {u.restart?tr('重新打开 TechCode'):u.installing?tr('正在安装…'):u.busy?tr('正在校验…'):u.ready?tr('安装已验证的更新'):tr('下载安装包')}
   </button></div>
 }
 export function Upgrade({s,close,act,confirm=false}){
@@ -59,11 +59,13 @@ export function Upgrade({s,close,act,confirm=false}){
   const asking=!!armed&&armed===u.v&&u.ready
   return <Dialog title={asking?tr('准备重启升级'):tr('TechCode 有新版本')} close={later} styleName={'choice '+(asking?'installConfirm':'autoUpdateNotice')}>
     <div className="releaseCard"><div className="releaseNumbers"><img src="./xiaohong.webp" alt=""/><span>v{s.version}</span> → <b>v{u.v}</b></div>
-      {asking?<><h3>退出、安装并重新打开</h3><p>请先保存草稿和文件。安装会保留聊天、项目、技能和设置。</p></>:<button className="inline link" onClick={()=>act('helpLink',{id:'releases'})}>查看更新说明<ArrowUpRight size={15}/></button>}
+      {asking?<><h3>{u.restart?tr('重新打开 TechCode'):tr('退出、安装并重新打开')}</h3><p>请先保存草稿和文件。安装会保留聊天、项目、技能和设置。</p></>:<button className="inline link" onClick={()=>act('helpLink',{id:'releases'})}>查看更新说明<ArrowUpRight size={15}/></button>}
     </div>
-    {!asking&&(u.manual?<p>验证后打开所在文件夹。请退出应用，再手动替换程序。</p>:<p>下载完成后可自行选择安装时间。</p>)}
+    {!u.idleSupported&&!u.restart&&<p>{tr('请在系统安装器中确认授权。取消后可以重试。')}</p>}
+    {u.restart&&<p>{tr('更新已安装，请保存工作后重新打开 TechCode。')}</p>}
+    {!asking&&<p>下载完成后可自行选择安装时间。</p>}
     {u.error&&<p className="warm">{tr(u.error)}</p>}
     <div className="actionrow"><button className="btn" autoFocus onClick={later}>稍后</button>
-      {asking?<button className="btn primary" onClick={()=>act('updateInstall',{version:u.v,confirmed:true})}>退出并安装</button>:<UpgradeAction {...{s,act}} go={()=>A(u.v)}/>}</div>
+      {asking?<button className="btn primary" disabled={u.busy} onClick={()=>act('updateInstall',{version:u.v,confirmed:true})}>{u.installing?tr('正在安装…'):u.restart?tr('重新打开 TechCode'):tr('安装已验证的更新')}</button>:<UpgradeAction {...{s,act}} go={()=>A(u.v)}/>}</div>
   </Dialog>
 }

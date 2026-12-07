@@ -7,7 +7,7 @@ import {version} from '../src/team.mjs'
 const base=fs.realpathSync(fs.mkdtempSync('test-profile-')),project=path.join(base,'Project')
 fs.mkdirSync(project)
 new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false})
-const executablePath=process.platform==='darwin'?path.resolve('out/native/TechCode.app/Contents/MacOS/TechCode'):'/opt/TechCode/techcode'
+const executablePath=process.platform==='darwin'?'/Applications/TechCode.app/Contents/MacOS/TechCode':'/opt/TechCode/techcode'
 const app=await _electron.launch({executablePath,args:['--start-hidden'],env:{...process.env,LOCALAPPDATA:base,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1'}})
 try{
   assert.ok(await app.evaluate(({app})=>app.isPackaged))
@@ -23,7 +23,7 @@ try{
   assert.equal(s.version,version)
   assert.equal(s.arch,process.arch)
   assert.ok(s.engine)
-  assert.ok(s.update.manual)
+  assert.equal(s.update.idleSupported,false)
   assert.deepEqual(s.logicView.rows,[])
   assert.deepEqual(await call('logicModels'),[])
   const rejected=await w.evaluate(()=>window.desktop.call('logicApply',{nonce:'unreviewed',confirmed:true}))

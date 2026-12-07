@@ -9,7 +9,7 @@ import {desktops,desktopName} from './linux-desktops.mjs'
 const sums=[]
 const files=['x64',...process.argv.slice(2)].flatMap(id=>[
   {id,name:filename(version,id)},
-  ...(id==='linux-x64'?desktops.map(d=>({id,name:desktopName(version,d)})):[])
+  ...(id==='linux-x64'?desktops.map(d=>({id:'linux-'+d.id+'-x64',name:desktopName(version,d)})):[])
 ])
 for(const {id,name} of files){
   const hash=createHash('sha256').update(fs.readFileSync('out/'+name)).digest('hex')

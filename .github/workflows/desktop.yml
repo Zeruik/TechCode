@@ -29,9 +29,12 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
             bash tools/test-linux-desktops.sh
-            sudo dpkg -i out/*-linux-x64.deb
+            sudo apt-get update -qq
+            sudo apt-get install -y packagekit-tools
+            node tests/native-update-install.mjs
             xvfb-run -a node tests/native-desktop.mjs
           else
+            node tests/native-update-install.mjs
             node tests/native-desktop.mjs
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

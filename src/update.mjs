@@ -8,9 +8,9 @@ import {client,feed} from './update-network.mjs'
 export {publicKey,repo,payload,newer,filename,buildId,verifyRelease,release} from './update-feed.mjs'
 export {client} from './update-network.mjs'
 
-async function signature(api,meta,key=publicKey){
+async function signature(api,meta,key=publicKey,target=buildId){
   const sig=(await api(meta.sig,256)).toString().trim()
-  if(!verifyRelease(meta.v,meta.hash,sig,key))throw Error('发布签名未通过校验，已阻止下载。')
+  if(!verifyRelease(meta.v,meta.hash,sig,key,target))throw Error('发布签名未通过校验，已阻止下载。')
   return sig
 }
 export async function checkedAssets(api,meta){
@@ -30,8 +30,8 @@ export function digest(file){
 export const calendarDay=(ms)=>{const d=new Date(ms);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 const positive=n=>Number.isSafeInteger(n)&&n>0
 export class Updates{
-  constructor(dir,version,send,net,{key=publicKey,now=Date.now}={}){
-    this.dir=dir;this.version=version;this.send=send;this.net=net;this.key=key;this.now=now
+  constructor(dir,version,send,net,{key=publicKey,now=Date.now,target=buildId}={}){
+    this.target=target;this.dir=dir;this.version=version;this.send=send;this.net=net;this.key=key;this.now=now
     this.file=inside(dir,'update-state.json',true)
     let saved
     try{saved=read(this.file,{})}catch{}
@@ -43,22 +43,22 @@ export class Updates{
     if(positive(saved?.retryAt)&&saved.retryAt>now())this.info.retryAt=saved.retryAt
     const last=saved?.last
     if(last&&typeof last.v==='string'&&sem.test(last.v)&&positive(last.at)&&
-      (last.v===version||newer(last.v,version)&&verifyRelease(last.v,last.hash,last.sig,key))){
-      this.last={v:last.v,at:last.at,...(verifyRelease(last.v,last.hash,last.sig,key)?{hash:last.hash,sig:last.sig}:{}),...(packageSize(last.size)?{size:last.size}:{})}
+      (last.v===version||newer(last.v,version)&&verifyRelease(last.v,last.hash,last.sig,key,this.target))){
+      this.last={v:last.v,at:last.at,...(verifyRelease(last.v,last.hash,last.sig,key,this.target)?{hash:last.hash,sig:last.sig}:{}),...(packageSize(last.size)?{size:last.size}:{})}
       Object.assign(this.info,{v:last.v,verifiedAt:last.at,cached:true,size:this.last.size})
       if(newer(last.v,version)&&this.last.hash)this.restore()
     }
   }
-  fileFor(meta){return inside(this.dir,path.join('updates',meta.hash,filename(meta.v)),true)}
+  fileFor(meta){return inside(this.dir,path.join('updates',meta.hash,filename(meta.v,this.target)),true)}
   restore(){
     try{
       const m=this.last,file=this.fileFor(m),size=fs.statSync(inside(this.dir,file)).size
-      if(!packageSize(size)||m.size&&m.size!==size||digest(file)!==m.hash||!verifyRelease(m.v,m.hash,m.sig,this.key))return
+      if(!packageSize(size)||m.size&&m.size!==size||digest(file)!==m.hash||!verifyRelease(m.v,m.hash,m.sig,this.key,this.target))return
       this.ready={v:m.v,hash:m.hash,sig:m.sig,file,size};this.info.size=size
     }catch{}
   }
   save(){const {auto,autoDownload,idleInstall,lastAttempt,retryAt}=this.info;put(this.file,{auto,autoDownload,idleInstall,lastAttempt,attemptDay:this.attemptDay,retryAt,last:this.last})}
-  view(){return {...this.info,manual:process.platform!=='win32',busy:!!this.busy,ready:!!this.ready,phase:this.phase||null,progress:this.progress??null,received:this.received??(this.ready?.size||0),available:newer(this.info.v,this.version)}}
+  view(){return {...this.info,idleSupported:process.platform==='win32',busy:!!(this.busy||this.installing),installing:!!this.installing,restart:!!this.installedExecutable,ready:!!this.ready,phase:this.phase||null,progress:this.progress??null,received:this.received??(this.ready?.size||0),available:newer(this.info.v,this.version)}}
   emit(){this.send({type:'updater',update:this.view()})}
   setting(value){
     this.info.auto=value===true
@@ -83,12 +83,12 @@ export class Updates{
       if(![404,410,500,502,503,504].includes(e.status))throw e
       const r=JSON.parse(await api()),v=stable(r)
       if(newer(this.version,v)||newer(this.info.v,v))throw Error('版本服务暂未同步，请稍后重试。')
-      const meta=release(r)
-      return {...meta,source:'api',signed:await signature(api,meta,this.key)}
+      const meta=release(r,this.target)
+      return {...meta,source:'api',signed:await signature(api,meta,this.key,this.target)}
     }
     let parsed
     try{parsed=JSON.parse(bytes)}catch{throw Error('更新清单格式无效。')}
-    return {...manifest(parsed,buildId,this.key),source:'feed'}
+    return {...manifest(parsed,this.target,this.key),source:'feed'}
   }
   async download(api,meta,automatic){
     const folder=inside(this.dir,'updates/'+meta.hash,true)
@@ -116,7 +116,8 @@ export class Updates{
     this.ready={v:meta.v,hash:meta.hash,sig:meta.signed,size:meta.size,file}
   }
   async check(download=false){
-    if(this.busy)throw Error('正在检查或下载新版本。')
+    if(this.installedExecutable)return this.view()
+    if(this.busy||this.installing)throw Error('正在检查或下载新版本。')
     if(download&&this.ready){this.installer();return this.view()}
     if(this.info.retryAt>this.now())throw Error('版本服务限制了请求，请稍后重试。')
     delete this.info.retryAt
@@ -124,7 +125,7 @@ export class Updates{
     this.info.lastAttempt=t;this.info.time=t;this.attemptDay=calendarDay(t);this.save()
     this.busy=true;this.phase='checking';this.progress=null;this.received=0;this.emit()
     try{
-      const api=await client(this.net),meta=await this.metadata(api),{v,hash,signed,size,source}=meta,prior=this.info.v
+      const api=await client(this.net,this.target),meta=await this.metadata(api),{v,hash,signed,size,source}=meta,prior=this.info.v
       if(newer(this.version,v)||newer(prior,v))throw Error('版本服务暂未同步，请稍后重试。')
       if(v===prior&&this.last?.hash&&this.last.hash!==hash)throw Error('同一版本的签名文件已更改，请核对发布页面。')
       if(v!==this.ready?.v||hash!==this.ready?.hash)this.ready=null
@@ -150,7 +151,7 @@ export class Updates{
     if(!r||this.busy||!newer(r.v,this.version))throw Error('请重新下载新版。')
     try{
       const file=this.fileFor(r)
-      if(r.file!==file||!packageSize(r.size)||fs.statSync(file).size!==r.size||!verifyRelease(r.v,r.hash,r.sig,this.key)||digest(file)!==r.hash)throw Error()
+      if(r.file!==file||!packageSize(r.size)||fs.statSync(file).size!==r.size||!verifyRelease(r.v,r.hash,r.sig,this.key,this.target)||digest(file)!==r.hash)throw Error()
       return file
     }catch{
       this.ready=null;this.info.error='下载文件已变更或丢失，请重新下载。';this.emit()

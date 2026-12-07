@@ -47,8 +47,17 @@ export async function pack(root,version){
       run('plutil','-replace',k,'-string',v,plist)
     for(const f of [dest+'pty.node',dest+'spawn-helper',app])run('codesign','--force','--deep','--sign','-',f)
     run('codesign','--verify','--deep','--strict',app)
-    fs.symlinkSync('/Applications',stage+'/Applications')
-    run('hdiutil','create','-volname','TechCode','-srcfolder',stage,'-format','UDZO',out)
+    // Keep the legacy DMG filename. Both first-time installs and in-app updates
+    // use the same system Installer package and a deterministic application path.
+    const pkgRoot='out/pkg-root',media='out/pkg-media',components='out/components.plist'
+    fs.mkdirSync(pkgRoot+'/Applications',{recursive:true})
+    fs.mkdirSync(media)
+    run('ditto',app,pkgRoot+'/Applications/TechCode.app')
+    run('pkgbuild','--analyze','--root',pkgRoot,components)
+    run('plutil','-replace','0.BundleIsRelocatable','-bool','NO',components)
+    run('pkgbuild','--root',pkgRoot,'--component-plist',components,'--install-location','/',
+      '--identifier','app.techcode.desktop.pkg','--version',version,media+'/TechCode.pkg')
+    run('hdiutil','create','-volname','TechCode','-srcfolder',media,'-format','UDZO',out)
     // DiskImages may briefly hold the device after create, particularly on hosted runners.
     for(let attempt=0;;attempt++){
       try{
@@ -69,7 +78,7 @@ export async function pack(root,version){
     fs.mkdirSync(stage+'/usr/share/applications')
     fs.writeFileSync(stage+'/usr/share/applications/techcode.desktop','[Desktop Entry]\nName=TechCode\nExec=/opt/TechCode/techcode\nIcon=techcode\nType=Application\nCategories=Development;\nStartupWMClass=TechCode\n')
     const control=stage+'/DEBIAN/control'
-    const metadata=fs.readFileSync(control,'utf8').replace('Depends: ','Depends: libc6 (>= 2.28), libstdc++6, libgcc1 | libgcc-s1, ')
+    const metadata=fs.readFileSync(control,'utf8').replace('Depends: ','Depends: packagekit-tools, libc6 (>= 2.28), libstdc++6, libgcc1 | libgcc-s1, ')
     fs.writeFileSync(control,metadata)
     const buildDeb=file=>run('dpkg-deb','-Zxz','-z3','--root-owner-group','--build',stage,file)
     buildDeb(out)

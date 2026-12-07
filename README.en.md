@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md)
 
-TechCode **2.2.1** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
+TechCode **2.3.0** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
 
 ![Editor and project chat](docs/code.png)
 
@@ -21,7 +21,7 @@ Choose a package from [GitHub Releases](https://github.com/Zeruik/TechCode/relea
 | Platform | Filename suffix | Installation |
 | --- | --- | --- |
 | Windows x64 | `x64-Setup.exe` | The Simplified Chinese setup wizard lets you review the agreement, pick a location and choose desktop and Start menu shortcuts. |
-| macOS, Apple silicon | `macOS-arm64.dmg` | Open the disk image and drag TechCode to Applications. |
+| macOS, Apple silicon | `macOS-arm64.dmg` | Open the disk image and double-click TechCode.pkg to install in Applications. |
 | macOS, Intel | `macOS-x64.dmg` | Follow the same steps using the Intel build. |
 | UOS Desktop V20 x64 | `UOS-desktop-x64.deb` | Install or upgrade with the system package manager. |
 | Kylin Desktop V10 SP1 x64 | `Kylin-desktop-x64.deb` | Install or upgrade with the system package manager. |
@@ -153,7 +153,8 @@ Windows attempts migration from earlier data locations. Setup can find a previou
 By default, the app checks signed release metadata on the first launch of the day and notifies you of newer stable releases. Manual checks and the automatic check switch are in Help. TechCode checks version, platform, architecture, Ed25519 signature and SHA-256. It downloads to `Data/updates` and rechecks the package before use.
 
 - **Windows** installs in place and relaunches after confirmation or when idle installation is enabled. Save files, close terminals and finish tasks first. No uninstall is required.
-- **macOS and Linux** reveal the verified file. Save your work, quit TechCode and replace the app or upgrade the DEB with the package manager. User data stays outside the app.
+- **macOS and Linux** install from About after download and verification. macOS opens the system Installer and Linux uses PackageKit and system authorization. UOS and Kylin select their own DEBs. After a successful install TechCode reopens, or waits for you to save work started during installation.
+- **Coming from 2.2.1**　Use Download, then Show package once. Open TechCode.pkg inside the downloaded DMG or double-click the downloaded DEB. Subsequent releases can be installed from the app.
 
 ## Development
 

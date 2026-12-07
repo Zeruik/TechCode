@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [下载最新稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [版本记录](CHANGELOG.md)
 
-TechCode **2.2.1** 是支持 Windows、macOS 和 Linux 的桌面编程工作台。你可以在 Monaco 编辑器里编辑文件，让主 Agent 分派任务、核对结果，也可以用内置浏览器查资料、点击桌宠小红回复消息。支持 8 家云端平台、HTTPS 中转站和本机模型，详见[模型与语音连接指南](docs/models.md)。
+TechCode **2.3.0** 是支持 Windows、macOS 和 Linux 的桌面编程工作台。你可以在 Monaco 编辑器里编辑文件，让主 Agent 分派任务、核对结果，也可以用内置浏览器查资料、点击桌宠小红回复消息。支持 8 家云端平台、HTTPS 中转站和本机模型，详见[模型与语音连接指南](docs/models.md)。
 
 ![代码编辑与项目对话](docs/code.png)
 
@@ -28,7 +28,7 @@ TechCode **2.2.1** 是支持 Windows、macOS 和 Linux 的桌面编程工作台�
 | 系统 | 安装包后缀 | 安装方式 |
 | --- | --- | --- |
 | Windows x64 | `x64-Setup.exe` | 简体中文安装向导提供协议、路径、桌面与开始菜单快捷方式选项。 |
-| macOS，Apple 芯片 | `macOS-arm64.dmg` | 打开磁盘映像，将 TechCode 拖入 Applications。 |
+| macOS，Apple 芯片 | `macOS-arm64.dmg` | 打开磁盘映像，双击 TechCode.pkg，按系统安装器提示安装到「应用程序」。 |
 | macOS，Intel | `macOS-x64.dmg` | 同上，请选择 Intel 版。 |
 | 统信 UOS 桌面 V20 x64 | `UOS-desktop-x64.deb` | 用系统包管理器安装或覆盖升级。 |
 | 银河麒麟桌面 V10 SP1 x64 | `Kylin-desktop-x64.deb` | 用系统包管理器安装或覆盖升级。 |
@@ -171,7 +171,8 @@ Windows 首次升级会尝试从旧目录迁移对话、设置和凭据。重装
 默认每天首次启动时匿名检查官方签名版本清单，发现新版时提示。可在「帮助与版权」关闭自动检查或手动检查。软件只接受本仓库较新的稳定版本，核对版本、平台架构、发行者 Ed25519 签名及 SHA-256 摘要。新安装包下载到 `Data/updates`，使用前再次校验。
 
 - **Windows** 在用户确认后或开启空闲安装后原路径覆盖安装并重新打开，保留本机资料，无需先卸载。有未完成任务、终端或未保存代码时会阻止安装。
-- **macOS 和 Linux** 校验后打开安装包所在目录。保存工作并退出应用，再用新应用替换旧版，或用包管理器升级 DEB。用户资料与应用分开保存。
+- **macOS 和 Linux** 从 2.3.0 起在「关于 → 检查更新」下载并点「安装已验证的更新」。macOS 启动系统安装器，Linux 通过 PackageKit 请求系统授权。统信 UOS 和银河麒麟自动选取专用 DEB。确认安装成功后重新打开应用，若期间开始了其他工作则先提示保存。用户资料与应用分开保存。
+- **从 2.2.1 过渡**　在旧版中点「下载安装包 → 显示安装包」。Mac 双击 DMG 内的 TechCode.pkg，Linux 双击下载好的 DEB 完成这一次升级。以后可直接在应用内安装。
 
 ## 构建和验证
 

@@ -1,12 +1,15 @@
-import {repo,sem,buildId,filename,max} from './update-feed.mjs'
+import {repo,sem,buildId,filename,max,linuxVariants} from './update-feed.mjs'
 const base='https://api.github.com/repos/'+repo+'/releases/',direct='https://github.com/'+repo+'/releases/'
 const positive=n=>Number.isSafeInteger(n)&&n>0
 export const feed='manifest'
-function targetOf(id){
+function targetOf(id,target){
   if(id===undefined)return {url:base+'latest'}
   if(positive(id))return {url:base+'assets/'+id,asset:true}
-  if(id===feed)return {url:direct+'latest/download/TechCode.json',asset:true,manifest:true}
-  if(id?.target===buildId&&typeof id.version==='string'&&sem.test(id.version)){
+  if(id===feed){
+    const name=linuxVariants.includes(target)?'TechCode-desktop.json':'TechCode.json'
+    return {url:direct+'latest/download/'+name,asset:true,manifest:name}
+  }
+  if(id?.target===target&&typeof id.version==='string'&&sem.test(id.version)){
     const name=filename(id.version,id.target)
     return {url:direct+'download/v'+id.version+'/'+name,asset:true}
   }
@@ -19,7 +22,7 @@ function allowed(spec,from,to){
     if(['https://release-assets.githubusercontent.com','https://objects.githubusercontent.com'].includes(u.origin))return u.href
     if(spec.manifest&&from===spec.url&&u.origin==='https://github.com'&&!u.search){
       const p='/'+repo+'/releases/download/v'
-      if(u.pathname.startsWith(p)&&u.pathname.endsWith('/TechCode.json')&&sem.test(u.pathname.slice(p.length,-14)))return u.href
+      if(u.pathname.startsWith(p)&&u.pathname.endsWith('/'+spec.manifest)&&sem.test(u.pathname.slice(p.length,-(spec.manifest.length+1))))return u.href
     }
   }catch{}
   return false
@@ -44,10 +47,10 @@ export function responseError(code,h={},body='',now=Date.now()){
 }
 // Anonymous public requests only. A feed lookup may follow the GitHub tag
 // redirect; every further hop must go directly to an approved release CDN.
-export async function client(net){
+export async function client(net,targetId=buildId){
   return async (id,limit=1048576,consume)=>{
     if(!positive(limit)||limit>max)throw Error('版本附件无效。')
-    const spec=targetOf(id),{url}=spec
+    const spec=targetOf(id,targetId),{url}=spec
     const headers={Accept:spec.asset?'application/octet-stream':'application/vnd.github+json','User-Agent':'TechCode-Updates','Cache-Control':'no-cache'}
     const opts={headers,credentials:'omit',redirect:'manual'}
     const timeout=limit>1048576?600000:45000

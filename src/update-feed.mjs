@@ -5,6 +5,8 @@ export const repo='Zeruik/TechCode'
 export const sem=/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/
 export const buildId=process.platform==='win32'&&process.arch==='x64'?'x64':process.platform+'-'+process.arch
 export const platforms=['x64','linux-x64','darwin-arm64','darwin-x64']
+export const linuxVariants=['linux-uos-x64','linux-kylin-x64']
+export const desktopPlatforms=[...platforms,...linuxVariants]
 export const max=280*1024*1024
 export const packageSize=n=>Number.isSafeInteger(n)&&n>=8*1024*1024&&n<=max
 export function newer(a,b){
@@ -14,13 +16,13 @@ export function newer(a,b){
   return false
 }
 export function filename(v,id=buildId){
-  if(typeof v!=='string'||!sem.test(v)||!platforms.includes(id))throw Error('不支持的版本或系统架构。')
-  const suffix={x64:'x64-Setup.exe','linux-x64':'linux-x64.deb','darwin-arm64':'macOS-arm64.dmg','darwin-x64':'macOS-x64.dmg'}[id]
+  if(typeof v!=='string'||!sem.test(v)||!desktopPlatforms.includes(id))throw Error('不支持的版本或系统架构。')
+  const suffix={x64:'x64-Setup.exe','linux-x64':'linux-x64.deb','linux-uos-x64':'UOS-desktop-x64.deb','linux-kylin-x64':'Kylin-desktop-x64.deb','darwin-arm64':'macOS-arm64.dmg','darwin-x64':'macOS-x64.dmg'}[id]
   return 'TechCode-'+v+'-'+suffix
 }
 export function payload(v,hash,target=buildId){return Buffer.from(repo+'\n'+v+'\n'+target+'\n'+hash+'\n')}
 export function verifyRelease(v,hash,signature,key=publicKey,target=buildId){
-  if(typeof v!=='string'||!sem.test(v)||!platforms.includes(target)||typeof hash!=='string'||!/^[\da-f]{64}$/.test(hash)||typeof signature!=='string'||!/^[a-zA-Z0-9+/]{86}==$/.test(signature))return false
+  if(typeof v!=='string'||!sem.test(v)||!desktopPlatforms.includes(target)||typeof hash!=='string'||!/^[\da-f]{64}$/.test(hash)||typeof signature!=='string'||!/^[a-zA-Z0-9+/]{86}==$/.test(signature))return false
   try{return verify(null,payload(v,hash,target),createPublicKey({key:Buffer.from(key,'base64'),type:'spki',format:'der'}),Buffer.from(signature,'base64'))}catch{return false}
 }
 export function stable(r){
@@ -41,9 +43,11 @@ const exact=(o,keys)=>!!o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o
 // Every artifact carries its existing publisher signature over the repository,
 // version, platform and digest. No URLs or executable names are supplied by the feed.
 export function manifest(f,target=buildId,key=publicKey){
-  if(!exact(f,['schema','repository','version','artifacts'])||f.schema!==1||f.repository!==repo||typeof f.version!=='string'||!sem.test(f.version)||!exact(f.artifacts,platforms))throw Error('更新清单格式无效。')
+  const extended=linuxVariants.includes(target)
+  const ids=extended?desktopPlatforms:platforms
+  if(!ids.includes(target)||!exact(f,['schema','repository','version','artifacts'])||f.schema!==(extended?2:1)||f.repository!==repo||typeof f.version!=='string'||!sem.test(f.version)||!exact(f.artifacts,ids))throw Error('更新清单格式无效。')
   const v=f.version,name=filename(v,target)
-  for(const id of platforms){
+  for(const id of ids){
     const a=f.artifacts[id]
     if(!exact(a,['size','sha256','signature'])||!packageSize(a.size)||!verifyRelease(v,a.sha256,a.signature,key,id))throw Error('发布签名未通过校验，已阻止下载。')
   }

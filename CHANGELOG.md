@@ -2,6 +2,12 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.3.0
+
+- macOS、Linux x64、统信 UOS V20 x64 和银河麒麟 V10 SP1 x64 可在「关于」下载、验证并启动系统安装。系统负责授权，安装结束后检查实际版本，再重新打开 TechCode。
+- 保留旧版更新清单，另为国产 Linux 桌面提供按发行版签名的更新清单。2.2.1 用户可使用客户端已下载的文件完成首次过渡。
+- Mac 磁盘映像内提供 TechCode.pkg，安装位置为 /Applications/TechCode.app。
+
 ## 2.2.1
 
 - 修复编程模式下顶栏菜单被编辑器、终端或右侧面板遮挡的问题。
