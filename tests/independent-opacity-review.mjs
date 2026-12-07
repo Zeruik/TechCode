@@ -158,7 +158,7 @@ try{
  for(let i=0;i<40&&!fs.readFileSync(path.join(project,'sky.ts'),'utf8').startsWith('// FOCUS_OK');i++)await w.waitForTimeout(100)
  assert(fs.readFileSync(path.join(project,'sky.ts'),'utf8').startsWith('// FOCUS_OK'));record('Monaco keyboard, wheel scrolling and saved file')
  await screen.click({position:{x:55,y:18}});assert(await terminal.evaluate(t=>t===document.activeElement))
- const cmd="1..90 | % { 'ROW-' + $_ }; Set-Content -NoNewline -LiteralPath './tty-proof.txt' -Value 'PTY_OK'"
+ const cmd="1..90 | % { 'ROW-' + $_ }; Set-Content -NoNewline -LiteralPath './tty-proof.part' -Value 'PTY_OK'; Move-Item -LiteralPath './tty-proof.part' -Destination './tty-proof.txt'"
  await w.keyboard.type(cmd);await w.keyboard.press('Enter')
  const proof=path.join(project,'tty-proof.txt')
  for(let i=0;i<150&&!fs.existsSync(proof);i++)await new Promise(r=>setTimeout(r,100))
