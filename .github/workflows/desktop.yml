@@ -30,7 +30,7 @@ jobs:
           if [ "$RUNNER_OS" = "Linux" ]; then
             bash tools/test-linux-desktops.sh
             sudo apt-get update -qq
-            sudo apt-get install -y packagekit-tools
+            sudo apt-get install -y packagekit-tools pkexec
             node tests/native-update-install.mjs
             xvfb-run -a node tests/native-desktop.mjs
           else

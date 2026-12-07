@@ -78,7 +78,7 @@ export async function pack(root,version){
     fs.mkdirSync(stage+'/usr/share/applications')
     fs.writeFileSync(stage+'/usr/share/applications/techcode.desktop','[Desktop Entry]\nName=TechCode\nExec=/opt/TechCode/techcode\nIcon=techcode\nType=Application\nCategories=Development;\nStartupWMClass=TechCode\n')
     const control=stage+'/DEBIAN/control'
-    const metadata=fs.readFileSync(control,'utf8').replace('Depends: ','Depends: packagekit-tools, libc6 (>= 2.28), libstdc++6, libgcc1 | libgcc-s1, ')
+    const metadata=fs.readFileSync(control,'utf8').replace('Depends: ','Depends: packagekit-tools, pkexec | policykit-1, libc6 (>= 2.28), libstdc++6, libgcc1 | libgcc-s1, ')
     fs.writeFileSync(control,metadata)
     const buildDeb=file=>run('dpkg-deb','-Zxz','-z3','--root-owner-group','--build',stage,file)
     buildDeb(out)

@@ -37,7 +37,7 @@ for(const target of mac?[buildId]:[buildId,...linuxVariants]){
   await fs.copyFile(path.resolve('out',name),file)
   const result=await installNative(file,version,{
     run:async(cmd,args)=>{
-      if(cmd==='/usr/bin/pkcon')return (await exec('/usr/bin/sudo',[cmd,...args],{cwd:'/',maxBuffer:1024*1024})).stdout.trim()
+      if(cmd==='/usr/bin/pkexec')return (await exec('/usr/bin/sudo',[cmd,...args],{cwd:'/',maxBuffer:1024*1024})).stdout.trim()
       return (await exec(cmd,args,{cwd:'/',maxBuffer:1024*1024})).stdout.trim()
     },
     macInstall:pkg=>exec('/usr/bin/sudo',['/usr/sbin/installer','-pkg',pkg,'-target','/'])

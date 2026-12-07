@@ -51,14 +51,14 @@ test('Linux relaunch requires a completed package transaction and the exact inst
   const run=async(cmd,args)=>{
     calls.push([cmd,args])
     if(cmd.endsWith('/dpkg-deb'))return {Package:'techcode',Version:v,Architecture:'amd64'}[args.at(-1)]
-    if(cmd.endsWith('/pkcon')){if(cancel)throw Error('cancelled');return ''}
+    if(cmd.endsWith('/pkexec')){if(cancel)throw Error('cancelled');return ''}
     return installed
   }
   const install=()=>installNative(file,v,{platform:'linux',run})
   await assert.rejects(install(),/尚未完成/)
   installed='install ok installed\t'+v
   assert.equal(await install(),'/opt/TechCode/techcode')
-  assert.deepEqual(calls.find(([cmd])=>cmd.endsWith('/pkcon'))[1].slice(-2),['install-local',file])
+  assert.deepEqual(calls.find(([cmd])=>cmd.endsWith('/pkexec'))[1].slice(-2),['install-local',file])
   cancel=true
   await assert.rejects(install(),/cancelled/)
 })

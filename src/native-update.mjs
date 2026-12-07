@@ -33,9 +33,9 @@ export async function installNative(file,version,{platform=process.platform,run=
     const revision=await run('/usr/bin/dpkg-deb',['-f',file,'Version'])
     const arch=await run('/usr/bin/dpkg-deb',['-f',file,'Architecture'])
     if(field!=='techcode'||revision!==version||arch!=='amd64')throw Error('安装包信息与已验证的更新不符。')
-    // Use the local-file transaction only. PackageKit applies the desktop's
-    // polkit rules, including authorization for packages outside configured repos.
-    await run('/usr/bin/pkcon',['--noninteractive','--allow-untrusted','install-local',file])
+    // pkcon -y also disables its interactive authentication. Ask the system's
+    // graphical polkit agent first, then run this single local-file transaction.
+    await run('/usr/bin/pkexec',['--disable-internal-agent','/usr/bin/pkcon','--noninteractive','--allow-untrusted','install-local',file])
     const status=await run('/usr/bin/dpkg-query',['-W','-f', '${Status}\t${Version}','techcode'])
     if(status!=='install ok installed\t'+version)throw Error('系统尚未完成安装，可重试。')
     return linuxBinary
