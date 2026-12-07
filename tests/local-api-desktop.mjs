@@ -12,12 +12,14 @@ fs.mkdirSync(project)
 new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false,theme:'dark'})
 const model='localtest/model'
 const servers=[]
+let failures=0
 async function fixture(tag){
   const server=http.createServer(async(req,res)=>{
     let body=''
     for await(const b of req)body+=b
     assert(!req.headers.authorization)
     if(body&&tag==='Bravo')assert(!body.includes('Alpha'))
+    if(!req.url.endsWith('/models')&&failures>0){failures--;res.writeHead(503);res.end();return}
     res.setHeader('content-type','application/json')
     res.end(JSON.stringify(req.url.endsWith('/models')?{data:[{id:model}]}:
       {choices:[{message:{content:'Reply '+tag},finish_reason:'stop'}]}))
@@ -58,6 +60,25 @@ try{
   const old=await use(a,'Alpha')
   const newer=await use(b,'Bravo')
   assert.notEqual(newer,old)
+  const composer=w.locator('.composer textarea')
+  failures=2
+  await composer.fill('Try this request');await click('发送')
+  const turn=w.locator('article').last()
+  const retry=turn.getByRole('button',{name:'重试',exact:true})
+  await retry.waitFor()
+  await composer.fill('Keep my other draft')
+  await retry.click()
+  await w.waitForFunction(()=>document.querySelector('article:last-of-type details.runLog')&&document.querySelector('article:last-of-type .notice.bad'))
+  await turn.getByRole('button',{name:'编辑',exact:true}).click()
+  const edit=turn.getByRole('textbox',{name:'编辑原消息'})
+  assert.equal(await edit.inputValue(),'Try this request')
+  await edit.fill('Edited original request')
+  await turn.getByRole('button',{name:'保存并重试'}).click()
+  await w.waitForFunction(()=>document.querySelector('article:last-of-type .markdown')?.textContent.includes('Reply Bravo'))
+  const retried=(await rpc('init')).current.turns
+  assert.equal(retried.length,2);assert.equal(retried.at(-1).attempts.length,2)
+  assert.equal(retried.at(-1).prompt,'Edited original request')
+  assert.equal(await composer.inputValue(),'Keep my other draft')
   const state=await rpc('open',{id:old})
   assert.equal(state.localService.url,a)
   assert.equal(state.current.turns.length,1)

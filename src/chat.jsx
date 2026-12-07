@@ -9,6 +9,7 @@ import {portrait,agentStatus} from './team.mjs'
 import {MediaTags} from './media.jsx'
 import {Speak} from './voice-ui.jsx'
 import {language,tr} from './i18n.mjs'
+import {scope} from './companion-state.mjs'
 import {activeAgent,agentKey} from './agent-history.mjs'
 
 export function Markdown(props){
@@ -173,6 +174,14 @@ function Activity({t,running,peek,showAgents}){
   </>
 }
 function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify,showAgents}){
+  const [revision,setRevision]=useState(null),sending=useRef(false)
+  const retry=async prompt=>{
+    if(sending.current||locked)return
+    sending.current=true
+    try{
+      if(await act('retryTurn',{...scope(s),turn:t.id,prompt}))setRevision(null)
+    }finally{sending.current=false}
+  }
   const queued=t.status==='queued'
   const running=t.status==='running'||queued
   const reply=t.items.filter(i=>i.kind==='text').map(i=>i.content).join('\n\n')
@@ -198,6 +207,8 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
     <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小红'}</b><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
     {!!t.context?.count&&<small>已压缩 {t.context.count} 轮历史 · 可在上下文中查看</small>}
     {t.inserts?.map(item=><div className="steer" key={item.id}><small>{item.used?'已插入':running?'等待插入':'未执行'}</small> {item.editor?.name&&<small title={item.editor.name}>{basename(item.editor.name)}</small>} {item.text}</div>)}
+    {t.attempts?.length>0&&<details className="runLog"><summary>{tr('之前的尝试')} · {t.attempts.length}</summary>
+      {t.attempts.map(a=><section key={a.id}><b>{a.prompt}</b><Activity t={{...a,workers:[]}} running={false}/>{a.workers?.map(w=><details key={w.round||w.name}><summary>{w.name} · {w.task}</summary><p>{w.result}</p></details>)}{a.error&&<p>{a.error}</p>}</section>)}</details>}
     <Activity t={t} running={running} showAgents={showAgents} peek={!t.originProject||t.originProject===s.project?peek:null}/>
     {(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name)}
       media={t.items.filter(i=>i.tool==='CreateOffice'&&i.done&&!i.failed&&i.patch).map(i=>({id:i.id,name:i.summary}))}/>}
@@ -211,8 +222,14 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
         {learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
         {t.tokens&&<small title={'输入 '+t.tokens.input+' · 输出 '+t.tokens.output}>{(t.tokens.input+t.tokens.output).toLocaleString()} Token</small>}
         {files.size>0&&<span className="inline"><I icon={FileDiff} size={15}/>已写入 {files.size} 个文件</span>}
-        {t.status==='error'&&<button className="link" disabled={locked} onClick={()=>edit(t)}><I icon={RotateCcw} size={14}/>编辑并重试</button>}
+        {['error','stopped'].includes(t.status)&&<>
+          <button className="link" disabled={locked} onClick={()=>retry(undefined)}><I icon={RotateCcw} size={14}/>{tr('重试')}</button>
+          <button className="link" disabled={locked} onClick={()=>setRevision(t.prompt)}><I icon={SquarePen} size={14}/>{tr('编辑')}</button></>}
       </div>}
+    {revision!==null&&<form className="retryEditor" onSubmit={e=>{e.preventDefault();retry(revision.trim())}}>
+      <textarea autoFocus aria-label={tr('编辑原消息')} maxLength={64000} value={revision} onChange={e=>setRevision(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setRevision(null)}}/>
+      <div className="actionrow"><button type="button" className="btn" onClick={()=>setRevision(null)}>{tr('取消')}</button><button className="btn primary" disabled={locked||!revision.trim()}>{tr('保存并重试')}</button></div>
+    </form>}
   </article>
 }
 export function Chat({previewMedia,showAgents,s,learn,peek,onPlan,edit,locked,act,notify}){

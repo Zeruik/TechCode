@@ -868,9 +868,14 @@ async function action(op,a={}){
            a.state==='done'&&!['paused','review'].includes(g.state))throw Error()
         g.state=a.state;store.save(chat);break
       }
-      case 'send':{
+      case 'retryTurn':case 'send':{
         if(!matches(scope(view()),a))throw Error('项目、模型、权限或对话已改变，请核对后重发。')
         jobs.capacity(p.chat)
+        const retryId=op==='retryTurn'?a.turn:null
+        if(op==='retryTurn'){
+          const input=store.retryInput(p.chat,retryId,a.prompt)
+          a={...scope(view()),...input}
+        }
         const available=a.extensions?.length?scan():[]
         const attachments=selectExtensions(available,a.extensions||[],/^\/(?:plan|规划)(?:\s|$)/i.test(a.prompt?.trim())?'read':p.mode)
         if(attachments.extensions.some(r=>!reviews.permitted(p,available.find(e=>e.id===r.id))))
@@ -893,7 +898,7 @@ async function action(op,a={}){
         const mediaInput=checkMedia(a.media||[],a.files.length)
         if(mediaInput.some(m=>m.image)&&!visionFor(p.provider,p.models[p.provider],meta))throw Error(noVision)
         attachments.mediaInput=mediaInput
-        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput})
+        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput},null,retryId)
         if(p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
         if(link){computer.attach(link,chat);attachments.computer=computer}
         jobs.enqueue(chat,key,{...attachments,workerKey:workerKey(chat)})

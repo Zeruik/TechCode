@@ -397,3 +397,7 @@ details.tool[open]{border-color:var(--line);background:var(--card)}
 .evolveScroll{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto;padding:2px 6px 10px 2px}
 .evolveScroll>*{flex-shrink:0}.evolveScroll pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;padding:14px;background:var(--hover);border-radius:10px}
 .evolveScroll textarea[rows="2"]{min-height:53px;height:64px}.evolveBox>.actionrow{margin:0;flex-shrink:0}
+
+.retryEditor{display:grid;gap:8px;margin:8px 0;padding:12px;border:1px solid var(--line2);border-radius:14px;background:var(--bg)}
+.retryEditor textarea{box-sizing:border-box;width:100%;min-height:5em;resize:vertical;padding:8px;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;font:inherit}
+.retryEditor .actionrow{justify-content:flex-end}

@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {failure,toolLabels,cloudBase,cloudHeaders} from './providers.mjs'
-import {localRequest,inspectModel} from './local-transport.mjs'
+import {ollamaFailure,localRequest,inspectModel} from './local-transport.mjs'
 import {localProfile} from './local-profile.mjs'
 
 const blocks=v=>Array.isArray(v)?v:typeof v==='string'?[{type:'text',text:v}]:[]
@@ -190,7 +190,7 @@ export async function localStep(req,res,opts){
   for await(const line of lines(upstream)){
     if(!line.trim())continue
     const ev=JSON.parse(line)
-    if(ev.error)throw Error('Ollama 生成失败，请检查本机服务。')
+    if(ev.error)throw Error(ollamaFailure(ev.error))
     sink.text(ev.message?.content)
     calls.push(...(ev.message?.tool_calls||[]))
     if(ev.done){

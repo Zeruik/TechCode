@@ -19,9 +19,9 @@ function Cat(){
   },[s.theme,s.palette])
   useEffect(()=>{
     if(!s.forward)return
-    let ignore=false
+    let ignore
     const move=e=>{
-      const value=!pointer.current&&!e.target.closest('button,.dock,.bubble')
+      const value=!pointer.current&&!document.elementFromPoint(e.clientX,e.clientY)?.closest('button,.dock,.bubble')
       if(ignore!==value){ignore=value;call('passthrough',{value})}
     }
     document.addEventListener('mousemove',move)
