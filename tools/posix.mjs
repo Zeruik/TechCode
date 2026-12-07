@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process'
 import {createPackage} from '@electron/asar'
 import {filename} from '../src/update.mjs'
 import sharp from 'sharp'
+import {desktops,desktopName} from './linux-desktops.mjs'
 const run=(cmd,...args)=>execFileSync(cmd,args,{stdio:'inherit'})
 const copy=(src,dst)=>{fs.mkdirSync(path.dirname(dst),{recursive:true});fs.copyFileSync(src,dst)}
 export async function pack(root,version){
@@ -25,6 +26,12 @@ export async function pack(root,version){
   const dest=terminal+'/build/Release/'
   const source=mac?'prebuilds/darwin-'+arch+'/':'build/Release/'
   copy(pty+source+'pty.node',dest+'pty.node')
+  if(!mac){
+    const audit=execFileSync('readelf',['-W','-V',dest+'pty.node'],{encoding:'utf8'})
+    const versions=[...audit.matchAll(/\bGLIBC_(\d+)\.(\d+)\b/g)]
+    if(!versions.length||versions.some(([,major,minor])=>+major>2||+major===2&&+minor>28))
+      throw Error('Build the Linux terminal with bash tools/linux-pty.sh before packaging')
+  }
   const out='out/'+filename(version)
   if(mac){
     copy(pty+source+'spawn-helper',dest+'spawn-helper')
@@ -61,6 +68,17 @@ export async function pack(root,version){
     copy(root+'/techcode.png',stage+'/usr/share/icons/hicolor/512x512/apps/techcode.png')
     fs.mkdirSync(stage+'/usr/share/applications')
     fs.writeFileSync(stage+'/usr/share/applications/techcode.desktop','[Desktop Entry]\nName=TechCode\nExec=/opt/TechCode/techcode\nIcon=techcode\nType=Application\nCategories=Development;\nStartupWMClass=TechCode\n')
-    run('dpkg-deb','-Zxz','-z3','--root-owner-group','--build',stage,out)
+    const control=stage+'/DEBIAN/control'
+    const metadata=fs.readFileSync(control,'utf8').replace('Depends: ','Depends: libc6 (>= 2.28), libstdc++6, libgcc1 | libgcc-s1, ')
+    fs.writeFileSync(control,metadata)
+    const buildDeb=file=>run('dpkg-deb','-Zxz','-z3','--root-owner-group','--build',stage,file)
+    buildDeb(out)
+    for(const desktop of desktops){
+      fs.writeFileSync(control,metadata+'X-TechCode-Desktop: '+desktop.id+'\n')
+      const doc=stage+'/usr/share/doc/techcode'
+      fs.mkdirSync(doc,{recursive:true})
+      fs.writeFileSync(doc+'/desktop-target.txt',desktop.name+' x86-64\nhttps://github.com/Zeruik/TechCode/releases\n')
+      buildDeb('out/'+desktopName(version,desktop))
+    }
   }
 }

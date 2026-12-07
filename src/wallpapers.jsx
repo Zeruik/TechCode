@@ -6,7 +6,7 @@ import {artStyle,wallpapers,currentWall,wallLevel,surfaceLevel,privateID} from '
 import './wallpapers.css'
 
 const ranges=[
-  ['wall','壁纸不透明度'],['cards','输入框与卡片'],['left','左侧面板'],['right','右侧面板']
+  ['wall','壁纸不透明度'],['cards','输入框与卡片'],['left','左侧面板'],['right','右侧面板'],['messages','助手消息'],['user','我的消息'],['tools','消息工具条与状态栏'],['editor','代码编辑器'],['terminal','终端面板']
 ]
 const prop=k=>'--'+k+'-opacity'
 const level=(s,k)=>k==='wall'?wallLevel(s?.wallOpacity):surfaceLevel(k,s?.wallSurface?.[k])
@@ -26,7 +26,8 @@ export function useWallpaper(s){
     }
     paint()
     if(s?.wallpaper==='daily'){const timer=setInterval(paint,60000);return ()=>clearInterval(timer)}
-  },[s?.wallpaper,s?.wallOpacity,s?.privateWall,s?.glass,s?.liquidGlass,s?.wallSurface?.left,s?.wallSurface?.right,s?.wallSurface?.cards])
+  },[s?.wallpaper,s?.wallOpacity,s?.privateWall,s?.glass,s?.liquidGlass,s?.wallSurface?.left,s?.wallSurface?.right,s?.wallSurface?.cards,
+    s?.wallSurface?.messages,s?.wallSurface?.user,s?.wallSurface?.tools,s?.wallSurface?.editor,s?.wallSurface?.terminal])
 }
 export function SurfaceLook({s,act}){
   const active=s.glass?s.liquidGlass?2:1:0

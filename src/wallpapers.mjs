@@ -9,9 +9,9 @@ export const migratedWall=id=>({ridge:'shanshui',tide:'ocean',aurora:'glacier'})
 export const wallAssets=new Set(illustrated.flatMap(([id])=>['wall-'+id+'.webp','thumb-'+id+'.webp']))
 export const validWall=id=>id==='daily'||id==='off'||id==='private'||wallpapers.some(w=>w[0]===id)
 export const privateID=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s)
-export const surfaces={cards:90,left:95,right:95}
+export const surfaces={cards:80,left:60,right:80,messages:90,user:90,tools:90,editor:95,terminal:95}
 export const surfaceLevel=(key,value)=>Number.isInteger(value)&&value>=50&&value<=100?value:surfaces[key]
-export const wallLevel=n=>Number.isInteger(n)&&n>=1&&n<=100?n:65
+export const wallLevel=n=>Number.isInteger(n)&&n>=1&&n<=100?n:60
 export function currentWall(id,date=new Date()){
   id=migratedWall(id)
   if(id!=='daily')return validWall(id)?id:'off'

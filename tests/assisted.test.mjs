@@ -22,7 +22,7 @@ test('daily wallpaper samples each tile and rejects unknown assets',()=>{
   assert.equal(currentWall('ridge'),'shanshui');assert.equal(currentWall('aurora'),'glacier');assert.equal(currentWall('tide'),'ocean')
   for(const id of unique)assert.equal(currentWall(id),id)
   assert.equal(currentWall(), 'off')
-  assert.equal(wallLevel(undefined),65)
+  assert.equal(wallLevel(undefined),60)
   assert.equal(validWall('../private'),false)
   assert.equal(wallAssets.size,18)
 })

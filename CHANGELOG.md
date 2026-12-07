@@ -2,6 +2,13 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.2.1
+
+- 修复编程模式下顶栏菜单被编辑器、终端或右侧面板遮挡的问题。
+- 壁纸默认不透明度为 60%，输入框与卡片 80%，左侧栏 60%，右侧栏 80%。欢迎页标题、用户消息、助手回复和操作按钮在壁纸上更易辨认。编辑器与终端支持独立调节。
+- 增加统信 UOS 和银河麒麟桌面 x64 的 Debian 安装包，降低 Linux 内置终端的运行库要求。
+- Fixed IDE menu layering and wallpaper readability. Added separate chat, editor and terminal surface controls, plus x64 desktop packages for UOS and Kylin.
+
 ## 2.2.0
 
 ### 简体中文

@@ -35,10 +35,15 @@
 @container(max-width:360px){.wallGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.wallControls{grid-template-columns:1fr}.wallPreview b{display:none}}
 
 :root[data-wall]:not([data-wall=off]) .shell,.wallPreview{
-  --veil:color-mix(in srgb,transparent var(--wall-opacity,65%),var(--bg));
-  --readSurface:color-mix(in srgb,var(--card) var(--cards-opacity,90%),transparent);
-  --leftSurface:color-mix(in srgb,var(--nav) var(--left-opacity,95%),transparent);
-  --rightSurface:color-mix(in srgb,var(--card) var(--right-opacity,95%),transparent);
+  --veil:color-mix(in srgb,transparent var(--wall-opacity,60%),var(--bg));
+  --readSurface:color-mix(in srgb,var(--card) var(--cards-opacity,80%),transparent);
+  --messageSurface:color-mix(in srgb,var(--card) var(--messages-opacity,90%),transparent);
+  --userMessageSurface:color-mix(in srgb,var(--card) var(--user-opacity,90%),transparent);
+  --toolsSurface:color-mix(in srgb,var(--card) var(--tools-opacity,90%),transparent);
+  --terminalSurface:color-mix(in srgb,var(--bg) var(--terminal-opacity,95%),transparent);
+  --editorSurface:color-mix(in srgb,var(--bg) var(--editor-opacity,95%),transparent);
+  --leftSurface:color-mix(in srgb,var(--nav) var(--left-opacity,60%),transparent);
+  --rightSurface:color-mix(in srgb,var(--card) var(--right-opacity,80%),transparent);
   --surfaceBlur:blur(5px);
   --mute:light-dark(#514f4b,#c7c4bf);
   background-color:var(--bg);
@@ -54,17 +59,34 @@
   }
   & .aux:has(.stage)>.auxHead{background:transparent;backdrop-filter:none}
   & .documents:not(.fullDoc)>header{background:transparent}
-  & :is(.topbar,.ideTitle,.ideHome,.pathBar,.composer,.approval,.context,.goalBadge,.followList,.suggestions button,.start h1,.agentWelcome){
+  & :is(.topbar,.ideTitle,.ideHome,.pathBar,.composer,.approval,.goalBadge,.followList,.suggestions button,.start h1,.agentWelcome){
     background:var(--readSurface);backdrop-filter:var(--surfaceBlur)
   }
   & :is(.topbar,.ideTitle){border-bottom:1px solid var(--line)}
   & :is(.context,.goalBadge,.followList){border-radius:12px}
   & .context{margin-top:5px;padding:3px 6px;color:var(--sub)}
+  & .start :is(h1,.welcomeBox .composer){backdrop-filter:blur(2px)}
   & .start h1{width:fit-content;align-self:center;margin-inline:auto;border-radius:16px;padding:5px 20px}
   & .agentWelcome{margin:auto 16px;flex:0 1 auto;border-radius:16px;padding:16px 8px}
   & .history article{background:transparent;border:0;box-shadow:none;backdrop-filter:none}
-  & .history :is(.markdown p,.markdown ul,.markdown ol){width:fit-content;max-width:100%;padding:3px 8px;border-radius:7px;background:var(--readSurface)}
-  & .history :is(.byline,.turnFoot,.working,.activity>summary){width:fit-content;max-width:100%;padding:3px 6px;border-radius:9px;background:var(--readSurface)}
+  & .history .markdown>:is(p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,table,.katex-display){
+    width:fit-content;max-width:100%;padding:3px 8px;border-radius:7px;background:var(--messageSurface)
+  }
+  & .history .markdown>:is(ul,ol){padding-inline-start:1.8em}
+  & .history :is(.userTools,.byline,.turnFoot,.working,.runLog>summary,.runLog .tool>summary,.turnAgents){
+    width:fit-content;max-width:100%;padding:3px 6px;border-radius:9px;background:var(--toolsSurface)
+  }
+  & .history .user .bubble{background:var(--userMessageSurface)}
+  & .context{background:var(--toolsSurface);backdrop-filter:var(--surfaceBlur)}
+  &.coding :is(.codeSurface,.editHead){background:var(--editorSurface)}
+  &.coding :is(.terminalPane,.bottomPane){background:var(--terminalSurface)}
+  &.coding .editTabs>div.sel{background:var(--readSurface)}
+  @media not all and (prefers-reduced-transparency:reduce){
+    @media (forced-colors:none){
+      &.coding .codeSurface :is(.monaco-editor,.monaco-editor-background,.margin),
+      &.coding .terminalView .xterm-viewport{background-color:transparent!important}
+    }
+  }
   & .goalBadge{border:1px solid var(--line2)}
 }
 :root[data-liquid=on] .shell.glass{
@@ -79,7 +101,7 @@
 .glass .wallPreview :is(i,span){backdrop-filter:blur(5px)}
 @media(prefers-reduced-transparency:reduce),(forced-colors:active){
   :root[data-wall] .shell,.wallPreview{
-    --readSurface:var(--card)!important;--leftSurface:var(--nav)!important;--rightSurface:var(--card)!important;
+    --readSurface:var(--card)!important;--leftSurface:var(--nav)!important;--rightSurface:var(--card)!important;--messageSurface:var(--card)!important;--userMessageSurface:var(--card)!important;--toolsSurface:var(--card)!important;--editorSurface:var(--bg)!important;--terminalSurface:var(--bg)!important;
     --surfaceBlur:none!important;--sheen:transparent!important
   }
 }

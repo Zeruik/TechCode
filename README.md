@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [下载最新稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [版本记录](CHANGELOG.md)
 
-TechCode **2.2.0** 是支持 Windows、macOS 和 Linux 的桌面编程工作台。你可以在 Monaco 编辑器里编辑文件，让主 Agent 分派任务、核对结果，也可以用内置浏览器查资料、点击桌宠小红回复消息。支持 8 家云端平台、HTTPS 中转站和本机模型，详见[模型与语音连接指南](docs/models.md)。
+TechCode **2.2.1** 是支持 Windows、macOS 和 Linux 的桌面编程工作台。你可以在 Monaco 编辑器里编辑文件，让主 Agent 分派任务、核对结果，也可以用内置浏览器查资料、点击桌宠小红回复消息。支持 8 家云端平台、HTTPS 中转站和本机模型，详见[模型与语音连接指南](docs/models.md)。
 
 ![代码编辑与项目对话](docs/code.png)
 

@@ -21,11 +21,15 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
+      - name: Build Linux terminal for older desktop runtimes
+        if: runner.os == 'Linux'
+        run: bash tools/linux-pty.sh
       - run: npm run package
       - name: Verify the packaged app
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
-            sudo dpkg -i out/*.deb
+            bash tools/test-linux-desktops.sh
+            sudo dpkg -i out/*-linux-x64.deb
             xvfb-run -a node tests/native-desktop.mjs
           else
             node tests/native-desktop.mjs

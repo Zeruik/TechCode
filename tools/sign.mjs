@@ -5,9 +5,13 @@ import {version} from '../src/team.mjs'
 const secret=Buffer.from(fs.readFileSync(0,'utf8').trim(),'base64')
 const key=createPrivateKey({key:secret,type:'pkcs8',format:'der'})
 secret.fill(0)
+import {desktops,desktopName} from './linux-desktops.mjs'
 const sums=[]
-for(const id of ['x64',...process.argv.slice(2)]){
-  const name=filename(version,id)
+const files=['x64',...process.argv.slice(2)].flatMap(id=>[
+  {id,name:filename(version,id)},
+  ...(id==='linux-x64'?desktops.map(d=>({id,name:desktopName(version,d)})):[])
+])
+for(const {id,name} of files){
   const hash=createHash('sha256').update(fs.readFileSync('out/'+name)).digest('hex')
   const signature=sign(null,payload(version,hash,id),key).toString('base64')
   if(!verifyRelease(version,hash,signature,undefined,id))throw Error('Signing key mismatch')

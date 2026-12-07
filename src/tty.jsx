@@ -13,7 +13,7 @@ export function terminalPool(project){
   return pools.get(project)
 }
 export function newShell(project,command='',target){
-  const terminal=new Terminal({fontFamily:'Consolas, monospace',fontSize:13,scrollback:3500,allowProposedApi:false,theme:{background:'#1e1e1e'},linkHandler:{activate:()=>{}}})
+  const terminal=new Terminal({fontFamily:'Consolas, monospace',fontSize:13,scrollback:3500,allowProposedApi:false,allowTransparency:true,theme:{background:'#1e1e1e'},linkHandler:{activate:()=>{}}})
   const fit=new FitAddon()
   terminal.loadAddon(fit)
   const id=crypto.randomUUID(),node=document.createElement('div')
@@ -45,10 +45,21 @@ export function Console({session,notify,theme}){
       if(command)terminal.writeln(command.replace(/[\0-\x1f]/g,' '))
       post('new',{command,target:session.target,cols:terminal.cols,rows:terminal.rows}).catch(e=>{terminal.writeln(e.message);notify(e.message)})
     }
-    terminal.options.theme=theme==='dark'?{background:'#1e1e1e'}:{background:'#fff',foreground:'#222',cursor:'#333',selectionBackground:'#add6ff'}
+    const opaque=matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)')
+    const root=document.documentElement
+    const syncTheme=()=>{
+      const palette=theme==='dark'?{background:'#1e1e1e'}:{background:'#fff',foreground:'#222',cursor:'#333',selectionBackground:'#add6ff'}
+      if(ref.current.closest('.coding')&&root.dataset.wall&&root.dataset.wall!=='off'&&!opaque.matches)
+        palette.background='#00000000'
+      terminal.options.theme=palette
+    }
+    syncTheme()
+    const watchWall=new MutationObserver(syncTheme)
+    watchWall.observe(root,{attributes:true,attributeFilter:['data-wall']})
+    opaque.addEventListener('change',syncTheme)
     const observer=new ResizeObserver(()=>{if(node.clientWidth>40&&node.clientHeight>40)fit.fit()})
     observer.observe(node);terminal.focus()
-    return ()=>{observer.disconnect();node.remove()}
+    return ()=>{observer.disconnect();watchWall.disconnect();opaque.removeEventListener('change',syncTheme);node.remove()}
   },[session,theme])
   return <div className="terminalView" ref={ref}/>
 }

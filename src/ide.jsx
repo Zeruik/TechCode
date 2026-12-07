@@ -9,6 +9,7 @@ import {Files,Folder,ChevronRight,ChevronDown,CodeXml,Blocks,ExternalLink,Folder
 import {IconBtn,call,Dialog,basename,projectName} from './widgets.jsx'
 import {RunDialog} from './run-dialog.jsx'
 import {CodeExtensions} from './editor-market.jsx'
+const openTitleMenu=node=>{if(node&&!node.matches(':popover-open'))node.showPopover()}
 function MicrosoftExtensions({info,close,act,project,refresh}){
   const [q,Q]=useState(''),v=q.trim(),search=v.toLowerCase()
   const rows=info.extensions.filter(e=>(e.id+' '+e.name).toLowerCase().includes(search))
@@ -236,9 +237,10 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
   const shell=term.shells[term.shell],errors=!f||rev?[]:status.errors||[]
   const logo=<img src="techcode.ico" alt="TechCode"/>
   const activity=[['资源管理器','files','文件目录'],['搜索','search','搜索项目'],['更改记录','source-control','更改记录'],['运行与编译','debug-alt','运行与编译']]
+  // Paint menus in Chromium's top layer, including above filtered wallpaper and Monaco.
   function menu(name){return <div className={'menuSlot '+(name==='菜单'?'allMenu':'')} key={name}>
-    <button aria-label={name+'菜单'} className={name===bar?'sel':''} onClick={()=>B(name===bar?null:name)} onMouseEnter={()=>bar&&B(name)}>{name==='菜单'?<Glyph name="menu"/>:name}</button>
-    {bar===name&&<div className="ideMenu">{(commands[name]||Object.values(commands).flat()).map(([title,go,key])=><button key={title} onClick={()=>{B(null);go()}}>{title}<kbd>{key}</kbd></button>)}</div>}
+    <button aria-label={name+'菜单'} aria-expanded={name===bar} className={name===bar?'sel':''} onClick={()=>B(name===bar?null:name)} onMouseEnter={()=>bar&&B(name)}>{name==='菜单'?<Glyph name="menu"/>:name}</button>
+    {bar===name&&<div className="ideMenu" popover="manual" ref={openTitleMenu}>{(commands[name]||Object.values(commands).flat()).map(([title,go,key])=><button key={title} onClick={()=>{B(null);go()}}>{title}<kbd>{key}</kbd></button>)}</div>}
   </div>}
   return <div ref={outer} className={'workbench '+(side?'withFiles ':'')+(pane?'withAux':'')}>
     <header className="ideTitle drag">

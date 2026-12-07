@@ -160,7 +160,7 @@ try{
   await menu()
   assert.equal((await state()).wallSurface.cards,50)
   await click('恢复默认')
-  await w.waitForFunction(()=>document.documentElement.style.getPropertyValue('--cards-opacity')==='90%'&&document.documentElement.style.getPropertyValue('--left-opacity')==='95%')
+  await w.waitForFunction(()=>document.documentElement.style.getPropertyValue('--cards-opacity')==='80%'&&document.documentElement.style.getPropertyValue('--left-opacity')==='60%')
   await w.locator('.wallMode input[type=file]').setInputFiles(path.resolve('assets/wall-glacier.webp'))
   await current('private')
   const saved=await state(),id=saved.privateWall

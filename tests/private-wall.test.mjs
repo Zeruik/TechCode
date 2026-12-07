@@ -34,7 +34,7 @@ test('custom wallpapers only serve the current normalized WebP in the private pr
     assert.deepEqual(fs.readdirSync(dir),[])
     assert.equal(store.prefs.wallpaper,'off')
     assert.equal(artStyle('private',false,'invalid')['--wall-art'],undefined)
-    assert.equal(surfaceLevel('left',null),95);assert.equal(surfaceLevel('cards',1),90)
+    assert.equal(surfaceLevel('left',null),60);assert.equal(surfaceLevel('cards',1),80)
     assert.equal(surfaceLevel('right',50),50)
   }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })

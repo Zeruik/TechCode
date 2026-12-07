@@ -20,7 +20,13 @@
 .menuSlot{position:relative}.menuSlot>button,.backChat{border-radius:4px;padding:4px 7px;white-space:nowrap}
 .menuSlot.allMenu{display:none}
 .ideMenu,.palette{background:var(--card);border:1px solid var(--line2);box-shadow:0 6px 20px #0005;padding:5px;border-radius:6px}
-.ideMenu{position:absolute;left:0;top:98%;width:258px;max-height:80vh;overflow:auto;z-index:6}
+.menuSlot>button[aria-expanded=true]{anchor-name:--ide-open-menu}
+.ideMenu{
+ position:fixed;position-anchor:--ide-open-menu;inset:auto;margin:0;
+ top:anchor(bottom);left:clamp(4px,anchor(left),calc(100vw - min(258px,100vw - 8px) - 4px));
+ width:min(258px,calc(100vw - 8px));max-height:min(80dvh,calc(100dvh - 43px));
+ overflow:auto;overscroll-behavior:contain;app-region:no-drag;color:var(--fg)
+}
 .ideMenu button,.results button{width:100%;text-align:left;padding:5px 9px}
 .workbench kbd{font:12px var(--sans);margin-left:auto;opacity:.75}
 .centerFind{height:24px;min-width:115px;width:31vw;justify-content:center;border:1px solid var(--line2);border-radius:6px;background:var(--hover);margin:0 12px 0 4px;color:var(--sub)}
