@@ -12,11 +12,15 @@ export function petOptions(raw={}){
     preview:raw.preview===true,bar:raw.bar!==false,size:Object.hasOwn(petSizes,raw.size)?raw.size:'normal',position}
 }
 const fit=(value,min,max)=>Math.round(Math.max(min,Math.min(value,max)))
-export function catBounds(area,point,size){
+export function catBounds(area,point,size,loose=false){
   const side=Math.min(petSizes[size],area.width,area.height)
   const width=Math.min(area.width,344),height=Math.min(area.height,side+122)
   const right=area.x+area.width-width,bottom=area.y+area.height-height
-  return {x:fit(point?.x??right-12,area.x,right),y:fit(point?.y??bottom-22,area.y,bottom),width,height}
+  // The 344px window reserves room for bubbles, but the avatar is centered and
+  // much narrower. Allow the window to overhang by that empty margin so the
+  // visible cat can actually touch the screen edge instead of an invisible wall.
+  const pad=loose?Math.floor((width-side)/2):0
+  return {x:fit(point?.x??right-12,area.x-pad,right+pad),y:fit(point?.y??bottom-22,area.y,bottom),width,height}
 }
 export function quickBounds(area,cat){
   const width=Math.min(414,area.width),height=Math.min(518,area.height)

@@ -92,3 +92,11 @@ test('A local model must issue the explicitly requested file operation',()=>{
   assert.equal(expectedFileTool(c),'Write')
   for(const change of [{mode:'read'},{provider:'openai'},{worker:{}},{prompt:'请用 Write 工具，如果文件存在就跳过'}])assert.equal(expectedFileTool({...c,...change}),null)
 })
+test('Office document requests force CreateOffice on cloud models too',()=>{
+  const c={provider:'openai',mode:'review',prompt:'帮我做个PPT，介绍项目'}
+  assert.equal(expectedFileTool(c),'CreateOffice')
+  assert.equal(expectedFileTool({...c,prompt:'生成季度销售报告.docx'}),'CreateOffice')
+  assert.equal(expectedFileTool({...c,prompt:'把这些数据导出成 xlsx 文件'}),'CreateOffice')
+  assert.equal(expectedFileTool({...c,prompt:'请调用 CreateOffice 工具'}),'CreateOffice')
+  for(const prompt of ['打开 report.pptx 看看','怎么做PPT？','如何制作 PPT 模板','闲聊一下'])assert.equal(expectedFileTool({...c,prompt}),null)
+})

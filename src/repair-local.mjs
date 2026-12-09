@@ -40,10 +40,14 @@ export async function suggest(config,{kind,narrow,overflow},signal,call=request)
   signal.throwIfAborted()
   const message=reply?.message
   if(reply.remote_model||reply.remote_host||reply.error||!reply.done||message?.role!=='assistant'||message.tool_calls?.length||
-     typeof message.content!=='string'||message.content.length>96)throw Error(unsafe)
-  // Restrict actual bytes as well as JSON semantics: duplicate keys, escapes,
-  // hidden characters, unknown operations and generated code are forbidden.
-  const id=/^\s*\{\s*"choice"\s*:\s*"([a-z-]+)"\s*\}\s*$/.exec(message.content)?.[1]
+     typeof message.content!=='string')throw Error(unsafe)
+  return choiceOf(message.content,item)
+}
+// The only accepted shape: one JSON object with a single allowed choice. Extra
+// fields, duplicate keys, escapes, code or prose are rejected before any use.
+export function choiceOf(content,item){
+  if(typeof content!=='string'||content.length>96)throw Error(unsafe)
+  const id=/^\s*\{\s*"choice"\s*:\s*"([a-z-]+)"\s*\}\s*$/.exec(content)?.[1]
   if(!item.variants.includes(id))throw Error(unsafe)
   return id
 }

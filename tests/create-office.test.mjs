@@ -21,6 +21,19 @@ test('DOCX uses native headings and escaped paragraphs, XLSX uses only inline st
     assert.throws(()=>makeOffice({file_path:'b.xlsx',rows}))
   assert.throws(()=>makeOffice({file_path:'x.docm',paragraphs:['hi']}))
 })
+test('PPTX contains the required presentation parts and escapes slide text',()=>{
+  const unpack=args=>Object.fromEntries(Object.entries(unzipSync(makeOffice(args).bytes)).map(([k,v])=>[k,strFromU8(v)]))
+  const files=unpack({file_path:'项目介绍.pptx',slides:[{title:'项目介绍 & 目标',bullets:['范围 <一>','里程碑']},{title:'计划'}]})
+  for(const part of ['ppt/presentation.xml','ppt/slideMasters/slideMaster1.xml','ppt/slideLayouts/slideLayout1.xml','ppt/theme/theme1.xml','ppt/slides/slide1.xml','ppt/slides/slide2.xml'])
+    assert(files[part],part)
+  assert(files['ppt/presentation.xml'].includes('r:id="rId2"')&&files['ppt/presentation.xml'].includes('r:id="rId3"'))
+  assert(files['ppt/slides/slide1.xml'].includes('项目介绍 &amp; 目标')&&files['ppt/slides/slide1.xml'].includes('范围 &lt;一&gt;'))
+  assert(files['[Content_Types].xml'].includes('presentationml.slide+xml'))
+  assert.equal((files['ppt/presentation.xml'].match(/<\?xml/g)||[]).length,1)
+  for(const slides of [[],[{}],[{title:''}],[{title:'x',bullets:'no'}],[{title:'x',bullets:Array(13).fill('a')}],Array(51).fill({title:'x'})])
+    assert.throws(()=>makeOffice({file_path:'a.pptx',slides}))
+  assert.throws(()=>makeOffice({file_path:'a.ppt',slides:[{title:'x'}]}))
+})
 test('Office creation checks path, permissions, buffer and existence again after approval',async()=>{
   const project=fs.mkdtempSync(path.join(os.tmpdir(),'office-flow-'))
   const c={signal:new AbortController().signal,project,mode:'review',announce(){},confirm:()=>true}

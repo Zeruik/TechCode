@@ -23,7 +23,7 @@ function Example({kind,id}){
 }
 export function RepairDialog({s,act,close,back,mode}){
   const [page,P]=useState(mode==='repair'?'logic':mode),[kind,K]=useState('titles'),[frequency,F]=useState('sometimes')
-  const [plan,S]=useState(null),[busy,B]=useState(false),[message,M]=useState(''),[direct,D]=useState(false),[cli,C]=useState(false)
+  const [plan,S]=useState(null),[busy,B]=useState(false),[message,M]=useState(''),[direct,D]=useState(false),[cli,C]=useState(false),[detail,DL]=useState('')
   const serial=useRef(0),fix=page==='repair',item=cases[kind],ids=s.repairView?.ids||[]
   const active=item.variants.find(id=>ids.includes(id))
   const reset=()=>{serial.current++;B(false);S(null);M('');call('repairCancel').catch(()=>{})}
@@ -69,8 +69,8 @@ export function RepairDialog({s,act,close,back,mode}){
           aria-pressed={id===(plan?.id||active)} className="btn">
           {active===id?<Check size={16}/>:<Eye size={16}/>} {tr(options[id])}</button>)}</div>
         <div className="inline repairModel">
-          <button className="link inline" disabled={!s.repairView?.local||busy} onClick={()=>select(undefined,true)}><Sparkles size={16}/>请本机模型推荐</button>
-          <small>{s.repairView?.local?'Ollama · '+s.repairView.local:tr('仅支持本机 Ollama 中已下载的模型。也可以手动选择修复方案。')}</small>
+          <button className="link inline" disabled={!s.repairView?.ai||busy} onClick={()=>select(undefined,true)}><Sparkles size={16}/>请模型推荐</button>
+          <small>{s.repairView?.ai?tr(s.repairView.ai.name):tr('请在设置中选择已连接的模型，或手动选择修复方案。')}</small>
         </div>
         <p className="fine">模型只收到问题类型和布局标记，只能推荐内置方案。</p>
         <div className="repairExamples">
@@ -83,6 +83,12 @@ export function RepairDialog({s,act,close,back,mode}){
         <label className="repairField"><b>出现频率</b><select value={frequency} disabled={busy} onChange={e=>{reset();F(e.target.value)}}>
           {Object.entries(occurrence).map(([key,text])=><option key={key} value={key}>{tr(text)}</option>)}
         </select></label>
+        <label className="repairField"><b>补充说明</b>
+          <textarea className="issueDetail" maxLength={2000} rows={3} value={detail} disabled={busy}
+            placeholder="可选。说明你遇到的具体情况；请勿填写隐私或密钥。"
+            onChange={e=>{reset();DL(e.target.value)}}/>
+        </label>
+        <p className="fine">补充说明会原样出现在公开的 GitHub 问题中。</p>
         {cli&&<label className="toggle"><input type="checkbox" disabled={busy} checked={direct} onChange={e=>{reset();D(e.target.checked)}}/>通过 GitHub CLI 提交</label>}
         <p className="fine">{tr(direct?'预览时会向 GitHub 查询当前登录账号。':'将在浏览器中打开预填草稿，由你提交。')}</p>
         {plan&&<div className="issueCard" translate="no">
@@ -97,7 +103,7 @@ export function RepairDialog({s,act,close,back,mode}){
         <button className="btn" disabled={busy} onClick={()=>change('report')}>反馈问题</button>
         <button className="btn primary" disabled={busy||!plan||plan.id===active} onClick={()=>approve('repairApply')}>应用到本机</button></>:
         plan?<button className="btn primary inline" disabled={busy} onClick={()=>approve('issueSubmit')}><ExternalLink size={15}/>{tr(direct?'确认公开提交':'打开 GitHub 草稿')}</button>:
-        <button className="btn primary inline" disabled={busy} onClick={()=>run('issuePreview',{kind,frequency,direct})}>预览公开反馈<ChevronRight size={16}/></button>}
+        <button className="btn primary inline" disabled={busy} onClick={()=>run('issuePreview',{kind,frequency,direct,detail})}>预览公开反馈<ChevronRight size={16}/></button>}
     </div>
     </>}
   </Dialog>

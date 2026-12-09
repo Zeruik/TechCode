@@ -18,7 +18,8 @@ test('job scheduling, cancellation, approval binding and parallel read-only chat
     const result=await ask({callId:'dup',summary:prompt},controller.signal)
     answers.push([prompt,result]);return {session:prompt}
   }
-  const scheduler=new Scheduler(store,()=>{},null,agent)
+  const sent=[]
+  const scheduler=new Scheduler(store,e=>sent.push(e),null,agent)
   function launch(project,prompt,mode='review'){
     store.project(project);store.change({mode})
     const c=store.begin(prompt,[])
@@ -30,12 +31,20 @@ test('job scheduling, cancellation, approval binding and parallel read-only chat
   const a=launch(first,'a'),b=launch(path.join(first,'sub'),'b'),cc=launch(second,'c')
   await tick()
   assert.deepEqual(scheduler.summary().map(x=>x.status),['approval','queued','approval'])
-  assert.throws(()=>scheduler.permission(a.id,a.turns[0].id,'dup',true))
+  // A switch must re-send the selected conversation's authoritative snapshot.
+  scheduler.resync()
+  assert.equal(sent.at(-1).type,'turn')
+  assert.equal(sent.at(-1).chatId,cc.id)
+  assert.equal(sent.at(-1).pending[0].callId,'dup')
+  // Cross-conversation approval is allowed (the pet quick panel relies on it) as
+  // long as the request still belongs to that conversation's live turn. A turn
+  // from another conversation still cannot be used.
+  scheduler.permission(a.id,a.turns[0].id,'dup',true)
   assert.throws(()=>scheduler.permission(cc.id,a.turns[0].id,'dup',true))
   scheduler.permission(cc.id,cc.turns[0].id,'dup',true)
   scheduler.stop(a.id)
   await tick()
-  assert.deepEqual(answers,[['c',true],['a',false]])
+  assert.deepEqual(answers,[['a',true],['c',true]])
   assert.deepEqual(scheduler.summary().map(x=>x.id),[b.id])
   const d=launch(first,'d')
   scheduler.stop(d.id)

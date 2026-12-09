@@ -104,6 +104,14 @@ export class Jobs{
         w.chars+=delta.length
         message.content=redact(message.content+delta)
       }
+      else if(e.type==='workerMemory'){
+        // Role-named sub-agents persist across turns in this conversation.
+        // Their history is plain text and bounded by the framework snapshot.
+        if(Array.isArray(e.workers)&&e.workers.length){
+          chat.workers=e.workers.slice(0,10)
+          this.store.save(chat)
+        }
+      }
       else if(e.type==='automatic')Object.assign(find(e.callId),{patch:e.patch,automatic:true,assisted:!!e.assisted})
       else if(e.type==='tool'){
         t.items.push({kind:'tool',id:e.callId,worker:e.worker,round:e.round,start:Date.now(),tool:e.tool,summary:e.summary})
@@ -177,7 +185,7 @@ export class Jobs{
       inside(chat.project,'.')
       this.store.save(chat)
       const pending=()=>t.inserts?.filter(i=>!i.used)||[]
-      return agent({...chat,chatId:chat.id,...t,...attachments,controller,key,emit,ask,request:this.request,controls:this.controls,
+      return agent({...chat,chatId:chat.id,...t,...attachments,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
         hasInserts:()=>pending().length>0,steer:()=>{
           const active=pending()
           active.forEach(x=>x.used=true)
@@ -206,7 +214,9 @@ const overlaps=(a,b)=>{
   const x=path.resolve(a).toLowerCase()+path.sep,y=path.resolve(b).toLowerCase()+path.sep
   return x.startsWith(y)||y.startsWith(x)
 }
-const conflict=(a,b)=>a.roots.some(x=>b.roots.some(y=>overlaps(x,y)))&&(a.mode!=='read'||b.mode!=='read')
+// Two tasks that may write into overlapping roots must serialize. A read-only
+// task can run alongside them; it never changes the files the writer sees.
+const conflict=(a,b)=>a.roots.some(x=>b.roots.some(y=>overlaps(x,y)))&&a.mode!=='read'&&b.mode!=='read'
 
 export class Scheduler{
   constructor(store,send,request,agent=runAgent){
@@ -256,7 +266,7 @@ export class Scheduler{
       entry.job=job;active.push(entry)
       const t=chat.turns.at(-1)
       const extended=()=>t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full'&&
-        chat.options.fullGrant===fullConsent(this.store.prefs,chat.project,chat.provider,t.model,t.relay,t.localService)&&
+        chat.options.fullGrant===fullConsent(this.store.prefs,chat.project,chat.provider,t.relay,t.localService)&&
         JSON.stringify([...entry.roots.slice(1)].sort())===JSON.stringify([...(this.store.prefs.folders?.[chat.project]||[])].sort())
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,
         allowExpanded:extended,
@@ -290,8 +300,19 @@ export class Scheduler{
   }
   activeRequest(id,turn,call){
     const e=this.get(id)
-    if(id!==this.store.prefs.chat||e?.chat.turns.at(-1).id!==turn||!e?.job?.pending.has(call))throw Error('审批请求已失效，请回到对应对话。')
+    // Approving from another window (the pet quick panel) or right after switching
+    // conversations is safe: the request must still belong to the live turn of that
+    // conversation and still be pending. A stale snapshot cannot resurrect it.
+    if(e?.chat.turns.at(-1).id!==turn||!e?.job?.pending.has(call))throw Error('审批请求已失效，请回到对应对话。')
     return {e,...e.job.pending.get(call)}
+  }
+  // Re-send the selected conversation's authoritative pending snapshot so the
+  // interface replaces stale approval cards instead of keeping expired ones.
+  resync(){
+    const e=this.get(this.store.prefs.chat)
+    if(!e?.job)return
+    const t=e.chat.turns.at(-1)
+    this.send({type:'turn',chatId:e.chat.id,turn:t,compression:e.chat.compression,pending:e.job.requests})
   }
   replyQuestion(id,turn,call,kind,text){
     const {question,answer,compose}=this.activeRequest(id,turn,call)

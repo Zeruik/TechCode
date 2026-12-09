@@ -189,6 +189,32 @@ export class Store{
     }
     this.change({...local,...(model!==this.prefs.models[id]&&this.prefs.access==='full'?{access:'ask'}:{}),provider:id,models:{...this.prefs.models,[id]:model},chat:change?null:this.prefs.chat})
   }
+  // Create a continuation chat on another provider. Recent visible turns, the
+  // chat's own memory and role-named sub-agents travel with the user; the old
+  // chat stays intact. Permission is deliberately reset to asking.
+  handoff(id,model,service=this.prefs.localService){
+    validateModel(id,model)
+    const c=this.get(this.prefs.chat)
+    if(!c||!c.turns?.length)throw Error('当前没有可交接的对话。')
+    if(c.turns.at(-1).status==='running'||c.turns.at(-1).status==='queued')throw Error('请先结束或停止当前任务。')
+    const local=id==='local'?{localService:localProfile(service,model)}:{}
+    const nextId=randomUUID(),turns=c.turns.slice(-8)
+    for(const t of turns)for(const m of t.media||[]){
+      try{fs.copyFileSync(this.mediaFile(c.id,m),this.mediaFile(nextId,m,true),fs.constants.COPYFILE_EXCL)}
+      catch{t.media=(t.media||[]).filter(x=>x!==m)}
+    }
+    const mode=c.options?.mode==='read'?'read':'review'
+    const next={id:nextId,title:(c.title||'新对话').slice(0,70)+' · '+providers[id].title,updated:Date.now(),
+      provider:id,project:c.project,standalone:c.standalone,turns,memory:c.memory||'',workers:c.workers||[],
+      handoff:{from:c.provider,model:c.turns.at(-1)?.model,at:Date.now()},
+      options:{model,...local,...(id==='relay'?{relay:this.prefs.relay}:{}),mode,access:'ask',
+        effort:this.prefs.effort?.[modelKey({...this.prefs,...local,models:{...this.prefs.models,[id]:model}},id,model)],lead:this.prefs.lead}}
+    this.save(next)
+    this.change({...local,provider:id,models:{...this.prefs.models,[id]:model},chat:nextId,
+      project:c.project,projects:c.standalone||this.prefs.projects.includes(c.project)?this.prefs.projects:[c.project,...this.prefs.projects],
+      standalone:c.standalone,mode,access:'ask',fullGrant:null})
+    return next
+  }
   open(id,workspace){
     const chat=this.get(id)
     if(!chat)throw Error('无法读取此对话。')

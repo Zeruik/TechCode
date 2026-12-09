@@ -34,8 +34,10 @@
 @container(max-width:490px){.wallGrid{grid-template-columns:repeat(3,minmax(0,1fr))}.wallPreview i{padding-inline:5px}.wallPreview b{font-size:11px}}
 @container(max-width:360px){.wallGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.wallControls{grid-template-columns:1fr}.wallPreview b{display:none}}
 
-:root[data-wall]:not([data-wall=off]) .shell,.wallPreview{
-  --veil:color-mix(in srgb,transparent var(--wall-opacity,60%),var(--bg));
+/* Surface transparency is independent of the wallpaper. The opacity sliders must
+   work whether or not a wallpaper is selected; the wallpaper only supplies the
+   layer behind these surfaces. */
+.shell,.wallPreview{
   --readSurface:color-mix(in srgb,var(--card) var(--cards-opacity,80%),transparent);
   --messageSurface:color-mix(in srgb,var(--card) var(--messages-opacity,90%),transparent);
   --userMessageSurface:color-mix(in srgb,var(--card) var(--user-opacity,90%),transparent);
@@ -44,14 +46,24 @@
   --editorSurface:color-mix(in srgb,var(--bg) var(--editor-opacity,95%),transparent);
   --leftSurface:color-mix(in srgb,var(--nav) var(--left-opacity,60%),transparent);
   --rightSurface:color-mix(in srgb,var(--card) var(--right-opacity,80%),transparent);
-  --surfaceBlur:blur(5px);
+  --surfaceBlur:blur(5px)
+}
+:root[data-wall]:not([data-wall=off]) .shell,.wallPreview{
+  --veil:color-mix(in srgb,transparent var(--wall-opacity,60%),var(--bg));
   --mute:light-dark(#514f4b,#c7c4bf);
   background-color:var(--bg);
   background-image:linear-gradient(var(--veil),var(--veil)),var(--wall-art);
   background-size:cover;background-repeat:no-repeat;background-position:var(--wall-focus,50%) center
 }
-:root[data-wall]:not([data-wall=off]) .shell{
-  &.glass{--surfaceBlur:blur(18px) saturate(140%)}
+/* The glass material is its own layer: its sliders scale the surface alpha and
+   the blur strength, multiplying the user opacity instead of sharing its value. */
+:is(.shell.glass,:root[data-wall]:not([data-wall=off]) .shell){
+  &.glass{
+    --surfaceBlur:blur(var(--glass-blur,28px)) saturate(140%);
+    --readSurface:color-mix(in srgb,color-mix(in srgb,var(--card) var(--cards-opacity,80%),transparent) var(--glass-cards,86%),transparent);
+    --leftSurface:color-mix(in srgb,color-mix(in srgb,var(--nav) var(--left-opacity,60%),transparent) var(--glass-left,52%),transparent);
+    --rightSurface:color-mix(in srgb,color-mix(in srgb,var(--card) var(--right-opacity,80%),transparent) var(--glass-right,86%),transparent)
+  }
   & :is(main,.stage,.rail,.workbench,.aux){background:transparent}
   & :is(.sidebar,.primarySide,.activities){background:var(--leftSurface);backdrop-filter:var(--surfaceBlur)}
   & :is(.filepanel,.webPane,.documents:not(.fullDoc),.agentsPane:not(.wideAgents),.auxHead,.aux:has(.stage)){
@@ -59,7 +71,7 @@
   }
   & .aux:has(.stage)>.auxHead{background:transparent;backdrop-filter:none}
   & .documents:not(.fullDoc)>header{background:transparent}
-  & :is(.topbar,.ideTitle,.ideHome,.pathBar,.composer,.approval,.goalBadge,.followList,.suggestions button,.start h1,.agentWelcome){
+  & :is(.topbar,.ideTitle,.ideHome,.pathBar,.composer,.approval,.goalBadge,.followList,.winControls,.suggestions button,.start h1,.agentWelcome){
     background:var(--readSurface);backdrop-filter:var(--surfaceBlur)
   }
   & :is(.topbar,.ideTitle){border-bottom:1px solid var(--line)}
@@ -90,14 +102,21 @@
   & .goalBadge{border:1px solid var(--line2)}
 }
 :root[data-liquid=on] .shell.glass{
-  --surfaceBlur:blur(12px) saturate(172%);
+  --surfaceBlur:blur(var(--glass-blur,28px)) saturate(172%);
   --sheen:light-dark(#fff8,#fff1);
   & :is(.composer,.dialog,.pop,.sidebar,.filepanel,.context,.wallPreview i,.wallPreview span){
     background-image:linear-gradient(142deg,var(--sheen),transparent 29%,transparent 71%,var(--sheen));
     box-shadow:inset 1px 1px light-dark(#fff,#ffffff35),inset -1px -1px light-dark(#fff9,#fff2),0 7px 20px #1416321c;
     border-color:light-dark(#fff9,#ffffff2a)
   }
+  & :is(.composer,.dialog,.pop,.sidebar,.filepanel,.context){
+    background-size:220% 220%;
+    animation:liquidDrift 16s ease-in-out infinite
+  }
+  & :is(.dialog,.pop){animation-duration:22s}
 }
+@keyframes liquidDrift{0%,100%{background-position:0% 45%}50%{background-position:100% 55%}}
+@media(prefers-reduced-motion:reduce){:root[data-liquid=on] .shell.glass :is(.composer,.dialog,.pop,.sidebar,.filepanel,.context){animation:none}}
 .glass .wallPreview :is(i,span){backdrop-filter:blur(5px)}
 @media(prefers-reduced-transparency:reduce),(forced-colors:active){
   :root[data-wall] .shell,.wallPreview{

@@ -49,6 +49,12 @@
 .askCard .actionrow button{display:inline-flex;align-items:center;gap:6px;max-width:100%;white-space:normal}
 .followList,.steer{border-radius:13px;background:var(--nav);padding:7px 11px;margin-bottom:8px;max-height:13vh;overflow:auto;font-size:13px}
 .steer{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.followList>summary{cursor:pointer;color:var(--sub);list-style:none}
+.followList.live>summary{color:var(--warm)}
+.followList>summary::-webkit-details-marker{display:none}
+.followList>summary::before{content:'▸ ';display:inline-block;transition:transform .15s}
+.followList[open]>summary::before{transform:rotate(90deg)}
+.followList[open]>summary{margin-bottom:6px}
 .followList>div{display:flex;gap:7px;align-items:center}.followList .truncate{flex:1}
 .recording{display:inline-flex;align-items:center;border-radius:18px;background:var(--warmBg)}
 .stage>.dock{max-height:76vh;overflow:auto;flex-shrink:0}

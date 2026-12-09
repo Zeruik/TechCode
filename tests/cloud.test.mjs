@@ -80,8 +80,40 @@ for(const provider of ['openai','deepseek']){
     assert.equal(invalid.visits.length,3)
     assert.equal(events.filter(e=>e.type==='toolResult').length,2)
     const varying=wire(provider,[1,2,3,4,5].map(n=>({name:'Missing',args:{n}})))
-    await assert.rejects(runAgent({...opts,request:varying.request}),/连续四轮/)
+    await assert.rejects(runAgent({...opts,request:varying.request}),/连续多轮/)
     assert.equal(varying.visits.length,4)
+  })
+  test(provider+' shows the real project directory when the model claims it cannot read files',async()=>{
+    fs.mkdirSync('qa',{recursive:true})
+    const project=fs.mkdtempSync(path.resolve('qa/访问-'))
+    fs.writeFileSync(path.join(project,'配置.json'),'{}')
+    const mock=wire(provider,[],'我无法访问文件，请提供项目路径。')
+    await runAgent({provider,model:providers[provider].models[0],key:keys[provider],prompt:'读取项目文件',project,mode:'read',
+      controller:new AbortController(),emit:()=>{},request:mock.request})
+    assert.equal(mock.visits.length,2)
+    const second=JSON.stringify(mock.visits[1].body)
+    assert(second.includes('配置.json')&&second.includes('请改用工具核实'))
+    fs.rmSync(project,{recursive:true,force:true})
+  })
+  test(provider+' carries a handoff summary when the conversation changes model',async()=>{
+    const model=providers[provider].models[0]
+    const prior={id:'prev',model:'old-model',status:'done',items:[
+      {kind:'tool',tool:'Write',summary:'src/a.js',done:true,patch:{after:'x'}}],
+      goal:{text:'完成登录页',state:'active',steps:[{state:'active',evidence:'已建路由'}]},workers:[]}
+    const mock=wire(provider,[],'好的')
+    await runAgent({provider,model,key:keys[provider],prompt:'继续',project:process.cwd(),mode:'read',
+      turns:[prior,{id:'now',status:'running',items:[]}],controller:new AbortController(),emit:()=>{},request:mock.request})
+    const body=JSON.stringify(mock.visits[0].body)
+    assert(body.includes('交接摘要')&&body.includes('完成登录页')&&body.includes('src/a.js'))
+  })
+  test(provider+' loads a huge selected skill on demand instead of flooding a small window',async()=>{
+    const model=providers[provider].models[0],body='细'.repeat(20000)
+    const mock=wire(provider,[],'好')
+    await runAgent({provider,model,key:keys[provider],prompt:'任务',project:process.cwd(),mode:'read',
+      window:{size:20000,source:'test'},skills:[{id:'s1',name:'大技能',dir:'/skills/s1',body}],
+      controller:new AbortController(),emit:()=>{},request:mock.request})
+    const first=JSON.stringify(mock.visits[0].body)
+    assert(!first.includes('细'.repeat(200))&&first.includes('按需加载'))
   })
   test(provider+' adapter → TechCode tools, approvals, denial and session',async()=>{
     fs.mkdirSync('qa',{recursive:true})

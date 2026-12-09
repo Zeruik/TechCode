@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {RepairDesk} from '../src/repair.mjs'
-import {localName,suggest} from '../src/repair-local.mjs'
+import {localName,suggest,choiceOf} from '../src/repair-local.mjs'
 import {IssueClient,publicIssue,issueURL} from '../src/repair-issue.mjs'
 import {validList,repairLabels} from '../src/repair-options.mjs'
 
@@ -71,6 +71,20 @@ test('The advisor only accepts installed local Ollama weights, sends minimal pre
   for(const local of ['name:cloud','name-cloud','host/path','https://example.org','hidden..name'])assert.equal(localName({models:{local}}),'')
   assert(!localName({...config,localService:{kind:'ollama',url:'http://127.0.0.1:11434/cloud'}}))
   assert(!localName({...config,localService:{kind:'compatible',url:'http://127.0.0.1:11434'}}))
+})
+test('the repair advisor accepts only an exact single-choice object on any model',()=>{
+  const item={variants:['two-lines','three-lines']}
+  assert.equal(choiceOf('{"choice":"two-lines"}',item),'two-lines')
+  for(const raw of ['{"choice":"x"}','{"choice":"two-lines","x":1}','{"choice":"two-lines","choice":"three-lines"}',
+    '{"choice":"two-lines"} trailing','{"choice":"two-lines"}\n{"choice":"three-lines"}','',null])
+    assert.throws(()=>choiceOf(raw,item))
+})
+test('the repair desk records the connected advisor and rejects a model switch mid-preview',async()=>{
+  const {d}=desk({advisor:()=>'two-lines',advisorInfo:()=>({id:'deepseek:deepseek-flash',name:'DeepSeek · deepseek-flash',provider:'deepseek'})})
+  assert.equal(d.state().ai.provider,'deepseek')
+  assert.equal((await d.preview({...request,ai:true})).id,'two-lines')
+  const {d:changed,prefs}=desk({advisor:async()=>{prefs.provider='deepseek';return 'two-lines'}})
+  await assert.rejects(changed.preview({...request,ai:true}))
 })
 test('Feedback sends exact preview only after deliberate confirmation, blocks private fields, duplicate posts and account switches',async()=>{
   const calls=[];let login='tester'

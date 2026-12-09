@@ -3,19 +3,26 @@ import path from 'node:path'
 import {execFile} from 'node:child_process'
 import {repo,sem} from './update-feed.mjs'
 import {cases,occurrence} from './repair-options.mjs'
+import {hasSecret} from './providers.mjs'
 
 export const cannotPost='无法确认提交结果。请先检查仓库的问题列表，避免重复提交。'
 export const loginRequired='请使用已登录的 GitHub CLI，或在 GitHub 网页上提交。'
 export const issueURL='https://github.com/'+repo+'/issues'
 const login=/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i
 const value=(table,k)=>typeof k==='string'&&Object.hasOwn(table,k)
-// Generate the complete public message from fixed choices. No free-form text,
-// environment, paths, errors, model output, screenshots or diagnostics are included.
-export function publicIssue(version,platform,arch,kind,frequency){
+// Generate the public message from fixed choices plus an optional user-written
+// note. The note is shown in the preview before submission and is rejected when
+// it looks like it contains a credential.
+// Reject control characters and bidi overrides in the optional public note.
+const controlChar=ch=>{const c=ch.codePointAt(0);return c<32&&c!==9&&c!==10&&c!==13||c===127||c>=0x202a&&c<=0x202e||c>=0x2066&&c<=0x2069}
+export function publicIssue(version,platform,arch,kind,frequency,detail=''){
   const hosts={win32:'Windows',linux:'Linux',darwin:'macOS'}
   if(!sem.test(version)||!value(hosts,platform)||!['x64','arm64'].includes(arch)||!value(cases,kind)||!value(occurrence,frequency))throw Error('请检查反馈选项。')
+  if(typeof detail!=='string'||detail.length>2000||[...detail].some(controlChar)||hasSecret(detail))throw Error('请检查补充说明，移除凭据或控制字符后重试。')
+  detail=detail.trim()
   const title='[Bug] '+cases[kind].title+' · v'+version
-  const body=cases[kind].label+'\n\n| TechCode | OS | Frequency |\n|---|---|---|\n| '+version+' | '+hosts[platform]+' '+arch+' | '+frequency+' |'
+  const body=cases[kind].label+'\n\n| TechCode | OS | Frequency |\n|---|---|---|\n| '+version+' | '+hosts[platform]+' '+arch+' | '+frequency+' |'+
+    (detail?'\n\n## 补充说明\n\n'+detail:'')
   return {title,body}
 }
 export const reportURL=publicReport=>issueURL+'/new?'+new URLSearchParams(publicReport)

@@ -105,13 +105,29 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
     spent+=cost;count--
   }
   const total=Math.floor((history+loop)/2)-overhead
+  // Compression must never drop the current goal, its latest progress, the
+  // unfinished sub-agents or the files already touched. This block is rebuilt
+  // verbatim on every compression and never competes for excerpt space.
+  const pinned=(()=>{
+    const goal=turns.findLast(t=>t?.goal)?.goal
+    const parts=[]
+    if(goal)parts.push('目标：'+goal.text.slice(0,4000))
+    const steps=(goal?.steps||[]).slice(-3).map(s=>'- ['+s.state+'] '+String(s.evidence||'').slice(0,240))
+    if(steps.length)parts.push('最近的进度与阻碍：\n'+steps.join('\n'))
+    const live=(turns.at(-1)?.workers||[]).filter(w=>['queued','running','approval'].includes(w.status))
+    if(live.length)parts.push('未完成的子 Agent：\n'+live.map(w=>w.name+' · '+String(w.task||'').slice(0,200)).join('\n'))
+    const files=[...new Set(past.flatMap(t=>(t?.items||[]).filter(i=>i.kind==='tool'&&i.done&&!i.failed&&i.patch).map(i=>i.summary)))].slice(-20)
+    if(files.length)parts.push('已修改的关键文件：'+files.join('、'))
+    return parts.length?'压缩时固定保留以下约束：\n'+parts.join('\n'):''
+  })()
+  const pinnedCost=summaryCost(pinned)
   const needed=count>start||start>0&&before>total
   if(needed&&!enabled&&!force)throw Error('历史上下文已接近上限。请开启自动压缩，或新建对话。')
   function pack(n){
     const max=window<50000?1300:12000
     let suffix=spent
     for(let i=count;i<n;i++)suffix-=turnCost(past[i])
-    let room=total-suffix-128
+    let room=total-suffix-128-pinnedCost
     let summary='',omitted=prior?.omitted||0
     // Never resurrect omitted turns on a larger window.
     for(let i=n-1;i>=omitted;i--){
@@ -121,6 +137,7 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
       if(room<0||summary.length+line.length>max){omitted=i+1;break}
       summary=line+summary
     }
+    summary=(pinned?pinned+'\n\n':'')+summary
     const after=summaryCost(summary)+suffix
     return {count:n,through:past[n-1]?.id,omitted,summary,before,after,manual:!!force}
   }
@@ -132,7 +149,7 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
     for(let n=target+1;next.after>=before&&n<=Math.min(past.length,target+2);n++)next=pack(n)
     if(next.after<before)compression=next
     else if(needed&&before>total&&count>0){
-      compression={count,through:past[count-1]?.id,omitted:count,summary:'',before,after:spent,manual:!!force}
+      compression={count,through:past[count-1]?.id,omitted:count,summary:pinned,before,after:spent+pinnedCost,manual:!!force}
     }
   }
   const prefix=compression?.count||0,summary=compression?.summary||''

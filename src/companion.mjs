@@ -55,7 +55,7 @@ export class Companion{
   }
   bounds(point=this.prefs.position,display){
     const area=(display||(point?screen.getDisplayNearestPoint(point):screen.getDisplayMatching(this.win.getBounds()))).workArea
-    const cat=catBounds(area,point,this.prefs.size)
+    const cat=catBounds(area,point,this.prefs.size,true)
     return {cat,quick:quickBounds(area,cat)}
   }
   position(point,display){

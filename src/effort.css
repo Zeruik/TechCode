@@ -32,3 +32,22 @@
 .effortRail input[type=range]::-webkit-slider-thumb{appearance:none;cursor:grab;width:28px;height:28px;border:1px solid #0002;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0002}
 .effortRail input[type=range]:active::-webkit-slider-thumb{cursor:grabbing}
 @media(forced-colors:active){.effortRail input[type=range]{appearance:auto}.effortRail input[type=range]::-webkit-slider-thumb{appearance:auto}}
+/* Higher thinking tiers get a visibly stronger material: a slow sheen on
+   medium, a pulsing glow on high, and a fast shimmer plus lit ticks at max. */
+.effortFill::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(100deg,transparent 18%,#ffffff5c 50%,transparent 82%);background-size:220% 100%;
+  opacity:0;animation:none}
+.effortRail[data-tier=low] .effortFill::after{opacity:.18}
+.effortRail[data-tier=high] .effortFill{filter:saturate(1.12);animation:effortPulse 2.6s ease-in-out infinite}
+.effortRail[data-tier=high] .effortFill::after{opacity:.38;animation:effortSheen 3.6s linear infinite}
+.effortRail[data-tier=max] .effortFill{filter:saturate(1.3) brightness(1.05);animation:effortPulse 1.5s ease-in-out infinite}
+.effortRail[data-tier=max] .effortFill::after{opacity:.62;animation:effortSheen 1.7s linear infinite}
+.effortRail[data-tier=max] .effortTicks i.filled{animation:tickGlow 1.5s ease-in-out infinite}
+.effortRail[data-tier=high] input[type=range]::-webkit-slider-thumb{box-shadow:0 0 10px color-mix(in srgb,var(--railEnd) 55%,transparent),0 1px 4px #0002}
+.effortRail[data-tier=max] input[type=range]::-webkit-slider-thumb{box-shadow:0 0 16px var(--railEnd),0 0 3px #fff,0 1px 4px #0002}
+@keyframes effortSheen{from{background-position:180% 0}to{background-position:-80% 0}}
+@keyframes effortPulse{50%{filter:saturate(1.3) brightness(1.12)}}
+@keyframes tickGlow{50%{opacity:1;box-shadow:0 0 8px white,0 0 14px var(--railEnd)}}
+@media(prefers-reduced-motion:reduce){
+  .effortFill,.effortFill::after,.effortTicks i.filled{animation:none!important;filter:none!important}
+}

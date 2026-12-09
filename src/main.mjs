@@ -2,6 +2,8 @@ import {startGoal} from './goals.mjs'
 import {LogicRepairs} from './logic-repairs.mjs'
 import {logicModels,offline as logicOffline} from './logic-local.mjs'
 import {RepairDesk} from './repair.mjs'
+import {suggest,localName,unavailable} from './repair-local.mjs'
+import {suggestRemote,noModel} from './repair-model.mjs'
 import {Accounts,IdentityVault} from './accounts.mjs'
 import {app, BrowserWindow, Menu, safeStorage, shell, ipcMain, net, dialog, nativeTheme,clipboard,protocol} from 'electron'
 import path from 'node:path'
@@ -11,7 +13,7 @@ import {profileDirectory,defaultProject,prepareProject,installData} from './prof
 import {Scheduler} from './jobs.mjs'
 import {Catalog} from './catalog.mjs'
 import {discover,selectExtensions,publicRows,bundledSkills} from './extensions.mjs'
-import {ExtensionReview,reviewItems,keyFor,onDemand} from './extension-review.mjs'
+import {ExtensionReview,reviewItems,keyFor,trustKey,onDemand} from './extension-review.mjs'
 import {inside,listing,preview,safeProject,protectData} from './paths.mjs'
 import {providers,modes,hasSecret,relayURL,validateModel,redact,effortFor} from './providers.mjs'
 import {historyFor,occupancy,windowFor} from './context.mjs'
@@ -104,7 +106,30 @@ const dirtyKey=f=>process.platform==='linux'?f:f.toLowerCase()
 const accounts=new Accounts({vault:new IdentityVault(dir,safeStorage),isolated,open:url=>shell.openExternal(url)})
 const patchDesk=new LogicRepairs({dir,version:app.getVersion(),protect:safeStorage,disabled:process.argv.includes('--no-local-repairs')})
 const repairInference=!isolated||process.env.TECHCODE_TEST_LOCAL_REPAIR==='1'
-const repairs=new RepairDesk({version:app.getVersion(),isolated,settings:()=>store.prefs,save:value=>store.change({displayRepairs:value}),open:url=>shell.openExternal(url)})
+const repairs=new RepairDesk({version:app.getVersion(),isolated,settings:()=>store.prefs,save:value=>store.change({displayRepairs:value}),open:url=>shell.openExternal(url),
+  // The advisor may run on any connected model. The guardrails stay the same:
+  // the model only sees the problem type and layout flags, and may only pick a
+  // built-in display adjustment; secrets never cross this boundary.
+  advisorInfo:()=>{
+    if(isolated)return null
+    const p=store.prefs
+    if(p.provider==='local'){const name=localName(p);return name?{id:'local:'+name,name:'Ollama · '+name,provider:'local'}:null}
+    const model=p.models?.[p.provider]
+    if(!model||!vault?.status(p.provider==='relay'?relayURL(p.relay):undefined)?.[p.provider])return null
+    return {id:p.provider+':'+model,name:providers[p.provider].brand+' · '+model,provider:p.provider}
+  },
+  advisor:async(config,plan,signal)=>{
+    const provider=config.provider
+    if(provider==='local')return suggest(config,plan,signal)
+    if(isolated)throw Error(unavailable)
+    const model=config.models?.[provider]
+    validateModel(provider,model)
+    if(!vault?.status(provider==='relay'?relayURL(config.relay):undefined)?.[provider])throw Error(noModel)
+    const key=await vault.key(provider,config.relay)
+    const {list}=effortFor(config)
+    const effort=['medium','high','enabled','auto'].find(e=>list.includes(e))||list.at(-1)
+    return suggestRemote(config,plan,signal,{key,request,effort})
+  }})
 const updates=new Updates(dir,app.getVersion(),event=>emit(event),net,{target:installedTarget()})
 const timeline=new Timeline(dir,e=>emit(e))
 const shells=new Shells(app.isPackaged,e=>{if(win&&!win.isDestroyed())win.webContents.send('change',e)})
@@ -230,10 +255,10 @@ async function installVerified(idle,expected){
     if(!windows){
       if(!updates.installedExecutable){
         const file=updates.installer()
-        updates.installing=true;updates.info.error=null;updates.emit()
+        updates.installing=true;updates.info.error=null;updates.info.errorKind=null;updates.emit()
         try{updates.installedExecutable=await installNative(file,expected)}
         catch{
-          updates.info.error='系统安装未完成，请检查授权或软件包管理器后重试。'
+          updates.info.error='系统安装未完成，请检查授权或软件包管理器后重试。';updates.info.errorKind=null
           throw Error(updates.info.error)
         }finally{updates.installing=false;updates.emit()}
       }
@@ -297,10 +322,15 @@ async function action(op,a={}){
     case 'updateConfigure':updates.configure(a);deferredVersion='';return true
     case 'updateDefer':deferredVersion=updates.info.v;return true
     case 'updateAuto':updates.setting(a.value);return true
-    case 'updateCheck':case 'updateDownload':return updates.check(op==='updateDownload')
+    // Both channels are user-initiated; background checks go through auto().
+    case 'updateCheck':case 'updateDownload':return updates.check(op==='updateDownload',{manual:true})
     case 'updateInstall':if(!a.confirmed&&!isolated)throw Error('请先确认安装。');return installVerified(false,a.version)
     case 'shared':return shareRows(store.get(a.id))
-    case 'init':return {...state(),ide:!!skin,web:!!web.wc}
+    case 'init':{
+      const info={...state(),ide:!!skin,web:!!web.wc}
+      jobs.resync()
+      return info
+    }
     case 'skin':skin=['dark','light'].includes(a.theme)?a.theme:'';applyTheme();return true
     case 'web':
       if(a.kind==='marketItem'&&a.url&&a.url===web.state()?.extension)return openCode(store.prefs.project,a.url)
@@ -463,6 +493,21 @@ async function action(op,a={}){
       case 'parallel':
         if(!Number.isInteger(a.value)||a.value<1||a.value>100)throw Error('并发数范围为 1 至 100。')
         store.change({parallel:a.value,parallelCustom:true});jobs.slots.drain();jobs.drain();break
+      case 'lead':{
+        const name=agentName(a.name),avatar=Number(a.avatar)
+        if(!Number.isInteger(avatar)||!avatars[avatar])throw Error('请重新选择头像。')
+        store.change({lead:{name,avatar,automatic:p.lead?.automatic!==false}})
+        if(p.chat)store.rememberOptions(p.chat)
+        break
+      }
+      case 'window':{
+        if(!win||win.isDestroyed())throw Error('窗口不可用。')
+        if(a.action==='minimize')win.minimize()
+        else if(a.action==='maximize')win.isMaximized()?win.unmaximize():win.maximize()
+        else if(a.action==='close')win.close()
+        else throw Error('未知窗口操作。')
+        return true
+      }
       case 'team':{
         if(a.key!==teamKey(p))throw Error('模型已切换，请重新打开设置。')
         const lead={name:agentName(a.lead.name),avatar:a.lead.avatar,automatic:!!a.lead.automatic}
@@ -540,6 +585,12 @@ async function action(op,a={}){
         store.change({wallSurface:{...p.wallSurface,[a.key]:a.value}});break
       case 'wallDefaults':store.change({wallSurface:{},wallOpacity:wallLevel()});break
       case 'glass':store.change({glass:a.value===true,liquidGlass:a.value===true&&a.liquid===true});break
+      case 'glassSurface':{
+        if(!['left','right','cards','blur'].includes(a.key))throw Error('未知的外观选项。')
+        const limit=a.key==='blur'?[0,60]:[20,100]
+        if(!Number.isInteger(a.value)||a.value<limit[0]||a.value>limit[1])throw Error('请选择有效的不透明度。')
+        store.change({glassSurface:{...p.glassSurface,[a.key]:a.value}});break
+      }
       case 'persona':{
         const {name,bio}=a
         if(typeof name!=='string'||name.length>32||typeof bio!=='string'||bio.length>1800||hasSecret(name+' '+bio))throw Error('请检查记忆内容，不能写入密钥。')
@@ -653,17 +704,21 @@ async function action(op,a={}){
         }
         if(!['enable','trust'].includes(a.kind)||typeof a.value!=='boolean'||a.kind==='enable'&&row.kind!=='skill')throw Error()
         const key=a.kind==='trust'?'extTrust':row.builtin?'hiddenBuiltins':'enabledSkills'
-        const id=key==='extTrust'?keyFor(p,row.id):key==='hiddenBuiltins'?row.name:row.id
+        const id=key==='extTrust'?trustKey(p,row.id):key==='hiddenBuiltins'?row.name:row.id
         const set=new Set(p[key]||[])
         if(a.value===(key!=='hiddenBuiltins'))set.add(id)
-        else set.delete(id)
+        else{
+          set.delete(id)
+          // Clear the legacy model-scoped key too when revoking trust.
+          if(key==='extTrust')set.delete(keyFor(p,row.id))
+        }
         store.change({[key]:[...set].slice(-1200)})
         break
       }
       case 'dropRoot':store.change({extraRoots:p.extraRoots.filter(r=>r!==a.root)});break
-      case 'new':store.newChat();break
-      case 'workspaceChat':store.newInWorkspace(a.project);break
-      case 'open':store.open(a.id,a.workspace);break
+      case 'new':store.newChat();jobs.resync();break
+      case 'workspaceChat':store.newInWorkspace(a.project);jobs.resync();break
+      case 'open':store.open(a.id,a.workspace);jobs.resync();break
       case 'manage':{
         if(a.type==='binList')return store.bin.rows().map(({ticket,title,at,project,standalone,broken})=>({ticket,title,at,project,standalone,broken}))
         if(a.type==='binRestore'){
@@ -801,9 +856,15 @@ async function action(op,a={}){
           if(!t.plan&&!t.timer){
             t.access=a.access||'ask'
             store.rememberOptions(chat)
+            // Apply the new permission to requests that are already on screen.
+            // Full access auto-approves everything except questions; linked
+            // folders and worker writes only when the extended grant is on.
             for(const {question,answer} of job?.pending.values()||[]){
-              if(a.id==='read'&&question.tool!=='AskUser')answer(false)
-              else if(a.access==='full'&&question.rememberable&&!question.linked&&['Bash','Write','Edit','CreateOffice'].includes(question.tool))answer(true)
+              if(question.tool==='AskUser')continue
+              if(a.id==='read'){answer(false);continue}
+              if(a.access!=='full')continue
+              if((question.linked||question.requestedBy)&&a.extended!==true)continue
+              answer(question.webOrigin?{web:true}:true)
             }
           }
         }
@@ -814,7 +875,14 @@ async function action(op,a={}){
       case 'select':
         store.select(a.id,a.model)
         if(a.id==='local')catalog.refresh(a.id).catch(()=>{})
+        jobs.resync()
         break
+      case 'handoff':{
+        if(!Object.hasOwn(providers,a.id))throw Error('未知平台。')
+        if(p.chat&&jobs.get(p.chat))throw Error('请先等待当前任务结束或停止任务。')
+        store.handoff(a.id,a.model,a.service)
+        return state()
+      }
       case 'removeKey':
         if(!Object.hasOwn(providers,a.id)||a.id==='local')throw Error()
         checkKeyIdle(a.id);audio.voices.delete(a.id);vault.remove(a.id,a.relay||p.relay);catalog.invalidate(a.id);break
@@ -916,7 +984,7 @@ function overlay(){
   return {color:nativeTheme.shouldUseDarkColors?'#20201f':'#fbfbfa',symbolColor:nativeTheme.shouldUseDarkColors?'#ebeae5':'#2c2b28',height:40}
 }
 function applyTheme(){
-  if(win&&!win.isDestroyed()){if(process.platform!=='darwin')win.setTitleBarOverlay(overlay());win.setBackgroundColor(overlay().color)}
+  if(win&&!win.isDestroyed())win.setBackgroundColor(overlay().color)
 }
 async function start(){
   first=defaultProject(isolated&&process.env.TECHCODE_TEST_PROJECTS?process.env.LOCALAPPDATA:root)
@@ -970,7 +1038,7 @@ async function start(){
   Menu.setApplicationMenu(null)
   win=new BrowserWindow({
     width:1320,height:861,minWidth:760,minHeight:570,show:false,
-    title:'TechCode',...(process.platform==='darwin'?{}:{titleBarStyle:'hidden',titleBarOverlay:overlay()}),backgroundColor:overlay().color,
+    title:'TechCode',...(process.platform==='darwin'?{}:{frame:false}),backgroundColor:overlay().color,
     icon,
     webPreferences:{preload:path.join(app.getAppPath(),'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webviewTag:false,spellcheck:false,devTools:!app.isPackaged}
   })

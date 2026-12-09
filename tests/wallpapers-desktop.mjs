@@ -134,12 +134,14 @@ try{
   await click('项目文件与改动')
   await w.locator('.filepanel').waitFor()
   assert(await w.locator('.shell').evaluate(el=>getComputedStyle(el).backgroundSize.split(',').every(s=>s.trim()==='cover')))
-  for(const selector of ['.sidebar','.filepanel','.composer']){
+  // Glass owns its own material sliders: the user opacity (50%) is multiplied by
+  // the glass surface strength (left 52%, right/cards 86% by default).
+  for(const [selector,glass] of [['.sidebar',.52],['.filepanel',.86],['.composer',.86]]){
     const alpha=await w.locator(selector).first().evaluate(el=>{
       const color=getComputedStyle(el).backgroundColor,c=document.createElement('canvas').getContext('2d')
       c.fillStyle=color;c.fillRect(0,0,1,1);return c.getImageData(0,0,1,1).data[3]/255
     })
-    assert(Math.abs(alpha-.5)<.02,selector+' '+alpha)
+    assert(Math.abs(alpha-.5*glass)<.02,selector+' '+alpha)
   }
   await shot('chat')
   await click('项目文件与改动')
@@ -178,6 +180,13 @@ try{
   for(const [key,value] of [['cards',40],['left','95'],['invalid',95]])assert((await rpc('wallSurface',{key,value})).error)
   await click('无壁纸');await current('off')
   assert(await w.locator('[data-opacity=wall]').isDisabled())
+  // Surface opacity works without a wallpaper when glass is enabled.
+  assert(!(await w.locator('[data-opacity=left]').isDisabled()))
+  const bare=await w.locator('.sidebar').first().evaluate(el=>{
+    const color=getComputedStyle(el).backgroundColor,c=document.createElement('canvas').getContext('2d')
+    c.fillStyle=color;c.fillRect(0,0,1,1);return c.getImageData(0,0,1,1).data[3]/255
+  })
+  assert(Math.abs(bare-.6*.52)<.02,'glass without wallpaper '+bare)
   assert(!(await css()).includes('.webp'))
   assert.deepEqual(errors,[])
   console.log('Wallpapers, private import/removal, four sliders, whole-window glass, bounded pointer/keyboard drag, chat/IDE and restart OK')

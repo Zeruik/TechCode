@@ -67,3 +67,15 @@ test('worker activity stays out of parent text and prior assignments survive rea
     assert(a.end>=a.start&&items[0].end>=items[0].start)
   }
 })
+
+test('the same role reads as one agent across turns while storage stays per turn',()=>{
+  const mk=(id,name,status,start)=>({id,end:start+5,items:[],workers:[{name,avatar:3,status,start,end:start+5,task:id}]})
+  const chat={turns:[mk('t1','架构师','done',1),mk('t2','架构师','done',10),mk('t3','测试核对','done',20)]}
+  const rows=agentRows(chat)
+  assert.equal(rows.total,2)
+  const role=rows.history.find(r=>r.name==='架构师')
+  assert.equal(role.roundCount,2)
+  assert.equal(role.rounds.length,2)
+  assert.equal(role.latestTurn.id,'t2')
+  assert.equal(role.worker.name,'架构师')
+})
