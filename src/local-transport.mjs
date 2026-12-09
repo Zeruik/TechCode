@@ -12,6 +12,13 @@ const maxJSON=8*1024*1024
 
 // Direct numeric loopback connection. No DNS, Electron/session proxy, cookies,
 // ambient credentials, inherited API headers, TLS bypass or redirect handling.
+export function ollamaFailure(reason){
+  const text=typeof reason==='string'?reason:''
+  if(/timed?\s*out|timeout|deadline exceeded/i.test(text))return 'Ollama 服务等待超时，可直接重试。'
+  if(/out of memory|not enough (?:system )?memory|requires more (?:system )?memory|cannot allocate memory/i.test(text))return 'Ollama 可用内存不足，请缩小上下文或选择较小的模型。'
+  if(/runner.*(?:stopped|exit|terminat|crash)|unexpected EOF/i.test(text))return 'Ollama 推理进程已中断，请检查本机服务后重试。'
+  return 'Ollama 生成失败，请检查本机服务。'
+}
 export function localRequest(service,op,signal,body){
   const {kind,url}=localEndpoint(service)
   const routes=kind==='ollama'?{list:'/api/tags',show:'/api/show',chat:'/api/chat'}:
@@ -22,13 +29,27 @@ export function localRequest(service,op,signal,body){
     const data=body?JSON.stringify(body):null
     const req=client.request(target,{agent:false,method:data?'POST':'GET',signal,
       headers:data?{'content-type':'application/json','content-length':Buffer.byteLength(data)}:{}},res=>{
-      if(res.statusCode!==200){
+      if(kind==='ollama'&&op==='chat'&&res.statusCode>=400){
+        let bytes=0
+        const chunks=[]
+        res.on('error',()=>reject(Error(unreachable)))
+        res.on('data',chunk=>{
+          bytes+=chunk.length
+          if(bytes<=8192)chunks.push(chunk)
+          else {reject(Error(ollamaFailure()));res.destroy()}
+        })
+        res.on('end',()=>{
+          let reason
+          try{reason=JSON.parse(Buffer.concat(chunks)).error}catch{}
+          reject(Error(ollamaFailure(reason)))
+        })
+      }else if(res.statusCode!==200){
         res.destroy()
         reject(Error(res.statusCode>=300&&res.statusCode<400?'本机服务重定向已阻止。':
           '本机服务拒绝了请求。请检查协议、工具与思考设置。'))
       }else resolve(res)
     })
-    req.on('error',()=>reject(Error(unreachable)))
+    req.on('error',()=>reject(signal?.aborted?signal.reason:Error(unreachable)))
     req.end(data)
   })
 }
@@ -111,8 +132,7 @@ export async function localItems(service,signal=AbortSignal.timeout(5000)){
   return [...items.values()]
 }
 export async function inspectModel(model,service,signal,items){
-  const timer=AbortSignal.timeout(10000)
-  signal=signal?AbortSignal.any([signal,timer]):timer
+  signal??=AbortSignal.timeout(10000)
   const found=(items||await localItems(service,signal)).find(m=>m.id===model)
   if(!found)throw Error('本机服务没有列出这个模型，请刷新列表。')
   if(localEndpoint(service).kind!=='ollama')return found

@@ -10,6 +10,7 @@ import {brief,briefTurn,quickPool,taskNotices,favorites,scope,matches,catBounds,
 const file=id=>path.join(app.getAppPath(),id+'.html')
 const live=w=>w&&!w.isDestroyed()
 const post=(w,event)=>{if(live(w)&&!w.webContents.isDestroyed())w.webContents.send('change',event)}
+const forwardMouse=['darwin','win32'].includes(process.platform)
 const hidden=process.argv.includes('--start-hidden')
 export function from(event,w,url){
   return live(w)&&event.sender===w.webContents&&event.senderFrame===w.webContents.mainFrame&&
@@ -52,13 +53,13 @@ export class Companion{
     w.loadFile(file(id))
     return w
   }
-  bounds(point=this.prefs.position){
-    const area=(point?screen.getDisplayNearestPoint(point):screen.getDisplayMatching(this.win.getBounds())).workArea
+  bounds(point=this.prefs.position,display){
+    const area=(display||(point?screen.getDisplayNearestPoint(point):screen.getDisplayMatching(this.win.getBounds()))).workArea
     const cat=catBounds(area,point,this.prefs.size)
     return {cat,quick:quickBounds(area,cat)}
   }
-  position(point){
-    const b=this.bounds(point)
+  position(point,display){
+    const b=this.bounds(point,display)
     if(live(this.cat))this.cat.setBounds(b.cat)
     if(this.open&&live(this.quick))this.quick.setBounds(b.quick)
     this.prefs.position={x:b.cat.x,y:b.cat.y}
@@ -165,7 +166,7 @@ export class Companion{
     const pool=this.jobs.summary().map(j=>({...j,turn:this.jobs.get(j.id)?.chat.turns.at(-1)?.id}))
     const prefs=this.jobs.store.prefs,last=this.last,record=last&&this.jobs.store.history.get(last.id)
     const notices=taskNotices(pool,record&&!record.archived?last:null,this.prefs.preview)
-    return {look:prefs.petStyle,language:prefs.language,theme:prefs.theme,palette:prefs.palette,forward:process.platform==='darwin',
+    return {look:prefs.petStyle,language:prefs.language,theme:prefs.theme,palette:prefs.palette,forward:forwardMouse,
       open:this.open,bar:this.prefs.bar,count:pool.length,confirm:pool.filter(j=>j.status==='approval').length,notices,notice:notices[0]||null}
   }
   signal(finished){
@@ -174,7 +175,7 @@ export class Companion{
     const rect=(w,y,h)=>({x:Math.floor((width-w)/2),y,width:w,height:h})
     const shape=[rect(side,70,side),rect(data.bar?150:66,70+side,data.bar?50:28)]
     if(data.notice)shape.push(rect(width,0,70))
-    if(process.platform!=='darwin'&&typeof this.cat.setShape==='function'){
+    if(!forwardMouse&&typeof this.cat.setShape==='function'){
       try{this.cat.setShape(shape)}catch{} // A compositor can decline custom shapes.
     }
     post(this.cat,{type:'counts',data,finished})
@@ -196,6 +197,8 @@ export class Companion{
   }
   move({phase,x,y}){
     if(!['start','move','drop','cancel'].includes(phase)||![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<100000))throw Error()
+    // Global desktop DIPs follow the pointer's monitor even at a mixed-DPI seam.
+    if(process.platform==='win32')({x,y}=screen.getCursorScreenPoint())
     if(phase==='start'){
       this.drag={x,y,from:this.cat.getBounds(),moved:false}
       return
@@ -204,7 +207,7 @@ export class Companion{
     if(!d)return
     if(phase!=='cancel'){
       if(Math.hypot(x-d.x,y-d.y)>=5)d.moved=true
-      if(d.moved)this.position({x:Math.round(d.from.x+x-d.x),y:Math.round(d.from.y+y-d.y)})
+      if(d.moved)this.position({x:Math.round(d.from.x+x-d.x),y:Math.round(d.from.y+y-d.y)},screen.getDisplayNearestPoint({x,y}))
     }
     if(phase==='move')return
     this.drag=null
@@ -216,7 +219,7 @@ export class Companion{
   async handle(event,op,a={}){
     if(this.prefs.enabled&&from(event,this.cat,file('pet'))){
       if(op==='counts')return this.counts()
-      if(op==='passthrough'&&process.platform==='darwin'&&!this.drag){
+      if(op==='passthrough'&&forwardMouse&&!this.drag){
         this.cat.setIgnoreMouseEvents(!!a.value,{forward:true});return true
       }
       if(op==='bar')return this.configure({bar:!this.prefs.bar})

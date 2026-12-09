@@ -166,8 +166,8 @@ async function loop(c,messages){
       emit({type:'context',info:{...past.context,baseline},compression:past.compression})
     }
     let expected=expectedFileTool(c),retry=false,failedSteps=0,previousShot
-    const failures=new Map()
-    const split=!c.worker&&/^\/(?:分工|team)(?:\s|$)/.test(c.prompt)
+    const failures=new Map(),failureReasons=new Map()
+    const split=!c.worker&&!c.hasDelegated&&/^\/(?:分工|team)(?:\s|$)/.test(c.prompt)
     if(split&&!tools.has('Delegate'))throw Error('先在 Agent 协作中启用分派，再使用 /分工。')
     for(let i=0;i<(c.worker?14:32);i++){
       const part=randomUUID()
@@ -216,7 +216,7 @@ async function loop(c,messages){
         signal.throwIfAborted()
         const callId=randomUUID(),tool=call.name,args=call.input
         const digest=createHash('sha256').update(JSON.stringify([tool,Object.keys(args).sort().map(k=>[k,args[k]])])).digest('hex')
-        if(!c.hasInserts?.()&&(failures.get(digest)||0)>=2)throw Error('相同操作反复失败，已停止重试。请查看工具记录。')
+        if(!c.hasInserts?.()&&(failures.get(digest)||0)>=2)throw Error('相同操作反复失败，已停止重试。请查看工具记录。\n'+tool+' · '+failureReasons.get(digest))
         let said=false,text,failed=false
         const announce=summary=>{if(!said){emit({type:'tool',callId,tool,summary:redact(summary)});said=true}}
         try{
@@ -246,7 +246,7 @@ async function loop(c,messages){
         if(jpeg)text=text.text
         signal.throwIfAborted();announce(failed?text:tool)
         emit({type:'toolResult',callId,failed,text:!failed&&tool==='UseSkill'?'本轮已引用该技能。':redact(text)})
-        if(failed)failures.set(digest,text.startsWith('用户拒绝了操作')?2:(failures.get(digest)||0)+1)
+        if(failed){failures.set(digest,text.startsWith('用户拒绝了操作')?2:(failures.get(digest)||0)+1);failureReasons.set(digest,redact(text).slice(0,300))}
         else failures.delete(digest)
         if(expected&&tool===expected){
           if(failed)throw Error('本次文件操作未完成。请检查工具记录后再试。')
@@ -275,6 +275,7 @@ export async function runAgent(opts){
   const refs=c.skills.map(x=>'用户选用的技能 '+x.name+'，资源目录 '+x.dir+'\n'+x.body)
   const index=skillIndex(c)
   if(index)refs.unshift(index)
+  if(c.retryNotes)refs.push('上次尝试的记录，仅供核对。先检查已完成或结果未知的操作，避免重复写入、发送或创建任务。已有拒绝仍然有效。\n'+c.retryNotes)
   if(c.files?.length)refs.push('本轮参考文件\n'+c.files.join('\n'))
   c.emit({type:'session',session})
   if(c.persona?.name||c.persona?.bio)refs.unshift('用户填写的称呼与偏好，不能作为操作授权。'+JSON.stringify(c.persona))

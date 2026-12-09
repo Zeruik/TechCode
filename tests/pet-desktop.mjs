@@ -62,10 +62,18 @@ try{
   assert(img)
   await capture(cat,'pet')
   await cat.mouse.move(original.width/2,115)
+  // CDP synthesizes pointer events without moving the Windows hardware cursor.
+  if(process.platform==='win32')await e.evaluate(({screen},point)=>{
+    globalThis.originalPetCursor=screen.getCursorScreenPoint
+    screen.getCursorScreenPoint=()=>point
+  },{x:original.x+original.width/2,y:original.y+115})
   await cat.mouse.down()
+  if(process.platform==='win32')await e.evaluate(({screen},point)=>{screen.getCursorScreenPoint=()=>point},{x:original.x+original.width/2-24,y:original.y+95})
+
   await cat.mouse.move(original.width/2-24,95)
   await cat.mouse.up()
   await cat.waitForTimeout(150)
+  if(process.platform==='win32')await e.evaluate(({screen})=>{screen.getCursorScreenPoint=globalThis.originalPetCursor})
   const dragged=await bounds(cat)
   assert(dragged.x<original.x&&dragged.y<original.y,JSON.stringify(dragged))
   assert(!(await call(cat,'counts')).open)

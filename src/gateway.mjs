@@ -79,7 +79,7 @@ export async function modelStep(msg,opts,onText){
   checkInput(msg,opts.key)
   let reply
   const result={onText,usage:opts.usage,writeHead(){},end(value){reply=JSON.parse(value)}}
-  const signal=AbortSignal.any([opts.signal,AbortSignal.timeout(420000)])
+  const signal=opts.signal
   await translate[opts.provider]({...msg,stream:false},result,{...opts,signal})
   signal.throwIfAborted()
   if(!reply||reply.stop_reason==='max_tokens')throw Error('回复未完成，没有执行工具。')
@@ -100,7 +100,7 @@ export async function gateway({provider,model,effort,key,relay,localService,requ
     if(req.method!=='POST'||!['/v1/messages','/v1/messages/count_tokens'].includes(path))return json(res,404,{})
     const gone=new AbortController()
     res.on('close',()=>gone.abort())
-    const linked=AbortSignal.any([signal,closing.signal,gone.signal,AbortSignal.timeout(420000)])
+    const linked=AbortSignal.any([signal,closing.signal,gone.signal])
     try{
       linked.throwIfAborted()
       const chunks=[]
@@ -119,7 +119,7 @@ export async function gateway({provider,model,effort,key,relay,localService,requ
       await translate[provider](msg,res,{request,key,model,provider,relay,effort,signal:linked,reasoning,localService})
     }catch(e){
       if(signal.aborted||closing.signal.aborted||gone.signal.aborted){res.destroy();return}
-      const message=linked.aborted?'请求超时，请重试。':
+      const message=e.name==='TimeoutError'?'模型服务响应超时，请重试。':
         e instanceof SyntaxError?'模型数据或工具参数解析失败，请重试。':
         /[\u3400-\u9fa5]/.test(e.message) && !/sk-/i.test(e.message)?e.message:
         '无法连接 '+providers[provider].endpoint+'，请检查服务或网络。'

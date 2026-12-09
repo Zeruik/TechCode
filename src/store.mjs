@@ -233,7 +233,18 @@ export class Store{
       fs.copyFileSync(this.mediaFile(id,m),this.mediaFile(c.id,m,true),fs.constants.COPYFILE_EXCL)
     this.save(c);this.open(c.id)
   }
-  begin(prompt,files,extras={},background=null){
+  failedTurn(chat,id){
+    const turn=chat?.turns.find(t=>t.id===id)
+    if(!turn||!['error','stopped'].includes(turn.status))throw Error('这条消息的状态已改变，请刷新后重试。')
+    if(turn.originProject&&turn.originProject!==chat.project)throw Error('项目位置已改变，请核对附件后重新发送。')
+    return turn
+  }
+  retryInput(chat,id,prompt){
+    const turn=this.failedTurn(this.get(chat),id)
+    return {prompt:prompt===undefined?turn.prompt:prompt,files:turn.files||[],editor:turn.editor,
+      extensions:(turn.extensions||[]).map(x=>x.id),media:(turn.media||[]).map(m=>this.mediaPreview(chat,id,m.id))}
+  }
+  begin(prompt,files,extras={},background=null,retryId){
     const {project,chat,provider,mode,models}=background||this.prefs
     const model=validateModel(provider,models[provider])
     safeProject(project)
@@ -263,16 +274,38 @@ export class Store{
     c.forceCompact=false
     c.updated=Date.now()
     const plan=/^\/(?:plan|规划)(?:\s|$)/i.test(prompt.trim())
+    const prior=retryId?this.failedTurn(c,retryId):null
+    const replace=prior&&prior===c.turns.at(-1)
     const {mediaInput=[],...options}=extras,created=[]
     try{
-      const media=checkMedia(mediaInput,files.length).map(({name,image,text})=>{
+      const media=replace?(prior.media||[]):checkMedia(mediaInput,files.length).map(({name,image,text})=>{
         const m={id:randomUUID(),name,kind:image?'image':'text'}
         const file=this.mediaFile(c.id,m,true)
         fs.writeFileSync(file,image?Buffer.from(image,'base64'):text,{mode:0o600,flag:'wx'})
         created.push(file)
         return m
       })
-      c.turns.push({...options,media,prompt,files,model,mode:plan?'read':mode,plan,id:randomUUID(),at:c.updated,status:'queued',items:[]})
+      const next={...options,media,prompt,files,model,mode:plan?'read':mode,plan,id:randomUUID(),at:c.updated,status:'queued',items:[]}
+      if(prior){
+        next.retryOf=prior.id
+        next.hasDelegated=prior.hasDelegated||prior.workers?.some(w=>w.status==='done')||false
+        const notes=[
+          prior.retryNotes||'',
+          ...(prior.inserts||[]).map(i=>'上次补充指令：'+i.text),
+          ...(prior.items||[]).filter(i=>i.kind==='tool').map(i=>
+            [i.tool,i.summary,i.denied?'已拒绝':i.failed?'失败：'+String(i.text||'').slice(0,240):i.done?'已完成':'结果未知'].join(' · ')),
+          ...(prior.workers||[]).filter(w=>w.result).map(w=>'子任务 '+w.name+' · '+w.status+'\n'+w.result)
+        ]
+        next.retryNotes=notes.filter(Boolean).join('\n').slice(-24000)
+        if(replace){
+          const {attempts=[],...previous}=prior
+          next.attempts=[...attempts,previous]
+          if(prior.goal?.state==='paused')next.goal={...prior.goal,state:'active'}
+          c.turns.pop()
+          if(c.compression?.count>c.turns.length)c.compression=null
+        }
+      }
+      c.turns.push(next)
       this.save(c)
     }catch(e){for(const file of created)fs.unlinkSync(file);throw e}
     if(!background)this.change({chat:c.id})
