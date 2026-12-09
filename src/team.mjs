@@ -1,13 +1,21 @@
 import {efforts,effortFor,validateModel,hasSecret} from './providers.mjs'
 import {windowFor} from './context.mjs'
 import {modelKey,localProfile} from './local-profile.mjs'
-export const version='2.3.1'
+export const version='2.4.0'
 export const avatars=['小橘','青蛙','企鹅','小熊','白兔','狐狸','考拉','章鱼','熊猫','小猪','小鸡','猫头鹰','恐龙','雪犬','瓢虫','蜜蜂','鲸鱼','小红']
 export const defaultAvatar=17
 export const portrait=(i=defaultAvatar)=>i===0?'./xiaoju.webp':Number.isInteger(i)&&i>0&&i<defaultAvatar?'./agent-'+i+'.webp':'./xiaohong.webp'
+const placeholder=/^(?:子?任务|子\s*agent|agent|worker|sub)?\s*[0-9一二三四五六七八九十甲乙丙丁戊己庚辛壬癸]{0,2}$/i
 export function agentName(name){
   if(typeof name!=='string'||!/^[\p{L}\p{N} ·_-]{1,16}$/u.test(name.trim())||hasSecret(name))throw Error('名字请用 1–16 个汉字、字母或数字。')
   return name.trim()
+}
+// Sub-agents must be named by function. The lead keeps the user's chosen name,
+// which may legitimately be a single character or a number.
+export function workerName(name){
+  const v=agentName(name)
+  if(placeholder.test(v))throw Error('请按职能给子 Agent 命名，例如架构师、前端实现、后端接口、测试核对、文档整理；不要用甲、乙、丙或子任务一这类占位名。')
+  return v
 }
 export const leadFor=s=>s.lead||{name:'小红',avatar:defaultAvatar,automatic:true}
 export const policyFor=s=>({writes:false,questions:'auto',...(s.policies?.[s.project]||{})})

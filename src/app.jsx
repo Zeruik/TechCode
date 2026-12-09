@@ -13,7 +13,7 @@ import {nextPrompt} from './suggestions.mjs'
 import {PanelLeft,PanelRight,PanelLeftClose,SquarePen,Search,Settings,Plus,Folder,FolderOpen,FolderPlus,MoreHorizontal,
   ChevronRight,ChevronDown,Check,X,ArrowUp,ShieldCheck,BookOpen,Paperclip,FileText,FileCode2,Monitor,Cloud,Pin,PinOff,
   Unplug,Pencil,Trash2,SlidersHorizontal,Shield,CodeXml,ScanSearch,Blocks,Layers3,ArrowUpRight,Clock,MessageCircle,LoaderCircle,
-  Terminal,Sun,Moon,FolderMinus,Command,RefreshCw,Square,CornerDownLeft} from 'lucide-react'
+  Terminal,Sun,Moon,FolderMinus,Command,RefreshCw,Square,CornerDownLeft,Minus} from 'lucide-react'
 import {Puzzle,ListChecks,Brain,Hourglass,PawPrint,Globe,Users,CalendarClock,ChartColumn,ListPlus,CornerUpRight,CircleGauge} from 'lucide-react'
 import {scope} from './companion-state.mjs'
 import {providers,modes,displayModel,effortFor,effortLabels} from './providers.mjs'
@@ -415,7 +415,11 @@ function App(){
   const {provider,project,mode,models}=s
   const local=provider==='local',current=s.current,model=models[provider]
   const connected=local?s.local.includes(model):s.saved[provider]
-  const changeModel=(id,model=models[id])=>!model||(id==='local'?!s.local.includes(model):!s.saved[id])?connect(id):act('select',{id,model})
+  const changeModel=(id,model=models[id])=>{
+    if(!model||(id==='local'?!s.local.includes(model):!s.saved[id]))return connect(id)
+    if(current&&id!==provider)return M({type:'handoff',id,model})
+    return act('select',{id,model})
+  }
   const effort=effortFor(s),approvals=s.pool.filter(j=>j.status==='approval')
   const policy=policyFor(s),growth=capacity(s,draft,uploads.tokens),team=teamFor(s)
   const access=mode==='read'?'read':!s.access||s.access==='default'?(policy.writes?'auto':'ask'):s.access
@@ -451,14 +455,15 @@ function App(){
   const compose=<div className={'composerWrap width '+(!current?'welcomeBox':'')}>
     {!s.pending.length&&<GoalBadge turn={turnGoal} open={openGoal}/>}
     {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands {...{area,draft,D,focus,act,skills,modal:M}}/>}
-    {current?.followups?.length>0&&<div className="followList">{current.followups.map((q,i)=><div key={q.id}>
+    {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary>{locked?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}</summary>
+      {current.followups.map((q,i)=><div key={q.id}>
       <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.text}</span>
       {locked&&<IconBtn icon={CornerUpRight} size={14} label="插入" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'promote',item:q.id,text:q.text})}/>}
       <IconBtn icon={Pencil} label="编辑" size={14} onClick={()=>M({type:'queueEdit',id:s.chat,turn:current.turns.at(-1).id,item:q.id,text:q.text})}/>
       <IconBtn icon={ListPlus} label="取回消息" size={14} onClick={async()=>{if(await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})){D(v=>[v,q.text].filter(Boolean).join('\n'));focus()}}}/>
       <IconBtn icon={X} size={14} label="取消消息" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})}/>
-    </div>)}</div>}
-    {s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act} replies={replies.current}
+    </div>)}</details>}
+    {locked&&s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act} replies={replies.current}
       grant={request=>M({type:'grant',request,scope:scope(s)})}/>}
     <>
       <div className="composer" onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()}} onDrop={uploads.drop}>
@@ -533,12 +538,19 @@ function App(){
                 <button key={i} onClick={()=>{D(tr(text));focus()}}><I icon={icon} size={16}/>{title}</button>)}</div>
             </div></section>}
         </div>
+  const customFrame=s.os!=='macOS'
+  const winControls=customFrame?<div className="winControls" aria-label="窗口控制">
+    <button title="最小化" aria-label="最小化" onClick={()=>act('window',{action:'minimize'})}><I icon={Minus} size={16}/></button>
+    <button title="最大化或还原" aria-label="最大化或还原" onClick={()=>act('window',{action:'maximize'})}><I icon={Square} size={12}/></button>
+    <button className="close" title="关闭" aria-label="关闭" onClick={()=>act('window',{action:'close'})}><I icon={X} size={16}/></button>
+  </div>:null
   return <div className={'shell '+(s.glass?'glass ':'')+(side?'hasSide ':'')+(panel?'hasPanel ':'')+(code?'coding':'')}>
+    {winControls}
     <div className="brandIntro" aria-hidden="true" onAnimationEnd={e=>{if(e.target===e.currentTarget)e.target.style.display='none'}}><img alt="" src="./xiaohong.webp"/><strong>TechCode</strong></div>
     {code?<Editor key={project} {...{s,project,activeTab,picked,diagnose,act,add,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:M}}/>:<>
     {side&&<Sidebar {...{s,act,modal:M,menu,connect,hide:()=>{P(null);L(false)}}}/>}
     <main>
-      <header className="topbar drag">
+      <header className="topbar drag" onDoubleClick={e=>{if(customFrame&&!e.target.closest('button'))act('window',{action:'maximize'})}}>
         {!side&&<><IconBtn icon={PanelLeft} label="展开侧栏" onClick={()=>L(true)}/><IconBtn icon={SquarePen} label="新建对话" onClick={()=>act('new')}/></>}
         <div className="modebar"><button aria-label="对话模式" className={code?'':'current'} onClick={()=>showCode(false)}><MessageCircle size={14}/>对话</button>
           <button aria-label="代码模式" className={code?'current':''} onClick={()=>showCode(true)}><CodeXml size={15}/>代码{unsaved>0&&<i title={unsaved+' 个文件未保存'}/>}</button></div>
@@ -546,7 +558,7 @@ function App(){
         <I icon={ChevronRight} size={13}/>
         <b className="truncate">{current?.title||'新对话'}</b>
         <div className="spacer"/>
-        {s.pool.length>0&&<button className={'queueFlag '+(approvals.length?'warm':'')} onClick={()=>M({type:'queue'})}><I icon={approvals.length?ShieldCheck:ListChecks} size={15}/>{approvals.length?approvals.length+' 项待确认':s.pool.length+' 个任务'}</button>}
+        {s.pool.length>0&&<button title={s.pool.find(j=>j.id===s.chat)?.reason||tr('任务队列')} className={'queueFlag '+(approvals.length?'warm':'')} onClick={()=>M({type:'queue'})}><I icon={approvals.length?ShieldCheck:ListChecks} size={15}/>{approvals.length?approvals.length+' 项待确认':s.pool.length+' 个任务'}</button>}
         <IconBtn icon={PawPrint} label="打开快捷对话" onClick={()=>act('quick')}/>
         {agentButton}
         {doc&&<IconBtn icon={FileText} label="最近预览" onClick={()=>showPane(pane==='docs'?'':'docs')}/>}
@@ -570,13 +582,13 @@ function App(){
           {id===provider?<I icon={Check} size={16}/>:<small>{status(s,id)}</small>}
         </button><IconBtn icon={ChevronRight} label={providers[id].title+' 模型列表'} onClick={()=>P({...pop,pick:id})}/></div>)}
         <hr/>{menuAction(SlidersHorizontal,'配置模型与密钥',()=>connect(provider))}
-        {current&&<div className="popNote">更换服务商会新建对话</div>}
+        {current&&<div className="popNote">更换服务商时可选择交接对话或新开对话</div>}
       </>)}
       {pop.type==='effort'&&<EffortSlider key={draftKey+model+effort.list.join('/')} {...effort} model={displayModel(model,effort.meta)}
         models={()=>P({...pop,type:'model'})} save={value=>!locked&&act('effort',{scope:scope(s),value})}/>}
       {pop.type==='mode'&&<><div className="popTitle">当前对话的权限</div>
         {levels.map(([id,icon,label,details])=><button className="popOption" key={id} aria-pressed={access===id} onClick={()=>{
-          if(id==='full'){P(null);M({type:'trust',scope:scope(s),extended:access==='full'&&!!s.current?.options?.fullGrant})}
+          if(id==='full'){P(null);M({type:'trust',scope:scope(s),extended:true})}
           else act('mode',{id:id==='read'?'read':'review',access:id==='read'?'ask':id})
         }}><I icon={icon}/><span><b>{label}</b><small>{details}</small></span>{access===id&&<I icon={Check} size={15}/>}</button>)}
         <hr/>{menuAction(BookOpen,'本轮只读规划  /plan',()=>{P(null);D(v=>v.startsWith('/plan ')?v:'/plan '+v);focus()})}
@@ -639,16 +651,24 @@ function App(){
         <pre className="subject">{modal.request.summary}</pre>
         {modal.request.roots?.map((root,i)=><p key={i} className="pathLine">{root}</p>)}
         {modal.request.method&&<p className="fine">允许此 MCP 方法在本对话中使用不同参数，可能修改外部资料。插件仍须逐轮启动确认。</p>}
-        {!modal.request.method&&!modal.request.linked&&modal.request.tool!=='Search'&&<button className="link danger" onClick={()=>M({...modal,type:'trust'})}>本对话始终允许文件和命令…</button>}
+        {!modal.request.method&&!modal.request.linked&&modal.request.tool!=='Search'&&<button className="link danger" onClick={()=>M({...modal,type:'trust',extended:true})}>本对话始终允许文件和命令…</button>}
       </div>
       <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button>
         <button className="btn primary" onClick={async()=>{if(await act('permission',{...modal.request,yes:true,grant:'exact',scope:modal.scope}))closeModal()}}>始终允许此操作</button>
       </div>
     </Dialog>}
+    {modal?.type==='handoff'&&<Dialog title="交接当前对话？" close={closeModal} styleName="choice">
+      <p>把最近 8 轮对话、当前对话记忆和子 Agent 人设复制到新平台，然后在这个新对话里继续。原对话和文件保持原样。</p>
+      <p className="split"><b>{providers[modal.id].title}</b><code>{modal.model}</code></p>
+      <p className="pathLine">{s.project}</p>
+      <p className="fine">新对话从「逐项确认」权限开始，避免把完全访问直接交给另一个服务商。交接会向新平台发送这些对话内容，云端可能另行计费。</p>
+      <div className="actionrow"><button className="btn" autoFocus onClick={()=>{act('select',{id:modal.id,model:modal.model});closeModal()}}>新开空对话</button>
+        <button className="btn primary" onClick={async()=>{if(await act('handoff',{id:modal.id,model:modal.model}))closeModal()}}>交接并继续</button></div>
+    </Dialog>}
     {modal?.type==='trust'&&<Dialog title="为当前对话开启完全访问？" close={closeModal} styleName="choice">
-      <p>主 Agent 可以直接改写文件，运行当前 Windows 账户有权执行的命令。命令没有沙箱，能访问工作目录外的文件和网络，可能造成资料泄露或丢失。</p>
-      <p className="pathLine">{s.project}</p><p className="fine">仅在信任模型和任务资料时启用。当前对话会记住此选择。浏览器、插件、保存记忆和创建定时任务仍须确认。定时执行和子 Agent 不继承完全访问。</p>
-      {!modal.request&&<label><input type="checkbox" checked={!!modal.extended} onChange={e=>M({...modal,extended:e.target.checked})}/>同时授权分派文件和当前关联目录</label>}
+      <p>主 Agent 可以直接改写文件、运行当前 Windows 账户有权执行的命令，并在浏览器和已连接的窗口中操作。命令没有沙箱，能访问工作目录外的文件和网络，可能造成资料泄露或丢失。</p>
+      <p className="pathLine">{s.project}</p><p className="fine">仅在信任模型和任务资料时启用。当前对话会记住此选择，可随时在权限菜单中撤销。插件安装、保存记忆和创建定时任务仍需单独确认。</p>
+      {!modal.request&&<label><input type="checkbox" checked={modal.extended!==false} onChange={e=>M({...modal,extended:e.target.checked})}/>同时授权子 Agent 写入已分配文件，并允许写入当前关联目录</label>}
       {modal.extended&&<div className="fine"><p>子 Agent 可修改明确分配的主目录普通文件。主 Agent 可写入下列关联目录的普通文件，命令无需再次确认。MCP 方法可在调用时单独授权。</p>
         {(s.folders?.[s.project]||[]).map(f=><div className="pathLine" key={f}>{f}</div>)}</div>}
       <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button><button className="btn primary" onClick={async()=>{

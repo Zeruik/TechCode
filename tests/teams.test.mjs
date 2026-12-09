@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import {runAgent} from '../src/framework.mjs'
-import {validateTeam,teamFor,levelsFor,defaultAvatar} from '../src/team.mjs'
+import {validateTeam,teamFor,levelsFor,defaultAvatar,agentName,workerName} from '../src/team.mjs'
 import {Slots} from '../src/slots.mjs'
 import {historyFor,limitLoop,windowFor} from '../src/context.mjs'
 const state={provider:'openai',models:{openai:'gpt-6.2-astra',local:'qwen:4b',deepseek:'deepseek-v4-pro'},
@@ -19,6 +19,12 @@ test('provider lock, local model pin, non-instant floor and limit enforced',()=>
     assert.throws(()=>validateTeam(s,{...cfg,limit:11}))
   }
   assert.deepEqual(levelsFor({...state,provider:'local'},'another'),[])
+})
+test('Placeholder sub-agent names are rejected in favour of functional roles',()=>{
+  for(const name of ['甲','乙','丙','子任务一','子任务','Agent1','agent','worker 2','任务二'])assert.throws(()=>workerName(name),/按职能/)
+  for(const name of ['架构师','前端实现','后端接口','测试核对','文档整理','小红'])assert.equal(workerName(name),name)
+  // The lead keeps the user's chosen name, including short or numeric names.
+  for(const name of ['甲','乙','小红'])assert.equal(agentName(name),name)
 })
 function reply(name,args,text){
   const output=name?[{type:'function_call',call_id:crypto.randomUUID(),name,arguments:JSON.stringify(args)}]:

@@ -12,6 +12,12 @@ export const privateID=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s)
 export const surfaces={cards:80,left:60,right:80,messages:90,user:90,tools:90,editor:95,terminal:95}
 export const surfaceLevel=(key,value)=>Number.isInteger(value)&&value>=50&&value<=100?value:surfaces[key]
 export const wallLevel=n=>Number.isInteger(n)&&n>=1&&n<=100?n:60
+// Glass has its own material controls; they never follow the wallpaper sliders.
+export const glassSurfaces={left:52,right:86,cards:86,blur:28}
+export const glassLevel=(key,value)=>{
+  const limit=key==='blur'?[0,60]:[20,100]
+  return Number.isInteger(value)&&value>=limit[0]&&value<=limit[1]?value:glassSurfaces[key]
+}
 export function currentWall(id,date=new Date()){
   id=migratedWall(id)
   if(id!=='daily')return validWall(id)?id:'off'

@@ -29,6 +29,15 @@ export function digest(file){
 }
 export const calendarDay=(ms)=>{const d=new Date(ms);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 const positive=n=>Number.isSafeInteger(n)&&n>0
+// Classify the last failure so the interface can offer the right next step
+// instead of collapsing network, rate-limit and signature problems into one line.
+const errorKind=e=>{
+  if(positive(e.retryAt)||e.status===429)return 'limited'
+  if(/签名/.test(e.message))return 'signature'
+  if(/磁盘|空间|ENOSPC/.test(e.message))return 'disk'
+  if(Number.isSafeInteger(e.status)||/网络|连接|超时|中断|拒绝/.test(e.message))return 'network'
+  return 'unknown'
+}
 export class Updates{
   constructor(dir,version,send,net,{key=publicKey,now=Date.now,target=buildId}={}){
     this.target=target;this.dir=dir;this.version=version;this.send=send;this.net=net;this.key=key;this.now=now
@@ -36,7 +45,7 @@ export class Updates{
     let saved
     try{saved=read(this.file,{})}catch{}
     const auto=saved?.auto!==false,autoDownload=auto&&saved?.autoDownload===true
-    this.info={auto,autoDownload,idleInstall:autoDownload&&saved?.idleInstall===true}
+    this.info={auto,autoDownload,idleInstall:autoDownload&&saved?.idleInstall===true,errorKind:null}
     this.ready=null;this.started=false
     if(positive(saved?.lastAttempt))Object.assign(this.info,{lastAttempt:saved.lastAttempt,time:saved.lastAttempt})
     if(typeof saved?.attemptDay==='string'&&/^\d{4}-\d\d-\d\d$/.test(saved.attemptDay))this.attemptDay=saved.attemptDay
@@ -77,18 +86,30 @@ export class Updates{
     this.started=true
     if(this.info.auto&&!this.busy&&this.attemptDay!==calendarDay(this.now())&&!(this.info.retryAt>this.now()))return this.check().catch(()=>{})
   }
+  // The feed manifest is the zero-quota path, but a partial or tampered manifest
+  // must not block the per-target signed release path: fall back to the releases
+  // API (which spends anonymous quota) before giving up.
+  async apiRelease(api){
+    const r=JSON.parse(await api()),v=stable(r)
+    if(newer(this.version,v)||newer(this.info.v,v))throw Error('版本服务暂未同步，请稍后重试。')
+    const meta=release(r,this.target)
+    return {...meta,source:'api',signed:await signature(api,meta,this.key,this.target)}
+  }
   async metadata(api){
     let bytes
     try{bytes=await api(feed,65536)}catch(e){
       if(![404,410,500,502,503,504].includes(e.status))throw e
-      const r=JSON.parse(await api()),v=stable(r)
-      if(newer(this.version,v)||newer(this.info.v,v))throw Error('版本服务暂未同步，请稍后重试。')
-      const meta=release(r,this.target)
-      return {...meta,source:'api',signed:await signature(api,meta,this.key,this.target)}
+      return this.apiRelease(api)
     }
-    let parsed
-    try{parsed=JSON.parse(bytes)}catch{throw Error('更新清单格式无效。')}
-    return {...manifest(parsed,this.target,this.key),source:'feed'}
+    let problem
+    try{return {...manifest(JSON.parse(bytes),this.target,this.key),source:'feed'}}
+    catch(e){problem=e instanceof SyntaxError?Error('更新清单格式无效。'):e}
+    try{return await this.apiRelease(api)}
+    catch(inner){
+      // Prefer the actionable "not synced yet" message when the manifest simply
+      // lags behind the release; otherwise keep the manifest failure reason.
+      throw problem.message==='更新清单格式无效。'&&/同步/.test(inner.message)?inner:problem
+    }
   }
   async download(api,meta,automatic){
     const folder=inside(this.dir,'updates/'+meta.hash,true)
@@ -115,11 +136,14 @@ export class Updates{
     }
     this.ready={v:meta.v,hash:meta.hash,sig:meta.signed,size:meta.size,file}
   }
-  async check(download=false){
+  async check(download=false,{manual=false}={}){
     if(this.installedExecutable)return this.view()
     if(this.busy||this.installing)throw Error('正在检查或下载新版本。')
     if(download&&this.ready){this.installer();return this.view()}
-    if(this.info.retryAt>this.now())throw Error('版本服务限制了请求，请稍后重试。')
+    // A stored back-off only suppresses background checks. The signed manifest is
+    // served as a release asset and never spends the anonymous GitHub API quota,
+    // so a manual click must reach the network instead of silently doing nothing.
+    if(this.info.retryAt>this.now()&&!manual)throw Error('版本服务限制了请求，请稍后重试。')
     delete this.info.retryAt
     const t=this.now()
     this.info.lastAttempt=t;this.info.time=t;this.attemptDay=calendarDay(t);this.save()
@@ -130,7 +154,7 @@ export class Updates{
       if(v===prior&&this.last?.hash&&this.last.hash!==hash)throw Error('同一版本的签名文件已更改，请核对发布页面。')
       if(v!==this.ready?.v||hash!==this.ready?.hash)this.ready=null
       this.last={v,hash,sig:signed,size,at:this.now()};this.save()
-      Object.assign(this.info,{v,size,source,verifiedAt:this.last.at,cached:false,error:null})
+      Object.assign(this.info,{v,size,source,verifiedAt:this.last.at,cached:false,error:null,errorKind:null})
       if(newer(v,this.version)&&!this.ready&&(download||this.info.auto&&this.info.autoDownload)){
         if(download&&v!==prior)throw Error('已发现更新的版本，请核对版本号后再点下载。')
         this.phase='downloading';this.progress=0;this.emit()
@@ -138,8 +162,15 @@ export class Updates{
       }
     }catch(e){
       this.info.cached=!!this.last
-      if(positive(e.retryAt)){this.info.retryAt=e.retryAt;this.save()}
+      if(positive(e.retryAt)){
+        this.info.retryAt=e.retryAt
+        // A rate-limit that resets later today must not consume the single daily
+        // attempt; otherwise one 403 blocks every check until tomorrow.
+        if(calendarDay(e.retryAt)===this.attemptDay)delete this.attemptDay
+        this.save()
+      }
       this.info.error=/^[\u3400-\u9fff]/.test(e.message)?e.message:'检查或下载失败，请核对网络与磁盘空间后重试。'
+      this.info.errorKind=errorKind(e)
       throw Error(this.info.error)
     }finally{
       this.busy=false;this.phase=null;this.progress=null;this.received=this.ready?.size||0;this.emit()
@@ -154,7 +185,7 @@ export class Updates{
       if(r.file!==file||!packageSize(r.size)||fs.statSync(file).size!==r.size||!verifyRelease(r.v,r.hash,r.sig,this.key,this.target)||digest(file)!==r.hash)throw Error()
       return file
     }catch{
-      this.ready=null;this.info.error='下载文件已变更或丢失，请重新下载。';this.emit()
+      this.ready=null;this.info.error='下载文件已变更或丢失，请重新下载。';this.info.errorKind=null;this.emit()
       throw Error(this.info.error)
     }
   }

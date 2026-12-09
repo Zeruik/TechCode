@@ -11,8 +11,10 @@
 .petStyle .faces{margin:12px 0}
 .visualSwitch{margin:12px 0 20px}
 .shell.glass{background:radial-gradient(ellipse at 4% 7%,color-mix(in srgb,var(--warm) 13%,transparent),transparent 56%),radial-gradient(at 95% 82%,#7182ae28,transparent 53%),var(--bg)}
-.glass :is(.sidebar,main,.stage){background-color:color-mix(in srgb,var(--bg) 52%,transparent)}
-.glass :is(.composer,.dialog,.pop,.approval),body:has(.glass) :is(.dialog,.pop){backdrop-filter:blur(28px) saturate(150%);background:color-mix(in srgb,var(--card,var(--bg)) 86%,transparent);border-color:light-dark(#ffffffb5,#ffffff24);box-shadow:0 8px 38px #18132820,inset 0 1px #ffffff30}
+.glass .sidebar{background-color:color-mix(in srgb,var(--nav) var(--glass-left,52%),transparent);backdrop-filter:blur(var(--glass-blur,28px)) saturate(150%)}
+.glass :is(main,.stage){background-color:color-mix(in srgb,var(--bg) var(--glass-left,52%),transparent)}
+.glass :is(.filepanel,.webDock,.webPane,.agentsPane){background-color:color-mix(in srgb,var(--card) var(--glass-right,86%),transparent);backdrop-filter:blur(var(--glass-blur,28px)) saturate(150%)}
+.glass :is(.composer,.dialog,.pop,.approval),body:has(.glass) :is(.dialog,.pop){backdrop-filter:blur(var(--glass-blur,28px)) saturate(150%);background:color-mix(in srgb,var(--card,var(--bg)) var(--glass-cards,86%),transparent);border-color:light-dark(#ffffffb5,#ffffff24);box-shadow:0 8px 38px #18132820,inset 0 1px #ffffff30}
 .glass .rail{background:transparent}
 .brandIntro{position:fixed;z-index:120;inset:0;display:flex;gap:12px;align-items:center;justify-content:center;background:var(--bg);pointer-events:none;color:var(--warm);font-size:24px;animation:introOut .63s both}
 .aboutBody .copyright>.contactRow{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:12px 0}

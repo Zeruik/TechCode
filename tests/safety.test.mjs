@@ -38,6 +38,27 @@ test('reject secrets in descriptions, unsupported models, tracking IDs and cross
   assert.throws(()=>validateKey('openai','sk-'+'1'.repeat(32)))
   for(const m of ['deepseek-flash',fake,'--dangerous','https://x','gpt-any\n'])assert.throws(()=>validateModel('openai',m))
 })
+test('handoff copies recent context and memory without widening permission',()=>{
+  const {temp,root}=fixture()
+  const store=new Store(temp,root)
+  store.select('openai','gpt-6.2-sol')
+  const first=store.begin('规划',[])
+  first.turns[0].status='done'
+  first.memory='关键路径：src/app.js'
+  first.workers=[{name:'架构师',avatar:1,history:[{role:'user',content:[{type:'text',text:'核对结构'}]}]}]
+  store.save(first)
+  store.change({access:'full',fullGrant:'old'})
+  const next=store.handoff('deepseek','deepseek-flash')
+  assert.equal(next.provider,'deepseek')
+  assert.equal(next.turns.length,1)
+  assert.equal(next.memory,'关键路径：src/app.js')
+  assert.equal(next.workers[0].name,'架构师')
+  assert.equal(next.options.access,'ask')
+  assert.equal(store.prefs.access,'ask')
+  assert.equal(store.prefs.fullGrant,undefined)
+  assert.equal(store.prefs.chat,next.id)
+  assert.equal(store.get(first.id).turns.length,1)
+})
 test('cloud credentials and transcripts have distinct purposes and providers',async()=>{
   const {temp,root}=fixture()
   const store=new Store(temp,root)

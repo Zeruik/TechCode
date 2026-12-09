@@ -68,7 +68,8 @@ try{
   await w.locator('.agentsPane [aria-label="关闭"]').click()
 
   const delegate=(task,files=[])=>['Delegate',{tasks:[{name:'校对',avatar:3,task,files}]}]
-  await script([delegate('写入样本',['sample.txt']),delegate('再核对一次'),'主模型报告\n⟦TC_NEXT⟧帮我核对样本好吗？'],
+  const report='主模型报告\n'+'已核对两轮分派：写入样本完成，再核对一次完成，未发现冲突。'.repeat(4)+'\n⟦TC_NEXT⟧帮我核对样本好吗？'
+  await script([delegate('写入样本',['sample.txt']),delegate('再核对一次'),report],
     [['AskUser',{question:'非法请求',options:['A','B']}],['Write',{file_path:'sample.txt',content:'hello'}],
       '第一轮子任务结果',['Read',{file_path:'sample.txt'}],'第二轮子任务结果'])
   await send('准备样本')

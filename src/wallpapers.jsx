@@ -2,7 +2,7 @@ import {useLayoutEffect,useRef,useState} from 'react'
 import {Check,ChevronRight,CalendarDays,ImageOff,Image as Picture,ImagePlus,RotateCcw,Trash2} from 'lucide-react'
 import {tr} from './i18n.mjs'
 import {dimensions,safeArea,strippedWebP} from './wall-image.mjs'
-import {artStyle,wallpapers,currentWall,wallLevel,surfaceLevel,privateID} from './wallpapers.mjs'
+import {artStyle,wallpapers,currentWall,wallLevel,surfaceLevel,privateID,glassLevel} from './wallpapers.mjs'
 import './wallpapers.css'
 
 const ranges=[
@@ -23,17 +23,44 @@ export function useWallpaper(s){
       const style=artStyle(id,false,s?.privateWall)
       for(const k of ['--wall-art','--wall-focus'])root.style.setProperty(k,style[k]||'')
       for(const [k] of ranges)root.style.setProperty(prop(k),level(s,k)+'%')
+      const g=s?.glassSurface||{}
+      for(const k of ['left','right','cards'])root.style.setProperty('--glass-'+k,glassLevel(k,g[k])+'%')
+      root.style.setProperty('--glass-blur',glassLevel('blur',g.blur)+'px')
     }
     paint()
     if(s?.wallpaper==='daily'){const timer=setInterval(paint,60000);return ()=>clearInterval(timer)}
   },[s?.wallpaper,s?.wallOpacity,s?.privateWall,s?.glass,s?.liquidGlass,s?.wallSurface?.left,s?.wallSurface?.right,s?.wallSurface?.cards,
-    s?.wallSurface?.messages,s?.wallSurface?.user,s?.wallSurface?.tools,s?.wallSurface?.editor,s?.wallSurface?.terminal])
+    s?.wallSurface?.messages,s?.wallSurface?.user,s?.wallSurface?.tools,s?.wallSurface?.editor,s?.wallSurface?.terminal,
+    s?.glassSurface?.left,s?.glassSurface?.right,s?.glassSurface?.cards,s?.glassSurface?.blur])
+}
+function GlassRange({s,act,k,label}){
+  const value=glassLevel(k,s?.glassSurface?.[k]),ref=useRef(value),[density,D]=useState(value)
+  useLayoutEffect(()=>{D(value);if(ref.current)ref.current.value=value},[value])
+  const preview=n=>{
+    D(n)
+    document.documentElement.style.setProperty(k==='blur'?'--glass-blur':'--glass-'+k,n+(k==='blur'?'px':'%'))
+  }
+  return <label className="wallRange"><span>{tr(label)}</span>
+    <input ref={ref} type="range" min={k==='blur'?0:20} max={k==='blur'?60:100} step="1" defaultValue={value}
+      onInput={e=>preview(Number(e.target.value))}
+      onPointerUp={e=>act('glassSurface',{key:k,value:Number(e.target.value)})}
+      onKeyUp={e=>act('glassSurface',{key:k,value:Number(e.target.value)})}/>
+    <output>{density}{k==='blur'?'px':'%'}</output>
+  </label>
 }
 export function SurfaceLook({s,act}){
   const active=s.glass?s.liquidGlass?2:1:0
-  return <div className="visualSwitch seg">{['TechCode','毛玻璃','液态玻璃'].map((label,i)=>
-    <button key={i} className={active===i?'current':''} aria-pressed={active===i}
-      onClick={()=>act('glass',{value:i>0,liquid:i===2})}>{tr(label)}</button>)}</div>
+  return <>
+    <div className="visualSwitch seg">{['TechCode','毛玻璃','液态玻璃'].map((label,i)=>
+      <button key={i} className={active===i?'current':''} aria-pressed={active===i}
+        onClick={()=>act('glass',{value:i>0,liquid:i===2})}>{tr(label)}</button>)}</div>
+    {active>0&&<div className="glassControls wallControls">
+      <GlassRange s={s} act={act} k="left" label="左侧面板"/>
+      <GlassRange s={s} act={act} k="right" label="右侧面板"/>
+      <GlassRange s={s} act={act} k="cards" label="输入框与卡片"/>
+      <GlassRange s={s} act={act} k="blur" label="模糊强度"/>
+    </div>}
+  </>
 }
 export function WallShortcut({s,onClick}){
   const id=currentWall(s.wallpaper)
@@ -119,8 +146,8 @@ export function WallpaperGallery({s,act,notify}){
       <i><em/><em/></i>
     </div>
     <div className="wallOptions">
-      <div className="wallControls">{ranges.map(([k,label])=><Opacity key={k} {...{s,act,k,label}} disabled={id==='off'}/>)}</div>
-      <button className="iconBtn" title="恢复默认" aria-label="恢复默认" onClick={()=>act('wallDefaults')} disabled={id==='off'}><RotateCcw size={16}/></button>
+      <div className="wallControls">{ranges.map(([k,label])=><Opacity key={k} {...{s,act,k,label}} disabled={id==='off'&&(k==='wall'||!s.glass)}/>)}</div>
+      <button className="iconBtn" title="恢复默认" aria-label="恢复默认" onClick={()=>act('wallDefaults')} disabled={id==='off'&&!s.glass}><RotateCcw size={16}/></button>
     </div>
     <SurfaceLook s={s} act={act}/>
     {local&&<div className="localWallRow"><button className="btn" aria-pressed={id==='private'} disabled={busy} onClick={()=>select('private')}>

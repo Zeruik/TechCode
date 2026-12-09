@@ -149,13 +149,20 @@ export function Duration({start,end,live}){
   return end?<span className="elapsed">{clock(end-start)}</span>:live?<Elapsed since={start}/>:null
 }
 function Activity({t,running,peek,showAgents}){
-  const [open,O]=useState(false)
+  // Remember a manually expanded run log across re-renders and conversation
+  // switches instead of folding it again every time.
+  const logKey='techcode.runLog.'+t.id
+  const [open,O]=useState(()=>{try{return localStorage.getItem(logKey)==='1'}catch{return false}})
   const tools=t.items.filter(x=>x.kind==='tool'),workers=t.workers||[]
   const last=t.items.at(-1),reply=last?.kind==='text'?last:null
   if(!tools.length&&!workers.length)return t.items.map((item,i)=><Markdown value={item.content||''} peek={peek} key={i}/>)
   const latest=tools.at(-1)
   return <>
-    <details className="runLog" onToggle={e=>O(e.currentTarget.open)}>
+    <details className="runLog" open={open} onToggle={e=>{
+      const value=e.currentTarget.open
+      O(value)
+      try{localStorage.setItem(logKey,value?'1':'0')}catch{}
+    }}>
       <summary><I icon={ChevronRight} size={13} className="chevron"/>
         <span>执行记录</span><Duration start={t.start||t.at} end={t.end} live={running}/>
         {running&&latest?<span className="truncate">{toolName(latest.tool)} · {latest.summary}</span>:<small>{tools.length} · {tr('工具调用')}</small>}

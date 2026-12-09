@@ -73,6 +73,15 @@ test('auto compression survives serialization, a larger window and disabling aut
   assert.equal(compressionFor({turns,compression:{...saved,through:'another-id'}}),null)
 })
 
+test('compression keeps the goal, progress and touched files verbatim',()=>{
+  const turns=Array.from({length:90},(_,i)=>turn('主题 '+i,'内容\n'.repeat(400)))
+  turns[0]={...turns[0],items:[{kind:'tool',tool:'Write',summary:'src/login.js',done:true,patch:{after:'x'}}]}
+  turns.push({...turn('当前目标','进行中'),goal:{text:'完成登录页',state:'active',steps:[{state:'active',evidence:'已建路由'}]},
+    workers:[{name:'前端实现',status:'running',task:'实现登录表单'}]})
+  const {context}=historyFor(turns,{size:8192},1800)
+  assert(context.summary.includes('完成登录页'))
+  assert(context.summary.includes('已建路由')&&context.summary.includes('实现登录表单')&&context.summary.includes('src/login.js'))
+})
 test('manual compression never expands short turns; prior excerpts survive normal turns',()=>{
   const size={size:1048576}
   const short=turn('hi','yes')

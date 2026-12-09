@@ -8,6 +8,7 @@ import {tr} from './i18n.mjs'
 export function Help({s,close,act,go,initial=false}){
   const [guide,G]=useState(initial),u=s.update||{}
   const [desk,repair]=useState(null)
+  const errorText=u.errorKind==='signature'?'此版本不是官方签名包，无法在应用内安装，请手动下载。':u.error
   if(desk)return <RepairDialog s={s} close={close} act={act} mode={desk} back={()=>repair(null)}/>
   if(guide)return <Guide close={close} go={go} repair={repair} back={()=>G(false)}/>
   const link=(id,label)=><button className="inline link" onClick={()=>act('helpLink',{id})}>{tr(label)}<ArrowUpRight size={14}/></button>
@@ -19,7 +20,7 @@ export function Help({s,close,act,go,initial=false}){
       <p className="fine">工程 · 机器人 · AI · 嵌入式开发</p>
       <section className="aboutUpdate">
         <div className="split"><b>软件更新</b>{link('releases','发布记录')}</div>
-        <p>{u.restart?tr('更新已安装，请保存工作后重新打开 TechCode。'):u.installing?tr('正在安装…'):u.busy?tr('正在连接或下载，请稍候…'):u.error?tr(u.error):u.cached?tr('当前安装 v')+s.version:u.available?tr('可升级至 v')+u.v:u.time?tr('无需升级 · 最新发布 v')+u.v:tr('当前安装 v')+s.version}</p>
+        <p>{u.restart?tr('更新已安装，请保存工作后重新打开 TechCode。'):u.installing?tr('正在安装…'):u.busy?tr('正在连接或下载，请稍候…'):u.error?tr(errorText):u.cached?tr('当前安装 v')+s.version:u.available?tr('可升级至 v')+u.v:u.time?tr('无需升级 · 最新发布 v')+u.v:tr('当前安装 v')+s.version}</p>
         {u.cached&&<p className="fine">{tr('上次成功检查')} · v{u.v} · {new Date(u.verifiedAt).toLocaleString()}</p>}
         <div className="releaseOptions"><label className="toggle"><input type="checkbox" checked={!!u.auto} onChange={e=>act('updateAuto',{value:e.target.checked})}/>每天首次启动时检查更新</label>
           <label className="toggle"><input type="checkbox" disabled={!u.auto} checked={!!u.autoDownload} onChange={e=>act('updateConfigure',{download:e.target.checked})}/>发现新版本后自动下载</label>
@@ -29,6 +30,8 @@ export function Help({s,close,act,go,initial=false}){
         <div className="inline">
           <button className="btn" disabled={u.busy} onClick={()=>act('updateCheck')}><RefreshCw size={14}/>检查更新</button>
           {u.available&&<UpgradeAction s={s} act={act} go={()=>go({type:'upgrade',confirm:true})}/>}
+          {u.error&&<button className="link" onClick={()=>act('helpLink',{id:'releases'})}>{tr('手动下载')}<ArrowUpRight size={14}/></button>}
+          {u.errorKind==='limited'&&<button className="link" disabled={u.busy} onClick={()=>act('updateCheck')}><RefreshCw size={14}/>{tr('现在重试')}</button>}
         </div>
       </section>
       <div className="copyright">
@@ -64,7 +67,7 @@ export function Upgrade({s,close,act,confirm=false}){
     {!u.idleSupported&&!u.restart&&<p>{tr('请在系统安装器中确认授权。取消后可以重试。')}</p>}
     {u.restart&&<p>{tr('更新已安装，请保存工作后重新打开 TechCode。')}</p>}
     {!asking&&<p>下载完成后可自行选择安装时间。</p>}
-    {u.error&&<p className="warm">{tr(u.error)}</p>}
+    {u.error&&<p className="warm">{tr(u.errorKind==='signature'?'此版本不是官方签名包，无法在应用内安装，请手动下载。':u.error)} <button className="inline link" onClick={()=>act('helpLink',{id:'releases'})}>{tr('手动下载')}<ArrowUpRight size={14}/></button></p>}
     <div className="actionrow"><button className="btn" autoFocus onClick={later}>稍后</button>
       {asking?<button className="btn primary" disabled={u.busy} onClick={()=>act('updateInstall',{version:u.v,confirmed:true})}>{u.installing?tr('正在安装…'):u.restart?tr('重新打开 TechCode'):tr('安装已验证的更新')}</button>:<UpgradeAction {...{s,act}} go={()=>A(u.v)}/>}</div>
   </Dialog>

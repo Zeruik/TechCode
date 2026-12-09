@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {ExtensionReview,keyFor,onDemand} from '../src/extension-review.mjs'
+import {ExtensionReview,keyFor,trustKey,onDemand} from '../src/extension-review.mjs'
 import {useSkill,skillIndex} from '../src/on-demand.mjs'
 import {Store} from '../src/store.mjs'
 import {fullConsent} from '../src/full-consent.mjs'
@@ -34,6 +34,9 @@ test('three concurrent reviews queue additional work and invalidate changed dige
   await review.run(s,[rows[0]],io)
   assert.equal(review.permitted(s,rows[0]),false)
   assert.equal(review.permitted({...s,extTrust:[keyFor(s,rows[0].id)]},rows[0]),true)
+  // An explicit trust binds exact content within the project, not the model.
+  assert.equal(review.permitted({...s,autoExtReview:true,models:{openai:'another'},extTrust:[trustKey(s,rows[0].id)]},rows[0]),true)
+  assert.equal(review.permitted({...s,autoExtReview:true,project:'other',extTrust:[trustKey(s,rows[0].id)]},rows[0]),false)
   const proposed=await review.run(s,[rows[0]],{...io,draft:true})
   assert.equal(proposed.body,'PRIVACY')
   assert.equal(review.permitted(s,rows[0]),false)
@@ -101,6 +104,8 @@ test('MCP method consent binds the selected server digest, schema and expanded f
   assert.notEqual(grantKey(chat,t,q),grantKey(chat,t,{...q,methodKey:'b'.repeat(64)}))
   assert.equal(grantKey({...chat,options:{access:'full'}},t,q),null)
   assert.notEqual(fullConsent(s),fullConsent({...s,folders:{sample:['a']}}))
+  // Switching models does not widen the risk boundary, so the grant survives.
+  assert.equal(fullConsent(s),fullConsent({...s,models:{openai:'another-model'}}))
 })
 test('old full and linked or worker file permissions change only after extended consent',async()=>{
   const project=mkdtempSync(path.join(os.tmpdir(),'tc-full-')),other=project+'-linked'

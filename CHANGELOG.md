@@ -2,6 +2,30 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.4.0
+
+### 简体中文
+
+- **更新通道**　清单缺少部分平台时回退到 GitHub API 的单平台签名路径；手动检查不再被退避闸门挡住，限流且当天恢复时不再吞掉当日唯一一次检查。更新失败区分网络、限流与签名问题，限流时可以在界面直接重试。
+- **子 Agent**　本地模型的重复失败阈值放宽并附带替代做法；拒绝甲、乙、丙、子任务一这类占位名；同名子 Agent 按职能跨轮聚合，展开可查看每一轮记录。
+- **强制工具**　用户明确要求 Word、Excel 或 PowerPoint 时，即使云端模型也可能被要求实际调用 CreateOffice，并附带参数示例；模型声称无法访问文件时，自动附上真实工作目录与顶层条目。
+- **权限**　完全访问不再因为切换模型而要求重新勾选；跨对话批准和切换对话后的待确认列表以当前真实请求为准，失效卡片不再弹出。任务队列的串行原因可在悬停与队列面板中看到。
+- **界面**　表面透明度不再依赖壁纸，毛玻璃拥有独立的模糊与面板强度控制；浏览器操作显示可见光标、目标框和点击涟漪；手动展开的执行记录会被记住；排队消息条常驻显示。窗口控制区与顶栏使用同一材质。
+- **上下文**　压缩历史时固定保留目标、最近三次进度、未完成子 Agent 与已修改的关键文件；小窗口模型选用的技能正文改为按需加载。
+- **修复**　快速修复的显示调整可由任意已连接模型推荐；扩展信任按内容摘要绑定，同一项目内切换模型无需再次信任。
+- **发布说明**　未使用官方私钥签名的构建无法通过应用内更新安装，需要在发布页面手动下载安装。
+
+### English
+
+- **Updates**　A manifest that lacks a platform falls back to the per-target signed GitHub API path. Manual checks are no longer blocked by a stored back-off, and a rate limit that resets later the same day no longer consumes the single daily check. Failures are classified as network, rate-limit or signature problems, and rate limits offer an immediate retry.
+- **Sub-agents**　Local models get a higher repeated-failure threshold with concrete alternative guidance; placeholder names such as 甲/乙/丙 or 子任务一 are rejected; the same role is grouped across turns and each round can be inspected.
+- **Forced tools**　An explicit Word, Excel or PowerPoint request now requires an actual CreateOffice call even on cloud models, with argument examples. When a model claims it cannot read files, the real work directory and its top entries are supplied.
+- **Permissions**　Full access no longer needs to be reconfirmed after switching models. Approvals from another conversation and the pending list after switching use the live requests, so expired cards no longer appear. The serialization reason for queued tasks is visible in the tooltip and queue panel.
+- **Interface**　Surface opacity no longer depends on the wallpaper; glass has independent blur and surface-strength controls; browser actions show a visible pointer, target frame and click ripple; expanded execution logs are remembered; the queued-message strip stays visible. Window controls share the top bar material.
+- **Context**　Compression always keeps the goal, the latest progress, unfinished sub-agents and modified files. On small windows, selected skill bodies load on demand.
+- **Repairs**　Display adjustments can be recommended by any connected model. Extension trust is bound to the content digest, so switching models inside one project does not ask again.
+- **Release note**　Builds not signed with the official private key cannot install through in-app updates and must be downloaded from the release page.
+
 ## 2.3.1
 
 - 移除对话和子 Agent 每次模型生成的七分钟截止时间。用户仍可停止任务，Ollama 超时、内存不足与推理进程中断分别提示原因。

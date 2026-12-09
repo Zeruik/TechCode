@@ -1,6 +1,6 @@
 import {LocalService} from './local-service.jsx'
 import {PetStyle} from './personal.jsx'
-import {portrait,avatars,defaultAvatar} from './team.mjs'
+import {portrait,avatars,defaultAvatar,leadFor} from './team.mjs'
 import {WallShortcut,SurfaceLook} from './wallpapers.jsx'
 import {languages,tr} from './i18n.mjs'
 import {useState} from 'react'
@@ -117,6 +117,16 @@ export function Connections({s,initial,close,sync,notify}){
   </Dialog>
 }
 
+function LeadStyle({s,act}){
+  const v=leadFor(s),[name,N]=useState(v.name)
+  const save=(avatar=v.avatar)=>act('lead',{name:name.trim()||v.name,avatar})
+  return <details className="petStyle"><summary>主 Agent 的名字和头像</summary>
+    <div className="faces">{avatars.map((a,i)=><button aria-pressed={v.avatar===i} className={v.avatar===i?'chosen':''} title={tr(a)} key={a} onClick={()=>save(i)}><img src={portrait(i)} alt={tr(a)}/></button>)}</div>
+    <div className="split"><input maxLength={16} aria-label="主 Agent 名字" placeholder={v.name} value={name} onChange={e=>N(e.target.value)}/>
+      <button className="btn" disabled={!name.trim()||name.trim()===v.name} onClick={()=>save()}>保存</button></div>
+    <p className="fine">这个名字用于聊天、桌宠和模型身份。回答「你是谁」时会以此为准。</p>
+  </details>
+}
 export function Preferences({s,tabTo,close,theme,connect,notify,act}){
   const [busy,setBusy]=useState(false)
   return <>
@@ -132,6 +142,12 @@ export function Preferences({s,tabTo,close,theme,connect,notify,act}){
     <p className="fine">新任务的主 Agent 和子 Agent 会参考所选配色。未指定颜色时默认红白，明确要求和项目规范优先。</p>
     <SurfaceLook s={s} act={act}/>
     <WallShortcut s={s} onClick={()=>tabTo('wall')}/>
+    <div className="fieldTitle">主 Agent</div>
+    <div className="box">
+      <div className="split"><span className="inline"><img width="32" height="32" alt="" src={portrait(leadFor(s).avatar)}/><b>{leadFor(s).name}</b></span></div>
+      <LeadStyle s={s} act={act}/>
+      <p className="fine">默认名字是小红。改名后从下一轮起生效，旧对话里的历史自称不会改变。</p>
+    </div>
     <div className="fieldTitle">桌宠</div>
     <div className="box">
       <div className="split">

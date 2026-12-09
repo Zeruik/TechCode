@@ -1,12 +1,22 @@
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
+import {execFile} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {parse} from 'yaml'
 import {inside} from './paths.mjs'
 import {sensitive} from './extensions.mjs'
 import {version} from './team.mjs'
 const digest=x=>createHash('sha256').update(x).digest('hex')
+// Process names only. Window titles and screen content stay local until the
+// user explicitly connects a window through the Computer tool.
+function openApps(){
+  if(process.platform!=='win32')return Promise.resolve([])
+  const script="Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object -ExpandProperty ProcessName | Sort-Object -Unique"
+  return new Promise(resolve=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],
+    {windowsHide:true,timeout:8000,maxBuffer:32000},(err,out)=>resolve(err?[]:
+      out.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).slice(0,60))))
+}
 async function get(c,url,limit){
   const signal=AbortSignal.any([c.signal,AbortSignal.timeout(20000)])
   const res=await c.request(url,{signal,credentials:'omit',redirect:'error',cache:'no-store'})
@@ -70,7 +80,12 @@ export async function research(c,tool,a,ask){
   if(c.worker||c.timer)throw Error('只有当前主任务可以使用该工具。')
   if(tool==='Environment'){
     const indicators=['.git','package.json','Cargo.toml','pyproject.toml','go.mod','CMakeLists.txt','README.md'].filter(x=>fs.existsSync(path.join(c.project,x)))
-    return JSON.stringify({os:process.platform,arch:process.arch,cpus:os.availableParallelism(),ramGiB:Math.round(os.totalmem()/2**30),techcode:version,project:c.project,indicators})
+    const info={os:process.platform,arch:process.arch,cpus:os.availableParallelism(),ramGiB:Math.round(os.totalmem()/2**30),techcode:version,project:c.project,indicators}
+    if(a.windows===true){
+      info.openApps=await openApps()
+      info.note='这里只有进程名，没有窗口标题或屏幕内容。要操作某个窗口，请在输入框的「＋ → 连接应用窗口」中选择。'
+    }
+    return JSON.stringify(info)
   }
   if(tool==='Discover'){
     const match=(a.query||'').toLowerCase()

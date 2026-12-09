@@ -13,11 +13,45 @@ const sub=(el,tag)=>Array.from(el?.children||[]).find(e=>e.localName===tag)
 const field=(el,key)=>sub(el,key)?.getAttribute('w:val')
 const text=n=>redact(all(n,'t').map(t=>t.textContent).join(''))
 const rels=raw=>new Map(all(xml(raw),'Relationship').filter(r=>r.getAttribute('TargetMode')!=='External').map(r=>[r.getAttribute('Id'),r.getAttribute('Target')]))
+function base64(bytes){
+  let encoded=''
+  for(let i=0;i<bytes.length;i+=24576)encoded+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)))
+  return encoded
+}
 function image(raw,type){
   if(!raw||raw.length>15000000)return
-  let encoded=''
-  for(let i=0;i<raw.length;i+=24576)encoded+=btoa(String.fromCharCode(...raw.subarray(i,i+24576)))
-  return 'data:image/'+type+';base64,'+encoded
+  return 'data:image/'+type+';base64,'+base64(raw)
+}
+// SVG is rasterised by the browser in an <img>, but the source can still point
+// at external resources. Strip scripts, foreign content and non-inline links
+// before building a data URL; the preview renderer never parses SVG as HTML.
+function svgPicture(raw){
+  if(!raw||raw.length>2*1024*1024)throw Error('SVG 文件过大，最大 2 MB。')
+  const source=utf(raw)
+  if(/<!DOCTYPE|<!ENTITY/i.test(source))throw Error('SVG 含有不支持的声明。')
+  const doc=new DOMParser().parseFromString(source,'image/svg+xml')
+  if(doc.querySelector('parsererror')||doc.documentElement?.localName!=='svg')throw Error('SVG 格式不正确。')
+  doc.querySelectorAll('script,foreignObject,iframe,object,embed,audio,video').forEach(el=>el.remove())
+  for(const el of doc.querySelectorAll('*')){
+    for(const attr of [...el.attributes]){
+      const name=attr.name.toLowerCase()
+      if(name.startsWith('on')){el.removeAttribute(attr.name);continue}
+      if(name==='href'||name==='xlink:href'){
+        const value=attr.value.trim()
+        if(!/^#|^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(value))el.removeAttribute(attr.name)
+        continue
+      }
+      if(name==='style'&&/url\(\s*['"]?(?!data:|#)/i.test(attr.value))el.removeAttribute(attr.name)
+    }
+  }
+  for(const style of doc.querySelectorAll('style')){
+    if(/@import|url\(\s*['"]?(?!data:|#)/i.test(style.textContent||''))style.remove()
+  }
+  for(const el of doc.querySelectorAll('image,use')){
+    if(!el.getAttribute('href')&&!el.getAttribute('xlink:href'))el.remove()
+  }
+  const text=new XMLSerializer().serializeToString(doc.documentElement)
+  return 'data:image/svg+xml;base64,'+base64(new TextEncoder().encode(text))
 }
 const size=(v,def,max=64)=>+v>0?Math.min(+v,max):def
 
@@ -144,6 +178,7 @@ function tableSample(input){
 }
 export function decode(ext,bytes,interactive=false){
   if(/^(png|jpg|jpeg|webp|gif)$/.test(ext))return {picture:image(bytes,ext==='jpg'?'jpeg':ext),note:'图片'}
+  if(ext==='svg')return {svg:svgPicture(bytes),note:'SVG · 静态预览，脚本与外部资源已移除'}
   if(ext==='csv'||ext==='tsv')return {sheets:[{name:ext.toUpperCase(),get:()=>{
     const text=utf(bytes)
     const sep=interactive?logic('table',tableSample(text),ext):(ext==='tsv'?'\t':',')

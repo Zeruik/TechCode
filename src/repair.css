@@ -7,6 +7,7 @@
 .repairNote svg{color:var(--warm);flex-shrink:0}
 .repairField{display:grid;grid-template-columns:minmax(86px,auto) 1fr;align-items:center;gap:12px}
 .repairField select{min-width:0}
+.repairField textarea{grid-column:2;resize:vertical;min-height:64px;max-height:180px;font:inherit;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background-color:color-mix(in srgb,var(--bg) 68%,transparent);color:inherit}
 .repairChoices,.repairExamples{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .repairChoices button{height:auto;min-height:44px;white-space:normal;line-height:1.45}
 .repairChoices button[aria-pressed=true]{color:var(--warm);border-color:currentColor}

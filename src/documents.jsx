@@ -5,7 +5,7 @@ import {ArrowLeft,PanelRightClose,X,Paperclip,RefreshCw,FolderOpen,ChevronLeft,C
 import {column,decode} from './doc-formats.jsx'
 import {Markdown} from './chat.jsx'
 import './documents.css'
-export const previewable=name=>/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif)$/i.test(name)
+export const previewable=name=>/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif|svg)$/i.test(name)
 const useWidth=ref=>{
   const [w,W]=useState(430)
   useLayoutEffect(()=>{
@@ -105,7 +105,7 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
     </header>
     {error?<p className="quiet">{error}</p>:view?<>
       {view.sheets?<Grid sheets={view.sheets} zoom={zoom||1}/>:view.bytes?<Pdf bytes={view.bytes} width={width} zoom={zoom}/>:<div className="paperWell">
-        {view.blocks?<Papers blocks={view.blocks} zoom={zoom||Math.min(1,(width-36)/794)}/>:view.picture?<img alt={basename(name)} src={view.picture} style={zoom?{zoom}:{maxWidth:'100%'}}/>:<div className="mdDoc" style={{zoom:zoom||1}}><Markdown value={view.markdown||''}/></div>}
+        {view.blocks?<Papers blocks={view.blocks} zoom={zoom||Math.min(1,(width-36)/794)}/>:view.picture||view.svg?<img alt={basename(name)} src={view.svg||view.picture} style={zoom?{zoom}:{maxWidth:'100%',maxHeight:'78vh',objectFit:'contain'}}/>:<div className="mdDoc" style={{zoom:zoom||1}}><Markdown value={view.markdown||''}/></div>}
       </div>}
       <small className="docNote">{view.note} · 本地预览</small>
     </>:<p className="quiet">正在读取…</p>}

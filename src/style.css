@@ -65,6 +65,10 @@ small,.fine,.minor{font-size:12px;color:var(--mute)}
 @media(prefers-color-scheme:dark){:root[data-theme=system] .logo:not(.deepseek){filter:invert(.94)}:root[data-theme=system] .logo.deepseek{filter:brightness(1.5) saturate(.8)}}
 .drag{app-region:drag}
 .drag button,.scrim,.pop,.toast{app-region:no-drag}
+.winControls{position:fixed;top:0;right:0;z-index:90;display:flex;height:52px;app-region:no-drag;color:var(--sub)}
+.winControls button{display:grid;place-items:center;width:46px;height:100%;border:0;border-radius:0;background:transparent;color:inherit;cursor:default}
+.winControls button:hover{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
+.winControls button.close:hover{background:#c42b1c;color:#fff}
 .loading{height:100vh;display:grid;place-items:center}
 .shell{display:flex;height:100vh}
 .sidebar{width:264px;flex-shrink:0;background:var(--nav);display:flex;flex-direction:column;border-right:1px solid var(--line)}

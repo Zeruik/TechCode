@@ -159,9 +159,32 @@ test('A signed manifest binds all four targets, release version, exact shape and
     const bad=structuredClone(f);change(bad)
     assert.throws(()=>manifest(bad,buildId,key))
     const u=fixture(t,[feed(bad)],{key});u.configure({download:true,idle:true})
-    await assert.rejects(u.check());assert.equal(u.net.seen.length,1);assert(!u.view().ready)
+    // One feed request plus one releases-API fallback; neither yields an installer.
+    await assert.rejects(u.check());assert.equal(u.net.seen.length,2);assert(!u.view().ready)
   }
   assert.throws(()=>release({...r,assets:[{...r.assets[0],size:64},r.assets[1]]},'x64'),/验证/)
+})
+test('A manifest missing a platform falls back to the per-target signed release',async t=>{
+  if(buildId!=='x64'){t.skip('archived Windows release');return}
+  const partial=makeFeed()
+  for(const id of platforms)if(id!=='x64')delete partial.artifacts[id]
+  const v='1.9.0',exe=filename(v,'x64'),sigText=sign(null,payload(v,sha,'x64'),signing.privateKey).toString('base64')
+  const latest={tag_name:'v'+v,assets:[{name:exe,id:3,digest:'sha256:'+sha,size:bytes.length},{name:exe+'.sig',id:4,size:sigText.length}]}
+  const u=fixture(t,[feed(partial),{body:[JSON.stringify(latest)]},{body:[sigText]}],{key})
+  await u.check()
+  assert.equal(u.view().source,'api')
+  assert(u.view().available&&u.view().v===v&&!u.view().ready&&!u.view().errorKind)
+})
+test('Update failures expose an actionable kind for the interface',async t=>{
+  const now=Date.now()
+  const limited=fixture(t,[{code:429,headers:{'retry-after':'5'}}],{key,now:()=>now})
+  await assert.rejects(limited.check(),/限制/)
+  assert.equal(limited.view().errorKind,'limited')
+  const bad=makeFeed()
+  for(const id of platforms)bad.artifacts[id].sha256='0'.repeat(64)
+  const broken=fixture(t,[feed(bad)],{key})
+  await assert.rejects(broken.check())
+  assert.equal(broken.view().errorKind,'signature')
 })
 test('Explicit auto-download streams byte counts and reuses only verified local content offline',async t=>{
   const u=fixture(t,[feed(),{body:[bytes.subarray(0,bytes.length/2),bytes.subarray(bytes.length/2)]}],{key})

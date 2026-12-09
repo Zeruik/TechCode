@@ -11,14 +11,18 @@ function fields(o,allowed){
 }
 const has=(map,key)=>typeof key==='string'&&Object.hasOwn(map,key)
 export class RepairDesk{
-  constructor({version,settings,save,open,isolated=false,advisor=suggest,reporter=new IssueClient({open,isolated}),now=Date.now}){
+  constructor({version,settings,save,open,isolated=false,advisor=suggest,advisorInfo=()=>null,reporter=new IssueClient({open,isolated}),now=Date.now}){
     if(!sem.test(version))throw Error(invalid)
-    Object.assign(this,{version,settings,save,isolated,advisor,reporter,now})
+    Object.assign(this,{version,settings,save,isolated,advisor,advisorInfo,reporter,now})
+  }
+  engineKey(){
+    const s=this.settings(),p=s.provider
+    return JSON.stringify([p,p==='local'?localName(s):s.models?.[p]||'',s.relay||'',s.localService?.url||''])
   }
   state(){
     const r=this.settings().displayRepairs
     const valid=r?.version===this.version&&r.policy===policy&&validList(r.ids)
-    return {version:this.version,ids:valid?[...r.ids]:[],expired:!!r&&!valid,local:localName(this.settings())}
+    return {version:this.version,ids:valid?[...r.ids]:[],expired:!!r&&!valid,local:localName(this.settings()),ai:this.advisorInfo()}
   }
   cancel(){
     this.pending?.abort();this.pending=null;this.candidate=null
@@ -40,12 +44,12 @@ export class RepairDesk{
     this.cancel()
     const ac=new AbortController()
     this.pending=ac
-    const {ids,local}=this.state(),item=cases[a.kind]
+    const {ids}=this.state(),item=cases[a.kind],engine=this.engineKey()
     try{
       if(this.isolated&&a.ai)throw Error(unsafe)
       const id=a.ai?await this.advisor(this.settings(),{kind:a.kind,narrow:a.narrow===true,overflow:a.overflow===true},
         AbortSignal.any([ac.signal,AbortSignal.timeout(60000)])):a.id
-      if(ac.signal.aborted||a.ai&&this.state().local!==local||!item.variants.includes(id))throw Error(unsafe)
+      if(ac.signal.aborted||a.ai&&this.engineKey()!==engine||!item.variants.includes(id))throw Error(unsafe)
       const next=[...ids.filter(i=>!item.variants.includes(i)),id]
       return this.offer({mode:'repair',prior:ids.join(),next},{id,kind:a.kind})
     }finally{if(this.pending===ac)this.pending=null}
@@ -67,13 +71,14 @@ export class RepairDesk{
     this.persist(this.state().ids.filter(id=>!cases[a.kind].variants.includes(id)))
   }
   async issue(a){
-    fields(a,['kind','frequency','direct'])
-    if(typeof a.direct!=='boolean')throw Error(invalid)
+    fields(a,['kind','frequency','direct','detail'])
+    const detail=a.detail===undefined?'':a.detail
+    if(typeof a.direct!=='boolean'||typeof detail!=='string')throw Error(invalid)
     this.cancel()
     const ac=new AbortController()
     this.pending=ac
     try{
-      const message=publicIssue(this.version,process.platform,process.arch,a.kind,a.frequency)
+      const message=publicIssue(this.version,process.platform,process.arch,a.kind,a.frequency,detail)
       const account=a.direct?await this.reporter.account():null
       if(ac.signal.aborted)throw Error(invalid)
       return this.offer({mode:'issue',message,direct:a.direct,account},{...message,login:account?.name,direct:a.direct})

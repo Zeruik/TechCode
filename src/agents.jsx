@@ -23,17 +23,17 @@ function AgentList({rows,select,selectedTurn}){
   return <div className="agentsScroll"><div className="agentsWidth">
     {selectedTurn&&<button className="btn allAgents" onClick={()=>select(null)}>显示全部</button>}
     {groups.map(([label,list])=>{
-      const filtered=selectedTurn?list.filter(r=>r.turn.id===selectedTurn):list
+      const filtered=selectedTurn?list.filter(r=>r.rounds.some(x=>x.turn.id===selectedTurn)):list
       return !!filtered.length&&<section key={label}>
         <h4>{label} · {filtered.length}</h4>
         {filtered.map(row=>{
-          const {worker:w,turn,key}=row
-          return <button className="agentLink" key={key} onClick={()=>select(key,selectedTurn)} title={w.task}>
-            <Avatar worker={w}/>
+          const w=row.latest,turn=row.latestTurn
+          return <button className="agentLink" key={row.key} onClick={()=>select(row.key,selectedTurn)} title={w.task}>
+            <Avatar worker={{...w,avatar:row.avatar}}/>
             <span className="agentCaption">
-              <span className="split"><b className="truncate">{w.name}</b><Duration start={w.start} end={w.end} live={activeAgent(w)}/></span>
+              <span className="split"><b className="truncate">{row.name}</b><Duration start={row.start||w.start} end={row.active?undefined:w.end} live={row.active}/></span>
               <span className="truncate">{w.task}</span>
-              <small className="truncate">{progress(row)}{!activeAgent(w)&&' · '+when(w.end||turn.end)}</small>
+              <small className="truncate">{progress({worker:w,turn})}{row.roundCount>1&&' · '+row.roundCount+' '+tr('轮')}{!row.active&&' · '+when(w.end||turn.end)}</small>
             </span>
             <I icon={ChevronRight} size={14}/>
           </button>
@@ -61,7 +61,7 @@ function Assignment({turn,worker:w,round:r}){
   </article>
 }
 function AgentDetail({row,back,s,act,review}){
-  const {worker:w,turn}=row
+  const w=row.latest
   const target=useRef(),follow=useRef(true)
   useLayoutEffect(()=>{
     if(follow.current&&target.current)target.current.scrollTop=target.current.scrollHeight
@@ -69,21 +69,21 @@ function AgentDetail({row,back,s,act,review}){
   return <>
     <header className="agentTitle">
       <IconBtn icon={ArrowLeft} label="返回列表" onClick={back}/>
-      <Avatar worker={w}/>
-      <div className="agentCaption"><b className="truncate">{w.name}</b>
+      <Avatar worker={{...w,avatar:row.avatar}}/>
+      <div className="agentCaption"><b className="truncate">{row.name}</b>
         <small>{providers[w.provider||s.current.provider]?.brand} · {displayModel(w.model)} · {effortLabels[w.effort]||w.effort}</small>
       </div>
-      {activeAgent(w)&&<IconBtn icon={Square} size={15} label="停止此子 Agent" title="仅停止此子 Agent，其他助手继续执行" onClick={()=>act('stopWorker',{chat:s.chat,round:w.round})}/>}
+      {row.active&&<IconBtn icon={Square} size={15} label="停止此子 Agent" title="仅停止此子 Agent，其他助手继续执行" onClick={()=>act('stopWorker',{chat:s.chat,round:w.round})}/>}
     </header>
     <div className="agentsScroll" ref={target} onScroll={()=>{
       const n=target.current
       follow.current=n.scrollHeight-n.scrollTop-n.clientHeight<50
     }}><div className="agentsWidth">
-      {[...w.past||[],w].map((r,i)=><Assignment key={r.round||i} worker={w} round={r} turn={turn}/>)}
+      {row.rounds.map(({turn,worker,round},i)=><Assignment key={round.round||i} worker={worker} round={round} turn={turn}/>)}
     </div></div>
     <footer className="agentFooter">{w.status==='approval'?
       <button className="btn" onClick={review}><I icon={ShieldCheck} size={14}/>返回主对话确认</button>:
-      <><span className="truncate">{progress(row)}</span><span>只读记录</span></>}</footer>
+      <><span className="truncate">{progress({worker:w,turn:row.latestTurn})}</span><span>只读记录</span></>}</footer>
   </>
 }
 export function Agents({rows,selection,select,s,act,settings,close}){

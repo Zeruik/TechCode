@@ -8,6 +8,8 @@ import {checkSecrets} from './attachments.mjs'
 const office='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const x='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+const p='http://schemas.openxmlformats.org/presentationml/2006/main'
+const a='http://schemas.openxmlformats.org/drawingml/2006/main'
 const rel=(target,kind)=>'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="'+office+'/'+kind+'" Target="'+target+'"/></Relationships>'
 const invalid=()=>Error('文档内容无效或过长。')
 function esc(s){
@@ -55,20 +57,106 @@ function sheet(rows){
     'xl/_rels/workbook.xml.rels':['',rel('worksheets/sheet1.xml','worksheet')]
   }}
 }
+const spTree='<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
+function textBox(id,name,x,y,cx,cy,body){
+  return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="'+name+'"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'+
+    '<p:spPr><a:xfrm><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>'+
+    '<p:txBody><a:bodyPr wrap="square"><a:normAutofit/></a:bodyPr><a:lstStyle/>'+body+'</p:txBody></p:sp>'
+}
+function runText(value,size,bold=false){
+  return '<a:r><a:rPr lang="zh-CN" sz="'+size+'"'+(bold?' b="1"':'')+' dirty="0"/><a:t>'+esc(value)+'</a:t></a:r>'
+}
+function slideXml({title,bullets=[],index}){
+  const titlePara='<a:p><a:pPr algn="l"><a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr>'+runText(title,4000,true)+'</a:p>'
+  const body=bullets.length?bullets.map(b=>'<a:p><a:pPr marL="342900" indent="-342900"><a:spcAft><a:spcPts val="600"/></a:spcAft><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>'+runText(b,2000)+'</a:p>').join(''):
+    '<a:p>'+runText('',2000)+'</a:p>'
+  return '<p:sld xmlns:a="'+a+'" xmlns:r="'+office+'" xmlns:p="'+p+'"><p:cSld><p:spTree>'+spTree+
+    textBox(2,'Title',838200,457200,10515600,1325563,titlePara)+
+    textBox(3,'Body',838200,1984375,10515600,3972238,body)+
+    '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>'
+}
+function themeXml(){
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<a:theme xmlns:a="'+a+'" name="TechCode"><a:themeElements>'+
+    '<a:clrScheme name="TechCode"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>'+
+    '<a:dk2><a:srgbClr val="1F2937"/></a:dk2><a:lt2><a:srgbClr val="F3F4F6"/></a:lt2><a:accent1><a:srgbClr val="C83932"/></a:accent1>'+
+    '<a:accent2><a:srgbClr val="2563EB"/></a:accent2><a:accent3><a:srgbClr val="0F766E"/></a:accent3><a:accent4><a:srgbClr val="B45309"/></a:accent4>'+
+    '<a:accent5><a:srgbClr val="7C3AED"/></a:accent5><a:accent6><a:srgbClr val="DB2777"/></a:accent6><a:hlink><a:srgbClr val="0563C1"/></a:hlink>'+
+    '<a:folHlink><a:srgbClr val="954F72"/></a:folHlink></a:clrScheme>'+
+    '<a:fontScheme name="TechCode"><a:majorFont><a:latin typeface="Aptos Display"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>'+
+    '<a:minorFont><a:latin typeface="Aptos"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>'+
+    '<a:fmtScheme name="TechCode"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'+
+    '<a:solidFill><a:schemeClr val="phClr"><a:satMod val="50000"/></a:schemeClr></a:solidFill>'+
+    '<a:solidFill><a:schemeClr val="phClr"><a:shade val="80000"/></a:schemeClr></a:solidFill></a:fillStyleLst>'+
+    '<a:lnStyleLst><a:ln w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln>'+
+    '<a:ln w="12700" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln>'+
+    '<a:ln w="19050" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln></a:lnStyleLst>'+
+    '<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle>'+
+    '<a:effectStyle><a:effectLst><a:outerShdw blurRad="57150" dist="19050" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="63000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle></a:effectStyleLst>'+
+    '<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:tint val="95000"/></a:schemeClr></a:solidFill>'+
+    '<a:solidFill><a:schemeClr val="phClr"><a:shade val="90000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst></a:fmtScheme>'+
+    '</a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>'
+}
+function pptx(slides){
+  if(!Array.isArray(slides)||!slides.length||slides.length>50)throw invalid()
+  const list=slides.map((s,i)=>{
+    if(!s||typeof s!=='object'||typeof s.title!=='string'||!s.title.trim()||s.title.length>200)throw invalid()
+    const bullets=s.bullets===undefined?[]:s.bullets
+    if(!Array.isArray(bullets)||bullets.length>12||bullets.some(b=>typeof b!=='string'||!b.trim()||b.length>300))throw invalid()
+    return {title:s.title.trim(),bullets:bullets.map(b=>b.trim()),index:i+1}
+  })
+  const pml='xmlns:a="'+a+'" xmlns:r="'+office+'" xmlns:p="'+p+'"'
+  const sldIds=list.map((s,i)=>'<p:sldId id="'+(256+i)+'" r:id="rId'+(i+2)+'"/>').join('')
+  const master='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldMaster '+pml+'><p:cSld><p:spTree>'+spTree+
+    '</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>'+
+    '<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>'
+  const layout='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout '+pml+' type="blank" preserve="1"><p:cSld name="Blank"><p:spTree>'+spTree+
+    '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>'
+  const presentation='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation '+pml+' saveSubsetFonts="1">'+
+    '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>'+sldIds+'</p:sldIdLst>'+
+    '<p:sldSz cx="12192000" cy="6858000" type="screen16x9"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>'
+  const parts={
+    'ppt/presentation.xml':['presentationml.presentation.main',presentation],
+    'ppt/presentation.xml.rels':['',null],
+    'ppt/slideMasters/slideMaster1.xml':['presentationml.slideMaster',master],
+    'ppt/slideMasters/_rels/slideMaster1.xml.rels':['',null],
+    'ppt/slideLayouts/slideLayout1.xml':['presentationml.slideLayout',layout],
+    'ppt/slideLayouts/_rels/slideLayout1.xml.rels':['',null],
+    'ppt/theme/theme1.xml':['theme',themeXml()],
+    'ppt/presProps.xml':['presentationml.presProps','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentationPr '+pml+'/>'],
+    'ppt/viewProps.xml':['presentationml.viewProps','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:viewPr '+pml+'><p:normalViewPr><p:restoredLeft sz="15620"/><p:restoredTop sz="94660"/></p:normalViewPr><p:slideViewPr><p:cSldViewPr><p:cViewPr varScale="1"><p:scale><a:sx n="104" d="100"/><a:sy n="104" d="100"/></p:scale><p:origin x="0" y="0"/></p:cViewPr><p:guideLst/></p:cSldViewPr></p:slideViewPr><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>']
+  }
+  const rel=(id,type,target)=>'<Relationship Id="'+id+'" Type="'+office+'/'+type+'" Target="'+target+'"/>'
+  parts['ppt/presentation.xml.rels'][1]='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    rel('rId1','slideMaster','slideMasters/slideMaster1.xml')+list.map((s,i)=>rel('rId'+(i+2),'slide','slides/slide'+(i+1)+'.xml')).join('')+
+    rel('rId'+(list.length+2),'presProps','presProps.xml')+rel('rId'+(list.length+3),'viewProps','viewProps.xml')+
+    rel('rId'+(list.length+4),'theme','theme/theme1.xml')+'</Relationships>'
+  parts['ppt/slideMasters/_rels/slideMaster1.xml.rels'][1]='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    rel('rId1','slideLayout','../slideLayouts/slideLayout1.xml')+rel('rId2','theme','../theme/theme1.xml')+'</Relationships>'
+  parts['ppt/slideLayouts/_rels/slideLayout1.xml.rels'][1]='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    rel('rId1','slideMaster','../slideMasters/slideMaster1.xml')+'</Relationships>'
+  list.forEach((s,i)=>{
+    parts['ppt/slides/slide'+(i+1)+'.xml']=['presentationml.slide',slideXml(s)]
+    parts['ppt/slides/_rels/slide'+(i+1)+'.xml.rels']=['','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+      rel('rId1','slideLayout','../slideLayouts/slideLayout1.xml')+'</Relationships>']
+  })
+  return {after:list.map((s,i)=>(i+1)+'. '+s.title+(s.bullets.length?'\n'+s.bullets.map(b=>'   - '+b).join('\n'):'')).join('\n'),parts}
+}
 export function makeOffice(args){
-  const {file_path:name,paragraphs,rows}=args,raw=JSON.stringify(args)
+  const {file_path:name,paragraphs,rows,slides}=args,raw=JSON.stringify(args)
   if(raw.length>150000||Object.keys(args).length!==2)throw invalid()
   checkSecrets(raw)
-  const docx=/\.docx$/i.test(name)
-  if(!docx&&!/\.xlsx$/i.test(name))throw invalid()
-  const {after,parts}=docx?word(paragraphs):sheet(rows)
+  const docx=/\.docx$/i.test(name),pptxFile=/\.pptx$/i.test(name)
+  if(!docx&&!pptxFile&&!/\.xlsx$/i.test(name))throw invalid()
+  const {after,parts}=docx?word(paragraphs):pptxFile?pptx(slides):sheet(rows)
   if(!after.trim())throw invalid()
-  const main=docx?'word/document.xml':'xl/workbook.xml'
+  const main=docx?'word/document.xml':pptxFile?'ppt/presentation.xml':'xl/workbook.xml'
   const types=Object.entries(parts).filter(([,entry])=>entry[0]).map(([part,[kind]])=>
     '<Override PartName="/'+part+'" ContentType="application/vnd.openxmlformats-officedocument.'+kind+'+xml"/>').join('')
   parts['_rels/.rels']=['',rel(main,'officeDocument')]
   parts['[Content_Types].xml']=['','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+types+'</Types>']
-  const files=Object.fromEntries(Object.entries(parts).map(([name,[,xml]])=>[name,strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+xml)]))
+  const declaration='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  const files=Object.fromEntries(Object.entries(parts).map(([name,[,xml]])=>[name,strToU8(xml.startsWith('<?xml')?xml:declaration+xml)]))
   return {bytes:zipSync(files),after}
 }
 export async function createOffice(c,args,ask){

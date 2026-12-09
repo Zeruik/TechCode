@@ -18,8 +18,18 @@ async function messagesStep(msg,res,{provider,request,key,model,signal,effort=pr
     ...(think&&effort!=='auto'&&effort!=='enabled'?{output_config:{effort}}:{})}
   if(msg.tools?.length)body.tools=msg.tools.map(({name,description,input_schema})=>({name,description,input_schema}))
   if(msg.tool_choice)body.tool_choice=msg.tool_choice
-  const reply=await request(cloudBase(provider)+(ds?'/anthropic/v1':'')+'/messages',{method:'POST',redirect:'error',credentials:'omit',
+  const url=cloudBase(provider)+(ds?'/anthropic/v1':'')+'/messages'
+  const send=()=>request(url,{method:'POST',redirect:'error',credentials:'omit',
     headers:{'content-type':'application/json',...(provider==='minimax'?{Authorization:'Bearer '+key}:{'x-api-key':key}),'anthropic-version':'2023-06-01'},body:JSON.stringify(body),signal})
+  let reply=await send()
+  // Some DeepSeek models reject tool calls while extended thinking is on. Keep
+  // the user's task moving by retrying with thinking disabled before failing.
+  if(!reply.ok&&ds&&body.tools?.length&&body.thinking?.type==='enabled'&&[400,422].includes(reply.status)){
+    await reply.body?.cancel().catch(()=>{})
+    delete body.output_config
+    body.thinking={type:'disabled'}
+    reply=await send()
+  }
   if(!reply.ok)throw Error(failure(reply.status))
   const sink=new MessageSink(res,msg),content=[],arg=new Map(),usage={}
   let reason,size=0

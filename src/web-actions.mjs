@@ -7,7 +7,9 @@ export function checkedUrl(text){
   return u.href
 }
 // Serialized into a Chromium isolated world. No user- or model-supplied code.
-export function webPage({op,ref,text,mark,at}){
+// The visible pointer is built with DOM calls only (no innerHTML or <style>), so
+// strict Trusted Types or CSP policies on the visited page cannot block it.
+export async function webPage({op,ref,text,mark,at}){
   if(location.href!==at)throw Error('位置已变更')
   const visible=e=>e?.isConnected&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
   if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],#challenge-running,#cf-challenge-running,iframe[src*="captcha"],iframe[src*="challenges.cloudflare.com"],[id*="captcha"],[class*="captcha"]')].some(visible)){
@@ -21,6 +23,43 @@ export function webPage({op,ref,text,mark,at}){
     return (e.tagName+' '+(canRead&&e.innerText?.trim()||e.getAttribute('aria-label')||e.placeholder||e.name||e.type||'控件')).slice(0,100)
   }
   const sig=e=>[label(e),e.type,e.name,e.href,e.formAction,e.form?.action].join(' ')
+  // A visible pointer makes browser automation legible: show the target, move the
+  // cursor there, and play a click ripple. Purely cosmetic; never blocks errors.
+  const overlay=async(e,ripple)=>{
+    try{
+      const root=document.documentElement,calm=matchMedia('(prefers-reduced-motion:reduce)').matches
+      let cur=globalThis.tcPointer
+      if(!cur||!cur.isConnected){
+        cur=document.createElement('span')
+        cur.style.cssText='position:fixed!important;left:0!important;top:0!important;width:22px!important;height:22px!important;margin:0!important;padding:0!important;border:0!important;background:none!important;z-index:2147483647!important;pointer-events:none!important;will-change:transform;transition:transform 180ms cubic-bezier(.2,.75,.3,1);filter:drop-shadow(0 0 1px #fff) drop-shadow(0 1px 2px rgba(0,0,0,.45))'
+        const arrow=document.createElement('i')
+        arrow.style.cssText='display:block!important;width:22px!important;height:22px!important;background:#dc143c!important;clip-path:polygon(0 0,19px 9px,9px 12px,7px 21px)'
+        const badge=document.createElement('b')
+        badge.textContent='T'
+        badge.style.cssText='display:block!important;position:absolute!important;left:10px!important;top:12px!important;width:13px!important;height:13px!important;border-radius:50%!important;background:#dc143c!important;border:1px solid #fff!important;color:#fff!important;font:700 9px/13px system-ui!important;text-align:center!important'
+        cur.appendChild(arrow);cur.appendChild(badge);root.appendChild(cur)
+        globalThis.tcPointer=cur
+      }
+      const r=e?.getBoundingClientRect?e.getBoundingClientRect():null
+      const x=r?r.left+r.width/2:innerWidth/2,y=r?r.top+r.height/2:innerHeight/2
+      cur.style.transitionDuration=calm?'0ms':'180ms'
+      cur.style.transform='translate('+(x-2)+'px,'+(y-2)+'px)'
+      if(r){
+        const frame=document.createElement('span')
+        frame.style.cssText='position:fixed!important;pointer-events:none!important;z-index:2147483646!important;border:2px solid #dc143c!important;border-radius:6px!important;background:rgba(220,20,60,.08)!important;opacity:1;transition:opacity .3s;left:'+r.left+'px!important;top:'+r.top+'px!important;width:'+r.width+'px!important;height:'+r.height+'px!important'
+        root.appendChild(frame)
+        setTimeout(()=>{frame.style.opacity='0';setTimeout(()=>frame.remove(),320)},520)
+      }
+      if(!calm)await new Promise(done=>setTimeout(done,180))
+      if(ripple){
+        const ring=document.createElement('span')
+        ring.style.cssText='position:fixed!important;pointer-events:none!important;z-index:2147483646!important;left:'+(x-16)+'px!important;top:'+(y-16)+'px!important;width:32px!important;height:32px!important;border-radius:50%!important;border:2px solid #dc143c!important;background:rgba(220,20,60,.12)!important'
+        root.appendChild(ring)
+        if(ring.animate)ring.animate([{transform:'scale(.35)',opacity:.95},{transform:'scale(1.7)',opacity:0}],{duration:430,easing:'ease-out'})
+        setTimeout(()=>ring.remove(),470)
+      }
+    }catch{}
+  }
   if(op==='read'){
     const list=[...document.querySelectorAll('a[href],button,[role=button],textarea,input')].filter(e=>visible(e)&&safe(e)).slice(0,120)
     globalThis.tcRefs={list,hash:list.map(sig),mark}
@@ -35,13 +74,13 @@ export function webPage({op,ref,text,mark,at}){
     }
     return {title:document.title.slice(0,160),controls,body}
   }
-  if(op==='scroll'){window.scrollBy(0,text==='up'?-innerHeight:innerHeight);return true}
+  if(op==='scroll'){await overlay(null,false);window.scrollBy(0,text==='up'?-innerHeight:innerHeight);return true}
   const state=globalThis.tcRefs,e=state?.list[ref-1]
   if(!state||state.mark!==mark||!visible(e)||!safe(e)||sig(e)!==state.hash[ref-1])throw Error('控件已改变')
   globalThis.tcRefs=null
-  if(op==='click'){e.scrollIntoView({block:'center'});e.click();return true}
+  if(op==='click'){e.scrollIntoView({block:'center'});await overlay(e,true);e.click();return true}
   if(op==='fill'&&!e.readOnly&&(e.tagName==='TEXTAREA'||e.tagName==='INPUT'&&['search','text','url'].includes(e.type))){
-    e.scrollIntoView({block:'center'});e.focus()
+    e.scrollIntoView({block:'center'});await overlay(e,false);e.focus()
     const proto=e.tagName==='INPUT'?HTMLInputElement.prototype:HTMLTextAreaElement.prototype
     Object.getOwnPropertyDescriptor(proto,'value').set.call(e,text)
     e.dispatchEvent(new Event('input',{bubbles:true}))
