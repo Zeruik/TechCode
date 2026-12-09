@@ -97,3 +97,46 @@ test('expiry, corruption and lack of OS encryption never create a plaintext fall
   assert(fail.state(p.url,true).notice)
   assert(!fs.existsSync(fail.file))
 })
+
+test('failed encrypted clear is not reported as success, and retry preserves bookmarks',async t=>{
+  const {store:s,fresh,osStore}=fixture(t)
+  await s.record(p)
+  await s.star(p)
+  const bookmark=(await s.list('bookmarks'))[0].id
+  const saved=fs.readFileSync(s.file,'utf8')
+  const encrypt=osStore.encryptStringAsync
+  osStore.encryptStringAsync=async()=>{throw Error('fixture disk failure')}
+  await assert.rejects(s.clear('all'),/无法清空/)
+  assert.equal((await s.list('history')).length,1)
+  assert.equal(fs.readFileSync(s.file,'utf8'),saved)
+  assert.equal((await fresh().list('history')).length,1)
+  osStore.encryptStringAsync=encrypt
+  await s.clear('all')
+  const restart=fresh()
+  assert.equal((await restart.list('history')).length,0)
+  assert.equal((await restart.list('bookmarks'))[0].id,bookmark)
+})
+test('clear never overwrites a library that could not be read',async t=>{
+  const {store:s,fresh,osStore}=fixture(t)
+  await s.record(p); await s.star(p)
+  const saved=fs.readFileSync(s.file,'utf8')
+  const available=osStore.isAsyncEncryptionAvailable
+  osStore.isAsyncEncryptionAvailable=async()=>false
+  const unreadable=fresh()
+  assert.deepEqual(await unreadable.list('history'),[])
+  await assert.rejects(unreadable.clear('personal'),/无法清空/)
+  osStore.isAsyncEncryptionAvailable=available
+  await assert.rejects(unreadable.clear('all'),/无法清空/)
+  assert.equal(fs.readFileSync(s.file,'utf8'),saved)
+  assert.equal((await fresh().list('bookmarks')).length,1)
+})
+test('unavailable protection without a saved file still allows memory-only history to be cleared',async t=>{
+  const {store:s,osStore}=fixture(t)
+  osStore.isAsyncEncryptionAvailable=async()=>false
+  await s.record(p)
+  assert.equal((await s.list('history')).length,1)
+  assert(!fs.existsSync(s.file))
+  await s.clear('all')
+  assert.equal((await s.list('history')).length,0)
+  assert(!fs.existsSync(s.file))
+})

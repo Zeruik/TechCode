@@ -114,6 +114,7 @@ function csv(input,sep){
   const rows=[];let cells=[],text='',quote=false
   for(let i=0;i<=input.length;i++){
     const c=input[i]
+    if(!c&&!quote&&!cells.length&&!text&&input[i-1]==='\n')break
     if(c==='"'){
       if(quote&&input[i+1]==='"'){text+='"';i++}else quote=!quote
     }else if(!c||!quote&&(c===sep||c==='\n')){
@@ -124,11 +125,28 @@ function csv(input,sep){
   }
   return rows
 }
+function tableSample(input){
+  // Give a delimiter rule a bounded logical header, not delimiters inside values.
+  const sample=input.slice(0,2048)
+  let quote=false,out=''
+  for(let i=0;i<sample.length;i++){
+    const c=sample[i]
+    if(c==='"'){
+      if(quote&&sample[i+1]==='"'){i++;continue}
+      quote=!quote
+      out+='"'
+    }else if(!quote){
+      if(c==='\r'||c==='\n')return out
+      out+=c
+    }
+  }
+  return quote?'':out
+}
 export function decode(ext,bytes,interactive=false){
   if(/^(png|jpg|jpeg|webp|gif)$/.test(ext))return {picture:image(bytes,ext==='jpg'?'jpeg':ext),note:'图片'}
   if(ext==='csv'||ext==='tsv')return {sheets:[{name:ext.toUpperCase(),get:()=>{
     const text=utf(bytes)
-    const sep=interactive?logic('table',text.slice(0,2048).split(/[\r\n]/,1)[0],ext):(ext==='tsv'?'\t':',')
+    const sep=interactive?logic('table',tableSample(text),ext):(ext==='tsv'?'\t':',')
     return csv(text,sep)
   }}],note:'表格 · UTF-8'}
   if(ext==='md')return {markdown:redact(utf(bytes).slice(0,200000)),note:'Markdown · 最多显示 20 万字符'}

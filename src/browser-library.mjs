@@ -7,6 +7,7 @@ import {libraryUrl,libraryTitle} from './web-login-policy.mjs'
 const MAX=500
 const recent=e=>Date.now()-e.time<90*86400000
 const issue='无法加密读写浏览记录。本次仅保存在内存中。'
+const clearFailed='无法清空已保存的浏览历史。请重试。'
 const purpose='TechCode-browser-library-v1'
 const error=()=>{throw Error(issue)}
 function verify(list,personalOnly=false){
@@ -47,19 +48,25 @@ export class BrowserLibrary{
       const data=JSON.parse(result)
       if(data.purpose!==purpose)error()
       const history=verify(data.history,true).filter(recent),bookmarks=verify(data.bookmarks)
+      this.hasDurableHistory=data.history.length>0
       Object.assign(this,{history,bookmarks,paused:data.paused===true})
       if(history.length!==data.history.length)await this.store()
-    }catch{this.volatile=true}
+    }catch{this.volatile=true;this.unreadable=true}
     finally{this.notify()}
+  }
+  async persist(history){
+    await this.secure()
+    const data={purpose,history,bookmarks:this.bookmarks,paused:this.paused}
+    const bytes=await this.protect.encryptStringAsync(JSON.stringify(data))
+    put(this.file,{cipher:bytes.toString('base64')})
+    this.hasDurableHistory=history.length>0
+    this.volatile=false
   }
   async store(){
     if(this.volatile)return
     try{
-      await this.secure()
       this.history=this.history.filter(recent)
-      const data={purpose,history:this.history,bookmarks:this.bookmarks,paused:this.paused}
-      const bytes=await this.protect.encryptStringAsync(JSON.stringify(data))
-      put(this.file,{cipher:bytes.toString('base64')})
+      await this.persist(this.history)
     }catch{this.volatile=true}
   }
   serial(fn){
@@ -121,11 +128,16 @@ export class BrowserLibrary{
     })
   }
   clear(mode){
-    return this.serial(()=>{
-      const disk=mode!=='temporary'&&this.history.length>0
-      if(mode!=='temporary')this.history=[]
+    return this.serial(async()=>{
+      if(mode!=='temporary'){
+        if(this.unreadable)throw Error(clearFailed)
+        if(this.hasDurableHistory){
+          try{await this.persist([])}catch{throw Error(clearFailed)}
+        }
+        this.history=[]
+      }
       if(mode!=='personal')this.temporary=[]
-      return this.changed(disk)
+      return this.changed(false)
     })
   }
 }
