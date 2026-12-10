@@ -11,7 +11,7 @@
 ![中断后核对成果，再继续 / Verify artifacts before resuming](images/techcode-241-recovery.svg)
 
 - **思考强度动效**：低、中、高、超高和最高用轻扫、双层流光、脉冲、火花与光冕区分；默认或关闭不动态，系统设为减少动态效果时不播放。它只说明当前选中的档位，不代表模型正在执行或已经消耗某个额度。
-- **壁纸**：新增四款渐变背景；自定义图片优先在清理元数据后无损保存，文件过大时才回退到高质量 WebP。
+- **壁纸**：内置壁纸增至 16 款，新增七款渐变背景；自定义图片优先在清理元数据后无损保存，文件过大时才回退到高质量 WebP。
 - **构建与文档**：修正两项开发依赖锁里的版本元数据；中英文 README 改用正式发行入口，不再写死旧版本号。
 
 ![浅色思考面板 / Thinking level in light theme](images/techcode-241-effort-light.png)
@@ -33,7 +33,7 @@
 - **Local verification.** On Windows, Qwen 3.5 4B was used to verify interrupted Word work, queued Word tasks, and both ways of using the built-in document skill. An isolated read-only MCP service was used to verify a tool from the second page of its catalog, with separate connection and tool approvals.
 
 - **Thinking level visuals.** Active levels have distinct effects: a light sweep, twin ribbons, a pulse, sparks, and a halo. Default and off stay still, and the app respects reduced motion. This is a selection indicator, not a progress or usage meter.
-- **Wallpapers.** Four new gradient backgrounds. Custom images are stored losslessly after metadata cleanup when size permits, with high-quality WebP as a fallback.
+- **Wallpapers.** 16 built-in backgrounds, including seven new gradient designs. Custom images are stored losslessly after metadata cleanup when size permits, with high-quality WebP as a fallback.
 - **Build metadata and docs.** Corrected two development dependency entries in the lockfile. Both READMEs point to the latest stable release instead of displaying an old version number.
 
 ![深色思考面板 / Thinking level in dark theme](images/techcode-241-effort-dark.png)

@@ -117,3 +117,13 @@ test('Explicit Office creation keeps cosmetic omissions without overriding write
   for(const change of [{mode:'read'},{worker:{}}])
     assert.equal(expectedFileTool({...c,prompt:'请生成 report.docx，不要封面',...change}),null)
 })
+
+test('background and cloud turns do not automatically disclose Windows process names',async()=>{
+  const {cleanApps}=await import('../src/research.mjs')
+  const list=cleanApps(['NoteWindow','notewindow','PassWordManager','x\u202ey','WindowsTerminal','a'.repeat(41)])
+  assert.deepEqual(list,['NoteWindow','WindowsTerminal'])
+  const main={provider:'local',mode:'review',lead:{name:'小红'},openApps:list}
+  assert.match(identity(main),/NoteWindow/)
+  assert.doesNotMatch(identity({...main,timer:true}),/NoteWindow/)
+  for(const provider of ['openai','deepseek','relay'])assert.doesNotMatch(identity({...main,provider}),/NoteWindow/)
+})

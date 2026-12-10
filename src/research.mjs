@@ -10,19 +10,30 @@ import {version} from './team.mjs'
 const digest=x=>createHash('sha256').update(x).digest('hex')
 // Process names only. Window titles and screen content stay local until the
 // user explicitly connects a window through the Computer tool.
+const sensitiveApp=/techcode|electron|consent|credential|pass(?:word|wd|key)|keepass|bitwarden|1password|authenticator|log.?in|sign.?in|captcha|登录|密码|验证码/iu
+export function cleanApps(names){
+  const seen=new Set()
+  return names.filter(n=>{
+    if(typeof n!=='string'||!n||n.length>40||sensitiveApp.test(n)||/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(n))return false
+    const key=n.toLowerCase()
+    if(seen.has(key))return false
+    seen.add(key)
+    return true
+  }).slice(0,24)
+}
 function openApps(){
   if(process.platform!=='win32')return Promise.resolve([])
   const script="Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object -ExpandProperty ProcessName | Sort-Object -Unique"
   return new Promise(resolve=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],
     {windowsHide:true,timeout:8000,maxBuffer:32000},(err,out)=>resolve(err?[]:
-      out.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).slice(0,60))))
+      cleanApps(out.split(/\r?\n/).map(s=>s.trim())))))
 }
 // The prompt carries this short list so a weaker model does not answer that it
 // cannot see local windows. Names only, and cached for a minute so a turn does
 // not wait on a process query every time.
 let appCache={at:0,names:[]},appLoading=null
 export function recentApps(){
-  return process.platform==='win32'?appCache.names:[]
+  return process.platform==='win32'?appCache.names.slice():[]
 }
 export function refreshApps(maxAge=60000){
   if(process.platform!=='win32')return Promise.resolve([])

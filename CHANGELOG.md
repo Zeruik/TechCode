@@ -9,7 +9,7 @@
 - **长任务恢复**：崩溃后保留已做检查点的正文，手动重试保留未完成片段。8K 上下文压缩不再因长文件清单阻断下一条消息。
 - **协作交接**：子 Agent 已落盘、后续收尾中断时保留写入记录；重开后手动重试不强制重新分派已有成果，不改变批准范围。
 - **思考界面**：低、中、高、超高、最高使用不同动效，默认/关闭静止，并支持系统减少动态效果设置。
-- **壁纸**：新增四款渐变壁纸；自定义图片在体积允许时使用无损存储。
+- **壁纸**：内置壁纸增至 16 款，新增七款渐变壁纸；自定义图片在体积允许时使用无损存储。
 - **构建与文档**：修正两项开发依赖的锁定元数据并加入构建前校验；中英文 README 不再写死旧版本号。
 
 ### English
@@ -17,7 +17,7 @@
 - **Long-task recovery:** Restore checkpointed text after an unexpected exit. Manual retries carry incomplete text. Long lists of file names no longer block the verified next message in an 8K context.
 - **Sub-agent handoff:** Preserve successful writes when a worker's final response is interrupted. Retrying after reopening no longer forces redispatch when work was already recorded. Approval boundaries are unchanged.
 - **Thinking controls:** Active levels have distinct motion effects, from a light sheen to a double halo. Default and off remain still, and the UI respects reduced motion.
-- **Wallpapers:** Four new gradient backgrounds; use lossless storage for custom images when the size limit permits.
+- **Wallpapers:** 16 built-in backgrounds, including seven new gradient designs; use lossless storage for custom images when the size limit permits.
 - **Build and docs:** Correct two development dependency records and check the lockfile before packaging. The bilingual README no longer displays a stale fixed version.
 
 ## 2.4.0
