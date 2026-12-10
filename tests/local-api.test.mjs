@@ -124,3 +124,20 @@ test('same model on two ports isolates history, permissions, schedule, scope and
   assert.equal(state().catalog.local.items[0].localContext,8192)
   assert(matches(scope(state()),stamp))
 })
+
+test('explicit compatible output limit preserves visible text but never dispatches truncated calls',async t=>{
+  let terminal=true
+  const svc=await listen(t,(url,res)=>{
+    if(url.endsWith('/models'))return reply(res,{data:[{id:model,max_model_len:4096}]})
+    const part=(delta,finish_reason=null)=>res.write('data: '+JSON.stringify({choices:[{delta,finish_reason}]})+'\n\n')
+    part({content:'visible-part',tool_calls:[{index:0,function:{name:'Read',arguments:'{"path":'}}]},'length')
+    res.end(terminal?'data: [DONE]\n\n':'')
+  })
+  const opts={provider:'local',model,signal,localService:{...svc,manual:true,context:8192}}
+  let seen=''
+  await assert.rejects(modelStep(prompt,opts,s=>{seen+=s}),/达到本轮输出上限/)
+  assert.equal(seen,'visible-part')
+  terminal=false;seen=''
+  await assert.rejects(modelStep(prompt,opts,s=>{seen+=s}),/响应不完整/)
+  assert.equal(seen,'visible-part')
+})

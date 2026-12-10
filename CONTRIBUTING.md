@@ -22,7 +22,7 @@
   git merge --no-ff release/X.Y.Z -m "Merge branch 'release/X.Y.Z'"
   ```
 - 标签使用**轻量标签**：`git tag vX.Y.Z release/X.Y.Z`，推送 `main` 与标签。
-- 版本号必须同步：`package.json`、`package-lock.json`（全部 `"version"` 行）、`src/team.mjs`、`tools/desktop.iss`（`AppVersion`、`AppVerName`、`OutputBaseFilename`）、`CHANGELOG.md`。
+- 版本号必须同步：`package.json`、`package-lock.json`（仅顶层和 packages[""] 两处；不要改依赖版本）、`src/team.mjs`、`tools/desktop.iss`（`AppVersion`、`AppVerName`、`OutputBaseFilename`）、`CHANGELOG.md`。
 
 ## 提交前检查
 
@@ -57,7 +57,7 @@ node tests/browser-desktop.mjs
 
 - One-line commit summaries; optional body; **never add tool/assistant attribution**.
 - Day-to-day work on `main`; each version through `release/X.Y.Z`, merged with `--no-ff`; lightweight `vX.Y.Z` tags.
-- Sync every version location listed above and update `CHANGELOG.md`.
+- Sync the app version and only the two root lockfile fields. Never replace dependency versions when bumping the app. Update `CHANGELOG.md`.
 - Run `check-parser`, `npm test` and `npm run build` before committing; run the desktop suites for interface changes.
 - Never commit build outputs (`out/`, `build/`, `qa/`), user data, credentials, keys, installers or internal upgrade notes.
 - Releases carry all platform installers, matching `.sig` files, checksums and signed update manifests. Never bypass signature verification.

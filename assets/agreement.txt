@@ -54,7 +54,7 @@ TechCode 是在当前 Windows 账户下使用的中文编程助手。安装包�
 
 Copyright © 2026 TechABJ (@Zeruik)。TechCode 原创部分保留所有权利。
 
-官方仓库为 https://github.com/Zeruik/TechCode 。欢迎通过 zeruik@qq.com 反馈问题。请移除密钥、账号和私人文件内容后再发送反馈。
+官方仓库为 https://github.com/Zeruik/TechCode 。欢迎通过 717418651@qq.com 反馈问题。请移除密钥、账号和私人文件内容后再发送反馈。
 
 TechCode 为独立软件。所连接服务和第三方软件分别受各自的许可或服务条款约束。随程序分发的依赖说明见 NOTICE.txt、LICENSE 和 LICENSES.chromium.html。
 

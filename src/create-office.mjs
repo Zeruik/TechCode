@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {inside} from './paths.mjs'
 import {checkSecrets} from './attachments.mjs'
+import {readWordDrafts} from './word-drafts.mjs'
 
 const office='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -16,8 +17,8 @@ function esc(s){
   if(typeof s!=='string'||/[\x00-\x1f\u202a-\u202e\u2066-\u2069\uD800-\uDFFF\uFFFE\uFFFF]/u.test(s))throw invalid()
   return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 }
-function word(paragraphs){
-  if(!Array.isArray(paragraphs)||!paragraphs.length||paragraphs.length>1000)throw invalid()
+function word(paragraphs,limit=1000){
+  if(!Array.isArray(paragraphs)||!paragraphs.length||paragraphs.length>limit)throw invalid()
   const body=paragraphs.map(p=>{
     const text=esc(p),level=text.match(/^(#{1,3}) /)?.[1].length
     const style=level?'<w:pStyle w:val="Heading'+level+'"/>':''
@@ -148,7 +149,9 @@ export function makeOffice(args){
   checkSecrets(raw)
   const docx=/\.docx$/i.test(name),pptxFile=/\.pptx$/i.test(name)
   if(!docx&&!pptxFile&&!/\.xlsx$/i.test(name))throw invalid()
-  const {after,parts}=docx?word(paragraphs):pptxFile?pptx(slides):sheet(rows)
+  return packOffice(docx?word(paragraphs):pptxFile?pptx(slides):sheet(rows),docx,pptxFile)
+}
+function packOffice({after,parts},docx,pptxFile){
   if(!after.trim())throw invalid()
   const main=docx?'word/document.xml':pptxFile?'ppt/presentation.xml':'xl/workbook.xml'
   const types=Object.entries(parts).filter(([,entry])=>entry[0]).map(([part,[kind]])=>
@@ -170,11 +173,18 @@ export async function createOffice(c,args,ask){
     if(fs.existsSync(full))throw Error('文件已存在，请使用新名称。')
     return full
   }
-  const file=check(),{bytes,after}=makeOffice(args)
-  const auto=!c.timer&&!!c.allowFull?.()
-  await ask(name,{before:null,after,digest:createHash('sha256').update(JSON.stringify(args)).digest('hex')},auto)
+  const file=check(),merge=Object.hasOwn(args,'sections')
+  if(merge&&(!c.enableWordSections||c.timer||!/\.docx$/i.test(name)||Object.keys(args).length!==2))throw invalid()
+  const staged=merge?readWordDrafts(c,args.sections):null
+  const {bytes,after}=merge?packOffice(word(staged.paragraphs,2400),true,false):makeOffice(args)
+  const digest=createHash('sha256').update(JSON.stringify(merge?[name,staged.parts]:args)).digest('hex')
+  const auto=!merge&&!c.timer&&!!c.allowFull?.()
+  const preview=merge?'分章来源（按此顺序）：\n'+staged.parts.map(p=>p.name).join('\n')+'\n\n正文：\n'+after:after
+  await ask(name,{before:null,after:preview,digest,...(merge?{wordSections:{chapters:staged.parts.length,paragraphs:staged.paragraphs.length}}:{})},auto)
   if(auto&&!c.allowFull())throw Error('此模式不允许该操作。')
+  if(merge&&c.hasInserts?.())throw Error('收到新指令，本次分章合并已停止。')
   check()
+  if(merge&&JSON.stringify(readWordDrafts(c,args.sections).parts)!==JSON.stringify(staged.parts))throw Error('分章草稿在确认期间有变动，请重新预览并确认。')
   fs.mkdirSync(path.dirname(file),{recursive:true})
   fs.writeFileSync(check(),bytes,{flag:'wx'})
   return '已创建 '+name+'。请提供可预览的文件链接。未经检查勿声称已验证排版或计算结果。'

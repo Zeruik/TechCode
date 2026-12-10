@@ -1,7 +1,7 @@
 import {efforts,effortFor,validateModel,hasSecret} from './providers.mjs'
 import {windowFor} from './context.mjs'
 import {modelKey,localProfile} from './local-profile.mjs'
-export const version='2.4.0'
+export const version='2.4.1'
 export const avatars=['小橘','青蛙','企鹅','小熊','白兔','狐狸','考拉','章鱼','熊猫','小猪','小鸡','猫头鹰','恐龙','雪犬','瓢虫','蜜蜂','鲸鱼','小红']
 export const defaultAvatar=17
 export const portrait=(i=defaultAvatar)=>i===0?'./xiaoju.webp':Number.isInteger(i)&&i>0&&i<defaultAvatar?'./agent-'+i+'.webp':'./xiaohong.webp'

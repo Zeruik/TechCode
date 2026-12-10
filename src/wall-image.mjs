@@ -42,3 +42,29 @@ export function strippedWebP(b){
   new DataView(out.buffer).setUint32(4,size-8,true)
   return out
 }
+
+export const wallMaxBytes=20*1024*1024
+export const wallMaxEdge=6144
+const pngTypes=new Set(['IHDR','PLTE','tRNS','IDAT','IEND'])
+// Keep only standalone raster chunks from a clean canvas. Each chunk has its
+// own CRC, so dropping a metadata chunk does not invalidate the image data.
+export function strippedPNG(b,strict=false){
+  if(b.length<33||String.fromCharCode(...b.subarray(0,8))!=='\x89PNG\r\n\x1a\n')throw Error()
+  const v=new DataView(b.buffer,b.byteOffset,b.byteLength),parts=[b.subarray(0,8)]
+  let i=8,hasData=false,ended=false,size=8
+  while(i+12<=b.length&&!ended){
+    const n=v.getUint32(i),name=str(b,i+4),end=i+n+12
+    if(end>b.length||i===8&&(name!=='IHDR'||n!==13)||i!==8&&name==='IHDR')throw Error()
+    if(name==='IDAT')hasData=true
+    if(name==='IEND'){if(n!==0)throw Error();ended=true}
+    if(pngTypes.has(name)){
+      parts.push(b.subarray(i,end));size+=end-i
+    }else if(strict)throw Error()
+    i=end
+  }
+  if(!hasData||!ended||i!==b.length)throw Error()
+  if(strict)return b
+  const out=new Uint8Array(size);let pos=0
+  for(const part of parts){out.set(part,pos);pos+=part.length}
+  return out
+}

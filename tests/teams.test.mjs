@@ -90,3 +90,57 @@ test('bounded history and local compression preserve full stored messages',()=>{
   assert.throws(()=>historyFor(turns,{size:15000},500,false))
   assert.equal(windowFor('deepseek','deepseek-flash',{context:1048576}).size,1048576)
 })
+
+test('delegate root guidance and rejected dispatch provide distinct recovery actions',async()=>{
+  let round=0,workers=0
+  const f=fixture({lead:{name:'协调员',automatic:false,avatar:0},request:async(_,opts)=>{
+    const b=JSON.parse(opts.body),msg=JSON.stringify(b.input)
+    if(b.model==='gpt-6.1-sol'){workers++;assert.match(msg,/Source[\\/]+src/);return reply(null,null,'done')}
+    switch(++round){
+      case 1:assert.match(JSON.stringify(b),/不从 Bash 临时 cd/);return reply('Delegate',{tasks:[{name:'协调员',task:'检查'}]})
+      case 2:assert.match(msg,/不能与主 Agent 相同/);return reply('Delegate',{tasks:[{name:'前端审查',task:'检查'},{name:'前端审查',task:'核对'}]})
+      case 3:assert.match(msg,/职能名重复/);return reply('Delegate',{tasks:[{name:'前端审查',task:' '}]})
+      case 4:assert.match(msg,/非空任务说明/);return reply('Delegate',{tasks:[{name:'前端审查',task:'核对 Source/src/demo.mjs',files:['Source/src/demo.mjs']}]})
+      default:return reply(null,null,'done')
+    }
+  }})
+  fs.mkdirSync(path.join(f.project,'Source','src'),{recursive:true})
+  fs.writeFileSync(path.join(f.project,'Source','src','demo.mjs'),'export const one=1')
+  await runAgent(f)
+  assert.equal(workers,1)
+  assert.equal(f.events.filter(e=>e.type==='toolResult'&&e.failed).length,3)
+  const result=f.events.find(e=>e.type==='worker'&&e.worker.status==='done')
+  assert.deepEqual(result.worker.files,['Source/src/demo.mjs'])
+  assert.equal(fs.existsSync(path.join(f.project,'src')),false)
+})
+for(const approved of [true,false])test('worker output failure reports only actual writes to the lead ('+approved+')',async()=>{
+  const target='Source/notes/handoff.txt', text='Checked stage one.\n'
+  let workers=0, parent=0, approvals=0
+  const f=fixture({ask:async q=>{
+    assert.equal(q.requestedBy,'交接记录员')
+    approvals++
+    return approved
+  },request:async(_,{body})=>{
+    const b=JSON.parse(body)
+    if(b.model==='gpt-6.1-sol'){
+      if(++workers===1)return reply('Write',{file_path:target,content:text})
+      return new Response('data: [DONE]\n\n')
+    }
+    if(++parent===1)return reply('Delegate',{tasks:[{name:'交接记录员',task:'写入交接记录，然后汇报。',files:[target]}]})
+    const input=JSON.stringify(b.input)
+    assert(input.includes('未完成'))
+    assert.equal(input.includes('已确认落盘'),approved)
+    return reply(null,null,'Reviewed.')
+  }})
+  await runAgent(f)
+  const file=path.join(f.project,target)
+  const failed=f.events.find(e=>e.type==='worker'&&e.worker.status==='error')
+  assert(failed,'invalid stream must not mark worker done')
+  assert.equal(approvals,1)
+  assert.equal(fs.existsSync(file),approved)
+  if(approved){
+    assert.equal(fs.readFileSync(file,'utf8'),text)
+    assert.match(failed.worker.result,/已确认落盘/)
+    assert.match(failed.worker.result,/handoff\.txt/)
+  }else assert.doesNotMatch(failed.worker.result,/已确认落盘/)
+})

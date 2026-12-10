@@ -15,7 +15,7 @@ test('Retry restores inputs, keeps the last failure in place, and preserves subs
   store.select('openai','gpt-4.1');store.project(project)
   fs.writeFileSync(path.join(project,'context.txt'),'reference')
   const first=store.begin('original',['context.txt'],{mediaInput:[{name:'notes.txt',text:'one'}]})
-  const a=first.turns[0];a.status='error';a.error='fixture';a.items=[{kind:'tool',tool:'Write',summary:'out',done:true}]
+  const a=first.turns[0];a.status='error';a.error='fixture';a.items=[{kind:'tool',tool:'Write',summary:'out',done:true},{kind:'text',worker:'A',content:'worker must not become lead'},{kind:'text',content:'old noise '.repeat(1000)+'latest verified partial'}]
   a.workers=[{name:'A',status:'done',result:'finished section'}]
   store.save(first)
   const input=store.retryInput(first.id,a.id,'edited')
@@ -23,7 +23,7 @@ test('Retry restores inputs, keeps the last failure in place, and preserves subs
   const second=store.begin(input.prompt,input.files,{mediaInput:input.media},null,a.id)
   assert.equal(second.turns.length,1)
   const b=second.turns[0];assert.equal(b.attempts[0].id,a.id);assert.deepEqual(b.media,a.media)
-  assert(b.hasDelegated);assert.match(b.retryNotes,/Write · out · 已完成/);assert.match(b.retryNotes,/finished section/)
+  assert(b.hasDelegated);assert.match(b.retryNotes,/Write · out · 已完成/);assert.match(b.retryNotes,/finished section/);assert.match(b.retryNotes,/latest verified partial/);assert.doesNotMatch(b.retryNotes,/worker must not become lead/);assert(b.retryNotes.length<1200)
   assert.throws(()=>store.retryInput(second.id,a.id))
   b.status='stopped';store.save(second)
   const later=store.begin('later',[]);later.turns.at(-1).status='done';store.save(later)
@@ -47,4 +47,29 @@ test('Ollama diagnostics distinguish a service timeout, memory pressure and a st
   assert.match(ollamaFailure('CUDA out of memory'),/内存/)
   assert.match(ollamaFailure('runner process has terminated'),/中断/)
   assert(!ollamaFailure('private path or text').includes('private'))
+})
+
+test('retry only skips forced delegation after a recorded worker write or finished worker',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'techcode-worker-retry-'))
+  t.after(()=>fs.rmSync(root,{force:true,recursive:true}))
+  const project=path.join(root,'project');fs.mkdirSync(project)
+  const store=new Store(path.join(root,'data'),project);store.select('openai','gpt-4.1');store.project(project)
+  for(const [status,tool,done,failed,denied,expected] of [
+    ['error','Write',true,false,false,true],
+    ['stopped','Edit',true,false,false,true],
+    ['error','Write',true,true,true,false],
+    ['error','Write',false,false,false,false],
+    ['error','Read',true,false,false,false],
+    ['done','Read',true,false,false,true]
+  ]){
+    store.newChat()
+    const chat=store.begin('/分工 汇总章节',[])
+    const old=chat.turns.at(-1);old.status='error'
+    old.workers=[{name:'文档交接员',status}]
+    old.items=[{kind:'tool',worker:'文档交接员',tool,done,failed,denied,summary:'file.txt',patch:{after:'draft'}}]
+    store.save(chat)
+    const retry=store.begin(old.prompt,[],{},null,old.id).turns.at(-1)
+    assert.equal(retry.hasDelegated,expected)
+    assert.equal(retry.attempts[0].id,old.id)
+  }
 })

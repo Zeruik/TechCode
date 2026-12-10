@@ -49,9 +49,12 @@
 .askCard .actionrow button{display:inline-flex;align-items:center;gap:6px;max-width:100%;white-space:normal}
 .followList,.steer{border-radius:13px;background:var(--nav);padding:7px 11px;margin-bottom:8px;max-height:13vh;overflow:auto;font-size:13px}
 .steer{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
-.followList>summary{cursor:pointer;color:var(--sub);list-style:none}
+.followList>summary{cursor:pointer;color:var(--sub);list-style:none;display:flex;align-items:center;gap:6px}
+.followList .followPreview{flex:1;min-width:0;color:var(--fg);font-weight:500}
+.followList[open] .followPreview{display:none}
 .followList.live>summary{color:var(--warm)}
 .followList>summary::-webkit-details-marker{display:none}
+.queuedPeek{display:inline-block;max-width:min(42ch,52vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;color:var(--sub)}
 .followList>summary::before{content:'▸ ';display:inline-block;transition:transform .15s}
 .followList[open]>summary::before{transform:rotate(90deg)}
 .followList[open]>summary{margin-bottom:6px}

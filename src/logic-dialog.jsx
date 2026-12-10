@@ -56,14 +56,18 @@ export function LogicDialog({s,act}){
   const view=s.logicView||{},rows=view.rows||[]
   const [id,I]=useState(rows[0]?.id||'chats'),active=rows.some(r=>r.id===id)
   const [models,L]=useState(null),[model,H]=useState(''),[description,D]=useState('')
+  const [apiModels,setApis]=useState([]),[apiId,setApi]=useState(''),[consent,setConsent]=useState(false)
+  const api=apiModels.find(x=>x.id===apiId)
   const [samples,S]=useState([points[id].demo]),[plan,P]=useState(null)
   const [message,M]=useState(''),[busy,B]=useState(false)
   const serial=useRef(0),scroll=useRef()
   const reset=()=>{serial.current++;P(null);B(false);M('');call('logicCancel').catch(()=>{})}
   const refresh=async()=>{
     L(null)
-    const names=await call('logicModels').catch(()=>[])
-    L(names)
+    const [names,apis]=await Promise.all([call('logicModels').catch(()=>[]),call('logicApiModels').catch(()=>[])])
+    L(names);setApis(apis)
+    setApi(id=>apis.some(x=>x.id===id)?id:'')
+    setConsent(false)
     H(prev=>[prev,s.repairView?.local,'qwen3.5:4b'].find(m=>names.includes(m))||names[0]||'')
   }
   useEffect(()=>{
@@ -81,7 +85,7 @@ export function LogicDialog({s,act}){
     const n=++serial.current
     B(op);M('')
     try{
-      const result=op==='logicPreview'?await call(op,{model,id,samples,description}):
+      const result=op==='logicPreview'?await call(op,{model:api?.model||model,id,samples,description,...(api?{apiProvider:api.id,confirmed:consent}:{})}):
         await act(op,op==='logicApply'?{nonce:plan.nonce,confirmed:true}:{id})
       if(n!==serial.current)return
       if(!result){if(!active)P(null);return}
@@ -93,7 +97,7 @@ export function LogicDialog({s,act}){
   }
   return <>
     <div className="repairBody logicBody" ref={scroll}>
-      <aside className="repairNote"><ShieldCheck size={18}/><span>本机模型只改所选函数的副本。密钥、权限和更新程序不开放。补丁仅在本版生效，升级后停用。</span></aside>
+      <aside className="repairNote"><ShieldCheck size={18}/><span>模型只改所选函数的副本。密钥、权限和更新程序不开放。补丁仅在本版生效，升级后停用。</span></aside>
       {view.notice&&<small>{tr(view.notice)}</small>}
       <label className="repairField"><b>修复范围</b>
         <select value={id} disabled={!!busy} onChange={e=>{
@@ -101,13 +105,20 @@ export function LogicDialog({s,act}){
         }}>{Object.entries(points).map(([key,v])=><option key={key} value={key}>{tr(v.label)+(rows.some(r=>r.id===key)?' · '+tr('已应用'):'')}</option>)}</select>
       </label>
       {active||plan?plan&&<Checks plan={plan}/>:<fieldset disabled={!!busy||view.disabled}>
-        <div className="repairField"><b>Ollama</b><div className="logicModels">
+        {!!apiModels.length&&<div className="repairField"><b>模型来源</b>
+          <select value={apiId} aria-label="模型来源" onChange={e=>{setApi(e.target.value);setConsent(false)}}>
+            <option value="">Ollama</option>
+            {apiModels.map(x=><option value={x.id} key={x.id}>{x.name+' · '+x.model}</option>)}
+          </select>
+          {api&&<label className="fine"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>同意向所选 API 发送修复样例和公开函数片段，可能计费。</label>}
+        </div>}
+        {!api&&<div className="repairField"><b>Ollama</b><div className="logicModels">
           <select aria-label="本机模型" value={model} onChange={e=>H(e.target.value)}>
             {models?.length?models.map(m=><option key={m}>{m}</option>):<option>{tr(models||view.disabled?'无可用模型':'检测中…')}</option>}
           </select>
           <button className="btn" disabled={!models} onClick={refresh} title="刷新列表"><RefreshCw size={15}/></button>
-        </div></div>
-        {models&&!model&&<small>请启动本机 Ollama 并选择已下载的模型。</small>}
+        </div></div>}
+        {!api&&models&&!model&&<small>请启动本机 Ollama 并选择已下载的模型。</small>}
         <label className="logicDesc"><b>问题描述</b>
           <textarea maxLength={320} rows={2} value={description} onChange={e=>D(e.target.value)} placeholder="可选。描述你希望怎样处理这类输入。"/>
         </label>
@@ -119,12 +130,12 @@ export function LogicDialog({s,act}){
       </fieldset>}
     </div>
     <div className="repairFooter">
-      <span role="status">{message||tr(busy==='logicPreview'?'正在生成并测试…':active?'已应用':plan?'尚未应用':'仅在本机运行')}</span>
+      <span role="status">{message||tr(busy==='logicPreview'?'正在生成并测试…':active?'已应用':plan?'尚未应用':api?'使用所选 API':'仅在本机运行')}</span>
       {active?<button className="btn inline" disabled={!!busy} onClick={()=>run('logicRollback')}><RotateCcw size={15}/>一键回滚</button>:
         plan?<><button className="btn" disabled={!!busy} onClick={reset}>修改样例</button>
           <button className="btn primary" disabled={!!busy||!plan.nonce||!plan.passed} onClick={()=>run('logicApply')}>同意应用补丁</button></>:
         busy?<button className="btn" onClick={reset}>取消</button>:
-        <button className="btn primary inline" disabled={view.disabled||!models||!model} onClick={()=>run('logicPreview')}><Braces size={16}/>生成并测试</button>}
+        <button className="btn primary inline" disabled={view.disabled||(api?!consent:!models||!model)} onClick={()=>run('logicPreview')}><Braces size={16}/>生成并测试</button>}
     </div>
   </>
 }

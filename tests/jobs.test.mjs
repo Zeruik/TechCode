@@ -68,3 +68,53 @@ test('reasoning compatibility across backends',()=>{
   assert.equal(localBody(request,'qwen3.5:4b','enabled').think,true)
   assert.equal(localBody(request,'qwen3.5:4b','none').think,false)
 })
+
+test('a missing final reply keeps the turn incomplete but identifies a verified write',async()=>{
+  fs.mkdirSync('qa',{recursive:true})
+  const root=fs.mkdtempSync(path.resolve('qa/finish-receipt-'))
+  const project=path.join(root,'Project');fs.mkdirSync(project)
+  const store=new Store(path.join(root,'data'),project);store.select('local','test-model')
+  const agent=async({emit,prompt,project})=>{
+    const file=path.join(project,prompt+'.txt')
+    fs.writeFileSync(file,prompt==='match'?'draft ready':'different content')
+    emit({type:'tool',callId:'write',tool:'Write',summary:path.basename(file),worker:'文档工程师'})
+    emit({type:'automatic',callId:'write',patch:{before:null,after:'draft ready'}})
+    emit({type:'toolResult',callId:'write',failed:false,text:'文件已保存。'})
+    throw Error('模型未返回可显示的内容，请重试或更换模型。')
+  }
+  const scheduler=new Scheduler(store,()=>{},null,agent)
+  for(const tag of ['match','mismatch']){
+    store.newChat()
+    const c=store.begin(tag,[]);scheduler.enqueue(c,'')
+    for(let i=0;i<60&&scheduler.running;i++)await new Promise(r=>setTimeout(r,10))
+    const turn=store.get(c.id).turns.at(-1)
+    assert.equal(turn.status,'error')
+    assert.equal(turn.error.includes('已核实有文件写入'),tag==='match')
+  }
+})
+
+test('visible stream progress checkpoints while still running',async()=>{
+  fs.mkdirSync('qa',{recursive:true})
+  const root=fs.mkdtempSync(path.resolve('qa/stream-checkpoint-'))
+  const data=path.join(root,'data'), proj=path.join(root,'Project')
+  fs.mkdirSync(proj)
+  const store=new Store(data,proj)
+  store.select('local','fixture-model')
+  const chat=store.begin('checkpoint test',[])
+  let release
+  const gate=new Promise(r=>{release=r})
+  const agent=async({emit})=>{
+    for(const delta of ['first','-','visible','-','part'])emit({type:'text',part:'t1',delta})
+    await gate
+    return {session:'done'}
+  }
+  const scheduler=new Scheduler(store,()=>{},null,agent)
+  scheduler.enqueue(chat,'')
+  const readTurn=()=>JSON.parse(fs.readFileSync(path.join(data,'chats',chat.id,'chat.json'),'utf8')).turns.at(-1)
+  try{
+    const until=Date.now()+4200
+    while(Date.now()<until&&readTurn().items.at(-1)?.content!=='first-visible-part')await new Promise(r=>setTimeout(r,40))
+    assert.equal(readTurn().status,'running')
+    assert.equal(readTurn().items.at(-1)?.content,'first-visible-part')
+  }finally{release();await scheduler.get(chat.id)?.job?.done}
+})

@@ -105,10 +105,9 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
     spent+=cost;count--
   }
   const total=Math.floor((history+loop)/2)-overhead
-  // Compression must never drop the current goal, its latest progress, the
-  // unfinished sub-agents or the files already touched. This block is rebuilt
-  // verbatim on every compression and never competes for excerpt space.
-  const pinned=(()=>{
+  // Keep goal and progress ahead of file references. A long path must not
+  // inflate the fixed summary until a small context can't send the next turn.
+  const buildPinned=()=>{
     const goal=turns.findLast(t=>t?.goal)?.goal
     const parts=[]
     if(goal)parts.push('目标：'+goal.text.slice(0,4000))
@@ -116,14 +115,44 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
     if(steps.length)parts.push('最近的进度与阻碍：\n'+steps.join('\n'))
     const live=(turns.at(-1)?.workers||[]).filter(w=>['queued','running','approval'].includes(w.status))
     if(live.length)parts.push('未完成的子 Agent：\n'+live.map(w=>w.name+' · '+String(w.task||'').slice(0,200)).join('\n'))
-    const files=[...new Set(past.flatMap(t=>(t?.items||[]).filter(i=>i.kind==='tool'&&i.done&&!i.failed&&i.patch).map(i=>i.summary)))].slice(-20)
-    if(files.length)parts.push('已修改的关键文件：'+files.join('、'))
-    return parts.length?'压缩时固定保留以下约束：\n'+parts.join('\n'):''
-  })()
-  const pinnedCost=summaryCost(pinned)
+    const header='压缩时固定保留以下约束：\n'
+    const core=parts.length?header+parts.join('\n'):''
+    const files=new Set()
+    for(let t=past.length-1;t>=0;t--){
+      const items=past[t]?.items||[]
+      for(let i=items.length-1;i>=0;i--){
+        const x=items[i]
+        if(x.kind==='tool'&&x.done&&!x.failed&&x.patch&&typeof x.summary==='string'&&x.summary.trim())files.add(x.summary)
+      }
+    }
+    if(!files.size)return core
+    // Budget complete recent paths, not pieces that could be mistaken for
+    // real filenames. Older records remain available in the saved conversation.
+    const available=Math.max(0,total-summaryCost(core)-128)
+    // Where room allows, make space for at least one ordinary long path
+    // before spending the rest on older conversational excerpts.
+    const budget=Math.min(window<50000?700:6000,available,Math.max(380,Math.floor(available*.46)))
+    const base=(core?core+'\n':header)+'已修改的关键文件：'
+    const line=kept=>{
+      const omitted=files.size-kept.length
+      return [...kept,...(omitted?['另有 '+omitted+' 项未列出']:[])].join('、')
+    }
+    const kept=[]
+    let checked=0
+    for(const file of files){
+      if(checked++>=20)break
+      const next=[...kept,file]
+      if(summaryCost(base+line(next))-summaryCost(core)<=budget)kept.push(file)
+    }
+    const combined=base+line(kept)
+    return summaryCost(combined)-summaryCost(core)<=budget?combined:core
+  }
   const needed=count>start||start>0&&before>total
   if(needed&&!enabled&&!force)throw Error('历史上下文已接近上限。请开启自动压缩，或新建对话。')
+  let pinned,pinnedCost
   function pack(n){
+    pinned??=buildPinned()
+    pinnedCost??=summaryCost(pinned)
     const max=window<50000?1300:12000
     let suffix=spent
     for(let i=count;i<n;i++)suffix-=turnCost(past[i])

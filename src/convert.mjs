@@ -50,6 +50,8 @@ export async function* lines(body){
   if(rest) yield rest
 }
 
+export const outputLimit=()=>Error('模型已达到本轮输出上限。已显示的内容会保留，这段未完成响应中的工具没有执行。可以从这里继续。')
+
 // Convert live text and complete calls only. Never dispatch partially streamed arguments.
 export class MessageSink {
   constructor(res, req) {
@@ -291,6 +293,7 @@ export async function compatible(req,res,opts){
       }
       if(!done)malformed()
     }
+    if(finished==='length')throw outputLimit()
     if(!['stop','tool_calls'].includes(finished)||finished==='tool_calls'&&!calls.size)malformed()
     const output=Array.from({length:calls.size},(_,i)=>{
       const t=calls.get(i)

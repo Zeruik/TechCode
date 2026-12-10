@@ -1,3 +1,4 @@
+import {proposeApi} from './logic-api.mjs'
 import {startGoal} from './goals.mjs'
 import {LogicRepairs} from './logic-repairs.mjs'
 import {logicModels,offline as logicOffline} from './logic-local.mjs'
@@ -23,6 +24,7 @@ import {editorAssets} from './editor-locales.mjs'
 import {localStamp,localProfile} from './local-profile.mjs'
 import {discoverLocal,localItems} from './local-transport.mjs'
 import {gitBash} from './actions.mjs'
+import {refreshApps} from './research.mjs'
 import {version,avatars,agentName,policyFor,taskOptions,teamKey,validateTeam} from './team.mjs'
 import {Metrics} from './metrics.mjs'
 import {config,propose,accept,newProject,shareRows} from './workflows.mjs'
@@ -106,6 +108,11 @@ const dirtyKey=f=>process.platform==='linux'?f:f.toLowerCase()
 const accounts=new Accounts({vault:new IdentityVault(dir,safeStorage),isolated,open:url=>shell.openExternal(url)})
 const patchDesk=new LogicRepairs({dir,version:app.getVersion(),protect:safeStorage,disabled:process.argv.includes('--no-local-repairs')})
 const repairInference=!isolated||process.env.TECHCODE_TEST_LOCAL_REPAIR==='1'
+const logicApiModels=(p)=>{
+  if(isolated&&process.env.TECHCODE_TEST_LOGIC_API!=='1')return []
+  const enabled=vault?.status(p.relay?relayURL(p.relay):undefined)||{}
+  return Object.keys(providers).filter(id=>id!=='local'&&enabled[id]&&p.models?.[id]).map(id=>({id,name:providers[id].brand,model:p.models[id]}))
+}
 const repairs=new RepairDesk({version:app.getVersion(),isolated,settings:()=>store.prefs,save:value=>store.change({displayRepairs:value}),open:url=>shell.openExternal(url),
   // The advisor may run on any connected model. The guardrails stay the same:
   // the model only sees the problem type and layout flags, and may only pick a
@@ -301,11 +308,20 @@ async function action(op,a={}){
       if(op==='accountFinish')return accounts.finish(a.nonce)
       return accounts.disconnect(a.id,a.confirmed)
     case 'logicModels':return repairInference?logicModels().catch(()=>[]):[]
+    case 'logicApiModels':return logicApiModels(p)
     case 'logicCancel':patchDesk.cancel();return true
     case 'logicInspect':return patchDesk.inspect(a.id)
-    case 'logicPreview':
+    case 'logicPreview':{
       if(!repairInference)throw Error(logicOffline)
-      return patchDesk.preview(a)
+      if(!a.apiProvider)return patchDesk.preview(a)
+      const target=logicApiModels(p).find(x=>x.id===a.apiProvider&&x.model===a.model)
+      if(!target||a.confirmed!==true||!win.isVisible()||!win.isFocused())throw Error(noModel)
+      const config={provider:target.id,models:{[target.id]:target.model},relay:target.id==='relay'?p.relay:undefined}
+      return patchDesk.preview(a,async(_model,problem,signal)=>{
+        const key=await vault.key(target.id,config.relay)
+        return proposeApi(config,problem,signal,{key,request})
+      })
+    }
     case 'logicApply':
     case 'logicRollback':
       if(!win.isVisible()||!win.isFocused())throw Error('请重新预览并确认。')
@@ -626,13 +642,25 @@ async function action(op,a={}){
       case 'renameProject':
         if(!p.projects.includes(a.path))throw Error('找不到项目。')
         projectTitle(store,a.path,{source:'manual',title:manualTitle(a.title)});break
-      case 'group':{
-        const c=a.id&&store.get(a.id)
+      case 'workspaceRoot':case 'group':{
+        const choosing=op==='workspaceRoot',id=choosing?p.chat:a.id
+        if(choosing&&a.project!==p.project)throw Error('当前目录已改变，请重新选择。')
+        const c=id&&store.get(id)
+        const available=()=>{
+          if(!id)return true
+          const live=store.get(id)
+          return !!live&&live.project===c?.project&&!live.archived&&!jobs.get(id)&&!live.followups?.length&&!timers.rows.some(t=>t.config.chat===id&&t.enabled)
+        }
         if(c?.archived)throw Error('请先恢复已归档的对话。')
-        if(a.id&&(!c||jobs.get(a.id)||c.followups?.length))throw Error('先完成对话和排队消息，再调整项目。')
-        if(c&&timers.rows.some(t=>t.config.chat===c.id&&t.enabled))throw Error('请先暂停或解绑关联的定时任务。')
+        if(!available())throw Error('先完成对话和排队消息，并暂停关联的定时任务，再调整项目。')
         let target=a.path
-        if(a.detach){
+        if(choosing){
+          const picked=await dialog.showOpenDialog(win,{title:tr('更换主目录'),defaultPath:p.project,properties:['openDirectory']})
+          if(picked.canceled)return null
+          if(store.prefs.project!==p.project||store.prefs.chat!==p.chat||!available())throw Error('对话或任务已改变，请重新选择。')
+          target=fs.realpathSync.native(picked.filePaths[0])
+          if(target===path.parse(target).root||target.startsWith('\\\\')||store.isLoose(target))throw Error('请选择独立的本机项目文件夹。')
+        }else if(a.detach){
           if(!c||c.standalone)throw Error('请选择项目中的对话。')
           target=store.workspace()
         }else if(!target){
@@ -644,7 +672,7 @@ async function action(op,a={}){
         inside(target,'.');safeProject(target)
         if(c){
           if(target.toLowerCase()===c.project.toLowerCase())throw Error('此对话已在该项目内。')
-          c.standalone=!!a.detach
+          c.standalone=!choosing&&!!a.detach
           c.pinned=false
           if(c.options)c.options.access='ask'
           delete c.grants
@@ -913,13 +941,16 @@ async function action(op,a={}){
       }
       case 'folders':{
         const project=a.project
-        if(!p.projects.includes(project)||jobs.summary().some(j=>jobs.get(j.id)?.chat.project===project))throw Error('请先结束该项目的任务。')
+        const canManage=()=> (store.prefs.projects.includes(project)||store.prefs.standalone&&project===store.prefs.project&&store.isLoose(project))&&
+          !jobs.summary().some(j=>jobs.get(j.id)?.chat.project===project)
+        if(!canManage())throw Error('请先结束该目录的任务。')
         const folders=(p.folders?.[project]||[]).slice()
         if(a.remove){const i=folders.indexOf(a.remove);if(i<0)throw Error();folders.splice(i,1)}
         else{
           if(folders.length>=8)throw Error('最多关联 8 个目录。')
           const picked=await dialog.showOpenDialog(win,{properties:['openDirectory']})
           if(picked.canceled)return
+          if(store.prefs!==p||!canManage())throw Error('项目或任务已改变，请重新添加目录。')
           const folder=fs.realpathSync.native(picked.filePaths[0])
           safeProject(folder);inside(folder,'.')
           const contains=(x,y)=>{const r=path.relative(x,y);return !path.isAbsolute(r)&&!r.split(path.sep).includes('..')}
@@ -1007,6 +1038,8 @@ async function start(){
   if(store.fresh)store.newChat()
   titles=new Titles(store,jobs,request,metrics,emit)
   jobs.nameChat=(id,key)=>titles.run(id,key).catch(()=>{})
+  // Warm the open-window list so the first turn already knows what is running.
+  refreshApps().catch(()=>{})
 
   jobs.runtime={discover:scan,
     accountMCP:{tools:()=>accounts.tools(),run:(...args)=>accounts.run(...args)},

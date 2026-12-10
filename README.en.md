@@ -2,11 +2,11 @@
 
 [简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md)
 
-TechCode **2.3.1** is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
+TechCode is a desktop coding workspace for Windows, macOS and Linux. Edit files in Monaco while a lead agent delegates work and checks results. Browse references in the app or reply from the desktop companion. Connect any of eight cloud providers, an HTTPS relay or a local model. See the [model and speech connection guide](docs/models.md).
 
 ![Editor and project chat](docs/code.png)
 
-## Quick start in 2.2
+## Quick start
 
 The browser supports sign-in pop-ups and can open the original site in your default browser for Google sign-in. Click the star or press Ctrl + D to bookmark a page. Use Ctrl + H to search and manage history. See [sign-in and privacy](docs/browser.md#english).
 
@@ -60,7 +60,7 @@ The Agent panel on the right shows the current folder and chat title. When you o
 
 ### New in 1.9
 
-- **Appearance**　The red Xiaohong mascot is the default. Existing custom names and avatars are preserved, and the original orange cat remains available. Choose from nine illustrations or a local image. Adjust wallpaper, card and sidebar opacity independently. Drag a dialog title to move it or double-click to center it.
+- **Appearance**　The red Xiaohong mascot is the default. Existing custom names and avatars are preserved, and the original orange cat remains available. Choose from built-in illustrations and gradient backgrounds or a local image. Adjust wallpaper, card and sidebar opacity independently. Drag a dialog title to move it or double-click to center it.
 - **Tools and permissions**　Enable trusted skills on demand across chats. The lead model can see the full text of skills it loads. Commands and plugins still require their own permissions. Set default permissions for new chats and respond to approval requests from the companion.
 - **Editor and browser**　Open recent VS Code folders and inspect runtimes, commands and terminals before running a project. Translate public web pages with local Ollama and switch back without losing page state.
 - **Updates**　Daily checks use signed release metadata. Opt into automatic downloads and, on Windows, in-place installation and relaunch after five idle minutes. Active tasks, unsaved work and open terminals block automatic installation.

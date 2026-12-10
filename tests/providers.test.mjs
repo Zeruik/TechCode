@@ -127,3 +127,16 @@ for(const provider of ['glm','mimo','minimax','grok'])test(provider+' audio rout
   await assert.rejects(asr('anthropic',key,bytes,request,signal))
   await assert.rejects(speak('relay','',key,'hello',request,signal))
 })
+
+test('message provider output limit preserves display and rejects incomplete tool use',async()=>{
+  const request=async()=>stream([
+    {type:'content_block_start',index:0,content_block:{type:'text',text:'partial message'}},
+    {type:'content_block_start',index:1,content_block:{type:'tool_use',id:'unfinished',name:'Read',input:{}}},
+    {type:'content_block_delta',index:1,delta:{type:'input_json_delta',partial_json:'{"path":'}},
+    {type:'message_delta',delta:{stop_reason:'max_tokens'}},{type:'message_stop'}
+  ])
+  let seen=''
+  await assert.rejects(modelStep({messages:[{role:'user',content:'read an example'}]},
+    {provider:'anthropic',model:'claude-sonnet-4-6',key,signal,request},s=>{seen+=s}),/达到本轮输出上限/)
+  assert.equal(seen,'partial message')
+})

@@ -1,6 +1,6 @@
 import {createServer} from 'node:http'
 import {randomBytes,timingSafeEqual} from 'node:crypto'
-import {responses,localStep,compatible,systemText,lines,MessageSink} from './convert.mjs'
+import {responses,localStep,compatible,systemText,lines,MessageSink,outputLimit} from './convert.mjs'
 import {failure, validateModel, validateKey, providers,hasSecret,cloudBase} from './providers.mjs'
 
 async function messagesStep(msg,res,{provider,request,key,model,signal,effort=provider==='deepseek'?'none':'auto',reasoning=new Map()}){
@@ -52,6 +52,7 @@ async function messagesStep(msg,res,{provider,request,key,model,signal,effort=pr
       if(d.type==='input_json_delta')arg.set(i,(arg.get(i)||'')+d.partial_json)
     }
     if(ev.type==='message_stop'){
+      if(reason==='max_tokens')throw outputLimit()
       if(!['end_turn','tool_use','stop_sequence'].includes(reason))throw Error('回复未完成，没有执行工具。')
       for(const [i,s] of arg)content[i].input=JSON.parse(s||'{}')
       const calls=content.filter(b=>b.type==='tool_use')

@@ -66,6 +66,7 @@ small,.fine,.minor{font-size:12px;color:var(--mute)}
 .drag{app-region:drag}
 .drag button,.scrim,.pop,.toast{app-region:no-drag}
 .winControls{position:fixed;top:0;right:0;z-index:90;display:flex;height:52px;app-region:no-drag;color:var(--sub)}
+.coding .winControls{height:35px}
 .winControls button{display:grid;place-items:center;width:46px;height:100%;border:0;border-radius:0;background:transparent;color:inherit;cursor:default}
 .winControls button:hover{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
 .winControls button.close:hover{background:#c42b1c;color:#fff}
@@ -282,6 +283,8 @@ details.tool[open]{border-color:var(--line);background:var(--card)}
 .changes pre{max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;color:var(--sub);line-height:1.6}
 .approval .changes pre{max-height:22vh}
 .changes pre span{display:block;padding:1px 12px}
+.wordReview pre{padding:8px 12px}
+.wordReview nav{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px}
 .changes .added{color:var(--green);background:light-dark(#dbf5e7,#21392f)}
 .changes .removed{color:var(--red);background:light-dark(#fce7e5,#422925)}
 .markdown{user-select:text;font-size:15px;line-height:1.78;overflow-wrap:anywhere;margin:10px 0}

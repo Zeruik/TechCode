@@ -36,14 +36,19 @@ test('browser allows only encrypted or loopback web URLs',()=>{
 })
 test('installation creates a private, complete profile once and prevents parent project access',()=>{
   const root=temp(),old=path.join(root,'TechCode')
+  const windows=process.platform==='win32'
   fs.mkdirSync(path.join(old,'chats','test'),{recursive:true})
   for(const name of ['vault.json','Local State','chats/test/record'])fs.writeFileSync(path.join(old,name),'demo '+name)
   const dir=installData(root,root)
   assert(fs.existsSync(path.join(dir,'.techcode-data')))
-  for(const name of ['vault.json','Local State','chats/test/record'])assert.equal(fs.readFileSync(path.join(dir,name),'utf8'),'demo '+name)
+  for(const name of ['vault.json','Local State','chats/test/record']){
+    if(windows)assert.equal(fs.readFileSync(path.join(dir,name),'utf8'),'demo '+name)
+    else assert(!fs.existsSync(path.join(dir,name)))
+  }
   fs.writeFileSync(path.join(old,'Local State'),'changed')
   installData(root,root)
-  assert.equal(fs.readFileSync(path.join(dir,'Local State'),'utf8'),'demo Local State')
+  if(windows)assert.equal(fs.readFileSync(path.join(dir,'Local State'),'utf8'),'demo Local State')
+  else assert(!fs.existsSync(path.join(dir,'Local State')))
   protectData(dir)
   assert.throws(()=>inside(root,'Data/Local State'),/私有/)
 })

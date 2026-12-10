@@ -2,6 +2,24 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.4.1
+
+### 简体中文
+
+- **长任务恢复**：崩溃后保留已做检查点的正文，手动重试保留未完成片段。8K 上下文压缩不再因长文件清单阻断下一条消息。
+- **协作交接**：子 Agent 已落盘、后续收尾中断时保留写入记录；重开后手动重试不强制重新分派已有成果，不改变批准范围。
+- **思考界面**：低、中、高、超高、最高使用不同动效，默认/关闭静止，并支持系统减少动态效果设置。
+- **壁纸**：新增四款渐变壁纸；自定义图片在体积允许时使用无损存储。
+- **构建与文档**：修正两项开发依赖的锁定元数据并加入构建前校验；中英文 README 不再写死旧版本号。
+
+### English
+
+- **Long-task recovery:** Restore checkpointed text after an unexpected exit. Manual retries carry incomplete text. Long lists of file names no longer block the verified next message in an 8K context.
+- **Sub-agent handoff:** Preserve successful writes when a worker's final response is interrupted. Retrying after reopening no longer forces redispatch when work was already recorded. Approval boundaries are unchanged.
+- **Thinking controls:** Active levels have distinct motion effects, from a light sheen to a double halo. Default and off remain still, and the UI respects reduced motion.
+- **Wallpapers:** Four new gradient backgrounds; use lossless storage for custom images when the size limit permits.
+- **Build and docs:** Correct two development dependency records and check the lockfile before packaging. The bilingual README no longer displays a stale fixed version.
+
 ## 2.4.0
 
 ### 简体中文
@@ -97,14 +115,14 @@
 
 ### 简体中文
 
-- **外观**　默认图标和桌宠改为小红。已有自定义名称和头像保留，仍可选择经典小橘。工作区可使用 9 款插画或自己的图片，分别调整壁纸、卡片和两侧面板的不透明度。拖动弹窗标题即可移动，双击居中。
+- **外观**　默认图标和桌宠改为小红。已有自定义名称和头像保留，仍可选择经典小橘。工作区可使用内置插画、渐变壁纸或自己的图片，分别调整壁纸、卡片和两侧面板的不透明度。拖动弹窗标题即可移动，双击居中。
 - **工具与权限**　在「插件与技能」为可信技能启用跨对话按需调用。主模型可读取所选技能的全文，命令与插件仍受权限控制。可设置新对话的默认权限。桌宠快捷窗口可处理待确认的请求。
 - **代码与网页**　从近期 VS Code 文件夹进入项目。运行前核对解释器、执行命令和终端。浏览器用本机 Ollama 翻译公开正文，切回原文时保留页面状态。
 - **更新**　默认每天检查签名版本清单。可选择自动下载，Windows 还可在空闲五分钟后覆盖安装并重新打开。活动任务、未保存内容或打开的终端会阻止自动安装。
 
 ### English
 
-- **Appearance**　The red Xiaohong mascot is the default. Existing custom names and avatars are preserved, and the original orange cat remains available. Choose from nine illustrations or a local image. Adjust wallpaper, card and sidebar opacity independently. Drag a dialog title to move it or double-click to center it.
+- **Appearance**　The red Xiaohong mascot is the default. Existing custom names and avatars are preserved, and the original orange cat remains available. Choose from built-in illustrations and gradient backgrounds or a local image. Adjust wallpaper, card and sidebar opacity independently. Drag a dialog title to move it or double-click to center it.
 - **Tools and permissions**　Enable trusted skills on demand across chats. The lead model can see the full text of skills it loads. Commands and plugins still require their own permissions. Set default permissions for new chats and respond to approval requests from the companion.
 - **Editor and browser**　Open recent VS Code folders and inspect runtimes, commands and terminals before running a project. Translate public web pages with local Ollama and switch back without losing page state.
 - **Updates**　Daily checks use signed release metadata. Opt into automatic downloads and, on Windows, in-place installation and relaunch after five idle minutes. Active tasks, unsaved work and open terminals block automatic installation.

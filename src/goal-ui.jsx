@@ -49,8 +49,11 @@ export function FolderDialog({s,project,act,close}){
       <b>关联目录</b>
       {folders.map(f=><div className="linkedFolder" key={f}><Folder size={16}/><span>{f}</span>
         <IconBtn icon={X} label="移除" onClick={()=>act('folders',{project,remove:f})}/></div>)}
-      <p className="fine"><Shield size={14}/> 本项目的模型可查看关联目录。主 Agent 修改这里的文件需逐次确认。命令始终在主目录启动。</p>
+      <p className="fine"><Shield size={14}/> 主目录是默认工作位置。主 Agent 和子 Agent 可以读取已关联的普通文件；子 Agent 不会改写关联目录。主 Agent 默认逐次确认关联目录写入，完全访问中明确授权的情况除外。命令仍从主目录启动。</p>
     </div>
-    <footer><button className="btn primary" disabled={folders.length>=8} onClick={()=>act('folders',{project})}><FolderPlus size={16}/>添加文件夹</button></footer>
+    <footer>
+      {project===s.project&&<button className="btn" onClick={async()=>{if(await act('workspaceRoot',{project}))close()}}>更换主目录</button>}
+      <button className="btn primary" disabled={folders.length>=8} onClick={()=>act('folders',{project})}><FolderPlus size={16}/>添加文件夹</button>
+    </footer>
   </Dialog>
 }

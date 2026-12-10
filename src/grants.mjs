@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto'
 // Only direct, interactive lead actions participate. The command is byte-exact.
 // Both sides of a file diff are bound to the grant so changed contents require review.
 export function grantKey(chat,turn,q){
+  if(q.patch?.wordSections)return null
   if(!chat.id||!chat.provider||!turn.model||turn.mode!=='review'||turn.timer||turn.plan||q.linked&&(turn.goal||!q.roots?.length)||q.requestedBy||q.worker||q.round)return null
   if(typeof q.summary!=='string'||!q.summary)return null
   if(q.tool?.startsWith('mcp__')&&/^[a-f0-9]{64}$/.test(q.methodKey||'')&&turn.access==='full'&&chat.options?.access==='full'&&chat.options.fullGrant)

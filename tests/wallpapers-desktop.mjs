@@ -84,7 +84,7 @@ try{
   await resize(1400,930)
   await menu()
   const slider=w.locator('[data-opacity=wall]')
-  assert.equal(await w.locator('.wallGrid button').count(),9)
+  assert.equal(await w.locator('.wallGrid button').count(),wallpapers.length)
   assert(await slider.isDisabled())
   for(const [id,name] of wallpapers){
     const image=illustrated.some(([key])=>id===key)

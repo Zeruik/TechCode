@@ -37,15 +37,29 @@
 .effortFill::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
   background:linear-gradient(100deg,transparent 18%,#ffffff5c 50%,transparent 82%);background-size:220% 100%;
   opacity:0;animation:none}
-.effortRail[data-tier=low] .effortFill::after{opacity:.18}
-.effortRail[data-tier=high] .effortFill{filter:saturate(1.12);animation:effortPulse 2.6s ease-in-out infinite}
-.effortRail[data-tier=high] .effortFill::after{opacity:.38;animation:effortSheen 3.6s linear infinite}
-.effortRail[data-tier=max] .effortFill{filter:saturate(1.3) brightness(1.05);animation:effortPulse 1.5s ease-in-out infinite}
-.effortRail[data-tier=max] .effortFill::after{opacity:.62;animation:effortSheen 1.7s linear infinite}
-.effortRail[data-tier=max] .effortTicks i.filled{animation:tickGlow 1.5s ease-in-out infinite}
+.effortRail[data-active=true] .effortFill::after{opacity:var(--sheen-alpha);animation:var(--motion,effortSheen) var(--sheen-time) linear 2}
+.effortRail[data-tier=medium] .effortFill::after{--motion:effortRibbon;
+  background-image:linear-gradient(110deg,transparent 24%,#ffd39f99 41%,transparent 49%,#fff9 58%,transparent 70%)}
+.effortRail[data-tier=high] .effortFill::after{--motion:effortWave;
+  background-image:linear-gradient(102deg,transparent 14%,#ffd4ac88 35%,#fff9 43%,transparent 66%)}
+.effortRail[data-tier=xhigh] .effortFill::after{--motion:effortSparks;
+  background-image:radial-gradient(circle at 30% 34%,#fff 0 1px,transparent 2px),radial-gradient(circle at 48% 70%,#fff 0 2px,transparent 4px),radial-gradient(circle at 61% 24%,#ffe4a1 0 2px,transparent 4px),linear-gradient(104deg,transparent 15%,#fff9 52%,transparent 75%)}
+.effortRail[data-tier=max] .effortFill::after{--motion:effortCorona;
+  background-image:radial-gradient(ellipse at 54% 50%,#fff 0%,#ffd982 15%,#fb655a88 31%,transparent 59%),repeating-linear-gradient(112deg,transparent 0 10px,#fff6 12px 15px,transparent 18px 29px)}
+.effortRail[data-tier=xhigh] .effortFill{filter:saturate(1.22);animation:effortPulse 2s ease-in-out 2}
+.effortRail[data-tier=xhigh] .effortTicks i.filled{animation:tickGlow 2s ease-in-out 2}
+.effortRail[data-tier=high] .effortFill{filter:saturate(1.12);animation:effortPulse 2.6s ease-in-out 2}
+
+.effortRail[data-tier=max] .effortFill{filter:saturate(1.3) brightness(1.05);animation:effortPulse 1.5s ease-in-out 2}
+
+.effortRail[data-tier=max] .effortTicks i.filled{animation:tickGlow 1.5s ease-in-out 2}
 .effortRail[data-tier=high] input[type=range]::-webkit-slider-thumb{box-shadow:0 0 10px color-mix(in srgb,var(--railEnd) 55%,transparent),0 1px 4px #0002}
 .effortRail[data-tier=max] input[type=range]::-webkit-slider-thumb{box-shadow:0 0 16px var(--railEnd),0 0 3px #fff,0 1px 4px #0002}
 @keyframes effortSheen{from{background-position:180% 0}to{background-position:-80% 0}}
+@keyframes effortRibbon{0%{background-position:170% 0}100%{background-position:-100% 0}}
+@keyframes effortWave{0%{background-position:170% 0;transform:scaleY(.65)}50%{transform:scaleY(1)}100%{background-position:-90% 0;transform:scaleY(.65)}}
+@keyframes effortSparks{0%{background-position:160% 0,155% 0,178% 0,180% 0}100%{background-position:-90% 0,-82% 0,-65% 0,-80% 0}}
+@keyframes effortCorona{0%{background-position:180% 0,0 0;transform:scaleY(.68)}55%{transform:scaleY(1)}100%{background-position:-100% 0,-100% 0;transform:scaleY(.68)}}
 @keyframes effortPulse{50%{filter:saturate(1.3) brightness(1.12)}}
 @keyframes tickGlow{50%{opacity:1;box-shadow:0 0 8px white,0 0 14px var(--railEnd)}}
 @media(prefers-reduced-motion:reduce){

@@ -124,3 +124,36 @@ test('per-request actual is cleared at each loop, excludes workers and does not 
   assert.equal(next.used,next.fixed+next.retained+next.delta)
   assert.equal(occupancy(chat,'other-model').c,null)
 })
+
+test('small-window compression preserves recent complete file paths and does not block the next prompt',()=>{
+  for(const width of [2,65]){
+    const lastProof='保留阶段一'
+    const paths=Array.from({length:20},(_,i)=>'src/'+('部件图'.repeat(width))+'/'+i+'.txt')
+    const turns=Array.from({length:32},(_,i)=>({
+      ...turn('document-'+i,'合成设计记录'.repeat(160)),id:'id'+i
+    }))
+    paths.forEach((summary,i)=>turns[i].items.push({kind:'tool',done:true,patch:true,summary}))
+    const goalText='完成合成验证，保持原文件路径'
+    const current={goal:{text:goalText,steps:[{state:'active',evidence:lastProof}]},
+      workers:[{status:'running',name:'整理员',task:'继续核对目录'}]}
+    const capacity={size:8192}, overhead=2600
+    const before=JSON.stringify(turns)
+    const {messages,compression}=historyFor([...turns,current],capacity,overhead)
+    messages.push({role:'user',content:[{type:'text',text:'请继续测试'}]})
+    assert.doesNotThrow(()=>limitLoop(messages,capacity,overhead,true))
+    assert(compression.summary.includes(goalText))
+    assert(compression.summary.includes(lastProof))
+    assert(compression.summary.includes('整理员 · 继续核对目录'))
+    if(width===2) assert(paths.every(p=>compression.summary.includes(p)))
+    else {
+      assert(compression.summary.includes(paths.at(-1)))
+      assert(!compression.summary.includes(paths[0]))
+      const retained=paths.filter(p=>compression.summary.includes(p))
+      assert(compression.summary.includes('另有 '+(20-retained.length)+' 项未列出'))
+      const compact=compression.summary.split('已修改的关键文件：')[1].split('\n')[0]
+      assert.equal(compact.split('、').filter(entry=>entry.startsWith('src/')).length,retained.length)
+    }
+    assert.deepEqual(messages.at(-1).content,[{type:'text',text:'请继续测试'}])
+    assert.equal(JSON.stringify(turns),before)
+  }
+})

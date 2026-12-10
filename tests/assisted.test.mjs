@@ -18,7 +18,7 @@ test('local approvals cover small note changes only',()=>{
 })
 test('daily wallpaper samples each tile and rejects unknown assets',()=>{
   const unique=new Set(wallpapers.map((_,i)=>currentWall('daily',new Date(2026,11,27+i,23))))
-  assert.equal(unique.size,9)
+  assert.equal(unique.size,wallpapers.length)
   assert.equal(currentWall('ridge'),'shanshui');assert.equal(currentWall('aurora'),'glacier');assert.equal(currentWall('tide'),'ocean')
   for(const id of unique)assert.equal(currentWall(id),id)
   assert.equal(currentWall(), 'off')

@@ -1,7 +1,7 @@
 import {useLayoutEffect,useRef,useState} from 'react'
 import {Check,ChevronRight,CalendarDays,ImageOff,Image as Picture,ImagePlus,RotateCcw,Trash2} from 'lucide-react'
 import {tr} from './i18n.mjs'
-import {dimensions,safeArea,strippedWebP} from './wall-image.mjs'
+import {dimensions,safeArea,strippedWebP,strippedPNG,wallMaxBytes,wallMaxEdge} from './wall-image.mjs'
 import {artStyle,wallpapers,currentWall,wallLevel,surfaceLevel,privateID,glassLevel} from './wallpapers.mjs'
 import './wallpapers.css'
 
@@ -107,18 +107,26 @@ function Opacity({s,act,k,label,disabled}){
 }
 // Decode as a raster in the isolated renderer, strip metadata and downsample large photos locally.
 async function raster(file){
-  if(file.size>20*1024*1024)throw Error()
+  if(file.size>wallMaxBytes)throw Error()
   const head=new Uint8Array(await file.slice(0,1048576).arrayBuffer())
   if(!safeArea(...dimensions(head)))throw Error()
   const bitmap=await createImageBitmap(file)
   try{
     if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>50000000)throw Error()
-    const scale=Math.min(1,4096/Math.max(bitmap.width,bitmap.height))
+    const scale=Math.min(1,wallMaxEdge/Math.max(bitmap.width,bitmap.height))
     const canvas=document.createElement('canvas')
     canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale))
-    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height)
-    const blob=await new Promise(ok=>canvas.toBlob(ok,'image/webp',.91))
-    return strippedWebP(new Uint8Array(await blob.arrayBuffer()))
+    const ctx=canvas.getContext('2d')
+    ctx.imageSmoothingQuality='high'
+    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height)
+    const encode=(type,quality)=>new Promise(ok=>canvas.toBlob(ok,type,quality))
+    const lossless=await encode('image/png')
+    if(lossless&&lossless.size<=wallMaxBytes)return strippedPNG(new Uint8Array(await lossless.arrayBuffer()))
+    for(const quality of [.98,.95,.91]){
+      const blob=await encode('image/webp',quality)
+      if(blob&&blob.size<=wallMaxBytes)return strippedWebP(new Uint8Array(await blob.arrayBuffer()))
+    }
+    throw Error()
   }finally{bitmap.close()}
 }
 export function WallpaperGallery({s,act,notify}){

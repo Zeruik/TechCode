@@ -455,7 +455,7 @@ function App(){
   const compose=<div className={'composerWrap width '+(!current?'welcomeBox':'')}>
     {!s.pending.length&&<GoalBadge turn={turnGoal} open={openGoal}/>}
     {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands {...{area,draft,D,focus,act,skills,modal:M}}/>}
-    {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary>{locked?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}</summary>
+    {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary title={current.followups.map(q=>q.text).join(' · ').slice(0,4000)}>{locked?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}<span className="followPreview queuedPeek truncate" dir="auto">{current.followups.at(-1)?.text}</span></summary>
       {current.followups.map((q,i)=><div key={q.id}>
       <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.text}</span>
       {locked&&<IconBtn icon={CornerUpRight} size={14} label="插入" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'promote',item:q.id,text:q.text})}/>}
@@ -601,6 +601,7 @@ function App(){
         </button>)}
         <hr/>{menuAction(Plus,'创建项目',()=>{P(null);M({type:'group'})})}
         {menuAction(FolderPlus,'打开其他项目',()=>act('project'))}
+        {menuAction(Settings,'工作目录',()=>{P(null);M({type:'projectSettings',project})})}
       </>}
       {pop.type==='sideSort'&&<>
         {menuAction(s.sideManual?Clock:Check,'最近活动',()=>act('sideSort',{manual:false}))}

@@ -17,6 +17,22 @@ function openApps(){
     {windowsHide:true,timeout:8000,maxBuffer:32000},(err,out)=>resolve(err?[]:
       out.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).slice(0,60))))
 }
+// The prompt carries this short list so a weaker model does not answer that it
+// cannot see local windows. Names only, and cached for a minute so a turn does
+// not wait on a process query every time.
+let appCache={at:0,names:[]},appLoading=null
+export function recentApps(){
+  return process.platform==='win32'?appCache.names:[]
+}
+export function refreshApps(maxAge=60000){
+  if(process.platform!=='win32')return Promise.resolve([])
+  if(Date.now()-appCache.at<maxAge)return Promise.resolve(appCache.names)
+  appLoading??=openApps()
+    .then(names=>(appCache={at:Date.now(),names},names))
+    .catch(()=>(appCache={at:Date.now(),names:[]},[]))
+    .finally(()=>{appLoading=null})
+  return appLoading
+}
 async function get(c,url,limit){
   const signal=AbortSignal.any([c.signal,AbortSignal.timeout(20000)])
   const res=await c.request(url,{signal,credentials:'omit',redirect:'error',cache:'no-store'})

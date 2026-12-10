@@ -314,7 +314,11 @@ export class Store{
       const next={...options,media,prompt,files,model,mode:plan?'read':mode,plan,id:randomUUID(),at:c.updated,status:'queued',items:[]}
       if(prior){
         next.retryOf=prior.id
-        next.hasDelegated=prior.hasDelegated||prior.workers?.some(w=>w.status==='done')||false
+        // A worker can write successfully but fail while reporting. A retry
+        // should be allowed to reconcile that artifact before delegating again.
+        const workerWrote=(prior.items||[]).some(i=>i.kind==='tool'&&i.worker&&i.done&&!i.failed&&!i.denied&&
+          ['Write','Edit'].includes(i.tool)&&typeof i.patch?.after==='string')
+        next.hasDelegated=prior.hasDelegated||prior.workers?.some(w=>w.status==='done')||workerWrote
         const notes=[
           prior.retryNotes||'',
           ...(prior.inserts||[]).map(i=>'上次补充指令：'+i.text),
@@ -322,7 +326,17 @@ export class Store{
             [i.tool,i.summary,i.denied?'已拒绝':i.failed?'失败：'+String(i.text||'').slice(0,240):i.done?'已完成':'结果未知'].join(' · ')),
           ...(prior.workers||[]).filter(w=>w.result).map(w=>'子任务 '+w.name+' · '+w.status+'\n'+w.result)
         ]
-        next.retryNotes=notes.filter(Boolean).join('\n').slice(-24000)
+        // Retrying replaces the previous turn in model history. Keep a bounded
+        // excerpt as evidence, never as a new user instruction or a tool receipt.
+        const noteCap=24000, excerptCap=640
+        let visible=''
+        for(let i=(prior.items||[]).length-1;i>=0&&visible.length<excerptCap;i--){
+          const item=prior.items[i]
+          if(item.kind!=='text'||item.worker||typeof item.content!=='string'||!item.content.trim())continue
+          visible=(item.content.slice(-excerptCap)+(visible?'\n'+visible:'')).slice(-excerptCap)
+        }
+        const hint=visible.trim()?'上次显示的部分回复（可能不完整，仅供续做核对）：\n'+visible+'\n':''
+        next.retryNotes=hint+notes.filter(Boolean).join('\n').slice(-(noteCap-hint.length))
         if(replace){
           const {attempts=[],...previous}=prior
           next.attempts=[...attempts,previous]

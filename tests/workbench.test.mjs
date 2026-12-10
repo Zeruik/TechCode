@@ -9,7 +9,7 @@ import {propose,config,shareRows,accept,newProject,saveWorkflow} from '../src/wo
 import {Store} from '../src/store.mjs'
 import {Timers} from '../src/timers.mjs'
 import {due} from '../src/catalog.mjs'
-import {newer,release,verifyRelease,payload,checkedAssets} from '../src/update.mjs'
+import {newer,release,verifyRelease,payload,checkedAssets,filename} from '../src/update.mjs'
 import {identity,expectedFileTool} from '../src/framework.mjs'
 const fixture=t=>{
   const base=fs.mkdtempSync(path.join(os.tmpdir(),'techcode-suite-'))
@@ -31,7 +31,7 @@ test('History is scoped and snapshots and searches exclude protected material',a
   fs.writeFileSync(path.join(p,name),'ok')
   fs.writeFileSync(path.join(p,'.env'),'ok')
   assert.deepEqual(await findIn(p,{q:'ok',content:true}),[{name,line:1,text:'ok'}])
-  assert.match(presets(p,name).build[0],/a''b/)
+  assert(presets(p,name).build[0].includes(process.platform==='win32'?"a''b":"a'\\''b"))
   db.add(p,name,null,'ok','Agent')
   db.add(p,name,'ok','sk-'+'b'.repeat(45),'Editor')
   const list=db.rows(p)
@@ -40,7 +40,7 @@ test('History is scoped and snapshots and searches exclude protected material',a
   assert.throws(()=>newProject(base,'../escape'))
 })
 test('Only stable releases with valid signatures may be installed',async()=>{
-  const hash='f'.repeat(64),v='1.4.0',name='TechCode-1.4.0-x64-Setup.exe'
+  const hash='f'.repeat(64),v='1.4.0',name=filename(v)
   const r={tag_name:'v'+v,assets:[{name,id:1,size:8*1024*1024,digest:'sha256:'+hash},{name:name+'.sig',size:89,id:2}]}
   assert.equal(release(r).v,v)
   assert.throws(()=>release({...r,assets:r.assets.slice(0,1)}))
@@ -92,6 +92,14 @@ test('A local model must issue the explicitly requested file operation',()=>{
   assert.equal(expectedFileTool(c),'Write')
   for(const change of [{mode:'read'},{provider:'openai'},{worker:{}},{prompt:'请用 Write 工具，如果文件存在就跳过'}])assert.equal(expectedFileTool({...c,...change}),null)
 })
+test('Open application names reach the main prompt but not the workers',()=>{
+  const main=identity({provider:'local',mode:'review',lead:{name:'小红'},openApps:['Code','WeChat','notepad']})
+  assert.match(main,/Code、WeChat、notepad/)
+  assert.match(main,/仅进程名/)
+  // Workers keep a short prompt; they do not need this list.
+  assert.doesNotMatch(identity({worker:{name:'测试核对'},provider:'local',lead:{name:'小红'},openApps:['Code','WeChat']}),/WeChat/)
+  assert.doesNotMatch(identity({provider:'local',lead:{name:'小红'}}),/本机此刻有窗口的应用/)
+})
 test('Office document requests force CreateOffice on cloud models too',()=>{
   const c={provider:'openai',mode:'review',prompt:'帮我做个PPT，介绍项目'}
   assert.equal(expectedFileTool(c),'CreateOffice')
@@ -99,4 +107,13 @@ test('Office document requests force CreateOffice on cloud models too',()=>{
   assert.equal(expectedFileTool({...c,prompt:'把这些数据导出成 xlsx 文件'}),'CreateOffice')
   assert.equal(expectedFileTool({...c,prompt:'请调用 CreateOffice 工具'}),'CreateOffice')
   for(const prompt of ['打开 report.pptx 看看','怎么做PPT？','如何制作 PPT 模板','闲聊一下'])assert.equal(expectedFileTool({...c,prompt}),null)
+})
+test('Explicit Office creation keeps cosmetic omissions without overriding write restrictions',()=>{
+  const c={provider:'local',mode:'review'}
+  for(const prompt of ['帮我生成周报.docx，不要封面。','请制作 PPT，不要动画，不必加上图片。','把这些数据导出成 xlsx 文件，无需插入图表'])
+    assert.equal(expectedFileTool({...c,prompt}),'CreateOffice',prompt)
+  for(const prompt of ['不要生成周报.docx，不要封面','如果下午确认就制作 PPT，不要动画','生成周报.docx，但不要写入磁盘','生成周报.docx，不要封面。先别保存','写方案讨论如何生成 PPT，不要动画','生成 Word 之前只给提纲，不要插图','请用 Write 工具写入文件，不要封面'])
+    assert.equal(expectedFileTool({...c,prompt}),null,prompt)
+  for(const change of [{mode:'read'},{worker:{}}])
+    assert.equal(expectedFileTool({...c,prompt:'请生成 report.docx，不要封面',...change}),null)
 })

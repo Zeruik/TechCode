@@ -11,6 +11,7 @@ import {Speak} from './voice-ui.jsx'
 import {language,tr} from './i18n.mjs'
 import {scope} from './companion-state.mjs'
 import {activeAgent,agentKey} from './agent-history.mjs'
+import {wordReviewPages} from './word-review.mjs'
 
 export function Markdown(props){
   return <MarkdownBody {...props} syntax={logicKey('code')} locale={language()}/>
@@ -37,6 +38,24 @@ const MarkdownBody=memo(function MarkdownBody({value,peek}){
 
 const ico={Write:FilePlus,Edit:FilePenLine,Bash:Terminal,Glob:Search,Grep:Search,Read:FileText,CreateOffice:FileText}
 export function Changes({patch}){
+  if(patch.wordSections)return <WordReview patch={patch} key={patch.digest}/>
+  if(patch.wordSectionsReceipt)return <p className="fine">{wordReviewLabel(patch.wordSectionsReceipt)}</p>
+  return <TextChanges patch={patch}/>
+}
+const wordReviewLabel=({chapters,paragraphs})=>tr('Word 分章：{chapters} 章，共 {paragraphs} 段').replace('{chapters}',String(chapters)).replace('{paragraphs}',String(paragraphs))
+function WordReview({patch}){
+  const pages=useMemo(()=>wordReviewPages(patch.after),[patch.after]),[page,P]=useState(0)
+  return <section className="changes wordReview">
+    <div><I icon={FileText} size={15}/>{wordReviewLabel(patch.wordSections)}</div>
+    <pre key={page} tabIndex={0} translate="no">{pages[page]}</pre>
+    {pages.length>1&&<nav aria-label={tr('预览分页')}>
+      <button type="button" className="btn" disabled={page===0} onClick={()=>P(n=>Math.max(0,n-1))}>{tr('上一页')}</button>
+      <span aria-live="polite">{page+1} / {pages.length}</span>
+      <button type="button" className="btn" disabled={page===pages.length-1} onClick={()=>P(n=>Math.min(pages.length-1,n+1))}>{tr('下一页')}</button>
+    </nav>}
+  </section>
+}
+function TextChanges({patch}){
   const {before,after,replaceAll}=patch
   const diff=useMemo(()=>diffLines(before||'',after,{timeout:150})||[{removed:true,value:before||''},{added:true,value:after}],[before,after])
   const count=kind=>diff.filter(d=>d[kind]).reduce((sum,d)=>sum+(d.count||d.value.split('\n').length),0)
@@ -154,7 +173,9 @@ function Activity({t,running,peek,showAgents}){
   const logKey='techcode.runLog.'+t.id
   const [open,O]=useState(()=>{try{return localStorage.getItem(logKey)==='1'}catch{return false}})
   const tools=t.items.filter(x=>x.kind==='tool'),workers=t.workers||[]
-  const last=t.items.at(-1),reply=last?.kind==='text'?last:null
+  // The final answer stays outside the collapsible log even when the turn ends
+  // on a tool call, so a reply is never hidden by default.
+  const reply=t.items.findLast(x=>x.kind==='text'&&x.content?.trim())
   if(!tools.length&&!workers.length)return t.items.map((item,i)=><Markdown value={item.content||''} peek={peek} key={i}/>)
   const latest=tools.at(-1)
   return <>
@@ -221,7 +242,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
       media={t.items.filter(i=>i.tool==='CreateOffice'&&i.done&&!i.failed&&i.patch).map(i=>({id:i.id,name:i.summary}))}/>}
     {t.status==='error'&&<div className="notice bad"><I icon={CircleAlert}/>{t.error}</div>}
     {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>已停止任务</p>}
-    {running?<div className="working"><span className="pulseDot"/>{work}<Elapsed since={t.start||t.at}/></div>:
+    {running?<div className="working"><span aria-hidden="true" className={queued||pending||job?.status==='stopping'?'dot':'pulseDot'}/>{work}<Elapsed since={t.start||t.at}/></div>:
       <div className="turnFoot">{reply&&<CopyBtn text={reply} label="复制回复"/>}
         {reply&&<Speak text={reply} s={s} notify={notify}/>}
         {t.status==='done'&&<IconBtn icon={GitFork} size={15} label="从这轮创建对话分支" onClick={()=>act('branch',{id:s.chat,turn:t.id})}/>}

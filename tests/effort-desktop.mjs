@@ -56,6 +56,30 @@ try{
     assert.equal(await button(w,'快速档位').count(),0)
     await button(w,'恢复默认档位').click()
     await wait('auto')
+    if(theme==='light'){
+      const motion=()=>slider.evaluate(el=>{
+        const fill=el.closest('.effortRail').querySelector('.effortFill')
+        const css=getComputedStyle(fill,'::after')
+        return {motion:css.animationName,period:parseFloat(css.animationDuration),opacity:parseFloat(css.opacity),iterations:css.animationIterationCount}
+      })
+      assert.equal((await motion()).motion,'none')
+      const tiers=['low','medium','high','xhigh','max']
+      const samples=[]
+      for(const tier of tiers){
+        await slider.press('ArrowRight')
+        await wait(tier)
+        samples.push(await motion())
+      }
+      assert.deepEqual(samples.map(m=>m.motion),['effortSheen','effortRibbon','effortWave','effortSparks','effortCorona'])
+      assert(samples.every(m=>m.iterations==='2'),JSON.stringify(samples))
+      assert(samples.every((m,i)=>i===0||m.period<samples[i-1].period&&m.opacity>samples[i-1].opacity),JSON.stringify(samples))
+      await w.emulateMedia({reducedMotion:'reduce'})
+      assert.equal((await motion()).motion,'none')
+      await w.emulateMedia({reducedMotion:'no-preference'})
+      await button(w,'恢复默认档位').click()
+      await wait('auto')
+      console.log('Five active tiers:',JSON.stringify(samples))
+    }
     await pop.locator('.effortModel').click()
     await w.locator('.modelPop').waitFor()
     await w.keyboard.press('Escape')

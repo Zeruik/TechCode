@@ -1,15 +1,35 @@
 import {finishGoal} from './goals.mjs'
 import path from 'node:path'
+import fs from 'node:fs'
 import {runAgent} from './framework.mjs'
 import {Slots} from './slots.mjs'
 import {redact,hasSecret} from './providers.mjs'
 import {randomUUID} from 'node:crypto'
 import {inside} from './paths.mjs'
 import {grantKey,rememberGrant} from './grants.mjs'
+import {approvedPatch} from './word-review.mjs'
 import {fullConsent} from './full-consent.mjs'
 import {sensitive} from './extensions.mjs'
 import {editorContext} from './editor.mjs'
 import {editorHint} from './context.mjs'
+import {refreshApps,recentApps} from './research.mjs'
+
+// An adapter can yield no visible follow-up after an approved document was written.
+// Keep the incomplete-turn status, but distinguish the file from the missing reply.
+const officeFileExists=(project,item)=>{
+  if(item.kind!=='tool'||item.tool!=='CreateOffice'||!item.done||item.failed||!item.patch||!/\.(?:docx|xlsx|pptx)$/i.test(item.summary||''))return false
+  try{return fs.statSync(inside(project,item.summary)).isFile()}catch{return false}
+}
+
+const writtenTextMatches=(project,item)=>{
+  if(item.kind!=='tool'||!['Write','Edit'].includes(item.tool)||!item.done||item.failed||
+    typeof item.patch?.after!=='string')return false
+  try{
+    const file=inside(project,item.summary),stat=fs.statSync(file)
+    return stat.isFile()&&stat.size<=700000&&stat.size===Buffer.byteLength(item.patch.after)&&
+      fs.readFileSync(file,'utf8')===item.patch.after
+  }catch{return false}
+}
 
 export class Jobs{
   constructor(store,send,request){
@@ -28,7 +48,16 @@ export class Jobs{
     this.chat=chat
     this.controller=new AbortController()
     const controller=this.controller,t=chat.turns.at(-1)
-    let timer
+    let timer, checkpointTimer
+    const checkpointVisible=()=>{
+      if(checkpointTimer)return
+      checkpointTimer=setTimeout(()=>{
+        checkpointTimer=null
+        if(t.status==='running'&&!controller.signal.aborted){
+          try{this.store.save(chat)}catch{} // A later chunk or final save can retry.
+        }
+      },1200)
+    }
     const flush=()=>{
       clearTimeout(timer)
       timer=null
@@ -46,6 +75,7 @@ export class Jobs{
           t.items.push(item)
         }
         item.content=redact(item.content+e.delta)
+        checkpointVisible()
       }else if(e.type==='context'&&!e.worker){
         const {summary,...info}=e.info
         t.context={...t.context,...info,reduced:(t.context?.reduced||0)+(info.reduced||0)}
@@ -148,7 +178,7 @@ export class Jobs{
         const item=find(id)
         if(item){
           item.denied=!accepted
-          if(accepted&&question.patch)item.patch=question.patch
+          if(accepted&&question.patch)item.patch=approvedPatch(question.patch)
         }
         flush()
         resolve(accepted)
@@ -185,7 +215,11 @@ export class Jobs{
       inside(chat.project,'.')
       this.store.save(chat)
       const pending=()=>t.inserts?.filter(i=>!i.used)||[]
-      return agent({...chat,chatId:chat.id,...t,...attachments,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
+      // The cached open-window names keep this turn instant; the list is
+      // refreshed for the next message instead of delaying the current one.
+      const openApps=recentApps()
+      refreshApps().catch(()=>{})
+      return agent({...chat,chatId:chat.id,...t,...attachments,openApps,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
         hasInserts:()=>pending().length>0,steer:()=>{
           const active=pending()
           active.forEach(x=>x.used=true)
@@ -193,8 +227,18 @@ export class Jobs{
         }})
     })
       .then(({session,suggestion})=>{chat.session=session;t.status='done';if(suggestion)t.suggestion=suggestion})
-      .catch(e=>{t.status=controller.signal.aborted?'stopped':'error';if(t.status==='error')t.error=e.message})
+      .catch(e=>{
+        t.status=controller.signal.aborted?'stopped':'error'
+        if(t.status!=='error')return
+        t.error=e.message
+        const replyMissing=/^(?:模型未返回可显示的内容|模型响应不完整或工具参数无效|本地模型的回复流中断|OpenAI 的回复流中断|回复未完成，没有执行工具)/u.test(e.message)
+        if(replyMissing&&t.items.some(item=>officeFileExists(chat.project,item)))
+          t.error='文档已生成，但模型没有给出后续回复。请先打开成品核对，再继续未完成的工作。'
+        else if(replyMissing&&t.items.some(item=>writtenTextMatches(chat.project,item)))
+          t.error='已核实有文件写入，但模型未给出收尾回复。请先核对已写入的文件，再继续未完成的步骤，不要重复执行写入。'
+      })
       .finally(()=>{
+        clearTimeout(checkpointTimer)
         this.deny()
         if(controller.signal.aborted)t.status='stopped'
         t.delegating=false
@@ -243,7 +287,7 @@ export class Scheduler{
   }
   enqueue(chat,key,attachments){
     this.capacity(chat.id)
-    const folders=chat.turns.at(-1).timer||chat.standalone?[]:this.store.prefs.folders?.[chat.project]||[]
+    const folders=chat.turns.at(-1).timer?[]:this.store.prefs.folders?.[chat.project]||[]
     const entry={chat,roots:[chat.project,...folders],mode:chat.turns.at(-1).mode,attachments,key}
     this.entries.set(chat.id,entry)
     this.drain()

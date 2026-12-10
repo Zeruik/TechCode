@@ -129,7 +129,7 @@ export class LogicRepairs {
     this.pending=null
   }
   inspect(id){return this.active.get(id)?.review}
-  async preview({id,model,description='',samples}){
+  async preview({id,model,description='',samples},generate=this.generate){
     if(this.disabled||this.writing||this.active.has(id))throw Error(stale)
     this.cancel()
     const tests=examples(id,samples)
@@ -157,7 +157,7 @@ export class LogicRepairs {
     try{
       for(let i=0;i<2;i++){
         let draft
-        try{draft=await this.generate(model,problem,signal)}
+        try{draft=await generate(model,problem,signal)}
         catch(e){
           if(i===1||e?.message!==invalid)throw e
           problem.retry='Use single quotes for every JS string literal. Return valid JSON.'

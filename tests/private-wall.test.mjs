@@ -38,3 +38,24 @@ test('custom wallpapers only serve the current normalized WebP in the private pr
     assert.equal(surfaceLevel('right',50),50)
   }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })
+
+test('clean PNG wallpapers are served as PNG and reject metadata without replacing the existing picture',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'techcode-wall-png-')),store={prefs:{},change(v){Object.assign(this.prefs,v)}}
+  try{
+    const raster=()=>sharp({create:{width:120,height:84,channels:3,background:'#af4080'}})
+    const original=await raster().png().toBuffer()
+    const tagged=await raster().withExif({IFD0:{Copyright:'private fixture'}}).png().toBuffer()
+    const {strippedPNG}=await import('../src/wall-image.mjs')
+    const sanitized=strippedPNG(original)
+    changePicture(dir,store,sanitized)
+    const {privateWall:id}=store.prefs,name='local-wall-'+id+'.webp'
+    const response=privatePicture(dir,id,name)
+    assert.equal(response.headers.get('content-type'),'image/png')
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),Buffer.from(sanitized))
+    assert.throws(()=>changePicture(dir,store,tagged))
+    assert.throws(()=>changePicture(dir,store,sanitized.subarray(0,-12)))
+    assert.equal(store.prefs.privateWall,id)
+    changePicture(dir,store,null)
+    assert.deepEqual(fs.readdirSync(dir),[])
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+})

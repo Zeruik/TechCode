@@ -76,6 +76,19 @@ async function command(text,root,signal){
     })
   })
 }
+// Keep the existing listing timeout for the whole catalog and cap pathologically long catalogs.
+async function* mcpToolPages(client,signal){
+  const listing=AbortSignal.any([signal,AbortSignal.timeout(15000)]),seen=new Set()
+  let cursor
+  for(let page=0;page<8;page++){
+    listing.throwIfAborted()
+    const result=await client.listTools(cursor===undefined?undefined:{cursor},{signal:listing,timeout:15000})
+    yield result.tools
+    cursor=result.nextCursor
+    if(cursor===undefined||seen.has(cursor))return
+    seen.add(cursor)
+  }
+}
 export async function plugins({services=[],mcpServers={},project,signal},opened,tools){
   for(const service of services){
     signal.throwIfAborted()
@@ -84,17 +97,20 @@ export async function plugins({services=[],mcpServers={},project,signal},opened,
     const transport=cfg.type==='stdio'?new StdioClientTransport({...cfg,cwd:project,env:{...environment(),...cfg.env},stderr:'ignore'}):
       cfg.type==='sse'?new SSEClientTransport(new URL(cfg.url)):new StreamableHTTPClientTransport(new URL(cfg.url))
     await client.connect(transport,{signal,timeout:20000})
-    for(const t of (await client.listTools(undefined,{signal,timeout:15000})).tools){
-      const name='mcp__'+service.tag+'__'+t.name
-      if(!/^[\w-]{1,64}$/.test(name)||tools.has(name)||tools.size>=90)continue
-      const exec=async args=>{
-          const r=await client.callTool({name:t.name,arguments:args},undefined,{signal,timeout:120000})
-          const text=clip((r.content||[]).map(c=>c.text||'').join('\n')||JSON.stringify(r.structuredContent??{}))
-          if(r.isError)throw Error('插件调用失败。'+text)
-          return text
-        }
-      exec.identity=createHash('sha256').update(JSON.stringify([service.id,t.name,t.description,t.inputSchema])).digest('hex')
-      tools.set(name,{name,description:(t.description||t.name).slice(0,1400),input_schema:t.inputSchema,exec})
+    for await(const page of mcpToolPages(client,signal)){
+      for(const t of page){
+        const name='mcp__'+service.tag+'__'+t.name
+        if(!/^[\w-]{1,64}$/.test(name)||tools.has(name)||tools.size>=90)continue
+        const exec=async args=>{
+            const r=await client.callTool({name:t.name,arguments:args},undefined,{signal,timeout:120000})
+            const text=clip((r.content||[]).map(c=>c.text||'').join('\n')||JSON.stringify(r.structuredContent??{}))
+            if(r.isError)throw Error('插件调用失败。'+text)
+            return text
+          }
+        exec.identity=createHash('sha256').update(JSON.stringify([service.id,t.name,t.description,t.inputSchema])).digest('hex')
+        tools.set(name,{name,description:(t.description||t.name).slice(0,1400),input_schema:t.inputSchema,exec})
+      }
+      if(tools.size>=90)break
     }
   }
 }
@@ -242,6 +258,8 @@ export async function execute(c,call,exec){
   const temp=inside(project,path.join(path.dirname(full),'.techcode-'+randomUUID()+'.tmp'),true)
   fs.writeFileSync(temp,after,{flag:'wx'})
   try{fs.renameSync(temp,full)}finally{if(fs.existsSync(temp))fs.unlinkSync(temp)}
+  // Only record a worker write after the approved write has actually landed.
+  if(c.worker)c.onWorkerWrite?.(summary)
   c.timeline?.add(project,summary,before,after,c.worker?.name||c.lead?.name||'Agent')
   return '文件已保存。'
 }

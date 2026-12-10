@@ -92,7 +92,7 @@ try{
     await close()
   }
   await b('帮助与版权').click()
-  const email='zeruik@qq.com'
+  const email='717418651@qq.com'
   await b(email).click()
   assert.equal(await app.evaluate(()=>globalThis.copied),email)
   await w.getByText(/Copyright © 2026 TechABJ/).scrollIntoViewIfNeeded()
