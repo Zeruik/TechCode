@@ -97,6 +97,28 @@ test('native Ollama verifies a model file and rejects a missing blob',async t=>{
   fs.unlinkSync(file)
   await assert.rejects(inspectModel(model,svc),/本机/)
 })
+test('manual long context reaches the Ollama request and survives switching models',async t=>{
+  const base=dir(t), file=path.join(base,'sha256-'+'d'.repeat(64))
+  fs.writeFileSync(file,'fixture')
+  const data={model,size:2e6,details:{format:'gguf'},modelfile:'FROM "'+file+'"',capabilities:['tools'],model_info:{'test.context_length':1048576}}
+  let requested
+  const endpoint=await listen(t,(url,res,body)=>{
+    if(url.endsWith('/chat')){
+      requested=body.options.num_ctx
+      return reply(res,{model,message:{role:'assistant',content:'ok'},done:true,done_reason:'stop'})
+    }
+    reply(res,url.endsWith('show')?data:{models:[data]})
+  })
+  const localService={...endpoint,kind:'ollama',model,context:983040}
+  await modelStep(prompt,{provider:'local',model,localService,signal},()=>{})
+  assert.equal(requested,983040)
+  const store=new Store(base,base)
+  store.select('local',model,localService)
+  store.select('local','second-model',{...localService,model:'second-model',context:131072})
+  const again=new Store(base,base)
+  again.select('local',model)
+  assert.equal(again.prefs.localService.context,983040)
+})
 test('same model on two ports isolates history, permissions, schedule, scope and catalog',async t=>{
   const base=dir(t),first=path.join(base,'project')
   fs.mkdirSync(first)

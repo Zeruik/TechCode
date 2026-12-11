@@ -23,7 +23,7 @@ import {wallAssets,validWall,wallLevel,surfaces,surfaceLevel,privateID} from './
 import {privatePicture,changePicture} from './private-wall.mjs'
 import {editorAssets} from './editor-locales.mjs'
 import {localStamp,localProfile} from './local-profile.mjs'
-import {discoverLocal,localItems} from './local-transport.mjs'
+import {discoverLocal,inspectModel,localItems} from './local-transport.mjs'
 import {gitBash} from './actions.mjs'
 import {refreshApps} from './research.mjs'
 import {version,avatars,agentName,policyFor,taskOptions,teamKey,validateTeam} from './team.mjs'
@@ -424,6 +424,7 @@ async function action(op,a={}){
       store.change({theme:a.theme});nativeTheme.themeSource=a.theme;applyTheme();return a.theme
     case 'refresh':await Promise.all([refresh(),catalog.refresh('local').catch(()=>{})]);return true
     case 'localDiscover':return discoverLocal(p.localService)
+    case 'localModelInfo':return inspectModel(validateModel('local',a.model),localProfile(a.service,a.model))
     case 'localProbe':return localItems(localProfile(a.service))
     case 'check':await catalog.refresh(a.id);return state()
     case 'scan':return publicRows(scan()).map(row=>({...row,...reviews.status(p,row)}))

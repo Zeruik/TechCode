@@ -12,6 +12,23 @@ export function LocalService({s,close,sync,busy,setBusy}){
   const [searching,S]=useState(false)
   const {url,kind,model,manual,chatOnly,context}=profile
   const active=list.find(m=>m.id===model)
+  const [reported,R]=useState(null)
+  const endpoint=key(profile)
+  useEffect(()=>{
+    let current=true
+    R(null)
+    if(model&&endpoint)call('localModelInfo',{service:{url,kind,model},model})
+      .then(meta=>{if(current)R({endpoint,model,meta})}).catch(()=>{})
+    return ()=>{current=false}
+  },[endpoint,model])
+  const meta=reported?.endpoint===endpoint&&reported.model===model?reported.meta:active
+  const max=meta?.maxContext
+  function selectProfile(service,id){
+    if(!key(service)){P({...service,model:id,context:0});return}
+    const next=localProfile(service,id)
+    next.context=s.localContexts?.[JSON.stringify([key(service),id])]??next.context
+    P(next)
+  }
   async function discover(){
     S(true)
     try{F(await call('localDiscover'))}catch(e){E(e.message)}finally{S(false)}
@@ -19,7 +36,7 @@ export function LocalService({s,close,sync,busy,setBusy}){
   useEffect(()=>{discover()},[])
   function edit(service,items=[]){
     L(items);E('')
-    P({kind:service.kind,url:service.url,model:items[0]?.id||'',manual:false,chatOnly:false,context:0})
+    selectProfile(service,items[0]?.id||'')
   }
   async function submit(use){
     setBusy(true);E('')
@@ -54,15 +71,22 @@ export function LocalService({s,close,sync,busy,setBusy}){
       </div>
       <div className="fieldTitle"><label htmlFor="localModel">模型名称</label>
         <button className="link" onClick={()=>submit(false)}>刷新列表</button></div>
-      <select id="localModel" value={active?model:''} onChange={e=>P(localProfile(profile,e.target.value))}>
+      <select id="localModel" value={active?model:''} onChange={e=>selectProfile(profile,e.target.value)}>
         <option value="" disabled>{list.length?'选择模型':'请先刷新列表'}</option>
         {list.map(m=><option key={m.id} value={m.id}>{m.id}</option>)}
       </select>
       <div className="fieldTitle"><label htmlFor="localContext">上下文上限</label>
         <input id="localContext" type="number" min="4096" max="2097152" step="1"
-          placeholder={profile.tune?tr('自动'):tr('自动')+' · '+(active?.maxContext&&kind==='compatible'?active.maxContext:16384)}
+          placeholder={tr('自动')}
           value={context||''} onChange={e=>P({...profile,context:Number(e.target.value)})}/>
       </div>
+      <div className="contextPresets" role="group" aria-label="上下文快捷设置">
+        {[0,32768,131072,262144,983040,1048576].map(n=><button type="button" key={n}
+          aria-pressed={context===n} disabled={!!max&&n>max} onClick={()=>P({...profile,context:n})}>
+          {n?n/1024+'K':tr('自动')}</button>)}
+      </div>
+      <p className="fine">可直接输入 Token 数。{max?'模型或服务报告上限 '+max.toLocaleString()+' Token。':'服务尚未报告上限。'}
+        {kind==='ollama'?'手动值将在下次推理时传给 Ollama。':'客户端按此值计算预算，实际窗口由本地服务配置。'}</p>
       {kind==='ollama'&&<>
         <label className="toggle"><input type="checkbox" checked={!!profile.tune} onChange={e=>P({...profile,tune:e.target.checked})}/>按内存与 CPU 自动调优</label>
         {profile.tune&&<>

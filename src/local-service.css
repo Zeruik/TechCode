@@ -10,3 +10,5 @@
 .localService .toggle{margin:5px 15px 2px 0;display:inline-flex;white-space:normal}
 .localService .fieldTitle{margin:11px 0 7px}
 
+
+.contextPresets{display:flex;flex-wrap:wrap;gap:5px}.contextPresets button{padding:4px 9px;border:1px solid var(--line);border-radius:8px;color:inherit}.contextPresets button[aria-pressed=true]{border-color:var(--warm);color:var(--warm)}

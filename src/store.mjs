@@ -181,7 +181,10 @@ export class Store{
   }
   select(id,model,service=this.prefs.localService){
     validateModel(id,model)
-    const local=id==='local'?{localService:localProfile(service,model)}:{}
+    const contextKey=id==='local'?JSON.stringify([endpointKey(service),model]):null
+    const profile=id==='local'?localProfile(service,model):null
+    if(profile&&service?.model!==model)profile.context=this.prefs.localContexts?.[contextKey]??profile.context
+    const local=profile?{localService:profile,localContexts:{...this.prefs.localContexts,[contextKey]:profile.context}}:{}
     const change=id!==this.prefs.provider||id==='local'&&endpointKey(service)!==endpointKey(this.prefs.localService)
     if(change){
       if(this.prefs.chat&&this.prefs.standalone)this.newChat()

@@ -95,6 +95,8 @@ export class Catalog{
   async activate(service,model){
     const profile=localProfile(service,model)
     const items=await this.localData(profile,model)
+    const max=items.find(item=>item.id===model)?.maxContext
+    if(max&&profile.context>max)throw Error('此模型报告的上下文上限为 '+max+' Token。请降低设置或选择其他模型。')
     this.store.select('local',model,profile)
     this.busy.delete('local')
     this.epochs.local=(this.epochs.local||0)+1
