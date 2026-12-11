@@ -29,6 +29,13 @@ function inspect(value){
     throw Error('内容可能包含本机路径或凭据，已阻止发送。')
   return text.trim()
 }
+// Recover a missing tool argument only from one complete address in this user request.
+export function requestedBrowserUrl(value,prompt){
+  if(value!==undefined&&value!==null&&value!=='')return value
+  const matches=String(prompt||'').match(/https?:\/\/[^\s<>"`，。；、！？（）【】]+/giu)||[]
+  if(matches.length!==1)throw Error('打开网页需要 url 参数。请从用户当前请求中选择完整网址，再调用 Browser。')
+  return matches[0]
+}
 export function browserUrl(value){
   inspect(value)
   if(!/^https?:\/\/[^/]/i.test(value))throw Error('请输入完整的 HTTPS 网址或本机开发地址。')

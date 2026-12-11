@@ -4,7 +4,7 @@ import {privatePage,webOrigin,secureLink,googleAuth,googleChoice} from './web-lo
 import {WebContentsView,session} from 'electron'
 import {randomUUID} from 'node:crypto'
 import {checkedUrl,webPage,quotedFill} from './web-actions.mjs'
-import {addressUrl,browserUrl,searchChallenge} from './browser.search.mjs'
+import {addressUrl,browserUrl,searchChallenge,requestedBrowserUrl} from './browser.search.mjs'
 import {WebLogins,fillLogin,loginSite} from './browser.logins.mjs'
 import {redact,hasSecret} from './providers.mjs'
 import {extensionId} from './editor.mjs'
@@ -336,6 +336,7 @@ export class WebPanel{
       if(!owner)throw Error('请先打开对话。')
       return JSON.stringify(this.tabs.filter(t=>!t.personal&&t.owner===owner).map(t=>({tabId:t.id,role:t.role,title:redact(t.wc.getTitle()).slice(0,120),activity:t.activity||''})))
     }
+    if(op==='new'||op==='open')url=requestedBrowserUrl(url,c.prompt)
     if(op==='new'){
       if(!owner)throw Error('请先打开对话。')
       url=browserUrl(url)

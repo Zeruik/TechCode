@@ -43,3 +43,13 @@ test('worker capacity is shared and changes while jobs await admission',async()=
   releaseSecond()
   assert.equal(scheduler.workerSlots.used,0)
 })
+
+import {requestedBrowserUrl,browserUrl} from '../src/browser.search.mjs'
+test('browser navigation binds only one user-supplied URL and still checks it',()=>{
+  const url='https://example.com/station'
+  assert.equal(requestedBrowserUrl(undefined,'访问 '+url+'，查阅编号。'),url)
+  assert.equal(requestedBrowserUrl(url,'无链接'),url)
+  assert.throws(()=>requestedBrowserUrl('',url+' '+url+'/other'))
+  assert.throws(()=>requestedBrowserUrl(undefined,'无链接'))
+  assert.throws(()=>browserUrl(requestedBrowserUrl(null,'https://example.com/?password=example')))
+})
