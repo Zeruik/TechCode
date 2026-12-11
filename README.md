@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [下载最新稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [版本记录](CHANGELOG.md)
 
-TechCode 是支持 Windows、macOS 和 Linux 的桌面编程工作台。你可以在 Monaco 编辑器里编辑文件，让主 Agent 分派任务、核对结果，也可以用内置浏览器查资料、点击桌宠小红回复消息。支持 8 家云端平台、HTTPS 中转站和本机模型，详见[模型与语音连接指南](docs/models.md)。
+TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 Monaco 编辑项目文件，在对话里让主 Agent 分派任务并核对产物，或通过内置浏览器查资料。支持接入本机 Ollama、云端模型和兼容中转接口；工具调用和视觉能力取决于所选模型。复用技能不等于放开权限，实际文件和浏览器操作仍按应用设置确认。[配置模型与语音](docs/models.md) · [浏览器与隐私](docs/browser.md)
 
 ![代码编辑与项目对话](docs/code.png)
 
