@@ -241,6 +241,7 @@ export async function execute(c,call,exec){
   if(tool==='Read'){
     c.announce(summary)
     const text=preview(base,full,2400000)
+    if(/\.pdf$/iu.test(full)&&text.startsWith('%PDF-'))throw Error('Read 只读取文本文件。请依据当前 PDF 附件已按页提取的预览文字；未附文件时请添加 PDF。')
     if(hasSecret(text))throw Error('文件含有可能的密钥，已阻止读取。')
     if(c.worker&&expanded)c.onWorkerRead?.(full)
     const offset=Math.max(0,Number(args.offset||1)-1)

@@ -53,3 +53,13 @@ test('browser navigation binds only one user-supplied URL and still checks it',(
   assert.throws(()=>requestedBrowserUrl(undefined,'无链接'))
   assert.throws(()=>browserUrl(requestedBrowserUrl(null,'https://example.com/?password=example')))
 })
+
+import {attachmentBlocks} from '../src/attachments.mjs'
+test('explicit single PDF page excludes adjacent pages and keeps whole-file requests intact',()=>{
+  const pdf=[{name:'station.pdf',text:'[PDF 1 / 3]\nFIRST\n[PDF 2 / 3]\nTARGET\n[PDF 3 / 3]\nLAST'}]
+  const focus=attachmentBlocks(pdf,'只读第 2 页')[0].text
+  assert.match(focus,/TARGET/)
+  assert.doesNotMatch(focus,/FIRST|LAST/)
+  assert.match(attachmentBlocks(pdf,'总结全文')[0].text,/FIRST[\s\S]*LAST/)
+  assert.doesNotMatch(attachmentBlocks(pdf,'只读第 4 页')[0].text,/FIRST|TARGET|LAST/)
+})

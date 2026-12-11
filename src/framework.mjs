@@ -581,7 +581,7 @@ export async function runAgent(opts){
   if(c.schedule&&!c.timer&&!c.plan)refs.push('本机当地时间 '+new Date().toLocaleString('sv-SE').slice(0,16))
   const prompt=[...refs,c.prompt].join('\n\n')
   const input=user(prompt)
-  input.content.push(...attachmentBlocks(c.mediaInput))
+  input.content.push(...attachmentBlocks(c.mediaInput,c.prompt))
   try{await loop(c,[input]);return {session,...(c.suggestion?{suggestion:c.suggestion}:{})}}
   catch(e){throw Error(safeError(e))}
 }
