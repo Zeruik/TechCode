@@ -1,7 +1,7 @@
 import {efforts,effortFor,validateModel,hasSecret} from './providers.mjs'
 import {windowFor} from './context.mjs'
 import {modelKey,localProfile} from './local-profile.mjs'
-export const version='2.6.2'
+export const version='2.6.3'
 export const avatars=['小橘','青蛙','企鹅','小熊','白兔','狐狸','考拉','章鱼','熊猫','小猪','小鸡','猫头鹰','恐龙','雪犬','瓢虫','蜜蜂','鲸鱼','小红']
 export const defaultAvatar=17
 export const portrait=(i=defaultAvatar)=>i===0?'./xiaoju.webp':Number.isInteger(i)&&i>0&&i<defaultAvatar?'./agent-'+i+'.webp':'./xiaohong.webp'
@@ -17,7 +17,7 @@ export function workerName(name){
   if(placeholder.test(v))throw Error('请按职能给子 Agent 命名，例如架构师、前端实现、后端接口、测试核对、文档整理；不要用甲、乙、丙或子任务一这类占位名。')
   return v
 }
-export const leadFor=s=>s.lead||{name:'小红',avatar:defaultAvatar,automatic:true}
+export const leadFor=s=>s.lead||{name:'小红',avatar:defaultAvatar,automatic:false}
 export const policyFor=s=>({writes:false,questions:'auto',...(s.policies?.[s.project]||{})})
 export const teamKey=s=>modelKey(s)
 export function workerLevels(provider,model,meta){
@@ -38,15 +38,16 @@ export function workerModels(s){
 export const levelsFor=(s,m)=>workerLevels(s.provider,m,workerModels(s).find(t=>t.id===m))
 export function teamFor(s){
   const p=s.provider,saved=s.teams?.[teamKey(s)]
+  const limit=s.agentLimit??10
   if(saved?.model)return saved.provider===p&&p==='local'&&!levelsFor(s,saved.model).includes(saved.effort)?
-    {...saved,enabled:false}:saved
+    {...saved,limit,enabled:false}:{...saved,limit}
   const candidates=workerModels(s)
   const pref=p==='openai'?['gpt-6.1-sol','gpt-6.2-sol']:p==='deepseek'?['deepseek-flash']:[]
   const model=[...pref,s.models[p]].find(v=>candidates.some(m=>m.id===v))||candidates[0]?.id||''
   const list=levelsFor(s,model)
   const prior=s.current?.turns?.findLast(t=>!t.timer&&t.model===s.models[p])?.team
   const enabled=!!list.length&&(saved?.enabled??prior?.enabled??true)
-  return {enabled,provider:p,model,effort:list[0]||'',limit:10,faces:saved?.faces||[]}
+  return {enabled,provider:p,model,effort:list[0]||'',limit,faces:saved?.faces||[]}
 }
 export function validateTeam(s,opt=teamFor(s)){
   const faces=opt.faces||[]

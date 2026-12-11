@@ -105,6 +105,10 @@ export class Store{
     if(this.prefs.wallpaper&&migratedWall(this.prefs.wallpaper)!==this.prefs.wallpaper)
       this.change({wallpaper:migratedWall(this.prefs.wallpaper)})
     for(const [id,p] of Object.entries(providers))this.prefs.models[id]??=p.models[0]||''
+    if(!Number.isInteger(this.prefs.agentLimit)||this.prefs.agentLimit<1||this.prefs.agentLimit>10){
+      const previous=this.prefs.teams?.[modelKey(this.prefs)]?.limit
+      this.change({agentLimit:Number.isInteger(previous)&&previous>=1&&previous<=10?previous:10})
+    }
     if(!this.prefs.parallelCustom)this.prefs.parallel=50
     this.history=new Map();this.skillUses=new Map()
     for(const f of fs.readdirSync(this.base,{withFileTypes:true})){

@@ -266,6 +266,7 @@ export class Scheduler{
   constructor(store,send,request,agent=runAgent){
     this.store=store;this.send=send;this.request=request;this.agent=agent
     this.entries=new Map()
+    this.workerSlots=new Slots(()=>this.store.prefs.agentLimit??10)
     this.slots=new Slots(()=>this.store.prefs.parallel,used=>this.send({type:'capacity',used}))
   }
   get running(){return this.entries.size>0}
@@ -312,7 +313,7 @@ export class Scheduler{
       const extended=()=>t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full'&&
         chat.options.fullGrant===fullConsent(this.store.prefs,chat.project,chat.provider,t.relay,t.localService)&&
         JSON.stringify([...entry.roots.slice(1)].sort())===JSON.stringify([...(this.store.prefs.folders?.[chat.project]||[])].sort())
-      job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,
+      job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,workerSlots:this.workerSlots,
         allowExpanded:extended,
         persona:this.store.prefs.persona,
         readOnly:()=>t.plan||t.mode==='read'||(!t.timer&&chat.options?.mode==='read'),

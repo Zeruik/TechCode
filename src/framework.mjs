@@ -83,7 +83,7 @@ export function identity(c){
 const safeError=e=>/[\u3400-\u9fff]/.test(e?.message||'')?redact(e.message).slice(0,4000):e?.name==='TimeoutError'?'响应超时。':'操作未完成，请检查网络、参数和权限。'
 
 async function coordinate(c,args,workers,delegateId){
-  const team=c.team
+  const team={...c.team,limit:c.workerSlots?.limit()??c.team.limit}
   validateModel(team.provider,team.model)
   const cross=team.provider!==c.provider
   if(!team.enabled||c.worker||cross&&(team.cross!==true||typeof c.workerKey!=='function')||
@@ -150,7 +150,8 @@ async function coordinate(c,args,workers,delegateId){
     return {worker,writeSet,externalWrites,files:writeFiles,
       task:t.task+(readFiles.length?'\n只读参考文件（不得改写，读取关联目录时使用绝对路径） '+readFiles.join('、'):'')}
   })
-  if(workers.size+batch.filter(o=>!workers.has(o.worker.name)).length>team.limit)throw Error('本对话的子 Agent 人数已满，请使用已有名字继续分派。')
+  const newWorkers=batch.filter(o=>!workers.has(o.worker.name)).length
+  if(newWorkers&&workers.size+newWorkers>team.limit)throw Error('本对话的子 Agent 人数已满，请使用已有名字继续分派。')
   const child=cross?{provider:team.provider,key:await c.workerKey(team.provider,team.relay),workerKey:undefined,
     localService:team.localService,relay:team.relay,memory:'',prompt:'',editor:undefined}:{}
   c.signal.throwIfAborted()
@@ -172,7 +173,10 @@ async function coordinate(c,args,workers,delegateId){
     const writes=new Set(),externalReads=new Set()
     const evidence=()=>writes.size?'已确认落盘（不代表整个子任务完成）：\n'+
       [...writes].slice(0,24).map(p=>'- '+JSON.stringify(p)).join('\n'):''
+    let releaseWorker
     try{
+      releaseWorker=await c.workerSlots?.acquire(signal)
+      signal.throwIfAborted()
       const reply=await loop({...c,...child,model:team.model,effort:team.effort,mode:files.length?'review':'read',
         team:null,worker,writeSet,skills:[],services:[],signal,wordDraftWrites,window:team.window||windowFor(team.provider,team.model),onRun:()=>set('running'),
         onWorkerRead:file=>{if(externalReads.size<24)externalReads.add(redact(file))},
@@ -207,7 +211,7 @@ async function coordinate(c,args,workers,delegateId){
       const result=[message,evidence(),discovered].filter(Boolean).join('\n\n')
       set(signal.aborted?'stopped':'error',result)
       return worker.name+' 未完成 · '+result
-    }finally{c.controls?.delete(round)}
+    }finally{releaseWorker?.();c.controls?.delete(round)}
   }))
   c.signal.throwIfAborted()
   c.emit({type:'workerMemory',workers:workerMemory(workers)})
@@ -435,6 +439,12 @@ async function loop(c,messages){
         if(literal?.trim())args={...raw,paragraphs:[literal]}
         if(requestedSlidePath&&tool==='CreateOffice'&&expected===tool)
           args={...raw,file_path:requestedSlidePath}
+        // A named project-root output must not acquire an extra copy of the root.
+        if(!c.worker&&!staged&&tool==='CreateOffice'&&typeof args.file_path==='string'){
+          const parts=args.file_path.split(/[\\/]/u)
+          if(parts.length===2&&parts[0]===path.basename(c.project)&&parts[1]&&c.prompt.includes(parts[1])&&!c.prompt.includes(args.file_path))
+            args={...args,file_path:parts[1]}
+        }
         const digest=createHash('sha256').update(JSON.stringify([tool,Object.keys(args).sort().map(k=>[k,args[k]])])).digest('hex')
         if(!c.hasInserts?.()&&(failures.get(digest)||0)>=retryCap)throw Error('相同操作反复失败，已停止重试。请查看工具记录。\n'+tool+' · '+failureReasons.get(digest)+'\n换个方式重试：例如改用 Read 分块读取、缩短路径、调整参数，或换一个工具完成同一目标。')
         let said=false,text,failed=false,correctable=false

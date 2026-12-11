@@ -27,7 +27,7 @@ test('Relay addresses, keys, chats, and dialogs remain distinct',async t=>{
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
   const store=new Store(path.join(root,'Data'),root),vault=new Vault(root)
   assert.equal(store.prefs.models.local,'')
-  assert.equal(leadFor(store.prefs).automatic,true)
+  assert.deepEqual(leadFor(store.prefs),{name:'小红',avatar:17,automatic:false})
   const other=relay+'/v2'
   await vault.set('relay',key,false,relay)
   await assert.rejects(vault.key('relay',other))

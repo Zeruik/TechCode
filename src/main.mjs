@@ -517,7 +517,7 @@ async function action(op,a={}){
       case 'lead':{
         const name=agentName(a.name),avatar=Number(a.avatar)
         if(!Number.isInteger(avatar)||!avatars[avatar])throw Error('请重新选择头像。')
-        store.change({lead:{name,avatar,automatic:p.lead?.automatic!==false}})
+        store.change({lead:{name,avatar,automatic:p.lead?.automatic===true}})
         if(p.chat)store.rememberOptions(p.chat)
         break
       }
@@ -533,9 +533,12 @@ async function action(op,a={}){
         if(a.key!==teamKey(p))throw Error('模型已切换，请重新打开设置。')
         const lead={name:agentName(a.lead.name),avatar:a.lead.avatar,automatic:!!a.lead.automatic}
         if(!Number.isInteger(lead.avatar)||!avatars[lead.avatar])throw Error('请重新选择头像。')
+        const agentLimit=a.team.limit
+        if(!Number.isInteger(agentLimit)||agentLimit<1||agentLimit>10)throw Error('子 Agent 上限须为 1 至 10。')
         const team=validateTeam(view(),a.team)
         if(a.effort&&!effortFor(view()).list.includes(a.effort))throw Error('主 Agent 档位不可用。')
-        store.change({lead,...(a.effort?{effort:{...p.effort,[a.key]:a.effort}}:{}),teams:{...p.teams,[a.key]:team.enabled?team:{...p.teams?.[a.key],...team}}})
+        store.change({lead,agentLimit,...(a.effort?{effort:{...p.effort,[a.key]:a.effort}}:{}),teams:{...p.teams,[a.key]:team.enabled?team:{...p.teams?.[a.key],...team}}})
+        jobs.workerSlots.drain()
         break
       }
       case 'revokeGrant':{

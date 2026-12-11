@@ -56,7 +56,7 @@ function Team({s,act,notify}){
         {choices.map(m=><option key={m.id} value={m.id}>{displayModel(m.id,m)}</option>)}
       </select></div>
       <div className="lineChoice"><span>思考强度</span><Level label="子 Agent 思考" list={levels} value={t.effort} set={effort=>set({effort})}/></div>
-      <div className="lineChoice"><span>每个任务最多</span><select aria-label="子 Agent 上限" value={t.limit} onChange={e=>set({limit:+e.target.value})}>{Array.from({length:10},(_,n)=><option key={n} value={n+1}>{n+1} 名</option>)}</select></div>
+      <div className="lineChoice"><span>全局子 Agent 上限</span><select aria-label="子 Agent 上限" value={t.limit} onChange={e=>set({limit:+e.target.value})}>{Array.from({length:10},(_,n)=><option key={n} value={n+1}>{n+1} 名</option>)}</select></div>
       <details className="workerFaces">
         <summary>{tr('子 Agent 头像')} · {faces.length||tr('自动')}</summary>
         <p className="fine">按选择顺序优先分配，跳过已用头像。其余头像由主 Agent 选择。</p>
