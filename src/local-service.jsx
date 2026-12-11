@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {RefreshCw} from 'lucide-react'
-import {endpointKey,localPresets,localProfile} from './local-profile.mjs'
+import {endpointKey,localContextKey,localPresets,localProfile} from './local-profile.mjs'
 import {tr} from './i18n.mjs'
 import {call,I} from './widgets.jsx'
 import './local-service.css'
@@ -26,7 +26,7 @@ export function LocalService({s,close,sync,busy,setBusy}){
   function selectProfile(service,id){
     if(!key(service)){P({...service,model:id,context:0});return}
     const next=localProfile(service,id)
-    next.context=s.localContexts?.[JSON.stringify([key(service),id])]??next.context
+    next.context=s.localContexts?.[localContextKey(service,id)]??next.context
     P(next)
   }
   async function discover(){
@@ -57,7 +57,7 @@ export function LocalService({s,close,sync,busy,setBusy}){
     <fieldset disabled={busy}>
       <div className="localPresets">{localPresets.map(v=>{
         const online=found.find(i=>key(i)===key(v))
-        return <button className="btn" key={v.name} title={v.url} aria-pressed={key(v)===key(profile)} onClick={()=>edit(v,online?.items)}>
+        return <button className="btn" key={v.name} title={v.url} aria-pressed={key(v)===key(profile)} onClick={()=>{if(key(v)!==endpoint)edit(v,online?.items)}}>
           {v.name}{online&&<span title={tr('本机可用')}>●</span>}
         </button>
       })}</div>

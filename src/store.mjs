@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import {localProfile,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
+import {localProfile,savedLocalProfile,localContextKey,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
 import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import {providers,relayURL,validateModel,validateKey,hasSecret} from './providers.mjs'
@@ -181,10 +181,8 @@ export class Store{
   }
   select(id,model,service=this.prefs.localService){
     validateModel(id,model)
-    const contextKey=id==='local'?JSON.stringify([endpointKey(service),model]):null
-    const profile=id==='local'?localProfile(service,model):null
-    if(profile&&service?.model!==model)profile.context=this.prefs.localContexts?.[contextKey]??profile.context
-    const local=profile?{localService:profile,localContexts:{...this.prefs.localContexts,[contextKey]:profile.context}}:{}
+    const profile=id==='local'?savedLocalProfile(service,model,this.prefs.localContexts):null
+    const local=profile?{localService:profile,localContexts:{...this.prefs.localContexts,[localContextKey(service,model)]:profile.context}}:{}
     const change=id!==this.prefs.provider||id==='local'&&endpointKey(service)!==endpointKey(this.prefs.localService)
     if(change){
       if(this.prefs.chat&&this.prefs.standalone)this.newChat()
@@ -200,7 +198,7 @@ export class Store{
     const c=this.get(this.prefs.chat)
     if(!c||!c.turns?.length)throw Error('当前没有可交接的对话。')
     if(c.turns.at(-1).status==='running'||c.turns.at(-1).status==='queued')throw Error('请先结束或停止当前任务。')
-    const local=id==='local'?{localService:localProfile(service,model)}:{}
+    const local=id==='local'?{localService:savedLocalProfile(service,model,this.prefs.localContexts)}:{}
     const nextId=randomUUID(),turns=c.turns.slice(-8)
     for(const t of turns)for(const m of t.media||[]){
       try{fs.copyFileSync(this.mediaFile(c.id,m),this.mediaFile(nextId,m,true),fs.constants.COPYFILE_EXCL)}

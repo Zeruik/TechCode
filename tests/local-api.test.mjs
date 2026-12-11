@@ -163,3 +163,17 @@ test('explicit compatible output limit preserves visible text but never dispatch
   await assert.rejects(modelStep(prompt,opts,s=>{seen+=s}),/响应不完整/)
   assert.equal(seen,'visible-part')
 })
+test('handoff uses the saved context for its local endpoint and model',t=>{
+  const base=dir(t),store=new Store(base,base)
+  const endpoint={kind:'ollama',url:'http://127.0.0.1:11434'}
+  store.select('local','worker-a',{...endpoint,model:'worker-a',context:250000})
+  store.select('local','worker-b',{...endpoint,model:'worker-b',context:65536})
+  const first=store.begin('Plan',[])
+  first.turns[0].status='done'
+  store.save(first)
+  const next=store.handoff('local','worker-a')
+  assert.equal(next.options.localService.context,250000)
+  assert.equal(next.options.access,'ask')
+  assert.equal(store.prefs.localService.context,250000)
+  assert.equal(store.get(first.id).turns[0].localService.context,65536)
+})

@@ -31,6 +31,12 @@ export function localProfile(service,model=service?.model){
     chatOnly:compatible&&settings?.chatOnly===true}
 }
 export const endpointKey=service=>JSON.stringify(localEndpoint(service))
+export const localContextKey=(service,model)=>JSON.stringify([endpointKey(service),model])
+export function savedLocalProfile(service,model,contexts){
+  const profile=localProfile(service,model)
+  if(service?.model===model)return profile
+  return localProfile({...profile,context:contexts?.[localContextKey(service,model)]??profile.context},model)
+}
 export const localStamp=s=>JSON.stringify(localProfile(s.localService,s.models.local))
 export const chatLocal=chat=>chat?.options?.localService||chat?.turns?.at(-1)?.localService
 export function modelKey(s,provider=s.provider,model=s.models[provider]){
