@@ -72,7 +72,11 @@ test('returning home immediately invalidates pending agent approvals and the old
   await web.control(c,{op:'read'},once)
   assert.equal(web.grant.turn,'turn')
   await web.control(c,{op:'read'},(_s,_p,auto)=>assert.equal(auto,true))
+  const events=[]
+  Object.assign(web.wc,{getZoomFactor:()=>1,isDestroyed:()=>false,sendInputEvent:event=>events.push(event.type),
+    executeJavaScriptInIsolatedWorld:async(_,scripts)=>scripts[0].code==='globalThis.tcClickReceipt'||{point:{x:12,y:19}}})
   await web.control(c,{op:'click',ref:1},(_s,_p,auto)=>assert.equal(auto,false))
+  assert.deepEqual(events,['mouseMove','mouseDown','mouseUp'])
   web.revoke('chat')
   assert.ok(!web.grant)
 })

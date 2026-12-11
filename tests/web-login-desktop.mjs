@@ -46,6 +46,7 @@ async function launch(){
         requests.push(req.url)
         const body=req.url===auth?'<title>Pretend window title</title><input type="password" value="NEVER_READ_THIS">':
           '<title>工作画布</title><p id="statusLine">Welcome</p>'+
+          '<script>window.mouseProof=[];for(const t of ["pointerdown","pointerup","click"])addEventListener(t,e=>mouseProof.push([e.type,e.isTrusted]),true)</script>'+
           '<button onclick="const w=window.open(\'about:blank\',\'choose\',\'width=600,height=420\');setTimeout(()=>w.location=\''+auth+'\',30)">Continue</button>'+
           '<script>onmessage=e=>{if(e.origin==="https://login.example.org")statusLine.textContent=e.data}</script>'
         return new Response(body,{headers:{'content-type':'text/html; charset=utf-8'}})
@@ -99,6 +100,7 @@ try{
   await click('允许一次')
   await click('允许一次')
   await wait(()=>website(auth,'!!window.opener'))
+  assert.deepEqual(await website(url,'window.mouseProof.slice(-3)'),[['pointerdown',true],['pointerup',true],['click',true]])
   await wait(async()=>(await state()).handoff?.waiting)
   assert.equal(await website(auth,'typeof window.desktop+":"+typeof require'),'undefined:undefined')
   const child=await app.evaluate(({webContents,BrowserWindow},auth)=>{

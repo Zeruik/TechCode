@@ -3,6 +3,7 @@ import {Paperclip,Folder,MessagesSquare,Monitor,Puzzle,Globe,ArrowUpRight,Chevro
 import {checkMedia,checkSecrets,sites,invalid,tooBig,maxLetters,picture,office,noVision,attachmentBlocks} from './attachments.mjs'
 import {tr} from './i18n.mjs'
 import {estimate} from './context.mjs'
+import {Video} from './video.jsx'
 import {decode} from './doc-formats.jsx'
 import {call,Dialog,IconBtn,basename} from './widgets.jsx'
 import './media.css'
@@ -46,7 +47,7 @@ async function extract(ext,bytes){
   return text.trim()
 }
 async function prepare(file){
-  if(file.size>28*1024*1024)throw Error(tooBig)
+  if(file.size>28*1024*1024)throw Error('大文件请从加号菜单选择「引用本机文件」。')
   const name=file.name,ext=name.split('.').pop().toLowerCase()
   if(picture.test(name)){
     const h=String.fromCharCode(...new Uint8Array(await file.slice(0,12).arrayBuffer()))
@@ -62,10 +63,14 @@ async function prepare(file){
       return {name,image:canvas.toDataURL('image/jpeg',0.91).split(',')[1]}
     }finally{bitmap.close()}
   }
-  if(ext==='xls')throw Error('请先另存为 XLSX 或 CSV。')
-  if(!office.test(name)&&file.size>8*1024*1024)throw Error(tooBig)
+  if(ext==='xls'&&file.size<=8*1024*1024)return {name,raw:new Uint8Array(await file.arrayBuffer()).toBase64()}
+  if(!office.test(name)&&file.size>8*1024*1024)throw Error('大文件请从加号菜单选择「引用本机文件」。')
   const bytes=new Uint8Array(await file.arrayBuffer())
-  if(office.test(name))return {name,text:await extract(ext,bytes)}
+  if(office.test(name)){
+    try{return {name,text:await extract(ext,bytes.slice())}}
+    catch(error){if(bytes.length>8*1024*1024)throw error;return {name,raw:bytes.toBase64()}}
+  }
+  if(/\.(mp4|webm|mov|ogv)$/i.test(name))return {name,raw:bytes.toBase64()}
   let text
   try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{}
   if(!text?.trim()||text.includes('\0'))return {name,raw:bytes.toBase64()}
@@ -104,7 +109,7 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus}){
   function add(names){
     const paths=new Set(files),items=[]
     for(const name of names){
-      if(picture.test(name)||office.test(name)||/\.xls$/i.test(name))
+      if(!/^attachments[\\/]import-[^\\/]+[\\/]/.test(name)&&(picture.test(name)||office.test(name)||/\.xls$/i.test(name)))
         items.push(async()=>new File([await call('doc',{project,name})],basename(name)))
       else paths.add(name)
     }
@@ -171,11 +176,12 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
 }
 export function MediaPreview({modal,close,uploads,locked}){
   const m=modal.data
+  const video=useMemo(()=>m.raw&&/\.(mp4|webm|mov|ogv)$/i.test(m.name)?decode(m.name.split('.').pop().toLowerCase(),Uint8Array.fromBase64(m.raw)).video:null,[m])
   const [saved,setSaved]=useState('')
   return <Dialog title={m.name} close={close} styleName="mediaDialog">
     {office.test(m.name)&&<small>仅提取预览文字，可能不完整。</small>}
     {/\.xlsx$/i.test(m.name)&&<small>可见工作表 · 最多 500 行 × 100 列 · 不计算公式</small>}
-    {m.raw!=null?<p>{tr(modal.restore?'已保存到本机会话':'发送后保存到本机会话')}{' · '}{tr('暂无预览')}</p>:m.image?<img alt={m.name} src={url(m)}/>:<pre>{m.text}</pre>}
+    {video?<Video file={video} name={m.name} onFrame={locked?undefined:async frame=>{if(await uploads.apply([frame]))close()}}/>:m.raw!=null?<p>{tr(modal.restore?'已保存到本机会话':'发送后保存到本机会话')}{' · '}{tr('暂无预览')}</p>:m.image?<img alt={m.name} src={url(m)}/>:<pre>{m.text}</pre>}
     {saved&&<p role="status">{saved}</p>}
     <footer>{m.raw!=null&&modal.source&&<button onClick={async()=>{
       try{setSaved(await call('exportBinary',modal.source))}catch(e){setSaved(e.message)}
@@ -193,7 +199,7 @@ export function AddMenu({s,act,P,M,pop,uploads}){
   </>
   return <>
     <button onClick={()=>{P(null);uploads.picker.current.click()}}><Paperclip size={16}/>添加文件</button>
-    <button onClick={()=>act('attach')}><Folder size={16}/>引用项目文件</button>
+    <button onClick={()=>act('attach')}><Folder size={16}/>引用本机文件</button>
     <button onClick={()=>open('share')}><MessagesSquare size={16}/>引用其他对话</button><hr/>
     <button onClick={()=>open('ext')}><Puzzle size={16}/>插件与技能</button>
     {s.computerEnabled&&<button onClick={()=>s.computerActive?act('computer',{kind:'stop'}):open('computer')}><Monitor size={16}/>{s.computerActive?tr('停止共享窗口'):tr('连接应用窗口')}</button>}

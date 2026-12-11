@@ -1,3 +1,4 @@
+import {importPickedFiles} from './picked-files.mjs'
 import {proposeApi} from './logic-api.mjs'
 import {startGoal} from './goals.mjs'
 import {LogicRepairs} from './logic-repairs.mjs'
@@ -484,7 +485,7 @@ async function action(op,a={}){
       if(!p.chat||a.chat!==p.chat)throw Error()
       return store.mediaPreview(p.chat,a.turn,a.id)
     case 'doc':case 'reveal':{
-      if(p.project!==a.project||!/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif|svg)$/i.test(a.name))throw Error('项目已切换或格式不支持。')
+      if(p.project!==a.project||!/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif|svg|mp4|webm|ogv|mov)$/i.test(a.name))throw Error('项目已切换或格式不支持。')
       const path=inside(p.project,a.name)
       if(op==='reveal'){shell.showItemInFolder(path);return true}
       const st=fs.statSync(path)
@@ -870,8 +871,8 @@ async function action(op,a={}){
         store.change(p.project===a.path?{projects,project:projects[0],chat:null,access:'default',standalone:false}:{projects});break
       }
       case 'attach':{
-        const picked=await dialog.showOpenDialog(win,{title:'引用当前项目中的文件',defaultPath:p.project,properties:['openFile','multiSelections']})
-        return picked.filePaths.map(f=>path.relative(p.project,inside(p.project,f)))
+        const picked=await dialog.showOpenDialog(win,{title:'引用文件（外部文件将复制到当前项目）',defaultPath:p.project,properties:['openFile','multiSelections']})
+        return importPickedFiles(p.project,picked.filePaths,()=>store.prefs.project===p.project&&store.prefs.chat===p.chat)
       }
       case 'mode':
         if(!Object.hasOwn(modes,a.id))throw Error()

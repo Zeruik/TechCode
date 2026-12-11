@@ -11,7 +11,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import {SSEClientTransport} from '@modelcontextprotocol/sdk/client/sse.js'
-import {toolCheck,inside,preview,fileKey} from './paths.mjs'
+import {toolCheck,inside,preview,fileKey,safeProject} from './paths.mjs'
 import {hasSecret,redact} from './providers.mjs'
 import {version} from './team.mjs'
 export const gitBash=process.platform!=='win32'?['/bin/bash','/usr/bin/bash'].find(f=>fs.existsSync(f)):[path.join(process.env.ProgramFiles||'','Git','bin','bash.exe'),
@@ -211,7 +211,18 @@ export async function execute(c,call,exec){
     }
   }
   let action,base=project
-  try{action=toolCheck(project,tool,args,mode)}
+  if(!c.worker&&!c.timer&&['Read','Glob','Grep'].includes(tool)&&typeof file==='string'&&path.isAbsolute(file)){
+    const relative=path.relative(project,file)
+    if(path.isAbsolute(relative)||relative.split(path.sep).includes('..')){
+      const root=path.parse(file).root
+      if(/^[/\\]{2}/.test(root)||path.resolve(file)===root)throw Error('请选择具体的本机文件夹。')
+      safeProject(file)
+      toolCheck(root,tool,args,mode)
+      await ask('本轮项目外只读访问 · '+file,undefined,false,{linked:true,roots:[file]})
+      base=root
+    }
+  }
+  try{action=toolCheck(base,tool,args,mode)}
   catch(e){
     if(tool==='Read'&&path.isAbsolute(args.file_path||''))for(const s of skills){
       if(!s.dir)continue
@@ -228,7 +239,14 @@ export async function execute(c,call,exec){
     const offset=Math.max(0,Number(args.offset||1)-1)
     return clip(text.split('\n').slice(offset,offset+Math.min(4000,+args.limit||1600)).join('\n'))||'（空）'
   }
-  if(tool==='Glob'||tool==='Grep'){c.announce(summary);return scan(project,full,args,tool==='Grep',signal)}
+  if(tool==='Glob'||tool==='Grep'){
+    c.announce(summary)
+    if(base!==project){
+      const rows=await scan(full,full,args,tool==='Grep',signal)
+      return full+'\n'+rows
+    }
+    return scan(project,full,args,tool==='Grep',signal)
+  }
   const trusted=!c.worker&&mode==='review'&&!!c.allowFull?.()
   if(tool==='Bash'){await ask(summary,undefined,trusted&&(!c.folders?.length||c.allowExpanded?.()));return command(args.command,project,signal)}
   if(!['Write','Edit'].includes(tool)||c.worker&&!c.writeSet.has(fileKey(full)))throw Error('未分配此文件的写入权限。')

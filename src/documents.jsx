@@ -1,3 +1,4 @@
+import {Video} from './video.jsx'
 import {logicKey} from './logic-runtime.mjs'
 import {useState,useEffect,useRef,useMemo,useLayoutEffect} from 'react'
 import {IconBtn,call,basename} from './widgets.jsx'
@@ -5,7 +6,7 @@ import {ArrowLeft,PanelRightClose,X,Paperclip,RefreshCw,FolderOpen,ChevronLeft,C
 import {column,decode} from './doc-formats.jsx'
 import {Markdown} from './chat.jsx'
 import './documents.css'
-export const previewable=name=>/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif|svg)$/i.test(name)
+export const previewable=name=>/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif|svg|mp4|webm|ogv|mov)$/i.test(name)
 const useWidth=ref=>{
   const [w,W]=useState(430)
   useLayoutEffect(()=>{
@@ -104,7 +105,7 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
       <IconBtn label="在文件夹中显示" icon={FolderOpen} onClick={()=>act('reveal',{name,project})}/>
     </header>
     {error?<p className="quiet">{error}</p>:view?<>
-      {view.sheets?<Grid sheets={view.sheets} zoom={zoom||1}/>:view.bytes?<Pdf bytes={view.bytes} width={width} zoom={zoom}/>:<div className="paperWell">
+      {view.video?<Video key={name} file={view.video} name={name}/>:view.sheets?<Grid sheets={view.sheets} zoom={zoom||1}/>:view.bytes?<Pdf bytes={view.bytes} width={width} zoom={zoom}/>:<div className="paperWell">
         {view.blocks?<Papers blocks={view.blocks} zoom={zoom||Math.min(1,(width-36)/794)}/>:view.picture||view.svg?<img alt={basename(name)} src={view.svg||view.picture} style={zoom?{zoom}:{maxWidth:'100%',maxHeight:'78vh',objectFit:'contain'}}/>:<div className="mdDoc" style={{zoom:zoom||1}}><Markdown value={view.markdown||''}/></div>}
       </div>}
       <small className="docNote">{view.note} · 本地预览</small>

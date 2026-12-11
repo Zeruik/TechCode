@@ -80,7 +80,7 @@ try{
       if(String(url)!=='https://api.openai.com/v1/responses')throw Error('Unexpected request')
       globalThis.payloads.push(opts.body)
       const ticks=String.fromCharCode(96).repeat(3)
-      const text=['[SVG](sample.svg)','[Word](sample.docx)','$$x^2$$',ticks+'js','const a = 1',ticks].join('\n')
+      const text=['[SVG](sample.svg)','[视频](sample.webm)','[Word](sample.docx)','$$x^2$$',ticks+'js','const a = 1',ticks].join('\n')
       const args=globalThis.office?.shift()
       const output=args?[{type:'function_call',name:'CreateOffice',arguments:JSON.stringify(args),call_id:crypto.randomUUID()}]:
         [{type:'message',content:[{type:'output_text',text}]}]
@@ -153,6 +153,24 @@ try{
   const snip=w.locator('.snippet').last()
   await snip.locator('[aria-expanded=true]').click()
   assert(!await snip.locator('pre').isVisible())
+  const clip=await w.evaluate(async()=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=64;canvas.height=32
+    const ctx=canvas.getContext('2d'),stream=canvas.captureStream(15)
+    const recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'}),parts=[]
+    recorder.ondataavailable=e=>parts.push(e.data)
+    const finished=new Promise(resolve=>recorder.onstop=resolve)
+    recorder.start()
+    for(const color of ['red','blue','green']){
+      ctx.fillStyle=color;ctx.fillRect(0,0,64,32)
+      await new Promise(resolve=>setTimeout(resolve,150))
+    }
+    recorder.stop();await finished;stream.getTracks().forEach(track=>track.stop())
+    return new Uint8Array(await new Blob(parts).arrayBuffer()).toBase64()
+  })
+  fs.writeFileSync(doc('sample.webm'),Buffer.from(clip,'base64'))
+  await w.locator('span.docRef[title="sample.webm"]').click()
+  await w.waitForFunction(()=>document.querySelector('.documents video')?.videoWidth===64)
   await w.locator('span.docRef[title="sample.svg"]').click()
   await w.waitForFunction(()=>[...document.querySelectorAll('img')].some(el=>el.alt==='sample.svg'&&el.naturalWidth>0))
   await w.locator('span.docRef[title="sample.docx"]').click()
@@ -179,6 +197,20 @@ try{
   await w.getByText('正文 <花> & 草',{exact:true}).first().waitFor()
   await button('result.xlsx').click()
   for(const label of ['003','42','=1+1'])await w.getByText(label,{exact:true}).first().waitFor()
+  await draft.locator('input[type=file]').setInputFiles(doc('sample.webm'))
+  await draft.getByRole('button',{name:'sample.webm',exact:true}).click()
+  await w.getByRole('button',{name:'将当前画面加入草稿'}).click()
+  await draft.getByText(/sample.webm-.*s.jpg/).first().waitFor()
+  const large=path.join(base,'large.clip')
+  fs.writeFileSync(large,Buffer.alloc(9*1024*1024,143))
+  await app.evaluate(({dialog},name)=>{dialog.showOpenDialog=async()=>({filePaths:[name]})},large)
+  await button('添加附件').click()
+  await button('引用本机文件').click()
+  await draft.getByText('large.clip',{exact:true}).waitFor()
+  const imported=fs.readdirSync(path.join(project,'attachments')).find(name=>name.startsWith('import-'))
+  assert.deepEqual(fs.readFileSync(path.join(project,'attachments',imported,'large.clip')),fs.readFileSync(large))
+
+
   await call('new')
   await call('select',{id:'openai',model:'gpt-text-only'})
   await w.reload()

@@ -173,9 +173,7 @@ function Activity({t,running,peek,showAgents}){
   const logKey='techcode.runLog.'+t.id
   const [open,O]=useState(()=>{try{return localStorage.getItem(logKey)==='1'}catch{return false}})
   const tools=t.items.filter(x=>x.kind==='tool'),workers=t.workers||[]
-  // The final answer stays outside the collapsible log even when the turn ends
-  // on a tool call, so a reply is never hidden by default.
-  const reply=t.items.findLast(x=>x.kind==='text'&&x.content?.trim())
+  const replies=t.items.filter(item=>item.kind==='text'&&item.content?.trim())
   if(!tools.length&&!workers.length)return t.items.map((item,i)=><Markdown value={item.content||''} peek={peek} key={i}/>)
   const latest=tools.at(-1)
   return <>
@@ -188,7 +186,7 @@ function Activity({t,running,peek,showAgents}){
         <span>执行记录</span><Duration start={t.start||t.at} end={t.end} live={running}/>
         {running&&latest?<span className="truncate">{toolName(latest.tool)} · {latest.summary}</span>:<small>{tools.length} · {tr('工具调用')}</small>}
       </summary>
-      {open&&<div>{t.items.filter(x=>x!==reply).map((item,i)=>item.kind==='tool'?<Tool item={item} running={running} key={i}/>:<Markdown value={item.content} peek={peek} key={i}/>)}
+      {open&&<div>{tools.map((item,i)=><Tool item={item} running={running} key={item.id||i}/>)}
         {workers.map(w=><button key={w.name} className="agentShortcut" onClick={()=>showAgents(agentKey(t,w))}>
           <img src={portrait(w.avatar)}/><b>{w.name}</b><span className="truncate">{w.task}</span><small>{agentStatus[w.status]}</small><Duration start={w.start} end={w.end} live={activeAgent(w)}/>
         </button>)}
@@ -198,7 +196,7 @@ function Activity({t,running,peek,showAgents}){
       <span className="agentFaces">{workers.slice(0,4).map(w=><img key={w.name} src={portrait(w.avatar)}/>)}</span>
       子 Agent · {workers.length}{running&&' · '+tr('执行中')+' '+workers.filter(activeAgent).length}<I icon={ChevronRight} size={14}/>
     </button>}
-    {reply&&<Markdown value={reply.content} peek={peek}/>}
+    {replies.map((item,i)=><Markdown key={item.id||i} value={item.content} peek={peek}/>)}
   </>
 }
 function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify,showAgents}){

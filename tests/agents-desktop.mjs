@@ -50,6 +50,7 @@ try{
       const reply=f.queue[role].shift()||'结束'
       const output=Array.isArray(reply)?[{type:'function_call',name:reply[0],arguments:JSON.stringify(reply[1]),call_id:crypto.randomUUID()}]:
         [{type:'message',content:[{type:'output_text',text:reply}]}]
+      if(reply?.[0]==='Delegate')output.unshift({type:'message',content:[{type:'output_text',text:'准备分派：'+reply[1].tasks[0].task}]})
       return new Response('data: '+JSON.stringify({type:'response.completed',response:{output,usage:{input_tokens:10,output_tokens:5}}})+'\n\n')
     }
   })
@@ -104,6 +105,8 @@ try{
   assert.match(await w.locator('.agentsPane').innerText(),/第二轮子任务结果/)
   await w.locator('.agentsPane [aria-label="关闭"]').click()
   assert.equal(await w.locator('.runLog[open]').count(),0)
+  await w.getByText('准备分派：写入样本',{exact:true}).waitFor()
+  await w.getByText('准备分派：再核对一次',{exact:true}).waitFor()
   await w.locator('.runLog>summary').click()
   await w.locator('.runLog .tool .elapsed').first().waitFor()
   console.log('Worker tool allowlist, lead approval, avatar, saved rounds and timing OK')

@@ -6,6 +6,19 @@ import {tr} from './i18n.mjs'
 
 const md=new MarkdownIt({html:false,breaks:true,linkify:false})
 const escape=md.utils.escapeHtml
+// Chinese prose often omits whitespace between a bold label and the next word.
+md.inline.ruler.before('emphasis','cjkBoldLabel',(state,silent)=>{
+  if(!state.src.startsWith('**',state.pos))return false
+  const match=/^\*\*([^\s*\\`_[\]<>][^*\\`_[\]<>\n]{0,200}?[：，。！？；」』）])\*\*(?=[\p{Script=Han}])/u.exec(state.src.slice(state.pos,state.pos+210))
+  if(!match)return false
+  if(!silent){
+    state.push('strong_open','strong',1)
+    state.push('text','',0).content=match[1]
+    state.push('strong_close','strong',-1)
+  }
+  state.pos+=match[0].length
+  return true
+})
 function math(tex,displayMode,env){
   if(tex.length>4000||++env.formulas>120||/\\(?:[gx]?def|(?:re)?newcommand|let|global|includegraphics|href|html|url)/i.test(tex))
     return escape(tex)
@@ -52,7 +65,7 @@ md.renderer.rules.code_block=md.renderer.rules.fence=(tokens,i,options,env)=>{
   return '<div class="snippet"><div><button aria-expanded="true" title="'+escape(tr('折叠'))+'">▾</button><span class="snippetName">'+label+'</span><button data-copy="'+copy+'">'+copy+'</button></div>'+
     (formula?'<section class="mathSource"><code hidden>'+code+'</code>'+math(content,true,env)+'</section>':'<pre><code>'+code+'</code></pre>')+'</div>\n'
 }
-const local=s=>s.length<=500&&/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif|svg)$/i.test(s)
+const local=s=>s.length<=500&&/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif|svg|mp4|webm|ogv|mov)$/i.test(s)
   &&!/(^[/\\]{2}|(^|[/\\])\.\.([/\\]|$)|[:<>|\x00-\x1f])/.test(s.replace(/^[A-Za-z]:[/\\]/,''))
 const span=href=>'<span '+(local(href)?'role="button" tabindex="0" class="docRef" ':'')+'title="'+escape(href)+'">'
 // No remote images, embeds or active external URLs.

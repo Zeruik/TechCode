@@ -78,7 +78,22 @@ export async function webPage({op,ref,text,mark,at}){
   const state=globalThis.tcRefs,e=state?.list[ref-1]
   if(!state||state.mark!==mark||!visible(e)||!safe(e)||sig(e)!==state.hash[ref-1])throw Error('控件已改变')
   globalThis.tcRefs=null
-  if(op==='click'){e.scrollIntoView({block:'center'});await overlay(e,true);e.click();return true}
+  if(op==='click'){
+    e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
+    await overlay(e,true)
+    if(location.href!==at||!visible(e)||!safe(e)||sig(e)!==state.hash[ref-1])throw Error('控件已改变')
+    const r=e.getBoundingClientRect()
+    const x=Math.floor((Math.max(0,r.left)+Math.min(innerWidth,r.right))/2)
+    const y=Math.floor((Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2)
+    if(!e.contains(document.elementFromPoint(x,y)))throw Error('控件被遮挡')
+    globalThis.tcClickReceipt=new Promise(resolve=>{
+      const finish=ok=>{clearTimeout(timer);window.removeEventListener('click',received,true);resolve(ok)}
+      const received=event=>{if(event.isTrusted)finish(e.contains(event.target))}
+      const timer=setTimeout(()=>finish(false),1500)
+      window.addEventListener('click',received,true)
+    })
+    return {point:{x,y}}
+  }
   if(op==='fill'&&!e.readOnly&&(e.tagName==='TEXTAREA'||e.tagName==='INPUT'&&['search','text','url'].includes(e.type))){
     e.scrollIntoView({block:'center'});await overlay(e,false);e.focus()
     const proto=e.tagName==='INPUT'?HTMLInputElement.prototype:HTMLTextAreaElement.prototype

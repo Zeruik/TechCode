@@ -9,7 +9,7 @@ export function Commands({area,draft,D,focus,modal,act,skills}){
     ['plan','计划','本轮只读规划',BookOpen,()=>D('/plan ')],
     ['team','分工','先分工',Users,()=>D(language()==='zh-CN'?'/分工 ':'/team ')],
     ['skill','技能','插件与技能',Puzzle,()=>modal({type:'ext'})],
-    ['file','文件','引用项目文件',Paperclip,()=>act('attach')],
+    ['file','文件','引用本机文件',Paperclip,()=>act('attach')],
     ['capture','抓取','粘贴其他应用的文字',Clipboard,async()=>{const text=await act('pasteText');if(text)D(v=>v+text)}],
     ['web','浏览器','浏览器',Globe,()=>act('browser')],
     ['schedule','定时','定时任务',CalendarClock,()=>modal({type:'timed'})],

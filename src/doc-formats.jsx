@@ -178,6 +178,8 @@ function tableSample(input){
 }
 export function decode(ext,bytes,interactive=false){
   if(/^(png|jpg|jpeg|webp|gif)$/.test(ext))return {picture:image(bytes,ext==='jpg'?'jpeg':ext),note:'图片'}
+  const videoType={mp4:'video/mp4',webm:'video/webm',ogv:'video/ogg',mov:'video/quicktime'}[ext]
+  if(typeof videoType==='string')return {video:new Blob([bytes],{type:videoType}),note:'视频'}
   if(ext==='svg')return {svg:svgPicture(bytes),note:'SVG · 静态预览，脚本与外部资源已移除'}
   if(ext==='csv'||ext==='tsv')return {sheets:[{name:ext.toUpperCase(),get:()=>{
     const text=utf(bytes)
