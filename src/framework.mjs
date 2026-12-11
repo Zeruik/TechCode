@@ -495,7 +495,8 @@ async function loop(c,messages){
             return '已创建 '+c.wordSectionsRequested.file_path+'。'
           }
           if(quickDraft){
-            const msg='已写入秀米草稿：'+args.file_path
+            const title=args.content.match(/^# +(.+)$/m)?.[1]?.trim()
+            const msg='已写入本地秀米草稿：'+args.file_path+(title?'\n标题：'+title:'')+'\n在秀米编辑器选择「更多 → 导入Word/Excel/Markdown」，选取这份 .md 文件。导入后核对正文，单独填写文章标题和摘要；登录后可保存到自己的秀米草稿。'
             emit({type:'text',part,delta:msg});return msg
           }
           expected=null
