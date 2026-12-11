@@ -2,6 +2,13 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.4.4
+
+- 十六张壁纸全部使用原创插画，保留原有设置及每天轮换。
+- 完全访问对话中，公开网页常规操作可连续执行；普通新窗口链接在内置标签页中打开。改进用户指定填写内容的空格保真。
+- PDF 和演示稿附件文字保留页号，演示稿附带文本对象编号。已验证按页读取与侧栏预览。
+- Illustrated wallpapers, uninterrupted authorized browsing, and page-aware PDF and presentation attachments.
+
 ## 2.4.3
 
 - 通过输入框的 /联网 或 /research 使用公开搜索、网页阅读及已启用的技能。缺少检索结果时显示失败原因。
