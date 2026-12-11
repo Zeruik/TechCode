@@ -210,7 +210,24 @@ export function decode(ext,bytes,interactive=false){
             if(!/^ppt\/slides\/[^/\\]+\.xml$/i.test(name)||!data[name])throw Error('幻灯片目录不完整。')
             return name
           })
-          resolve({blocks:keys.flatMap((k,i)=>[null,<div key={k}>{all(xml(data[k]),'p').map((p,j)=><p key={j}>{text(p)}</p>)}</div>]),note:'幻灯片 · 文字预览'})
+          const slides=keys.map((key,index)=>{
+            const shapes=[],byObject=new Map()
+            for(const para of all(xml(data[key]),'p')){
+              const line=text(para)
+              if(!line)continue
+              let owner=para.parentElement
+              while(owner?.parentElement&&!['sp','graphicFrame','cxnSp'].includes(owner.localName))owner=owner.parentElement
+              let shape=byObject.get(owner)
+              if(!shape){
+                const info=all(owner,'cNvPr')[0],placeholder=all(owner,'ph')[0]
+                shape={id:info?.getAttribute('id'),name:info?.getAttribute('name')||'',role:placeholder?.getAttribute('type')||'',lines:[]}
+                shapes.push(shape);byObject.set(owner,shape)
+              }
+              shape.lines.push(line)
+            }
+            return {page:index+1,key,shapes}
+          })
+          resolve({slides,blocks:slides.flatMap(({key,page,shapes})=>[null,<div key={key}><b>{page} / {slides.length}</b>{shapes.map((shape,j)=><div key={shape.id||j}>{shape.lines.map((line,k)=><p key={k}>{line}</p>)}</div>)}</div>]),note:'幻灯片 · 文字预览'})
         }else throw Error('此格式无法预览。')
       }catch(e){reject(e)}
     }

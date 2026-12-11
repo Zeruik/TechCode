@@ -30,13 +30,22 @@ async function extract(ext,bytes){
       if(pdf.numPages>300)throw Error(tooBig)
       for(let i=1;i<=pdf.numPages;i++){
         const page=await pdf.getPage(i)
-        for(const item of (await page.getTextContent()).items)append((item.str||'')+(item.hasEOL?'\n':' '))
-        append('\n')
+        const items=(await page.getTextContent()).items
+        if(items.some(item=>item.str?.trim())){
+          append('[PDF '+i+' / '+pdf.numPages+']\n')
+          for(const item of items)append((item.str||'')+(item.hasEOL?'\n':' '))
+          append('\n')
+        }
       }
     }finally{clearTimeout(timer);await task.destroy()}
   }else{
     const view=await decode(ext,bytes)
-    if(view.sheets){
+    if(view.slides){
+      for(const slide of view.slides){
+        append('[Slide '+slide.page+' / '+view.slides.length+']\n')
+        for(const shape of slide.shapes)append(JSON.stringify({id:shape.id,name:shape.name,role:shape.role,text:shape.lines.join('\n')})+'\n')
+      }
+    }else if(view.sheets){
       for(const sheet of view.sheets){
         append('['+sheet.name+']\n')
         for(const [row,cells] of sheet.get())append(row+'\t'+cells.join('\t')+'\n')
