@@ -1,4 +1,4 @@
-﻿#define ShortcutIcon "techcode-" + Copy(GetSHA256OfFile("..\assets\techcode.ico"), 1, 16) + ".ico"
+#define ShortcutIcon "techcode-" + Copy(GetSHA256OfFile("..\assets\techcode.ico"), 1, 16) + ".ico"
 [Setup]
 AppId={code:InstallId}
 AppName=TechCode
@@ -8,7 +8,7 @@ AppSupportURL=https://github.com/Zeruik/TechCode/issues
 AppUpdatesURL=https://github.com/Zeruik/TechCode/releases/latest
 VersionInfoCopyright=Copyright (C) 2026 TechABJ (@Zeruik)
 AppVersion=2.4.4
-AppVerName=TechCode 2.4.3
+AppVerName=TechCode 2.4.4
 DefaultDirName={code:DefaultTechCodeDir}
 DefaultGroupName=TechCode
 LicenseFile=..\assets\agreement.txt
@@ -20,7 +20,7 @@ UsePreviousTasks=yes
 UsePreviousLanguage=no
 UsePreviousPrivileges=no
 OutputDir=..\out
-OutputBaseFilename=TechCode-2.4.3-x64-Setup
+OutputBaseFilename=TechCode-2.4.4-x64-Setup
 SetupIconFile=..\assets\techcode.ico
 WizardImageFile=..\assets\setup.png
 WizardSmallImageFile=..\assets\installer.png
