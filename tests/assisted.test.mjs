@@ -24,5 +24,5 @@ test('daily wallpaper samples each tile and rejects unknown assets',()=>{
   assert.equal(currentWall(), 'off')
   assert.equal(wallLevel(undefined),60)
   assert.equal(validWall('../private'),false)
-  assert.equal(wallAssets.size,18)
+  assert.equal(wallAssets.size,32)
 })

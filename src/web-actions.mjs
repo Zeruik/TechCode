@@ -1,4 +1,10 @@
 import {hasSecret} from './providers.mjs'
+// Preserve an explicitly quoted literal when a model changes only its spacing.
+export function quotedFill(prompt,text){
+  const compact=value=>value.replace(/\s/g,'')
+  const matches=[...new Set([...String(prompt||'').matchAll(/[“"]([^”"\r\n]{1,1200})[”"]/gu)].map(m=>m[1]).filter(value=>compact(value)===compact(text)))]
+  return matches.length===1?matches[0]:text
+}
 export function checkedUrl(text){
   let u
   try{u=new URL(text)}catch{throw Error('请输入完整网址。')}
@@ -65,7 +71,7 @@ export async function webPage({op,ref,text,mark,at}){
     const list=controlsNow()
     globalThis.tcRefs={list,hash:list.map(sig),mark}
     const link=e=>e.href||(e.hasAttribute('formaction')?e.formAction:e.form?.action)
-    const controls=list.map((e,i)=>({ref:i+1,label:label(e),link:link(e)?.slice(0,400)}))
+    const controls=list.map((e,i)=>({ref:i+1,label:label(e),link:link(e)?.slice(0,400),navigation:e.tagName==='A'&&!!e.href}))
     // Only visible text nodes. Exclude editable text, form contents, script and styles.
     const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT)
     let body='',node,remaining=18000

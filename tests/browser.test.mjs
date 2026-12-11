@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {engines,engineFor,addressUrl,browserUrl} from '../src/browser.search.mjs'
+import {quotedFill} from '../src/web-actions.mjs'
 import {WebLogins,loginSite} from '../src/browser.logins.mjs'
 import {mkdtempSync,readFileSync} from 'node:fs'
 import path from 'node:path'
@@ -65,13 +66,11 @@ test('returning home immediately invalidates pending agent approvals and the old
   old='https://example.org/new'
   Object.assign(c,{id:'turn',chatId:'chat',announce(){},allowFull:()=>true,confirm:()=>true})
   web.wc.executeJavaScriptInIsolatedWorld=async()=>({controls:[{label:'submit',link:'https://other.test/form'}]})
-  const once=()=>assert.fail('unexpected automatic request')
-  await web.control(c,{op:'read'},once)
-  assert.ok(!web.grant)
-  c.confirm=q=>{assert.equal(q.webOrigin,'https://example.org');return {web:true}}
-  await web.control(c,{op:'read'},once)
-  assert.equal(web.grant.turn,'turn')
+  c.confirm=()=>assert.fail('unexpected confirmation in full access')
   await web.control(c,{op:'read'},(_s,_p,auto)=>assert.equal(auto,true))
+  c.allowFull=()=>false
+  await web.control(c,{op:'read'},(_s,_p,auto)=>assert.equal(auto,false))
+  c.allowFull=()=>true
   const events=[]
   Object.assign(web.wc,{getZoomFactor:()=>1,isDestroyed:()=>false,sendInputEvent:event=>events.push(event.type),
     executeJavaScriptInIsolatedWorld:async(_,scripts)=>scripts[0].code==='globalThis.tcClickReceipt'||{point:{x:12,y:19}}})
@@ -107,4 +106,11 @@ test('saved logins require encrypted storage, a stable site and the exact HTTPS 
   logins.clear(origin)
   await assert.rejects(inFlight)
   assert.ok(!logins.has(origin))
+})
+
+test('browser fill retains unambiguous user-quoted spacing',()=>{
+  assert.equal(quotedFill('输入“验收42”','验收 42'),'验收42')
+  assert.equal(quotedFill('输入“New York”','NewYork'),'New York')
+  assert.equal(quotedFill('比较“A B”和“AB”','A B'),'A B')
+  assert.equal(quotedFill('输入“123”','132'),'132')
 })

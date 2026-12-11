@@ -3,22 +3,21 @@ import {BrowserLibrary} from './browser-library.mjs'
 import {privatePage,webOrigin,googleAuth,googleChoice} from './web-login-policy.mjs'
 import {WebContentsView,session} from 'electron'
 import {randomUUID} from 'node:crypto'
-import {checkedUrl,webPage} from './web-actions.mjs'
-import {addressUrl,browserUrl,searchChallenge,engines} from './browser.search.mjs'
+import {checkedUrl,webPage,quotedFill} from './web-actions.mjs'
+import {addressUrl,browserUrl,searchChallenge} from './browser.search.mjs'
 import {WebLogins,fillLogin,loginSite} from './browser.logins.mjs'
 import {redact,hasSecret} from './providers.mjs'
 import {extensionId} from './editor.mjs'
 import {OfflineReader,publicPage,publicIP,extractReading} from './translate.mjs'
 import {language} from './i18n.mjs'
 const allowed=url=>{try{checkedUrl(url);return true}catch{return false}}
-const resultSites=new Set(['https://cn.bing.com',...engines.map(e=>new URL(e.url).origin)])
 const home='about:blank'
 const titles={open:'打开网址',read:'发送网页可见文字和控件给当前模型',click:'点击',fill:'填写',scroll:'滚动',back:'返回上一页',login:'请用户完成登录'}
 
 export class WebPanel{
   constructor(dir,protect){
     this.revision=0;this.tabs=[];this.sessions=new Set();this.reader=new OfflineReader()
-    this.handoff=new WebHandoff(this,resultSites)
+    this.handoff=new WebHandoff(this)
     if(dir){
       this.logins=new WebLogins(dir,protect)
       this.library=new BrowserLibrary(dir,protect,()=>this.sync())
@@ -340,22 +339,16 @@ export class WebPanel{
     if(pointed&&(!Number.isInteger(ref)||!target||previous.turn!==c.id||previous.at!==at))throw Error('请先重新读取网页。')
     const h=this.wc?.navigationHistory,to=op==='back'&&h?.getEntryAtIndex(h.getActiveIndex()-1)?.url
     if(to&&privatePage(to))throw Error('请手动登录或验证。')
+    if(op==='fill')text=quotedFill(c.prompt,text)
     const summary=[titles[op],op==='open'?url:at,pointed&&target.label,pointed&&target.link,to,text].filter(Boolean).join('\n')
     if(hasSecret(summary))throw Error('地址或控件可能包含凭据，已阻止操作。')
-    const site=loginSite(op==='open'?url:at)
-    const full=site&&!c.timer&&!c.plan&&c.allowFull?.()&&(!to||loginSite(to)===site)&&(!pointed||!target.link||target.link.length<400&&loginSite(target.link)===site)
-    const auto=full&&this.grant?.turn===c.id&&this.grant?.site===site
-    let allow
-    if(!full||auto)await ask(summary,undefined,!!auto)
-    else {
-      c.announce(summary)
-      allow=await c.confirm({summary,webOrigin:site})
-      if(!allow)throw Error('用户拒绝了操作。不要改用其他方式重试。')
-    }
+    const site=webOrigin(op==='open'?url:at)
+    const ordinaryTarget=!pointed||!target.link||target.link.length<400&&(webOrigin(target.link)===site||target.navigation&&webOrigin(target.link)&&!privatePage(target.link))
+    const full=site&&ordinaryTarget&&!c.timer&&!c.plan&&c.allowFull?.()&&(!to||webOrigin(to)===site)
+    await ask(summary,undefined,!!full)
     c.signal.throwIfAborted()
     if(this.pending||this.busy||this.revision!==revision||previous!==this.refs||at!==this.address()||full&&!c.allowFull())throw Error('浏览器状态已改变，请重新申请。')
     this.show(true)
-    if(full&&allow?.web===true){this.grant={turn:c.id,chat:c.chatId,site};this.sync()}
     const wc=this.wc,tab=this.tab
     this.busy=true
     const limit=AbortSignal.any([c.signal,AbortSignal.timeout(35000)])

@@ -13,7 +13,7 @@ export const webPrefs={sandbox:true,webSecurity:true,allowRunningInsecureContent
   nodeIntegrationInSubFrames:false,nodeIntegrationInWorker:false,contextIsolation:true,webviewTag:false,devTools:false,spellcheck:false,disableDialogs:true}
 
 export class WebHandoff{
-  constructor(web,results){this.web=web;this.results=results}
+  constructor(web){this.web=web}
   gesture(t){
     t.gesture=Date.now()
   }
@@ -77,7 +77,7 @@ export class WebHandoff{
     const gesture=this.fresh(t),foreground=gesture&&w.win.isVisible()&&!w.win.isMinimized()
     if(!gesture&&Date.now()-(t.lastOpen||0)<15000)return deny
     t.lastOpen=Date.now()
-    if(route==='tab'&&gesture&&!t.manual&&(this.results.has(s)||s==='https://marketplace.visualstudio.com')){
+    if(route==='tab'&&gesture&&!t.manual){
       t.gesture=0
       if(w.tabs.length>=16)return deny
       w.create(t.personal)
