@@ -129,8 +129,8 @@ export function Web({hide,connect}){
     onKeyDown={e=>{if(e.key==='Enter'&&(e.nativeEvent.isComposing||e.keyCode===229))e.preventDefault()}}>
     <div className="webHead">
     <div className="webTabs">{s.tabs?.map(t=><div key={t.id} className={t.id===s.id?'picked':''}>
-      <button aria-pressed={t.id===s.id} title={t.title||tr('浏览器首页')} onClick={()=>go('switch',{id:t.id})}>
-        {t.personal?<Lock size={12}/>:<Globe size={12}/>}<span data-no-i18n className="truncate">{t.title||tr('浏览器首页')}</span>
+      <button aria-pressed={t.id===s.id} title={[t.role,t.title||tr('浏览器首页'),t.activity].filter(Boolean).join(' · ')} onClick={()=>go('switch',{id:t.id})}>
+        {t.personal?<Lock size={12}/>:<Globe size={12}/>} {(t.activity||t.role)&&<small className="raw">{t.activity||t.role}</small>}<span data-no-i18n className="truncate">{t.title||tr('浏览器首页')}</span>
       </button>
       <IconBtn size={12} label="关闭标签页" icon={X} onClick={()=>go('remove',{id:t.id})}/>
     </div>)}</div>

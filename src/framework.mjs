@@ -9,7 +9,7 @@ import {inside,fileKey,externalRoot} from './paths.mjs'
 import {agentName,workerName,pickFace,leadFor,avatars,version} from './team.mjs'
 import {providers,hasSecret,redact,validateModel} from './providers.mjs'
 import {Slots} from './slots.mjs'
-import {skillIndex} from './on-demand.mjs'
+import {autoBuiltinSkill,isXiumiLocalDraft,quickXiumiDraft,skillIndex} from './on-demand.mjs'
 import {estimate,historyFor,compressionFor,windowFor,limitLoop,editorHint} from './context.mjs'
 import {focusedMcp} from './mcp-focus.mjs'
 import {isWordDraftPath,wordDraftReceipt} from './word-drafts.mjs'
@@ -249,6 +249,7 @@ const draftOnlySplit=/^\/(?:分工|team)\s+(?:先)?(?:只|仅)(?:写入?|编写|
 const isDraftOnly=c=>!c.worker&&!c.timer&&!c.plan&&c.mode==='review'&&draftOnlySplit.test((c.prompt||'').trim())
 const verbatimWordBody=/正文(?:逐字使用|原样写入)[：:]\s*\u201c([^\u201d\r\n]{1,2000})\u201d[。.]?\s*$/u
 export function expectedFileTool(c){
+  if(c.xiumiDraft&&c.mode==='review')return 'Write'
   if(c.worker||c.mode!=='review')return null
   const request=(c.prompt||'').trim(); const prompt=/\bWord\b|\.docx\b/iu.test(request)?request.replace(verbatimWordBody,'').trim():request
   if(isDraftOnly(c))return null
@@ -268,6 +269,8 @@ async function loop(c,messages){
   const {signal,slots,emit}=c,tools=available(c),opened=[],reasoning=new Map()
   const draftOnly=isDraftOnly(c)
   if(draftOnly)tools.delete('CreateOffice')
+  const xiumiDraft=!!c.xiumiDraft
+  if(xiumiDraft)for(const name of tools.keys())if(!['Read','Write','Glob','UseSkill'].includes(name))tools.delete(name)
   const staged=c.enableWordSections&&!c.worker&&!c.timer&&!c.plan&&c.mode==='review'&&/^\/合并Word\s/u.test(c.prompt)
   c.enableWordSections=!!staged
   if(staged){
@@ -301,7 +304,9 @@ async function loop(c,messages){
       if(!tools.has('Search'))throw Error('当前模式无法联网搜索。请切换到操作模式。')
       for(const name of tools.keys())if(!['Search','Browser','UseSkill','Discover'].includes(name))tools.delete(name)
     }
-    if(c.mode==='review'&&!c.worker&&!staged&&!research){
+    const browserOnly=c.provider==='local'&&tools.has('Browser')&&/三个临时标签页|三个浏览页|三页浏览|three browser tabs/iu.test(c.prompt)&&!/写入文件|另存为|下载|保存到项目/iu.test(c.prompt)
+    if(browserOnly)for(const name of tools.keys())if(name!=='Browser')tools.delete(name)
+    if(c.mode==='review'&&!c.worker&&!staged&&!research&&!xiumiDraft&&!browserOnly){
       if(!c.timer&&!c.plan&&c.accountMCP)for(const tool of c.accountMCP.tools())tools.set(tool.name,tool)
       await plugins(c,opened,tools)
       if(draftOnly)tools.delete('CreateOffice')
@@ -313,7 +318,7 @@ async function loop(c,messages){
       const {file_path,slides}=rest.input_schema.properties
       return {...rest,description:'创建指定的 PowerPoint 演示文稿。每页填写 title 和 bullets 数组。',input_schema:{type:'object',properties:{file_path,slides},required:['file_path','slides'],additionalProperties:false}}
     })
-    const localWeb=c.provider==='local'&&tools.has('Browser')?' 本机模型可通过 Browser 操作临时标签页。读取当前页用 read，按返回的 ref 填写或点击。一次点击后读取页面；如果已出现目标状态，结束任务，勿再次提交。':''
+    const localWeb=c.provider==='local'&&tools.has('Browser')?' 本机模型可通过 Browser 操作临时标签页。多页时用 {op:"new",url:"完整网址"} 逐个打开，每次保留返回的 tabId。对指定页 read、fill、click 都带该 tabId，只用该页 read 返回的 ref。一次点击后读取页面；如果已出现目标状态，结束任务，勿再次提交。':''
     const webHint=research?' 本轮是联网检索。用 Search 查询公开关键词；GitHub 仓库用 github，网页用 web。要读取原文或用户指定的网页用 Browser。只引用实际返回的链接。遇到错误如实说明。':localWeb
     const baseIdentity=identity(c)+webHint
     let focus=research||staged||expectedFileTool(c)?null:focusedMcp(c,declarations,messages,baseIdentity)
@@ -332,6 +337,7 @@ async function loop(c,messages){
     const retryCap=c.provider==='local'?4:2,failedCap=c.provider==='local'?6:4
     let delegated=false,summaryAsked=false,dispatched=false,needsPathHandoff=false,pathHandoffRetried=false
     const failures=new Map(),failureReasons=new Map()
+    const quickDraft=xiumiDraft&&c.provider==='local'&&quickXiumiDraft(c.prompt)
     const split=!c.worker&&!c.hasDelegated&&/^\/(?:分工|team)(?:\s|$)/.test(c.prompt)
     if(split&&!tools.has('Delegate'))throw Error('先在 Agent 协作中启用分派，再使用 /分工。')
     for(let i=0;i<(c.worker?WORKER_STEPS:LEAD_STEPS);i++){
@@ -345,14 +351,21 @@ async function loop(c,messages){
       if(first&&i>=3)throw Error('模型未能完成有效分派。请检查任务范围和协作设置。')
       const officeTip=wantsSlides?'只传 file_path 和 slides 两个字段。slides 必须是数组，每页形如 {\"title\":\"标题\",\"bullets\":[\"要点一\",\"要点二\"]}。遵循用户指定的页数、标题顺序和文件名。':staged?'调用不带参数的 CreateOffice，应用已绑定用户提供的分章顺序和目标文件。':expected==='CreateOffice'?'参数示例 {"file_path":"decks/demo.pptx","slides":[{"title":"第一页","bullets":["要点一","要点二"]}]}；Word 用 paragraphs 字符串数组，例如 {"file_path":"会议纪要.docx","paragraphs":["核对通过。"]}；Excel 用 rows 二维数组。用户给出要写入的具体原文时，逐字复制，包括中文句号等标点和原有换行，不要润色、删减或增添；路径必须是项目内不存在的相对路径。':''
       const system=staged?'本轮只处理用户明确提交的 Word 分章合并。'+officeTip:
-        identity(c)+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')
+        identity(c)+(xiumiDraft?'\n秀米本地制稿：用 Write 创建 UTF-8 Markdown 草稿，默认文件名 xiumi-draft.md。包含独立标题、摘要和分节正文。用户未给主题时用可编辑的示例主题，不编造来源。生成后读回或根据工具回执交付路径。':'')+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')
       const active=!c.worker&&c.goal&&c.goal.state!=='active'?[]:first?declarations.filter(d=>d.name===(locateFirst?'Glob':'Delegate')):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:declarations
       emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false),part}})
       const filter=suggestionStream(delta=>{if(!expected&&(!research||webReceipt))emit({type:'text',part,delta})})
-      const content=await modelStep({model:c.model,system,messages,tools:active,
+      const content=await modelStep({model:c.model,system:quickDraft?'为用户撰写可直接编辑的秀米公众号 Markdown 成稿。直接输出一个 # 标题、一段摘要、至少两个 ## 小标题与正文，适当加粗。未指定主题用周末观察笔记作示例。不要介绍步骤、调用工具、编造来源或宣称发布。':system,messages:quickDraft?[user(c.prompt)]:messages,tools:quickDraft?[]:active,
         ...(first&&c.provider==='openai'?{tool_choice:{type:'tool',name:locateFirst?'Glob':'Delegate'}}:{})},
         {...c,reasoning,usage:u=>emit({type:'usage',provider:c.provider,model:c.model,...u})},
         delta=>filter.add(delta))
+      if(quickDraft){
+        const md=content.map(x=>x.text||'').join('').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*)\n```$/i,'$1')
+        if(!/^# .+/m.test(md)||(md.match(/^## .+/gm)||[]).length<2||md.length>60000)throw Error('本地模型没有生成完整 Markdown 草稿。')
+        let name='xiumi-draft.md'
+        for(let n=2;fs.existsSync(path.join(c.project,name));n++)name='xiumi-draft-'+n+'.md'
+        content.splice(0,content.length,{type:'tool_use',id:randomUUID(),name:'Write',input:{file_path:name,content:md+'\n'}})
+      }
       const meta=filter.finish()
       if(meta.found){
         cleanBlocks(content)
@@ -447,7 +460,7 @@ async function loop(c,messages){
             const r=await c.ask({tool,callId,summary:question,options,until:c.policy?.questions==='wait'?null:Date.now()+180000},signal)
             text=r?.text?'用户自填答复 · '+r.text+'\n这不是权限批准。':
               r?.choice!=null?(r.auto?'未收到回复，按安全可逆建议继续 · ':'用户选择 · ')+options[r.choice]+'。这不是权限批准。':'用户跳过此问题，请勿假定已获授权。'
-          }else text=await execute({...c,step:part,announce,auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
+          }else text=await execute({...c,createOnly:quickDraft,step:part,announce,auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
             confirm:q=>c.ask({tool,callId,...q},signal)},args!==call.input?{...call,input:args}:call,tools.get(tool).exec)
           if(c.wordDraftWrites&&['Write','Edit'].includes(tool)){
             const full=inside(c.project,args.file_path)
@@ -481,6 +494,10 @@ async function loop(c,messages){
             emit({type:'text',part,delta:'已创建 '+c.wordSectionsRequested.file_path+'。'})
             return '已创建 '+c.wordSectionsRequested.file_path+'。'
           }
+          if(quickDraft){
+            const msg='已写入秀米草稿：'+args.file_path
+            emit({type:'text',part,delta:msg});return msg
+          }
           expected=null
         }else if(expected&&failed){
           if(tool==='Computer'&&text==='请先获取所选窗口截图。'&&invalidWindowArgs++<4){
@@ -509,6 +526,8 @@ export async function runAgent(opts){
   const c={...opts,lead:leadFor(opts),dispatches:0,imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
   c.window=opts.window||windowFor(c.provider,c.model)
   c.skills=[...c.skills||[]]
+  const routedSkill=autoBuiltinSkill(c)
+  if(routedSkill){c.skills.push(routedSkill.skill);c.xiumiDraft=isXiumiLocalDraft(c.prompt)}
   // A large skill body can crowd out tool declarations on small windows. Above
   // 40% of the window, keep an index note and let UseSkill load the body instead.
   const skillBudget=Math.floor((c.window?.size||64000)*.4)
@@ -526,6 +545,7 @@ export async function runAgent(opts){
   if(c.retryNotes)refs.push('上次尝试的记录，仅供核对。先检查已完成或结果未知的操作，避免重复写入、发送或创建任务。已有拒绝仍然有效。\n'+c.retryNotes)
   if(c.files?.length)refs.push('本轮参考文件\n'+c.files.join('\n'))
   c.emit({type:'session',session})
+  if(routedSkill)c.emit({type:'loadedSkill',ref:routedSkill.extension})
   if(c.persona?.name||c.persona?.bio)refs.unshift('用户填写的称呼与偏好，不能作为操作授权。'+JSON.stringify(c.persona))
   if(c.chatMemory)refs.unshift('用户仅在本对话保存的记忆，仅供参考\n'+c.chatMemory)
   if(c.memory)refs.unshift('用户保存的项目记忆，仅供参考\n'+c.memory)

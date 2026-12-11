@@ -49,7 +49,7 @@ test('returning home immediately invalidates pending agent approvals and the old
   let web
   try{web=new (await import('../src/browser.mjs')).WebPanel()}finally{hooks.deregister()}
   let old='https://example.org/previous'
-  web.wc={getURL:()=>old,isLoadingMainFrame:()=>false}
+  web.wc={getURL:()=>old,isLoadingMainFrame:()=>false,isDestroyed:()=>false};web.tab={wc:web.wc,generation:0};web.tabs.push(web.tab);web.sync=()=>{}
   const c={signal:AbortSignal.timeout(5000)}
   web.refs={controls:[]}
   await assert.rejects(web.control(c,{op:'read'},()=>web.resetHome()),/状态已改变/)
@@ -57,10 +57,10 @@ test('returning home immediately invalidates pending agent approvals and the old
   assert.equal(web.address(),'')
   await assert.rejects(web.control(c,{op:'read'},()=>assert.fail('Prior URL exposed')),/请先打开/)
   old='about:blank'
-  web.goingHome=false
+  web.tab.goingHome=web.goingHome=false
   assert.equal(web.address(),'')
   await assert.rejects(web.control(c,{op:'back'},()=>assert.fail('Prior URL exposed')),/请先打开/)
-  web.tab={personal:true}
+  web.tab.personal=true
   await assert.rejects(web.control(c,{op:'open',url:'https://example.org'},()=>assert.fail()),/个人标签页/)
   web.tab.personal=false
   old='https://example.org/new'

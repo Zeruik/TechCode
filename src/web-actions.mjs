@@ -15,7 +15,7 @@ export function checkedUrl(text){
 // Serialized into a Chromium isolated world. No user- or model-supplied code.
 // The visible pointer is built with DOM calls only (no innerHTML or <style>), so
 // strict Trusted Types or CSP policies on the visited page cannot block it.
-export async function webPage({op,ref,text,mark,at}){
+export async function webPage({op,ref,text,mark,at,keyboard}){
   if(location.href!==at)throw Error('位置已变更')
   const visible=e=>e?.isConnected&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
   if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],#challenge-running,#cf-challenge-running,iframe[src*="captcha"],iframe[src*="challenges.cloudflare.com"],[id*="captcha"],[class*="captcha"]')].some(visible)){
@@ -99,7 +99,9 @@ export async function webPage({op,ref,text,mark,at}){
       const timer=setTimeout(()=>finish(false),1500)
       window.addEventListener('click',received,true)
     })
-    return {point:{x,y}}
+    const keyTarget=keyboard&&(e.tagName==='BUTTON'||e.tagName==='A'&&e.hasAttribute('href')||e.tagName==='INPUT'&&['button','submit'].includes(e.type))
+    if(keyTarget)e.focus({preventScroll:true})
+    return {point:{x,y},keyboard:!!keyTarget&&document.activeElement===e}
   }
   if(op==='fill'&&!e.readOnly&&(e.tagName==='TEXTAREA'||e.tagName==='INPUT'&&['search','text','url'].includes(e.type))){
     e.scrollIntoView({block:'center'});await overlay(e,false);e.focus()

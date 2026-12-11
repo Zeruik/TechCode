@@ -22,10 +22,10 @@ export class WebHandoff{
     const w=this.web
     if(!w.tabs.includes(t))return
     clearTimeout(t.recordTimer)
-    if(!t.manual||t.manual.kind!==kind||t.manual.site!==site)t.manual={kind,site,key:randomUUID()}
+    if(!t.manual||t.manual.kind!==kind||t.manual.site!==site){t.manual={kind,site,key:randomUUID()};t.generation++;t.snapshot=null}
     if(t===w.tab){
       w.changed();w.grant=null
-      if(w.busy||t.waiting||this.fresh(t))w.notice('web-show')
+      if(t.busy||t.waiting||this.fresh(t))w.notice('web-show')
       w.sync()
     }
   }

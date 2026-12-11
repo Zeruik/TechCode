@@ -12,14 +12,14 @@ test('shipped Office skill remains selectable by ID when a local skill has the s
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'tc-skill-identity-'))
   try{
     const absWorkingDir=fileURLToPath(new URL('..',import.meta.url))
-    const pkg=['environment','research','github','documents','extensions'].map(x=>fs.readFileSync(new URL('../assets/builtin/techcode-'+x+'/SKILL.md',import.meta.url),'utf8'))
+    const pkg=['environment','research','github','documents','extensions','xiumi-article'].map(x=>fs.readFileSync(new URL('../assets/builtin/techcode-'+x+'/SKILL.md',import.meta.url),'utf8'))
     const entry=path.join(folder,'loader.mjs')
-    await build({absWorkingDir,stdin:{contents:"export {discover,bundledSkills} from './src/extensions.mjs'; export {useSkill,skillIndex} from './src/on-demand.mjs';",resolveDir:absWorkingDir},
+    await build({absWorkingDir,stdin:{contents:"export {discover,bundledSkills} from './src/extensions.mjs'; export {autoBuiltinSkill,isXiumiLocalDraft,useSkill,skillIndex} from './src/on-demand.mjs';",resolveDir:absWorkingDir},
       define:{TECHCODE_SKILLS:JSON.stringify(pkg)},alias:parserAlias,bundle:true,platform:'node',format:'esm',
       banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},outfile:entry})
-    const {discover,bundledSkills,useSkill,skillIndex}=await import(pathToFileURL(entry).href)
+    const {discover,bundledSkills,autoBuiltinSkill,isXiumiLocalDraft,useSkill,skillIndex}=await import(pathToFileURL(entry).href)
     const builtin=bundledSkills(),name='techcode-documents'
-    assert.equal(builtin.length,5);assert.equal(new Set(builtin.map(r=>r.id)).size,5)
+    assert.equal(builtin.length,6);assert.equal(new Set(builtin.map(r=>r.id)).size,6)
     const docs=builtin.find(r=>r.name===name)
     const project=path.join(folder,'project'),home=path.join(folder,'home'),shared=path.join(folder,'shared')
     const file=path.join(project,'.techcode','skills','copy','SKILL.md')
@@ -29,6 +29,27 @@ test('shipped Office skill remains selectable by ID when a local skill has the s
     const local=scan().find(r=>r.name===name&&!r.builtin)
     assert(local&&local.id!==docs.id)
     const review=new ExtensionReview()
+    const xiumi=builtin.find(r=>r.name==='techcode-xiumi-article')
+    assert(xiumi?.builtin)
+    assert(isXiumiLocalDraft('/秀米 写稿'))
+    assert(isXiumiLocalDraft('写一篇秀米推文为 demo.md，只做本地文件，不要联网'))
+    assert(!isXiumiLocalDraft('在秀米网页导入 demo.md，把草稿排版'))
+    assert(isXiumiLocalDraft('写一篇秀米推文'))
+    assert(!isXiumiLocalDraft('帮我做个秀米推文，先联网查资料'))
+    const prefs={project,provider:'local',models:{local:'fixture'}}
+    const c={...prefs,mode:'review',skills:[],skillCatalog:()=>builtin,skillOptions:(_c,r)=>({enabled:onDemand(prefs,r),permitted:review.permitted(prefs,r)})}
+    for(const [provider,model] of [['local','qwen3.5:4b'],['deepseek','deepseek-chat'],['openai','fixture']]){
+      const routed=autoBuiltinSkill({...c,provider,model,prompt:'/秀米 写一个周末推文'})
+      assert.equal(routed.skill.id,xiumi.id)
+      assert.match(routed.skill.body,/导入 Word\/Excel\/Markdown/)
+      assert.match(routed.skill.body,/不自动发布/)
+      assert.equal(autoBuiltinSkill({...c,provider,model,prompt:'请做一篇秀米公众号推文'}).skill.id,xiumi.id)
+    }
+    for(const n of [{prompt:'秀米官网是哪个？'},{prompt:'写一个周末推文'},{prompt:'/秀米 写稿',timer:true},{prompt:'/秀米 写稿',worker:true},{prompt:'/秀米 写稿',mode:'read'},{prompt:'/秀米 写稿',plan:true},
+      {prompt:'/秀米 写稿',skillOptions:()=>({enabled:false,permitted:true})},{prompt:'/秀米 写稿',skillOptions:()=>({enabled:true,permitted:false})}]){
+      assert.equal(autoBuiltinSkill({...c,...n}),null)
+    }
+
     for(const provider of ['local','deepseek','openai']){
       const prefs={project,provider,models:{[provider]:'fixture'},autoExtReview:true}
       const c={...prefs,mode:'review',skills:[],signal:new AbortController().signal,discover:scan,

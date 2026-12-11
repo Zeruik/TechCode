@@ -12,6 +12,39 @@ export function skillIndex(c){
     JSON.stringify(rows.map(r=>r.builtin?[r.name,r.description?.slice(0,100),r.id]:[r.name,r.description?.slice(0,100)])):''
 }
 
+// Default-enabled authoring context only. This never calls a tool, loads an
+// external skill, opens a site, or changes a browser permission.
+export function quickXiumiDraft(prompt){
+  if(typeof prompt!=='string')return false
+  const p=prompt.trim()
+  return /^(?:请|麻烦|帮我|给我|想要|做|写|制作|生成|一篇|一条|一个|个|篇|条|份|的|秀米|图文|推文|文章|草稿|公众号|[，。！!?\s])+$/u.test(p)&&p.includes('秀米')&&/(?:做|写|制作|生成)/u.test(p)
+}
+export function isXiumiLocalDraft(prompt){
+  if(typeof prompt!=='string')return false
+  const p=prompt.trim()
+  if(quickXiumiDraft(p))return true
+  if(/^\/(?:秀米|xiumi)(?:\s|$)/iu.test(p)&&!/(?:浏览器|查资料|上网|打开网页|导入|登录|查证|核对网页|browser|research|import)/iu.test(p))return true
+  // Keep explicit research, browser and preview requests on their usual tool path.
+  return /(?:只|仅)(?:要|需|做|写|生成|保存|输出)*(?:本地|离线)|(?:不要|无需|不用|禁止)\s*联网|\boffline only\b|\blocal file only\b/iu.test(p)&&
+    /\.md\b|\bmarkdown\b|本地稿|本地文件/iu.test(p)
+}
+
+
+export function autoBuiltinSkill(c){
+  if(c.worker||c.timer||c.plan||c.mode==='read'||typeof c.prompt!=='string'||!c.skillCatalog||!c.skillOptions)return null
+  const p=c.prompt.trim()
+  if(/(?:不要|不用|禁用|关闭|跳过)\s*(?:使用|启用)?\s*秀米/u.test(p))return null
+  if(!/^\/(?:秀米|xiumi)(?:\s|$)/i.test(p)&&
+     !(/(?:秀米|\bxiumi\b)/i.test(p)&&/(?:做|写|制作|生成|新建|排版|编辑|导入|create|draft|format)/i.test(p)&&/(?:图文|推文|稿|公众号|文章|markdown|article|post)/i.test(p)))return null
+  const row=c.skillCatalog(c).find(r=>r.builtin&&r.kind==='skill'&&r.name==='techcode-xiumi-article'&&!r.reason)
+  if(!row||c.skills?.some(s=>s.id===row.id)||c.skills?.length>=6)return null
+  const opt=c.skillOptions(c,row)
+  if(!opt?.enabled||!opt?.permitted)return null
+  const {skills,extensions}=selectExtensions([row],[row.id],c.mode)
+  return skills.length===1?{skill:skills[0],extension:extensions[0]}:null
+}
+
+
 export async function useSkill(c,{name},ask){
   if(c.worker||c.timer||!c.discover||!c.skillOptions||typeof name!=='string'||name.length>90)throw Error('无法调用该技能。')
   c.signal.throwIfAborted()
