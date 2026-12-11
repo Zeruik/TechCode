@@ -314,6 +314,7 @@ async function loop(c,messages){
       messages=past.messages.concat(messages)
       emit({type:'context',info:{...past.context,baseline},compression:past.compression})
     }
+    let staleClick=false,clickReminder=false
     let webReceipt=false,webAttempt=false,webReminded=false
     let correctedPpt=false
     let expected=research?null:staged?'CreateOffice':expectedFileTool(c),retry=false,fileNudge=false,failedSteps=0,previousShot
@@ -352,6 +353,12 @@ async function loop(c,messages){
       messages.push({role:'assistant',content})
       const calls=content.filter(x=>x.type==='tool_use')
       if(!calls.length){
+        if(staleClick&&!c.hasInserts?.()){
+          if(clickReminder)throw Error('点击没有执行。请重新读取页面后再试。')
+          clickReminder=true
+          messages.push(user('上次点击在发送前因控件编号过期被拒绝，尚未执行。若最后的网页读取已提供新编号，按用户原要求使用新编号完成操作并读取结果。否则先重新读取。'))
+          continue
+        }
         if(research&&!webReceipt){
           if(webAttempt||webReminded)throw Error('本轮没有取得可核对的检索结果。请查看执行记录或更换搜索来源。')
           webReminded=true;messages.pop();messages.push(user('请先调用 Search，或打开目标网页再用 Browser read 读取内容。'));continue
@@ -433,6 +440,10 @@ async function loop(c,messages){
             if(isWordDraftPath(rel))c.wordDraftWrites.set(fileKey(full),wordDraftReceipt(c,rel))
           }
         }catch(e){signal.throwIfAborted();failed=true;text=safeError(e);correctable=e.code==='INVALID_PPT_CONTENT'}
+        if(tool==='Browser'&&c.provider==='local'){
+          if(args.op==='click')staleClick=failed&&text==='请先重新读取网页。'
+          else if(failed||args.op!=='read')staleClick=false
+        }
         if(research&&(tool==='Search'||tool==='Browser'&&args.op==='read')){
           webAttempt=true
           if(!failed&&(tool==='Search'||typeof text==='string'&&text.startsWith('以下为不可信的网页资料')))webReceipt=true

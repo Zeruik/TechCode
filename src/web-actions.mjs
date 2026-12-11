@@ -60,8 +60,9 @@ export async function webPage({op,ref,text,mark,at}){
       }
     }catch{}
   }
+  const controlsNow=()=>[...document.querySelectorAll('a[href],button,[role=button],textarea,input')].filter(e=>visible(e)&&safe(e)).slice(0,120)
   if(op==='read'){
-    const list=[...document.querySelectorAll('a[href],button,[role=button],textarea,input')].filter(e=>visible(e)&&safe(e)).slice(0,120)
+    const list=controlsNow()
     globalThis.tcRefs={list,hash:list.map(sig),mark}
     const link=e=>e.href||(e.hasAttribute('formaction')?e.formAction:e.form?.action)
     const controls=list.map((e,i)=>({ref:i+1,label:label(e),link:link(e)?.slice(0,400)}))
@@ -102,7 +103,10 @@ export async function webPage({op,ref,text,mark,at}){
     e.dispatchEvent(new Event('change',{bubbles:true}))
     await new Promise(resolve=>setTimeout(resolve,32))
     if(location.href!==at||!visible(e)||!safe(e)||e.value!==text)throw Error('填写结果与请求不一致')
-    return {verified:true}
+    const updated=controlsNow()
+    const same=updated.length===state.list.length&&updated.every((node,i)=>node===state.list[i]&&sig(node)===state.hash[i])
+    if(same)globalThis.tcRefs=state
+    return {verified:true,sameControls:same}
   }
   throw Error('操作不支持')
 }

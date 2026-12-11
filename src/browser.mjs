@@ -401,8 +401,10 @@ export class WebPanel{
           const delivered=await Promise.race([wc.executeJavaScriptInIsolatedWorld(911,[{code:'globalThis.tcClickReceipt'}]),stopped])
           if(!delivered&&!tab.manual)throw Error('页面没有确认点击。')
         }
+        const reusable=op==='fill'&&result.sameControls&&this.revision===revision&&this.tab===tab&&this.refs===previous
         this.changed()
-        if(op==='fill'&&result.verified)return '已回读字段，当前值为 '+JSON.stringify(redact(text))+'。请与用户原文核对，提交后再读取保存结果。'
+        if(reusable)this.refs=previous
+        if(op==='fill'&&result.verified)return '已回读字段，当前值为 '+JSON.stringify(redact(text))+(reusable?'。已复核原控件及目标，编号仍有效。按用户要求继续，点击后请读取结果。':'。控件已经变化，请先读取网页再继续。')
       }
       if(tab?.manual)return this.handoff.wait(tab,c)
       return op==='click'?'页面已收到本次点击。下一步读取页面核对结果；结果符合用户要求就结束，不要重复点击。':titles[op]+'已执行。需要查看结果时，请重新读取网页。'
