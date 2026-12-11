@@ -192,7 +192,12 @@ public class WindowLink : Form {
       else{
         require(ScreenToClient(focus,ref p));
         int at=(p.X&65535)|(p.Y<<16);
-        post(0x200,0,at);post(0x201,1,at);post(0x202,0,at);
+        var cls=new StringBuilder(256);
+        GetClassName(focus,cls,cls.Capacity);
+        // Native push buttons may discard posted mouse-up if the physical cursor is elsewhere.
+        if(Regex.IsMatch(cls.ToString(),@"^(Button$|WindowsForms[0-9]+\.BUTTON\.)",RegexOptions.IgnoreCase))
+          post(0x00F5,0,0); // BM_CLICK uses the already checked child handle.
+        else {post(0x200,0,at);post(0x201,1,at);post(0x202,0,at);}
       }
     }else if(op=="type"){
       foreach(char ch in (string)a["text"])post(0x102,(int)ch,1);

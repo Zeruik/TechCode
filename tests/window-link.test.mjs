@@ -29,6 +29,8 @@ test('computer actions contain only bounded window-local arguments',()=>{
   for(const bad of [{op:'choose'},{op:'type',text:'bad\ntext'},{op:'key',key:'Win+R'},{op:'key',key:['Enter']},
     {op:'key',key:'constructor'},{op:'click',x:12.1,y:0},{op:'wheel',x:0,y:0,direction:'left'}])
     assert.throws(()=>command(bad))
+  assert.deepEqual(command({op:'click',x:750,y:420,coordinates:'normalized1000'},{width:600,height:280}),{op:'click',x:449,y:117})
+  assert.throws(()=>command({op:'click',x:1001,y:0,coordinates:'normalized1000'},{width:600,height:280}))
   assert.deepEqual(command({op:'click',x:2,y:5,target:'other'}),{op:'click',x:2,y:5})
 })
 test('only the armed lead and current turn can request a frame or control the fixture',async()=>{

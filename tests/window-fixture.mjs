@@ -9,9 +9,11 @@ const method=`
     SetProcessDPIAware();
     using(Form f=new Form())
     using(TextBox t=new TextBox())
+    using(Button b=new Button())
     using(WindowLink w=new WindowLink()){
       f.Text="Sample";f.ClientSize=new Size(320,180);t.Location=new Point(40,40);
-      f.Controls.Add(t);f.Show();ShowWindow(f.Handle,4);Application.DoEvents();
+      bool clicked=false;b.Bounds=new Rectangle(150,85,120,55);b.Text="Verify";b.Click+=(o,e)=>{clicked=true;};
+      f.Controls.Add(b);f.Controls.Add(t);f.Show();ShowWindow(f.Handle,4);Application.DoEvents();
       var item=new WindowInfo{id="fake",process=pid(f.Handle),handle=f.Handle,label=title(f.Handle)};
       w.entries.Add(item.id,item);
       w.command(new Dictionary<string,object>{{"op","arm"},{"id","fake"}});
@@ -22,6 +24,8 @@ const method=`
       Application.DoEvents();w.shot();
       w.command(new Dictionary<string,object>{{"op","type"},{"text","Test"}});
       Application.DoEvents();require(t.Text=="Test");
+      w.shot();w.command(new Dictionary<string,object>{{"op","click"},{"x",190},{"y",105}});
+      Application.DoEvents();require(clicked);
       f.Text="Password";bool failed=false;try{w.shot();}catch{failed=true;}require(failed);
     }
     Console.WriteLine("Local form capture, targeted click, text and privacy check passed.");

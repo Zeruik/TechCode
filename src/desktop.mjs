@@ -9,11 +9,15 @@ export const stopKey='Ctrl+Alt+F8'
 const lost='窗口不可用，已停止共享。'
 const denied='仅能操作本轮由你连接的窗口。'
 export const keys={Enter:13,Escape:27,Tab:9,Space:32,Backspace:8,Left:37,Up:38,Right:39,Down:40,PageUp:33,PageDown:34,Home:36,End:35}
-export function command({op,x,y,key,text,direction}){
+export function command({op,x,y,key,text,direction,coordinates},frame){
   const coord=n=>Number.isInteger(n)&&n>=0&&n<1280
   if(op==='see')return {op}
   if(op==='key'&&typeof key==='string'&&Object.hasOwn(keys,key))return {op,code:keys[key]}
   if(op==='type'&&typeof text==='string'&&text.length&&text.length<=300&&!hasSecret(text)&&!/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(text))return {op,text}
+  if(coordinates!=null&&coordinates!=='pixels'){
+    if(coordinates!=='normalized1000'||!frame||![x,y].every(n=>Number.isInteger(n)&&n>=0&&n<=1000))throw Error('窗口操作无效。')
+    x=Math.round(x*(frame.width-1)/1000);y=Math.round(y*(frame.height-1)/1000)
+  }
   if(coord(x)&&coord(y)){
     if(op==='click')return {op,x,y}
     if(op==='wheel'&&['down','up'].includes(direction))return {op,x,y,delta:direction==='up'?120:-120}
@@ -120,7 +124,7 @@ export class Computer {
       if(this.link!==d||!this.matches(c))throw Error(denied)
     }
     check()
-    const cmd=command(args)
+    const cmd=command(args,d.frame)
     if(cmd.op!=='see'&&(!d.frame||cmd.x>=d.frame.width||cmd.y>=d.frame.height))throw Error('请先获取所选窗口截图。')
     const auto=d.auto&&!!c.allowFull?.()
     try{
