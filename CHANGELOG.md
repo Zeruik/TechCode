@@ -2,6 +2,13 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.5.0
+
+- Windows 桌面操作支持多选窗口、双屏总览、可见指针和遮挡检查。可用 Ctrl+Alt+F8 停止共享。
+- 完全访问对话可以查找项目外的具体目录，主 Agent 可以委派已定位的外部文件，子 Agent 将实际写入记录交回。
+- 修复本地模型翻页参数差异导致跨软件任务提前结束的问题。
+- Windows agents can inspect selected windows across displays, show their pointer and check for occlusion. Full-access agents can discover and delegate specific files outside the primary project.
+
 ## 2.4.4
 
 - 十六张壁纸全部使用原创插画，保留原有设置及每天轮换。
