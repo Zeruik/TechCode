@@ -63,3 +63,26 @@ test('math, foldable code and project links do not activate HTML or external res
   assert(!/<script|<img|<a |href=/i.test(html))
   assert(!md('Costs $12 or $20').includes('<math'))
 })
+
+test('opaque local attachments survive reopen and branch without leaking bytes to model input',()=>{
+  const project=fs.mkdtempSync(path.join(os.tmpdir(),'attachments-project-'))
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'attachments-store-'))
+  try{
+    const store=new Store(data,project)
+    store.select('local','test-model')
+    const raw=Buffer.from([80,75,3,4,255,0,128,37]).toString('base64')
+    const item={name:'测试.epro',raw}
+    assert(!JSON.stringify(attachmentBlocks([item])).includes(raw))
+    const chat=store.begin('存档',[],{mediaInput:[item,item]})
+    const turn=chat.turns[0]
+    turn.status='done';store.save(chat)
+    assert.notEqual(turn.media[0].id,turn.media[1].id)
+    const again=new Store(data,project)
+    assert.deepEqual(again.mediaPreview(chat.id,turn.id,turn.media[0].id),item)
+    again.branch(chat.id,turn.id)
+    assert.deepEqual(again.mediaPreview(again.prefs.chat,turn.id,turn.media[1].id),item)
+    fs.writeFileSync(again.mediaFile(chat.id,turn.media[0]),Buffer.alloc(8))
+    assert.throws(()=>again.mediaPreview(chat.id,turn.id,turn.media[0].id))
+    assert.throws(()=>checkMedia([{name:'../x',raw}]))
+  }finally{fs.rmSync(data,{recursive:true,force:true});fs.rmSync(project,{recursive:true,force:true})}
+})

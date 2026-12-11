@@ -63,9 +63,12 @@ async function prepare(file){
     }finally{bitmap.close()}
   }
   if(ext==='xls')throw Error('请先另存为 XLSX 或 CSV。')
-  if(!office.test(name)&&file.size>4*maxLetters)throw Error(tooBig)
+  if(!office.test(name)&&file.size>8*1024*1024)throw Error(tooBig)
   const bytes=new Uint8Array(await file.arrayBuffer())
-  const text=office.test(name)?await extract(ext,bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes)
+  if(office.test(name))return {name,text:await extract(ext,bytes)}
+  let text
+  try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{}
+  if(!text?.trim()||text.includes('\0'))return {name,raw:bytes.toBase64()}
   return {name,text}
 }
 const EMPTY=[]
@@ -111,7 +114,7 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus}){
   async function preview(m,turn){
     try{
       const data=turn?await read(turn,m):m
-      if(current.current===scope)M({type:'media',data,restore:!!turn,key})
+      if(current.current===scope)M({type:'media',data,restore:!!turn,source:turn?{chat,turn:turn.id,id:m.id,project}:null,key})
     }catch(e){fail(e)}
   }
   const edit=(t,same)=>apply((t.media||[]).map(m=>()=>read(t,m)),same?t.files:[],true)
@@ -156,23 +159,27 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
     <div className="mediaTags">{media.map((m,i)=><span className={'mediaChip '+(history&&m.kind==='image'?'historyPhoto':'')} key={m.id||i}>
       <button title={m.name} aria-label={m.name} onClick={()=>preview(m)}>
         {m.image?<img src={url(m)} alt=""/>:m.kind==='image'&&history?<HistoryImage m={m} history={history}/>:m.kind==='image'?<Image size={18}/>:<FileText size={18}/>}
-        <span className="truncate">{m.name}</span>
+        <span className="truncate">{m.name}{(m.raw!=null||m.kind==='binary')&&' · '+(m.size??Uint8Array.fromBase64(m.raw).length)+' B'}</span>
       </button>
       {remove&&<IconBtn icon={X} size={14} label={tr('移除')+' '+m.name} disabled={busy} onClick={()=>remove(m)}/>}
     </span>)}{busy&&<small className="inline"><LoaderCircle size={13}/>正在读取附件…</small>}</div>
     {remove&&!!media.length&&<small className="mediaNote" role="status">
-      {!vision&&media.some(m=>m.image)?tr(noVision):tr('点击预览。发送后，本轮模型可见附件内容。')}
+      {media.some(m=>m.raw!=null)?tr('二进制原件仅保存在本机会话。'):!vision&&media.some(m=>m.image)?tr(noVision):tr('点击预览。发送后，本轮模型可见附件内容。')}
       {media.some(m=>office.test(m.name))&&tr('仅提取预览文字，可能不完整。')}
     </small>}
   </>
 }
 export function MediaPreview({modal,close,uploads,locked}){
   const m=modal.data
+  const [saved,setSaved]=useState('')
   return <Dialog title={m.name} close={close} styleName="mediaDialog">
     {office.test(m.name)&&<small>仅提取预览文字，可能不完整。</small>}
     {/\.xlsx$/i.test(m.name)&&<small>可见工作表 · 最多 500 行 × 100 列 · 不计算公式</small>}
-    {m.image?<img alt={m.name} src={url(m)}/>:<pre>{m.text}</pre>}
-    <footer><button onClick={close}>关闭</button>
+    {m.raw!=null?<p>{tr(modal.restore?'已保存到本机会话':'发送后保存到本机会话')}{' · '}{tr('暂无预览')}</p>:m.image?<img alt={m.name} src={url(m)}/>:<pre>{m.text}</pre>}
+    {saved&&<p role="status">{saved}</p>}
+    <footer>{m.raw!=null&&modal.source&&<button onClick={async()=>{
+      try{setSaved(await call('exportBinary',modal.source))}catch(e){setSaved(e.message)}
+    }}>{tr('保存到项目')}</button>}<button onClick={close}>关闭</button>
       {modal.restore&&!locked&&<button className="primary" onClick={async()=>{if(await uploads.apply([m]))close()}}>重新添加</button>}
     </footer>
   </Dialog>

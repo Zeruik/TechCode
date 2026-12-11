@@ -292,7 +292,13 @@ async function loop(c,messages){
       await plugins(c,opened,tools)
       if(draftOnly)tools.delete('CreateOffice')
     }
-    const declarations=Array.from(tools.values(),({exec,...rest})=>rest)
+    const wantsSlides=!staged&&expectedFileTool(c)==='CreateOffice'&&/pptx?|PowerPoint|幻灯片|演示文稿/i.test(c.prompt)&&!/docx?|xlsx?|Word|Excel|电子表格/i.test(c.prompt)
+    const requestedSlidePath=wantsSlides?/^(?:[\s\S]*?[。；，,;]\s*)?(?:请)?(?:将其)?(?:保存为|另存为)\s*[`“"]?([\p{L}\p{N}_-][\p{L}\p{N} _./-]{0,180}\.pptx)[`”"]?(?=\s*(?:[。；，,;！!]|$))/iu.exec(c.prompt)?.[1]:null
+    const declarations=Array.from(tools.values(),({exec,...rest})=>{
+      if(rest.name!=='CreateOffice'||!wantsSlides)return rest
+      const {file_path,slides}=rest.input_schema.properties
+      return {...rest,description:'创建指定的 PowerPoint 演示文稿。每页填写 title 和 bullets 数组。',input_schema:{type:'object',properties:{file_path,slides},required:['file_path','slides'],additionalProperties:false}}
+    })
     const baseIdentity=identity(c)
     let focus=staged||expectedFileTool(c)?null:focusedMcp(c,declarations,messages,baseIdentity)
     const baseline=estimate(focus?[focus]:declarations)+estimate(baseIdentity)
@@ -301,6 +307,7 @@ async function loop(c,messages){
       messages=past.messages.concat(messages)
       emit({type:'context',info:{...past.context,baseline},compression:past.compression})
     }
+    let correctedPpt=false
     let expected=staged?'CreateOffice':expectedFileTool(c),retry=false,fileNudge=false,failedSteps=0,previousShot
     // Local tool-callers are less stable; give them more room before the guard
     // ends the turn, but never more than a handful of identical failures.
@@ -317,7 +324,7 @@ async function loop(c,messages){
       if(updates){if(staged||draftOnly)throw Error(staged?'收到新指令，本次分章合并已停止。':'收到新指令，本次分章拟稿已停止。请另开一轮继续。');focus=null;expected=null;messages.push(user(updates));failures.clear();failedSteps=0}
       const first=split&&!dispatched
       if(first&&i>=3)throw Error('模型未能完成有效分派。请检查任务范围和协作设置。')
-      const officeTip=staged?'调用不带参数的 CreateOffice，应用已绑定用户提供的分章顺序和目标文件。':expected==='CreateOffice'?'参数示例 {"file_path":"decks/demo.pptx","slides":[{"title":"第一页","bullets":["要点一","要点二"]}]}；Word 用 paragraphs 字符串数组，例如 {"file_path":"会议纪要.docx","paragraphs":["核对通过。"]}；Excel 用 rows 二维数组。用户给出要写入的具体原文时，逐字复制，包括中文句号等标点和原有换行，不要润色、删减或增添；路径必须是项目内不存在的相对路径。':''
+      const officeTip=wantsSlides?'只传 file_path 和 slides 两个字段。slides 必须是数组，每页形如 {\"title\":\"标题\",\"bullets\":[\"要点一\",\"要点二\"]}。遵循用户指定的页数、标题顺序和文件名。':staged?'调用不带参数的 CreateOffice，应用已绑定用户提供的分章顺序和目标文件。':expected==='CreateOffice'?'参数示例 {"file_path":"decks/demo.pptx","slides":[{"title":"第一页","bullets":["要点一","要点二"]}]}；Word 用 paragraphs 字符串数组，例如 {"file_path":"会议纪要.docx","paragraphs":["核对通过。"]}；Excel 用 rows 二维数组。用户给出要写入的具体原文时，逐字复制，包括中文句号等标点和原有换行，不要润色、删减或增添；路径必须是项目内不存在的相对路径。':''
       const system=staged?'本轮只处理用户明确提交的 Word 分章合并。'+officeTip:
         identity(c)+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')
       const active=!c.worker&&c.goal&&c.goal.state!=='active'?[]:first?declarations.filter(d=>d.name==='Delegate'):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:declarations
@@ -377,10 +384,13 @@ async function loop(c,messages){
         // Bind an explicitly quoted verbatim body, but keep normal write approval.
         const literal=!staged&&!c.worker&&expected==='CreateOffice'&&tool==='CreateOffice'&&/\.docx$/iu.test(raw.file_path||'')&&Array.isArray(raw.paragraphs)
           ? verbatimWordBody.exec(c.prompt)?.[1] : null
-        const args=literal?.trim()?{...raw,paragraphs:[literal]}:raw
+        let args=raw
+        if(literal?.trim())args={...raw,paragraphs:[literal]}
+        if(requestedSlidePath&&tool==='CreateOffice'&&expected===tool)
+          args={...raw,file_path:requestedSlidePath}
         const digest=createHash('sha256').update(JSON.stringify([tool,Object.keys(args).sort().map(k=>[k,args[k]])])).digest('hex')
         if(!c.hasInserts?.()&&(failures.get(digest)||0)>=retryCap)throw Error('相同操作反复失败，已停止重试。请查看工具记录。\n'+tool+' · '+failureReasons.get(digest)+'\n换个方式重试：例如改用 Read 分块读取、缩短路径、调整参数，或换一个工具完成同一目标。')
-        let said=false,text,failed=false
+        let said=false,text,failed=false,correctable=false
         const announce=summary=>{if(!said){emit({type:'tool',callId,tool,summary:redact(summary)});said=true}}
         try{
           if(staged&&(calls.length!==1||Object.keys(call.input).length))throw Error('分章合并不接受模型传入的路径或其他参数，未写入。')
@@ -410,7 +420,7 @@ async function loop(c,messages){
             const rel=path.relative(c.project,full)
             if(isWordDraftPath(rel))c.wordDraftWrites.set(fileKey(full),wordDraftReceipt(c,rel))
           }
-        }catch(e){signal.throwIfAborted();failed=true;text=safeError(e)}
+        }catch(e){signal.throwIfAborted();failed=true;text=safeError(e);correctable=e.code==='INVALID_PPT_CONTENT'}
         const jpeg=tool==='Computer'&&text?.jpeg
         if(jpeg)text=text.text
         signal.throwIfAborted();announce(failed?text:tool)
@@ -418,6 +428,12 @@ async function loop(c,messages){
         if(failed){failures.set(digest,text.startsWith('用户拒绝了操作')?2:(failures.get(digest)||0)+1);failureReasons.set(digest,redact(text).slice(0,300))}
         else failures.delete(digest)
         if(expected&&tool===expected){
+          if(failed&&correctable&&!correctedPpt&&calls.length===1){
+            correctedPpt=true
+            retry=true
+            results.push({type:'tool_result',tool_use_id:call.id,is_error:true,content:'演示文稿参数未通过校验，尚未写文件。请更正后调用一次。仅提交 file_path 和 slides；slides 是对象数组，每页包含标题 title 和字符串数组 bullets。保留用户要求的全部页数。'})
+            continue
+          }
           if(failed)throw Error('本次文件操作未完成。请检查工具记录后再试。')
           if(staged){
             emit({type:'text',part,delta:'已创建 '+c.wordSectionsRequested.file_path+'。'})

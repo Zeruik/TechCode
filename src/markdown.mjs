@@ -52,7 +52,7 @@ md.renderer.rules.code_block=md.renderer.rules.fence=(tokens,i,options,env)=>{
   return '<div class="snippet"><div><button aria-expanded="true" title="'+escape(tr('折叠'))+'">▾</button><span class="snippetName">'+label+'</span><button data-copy="'+copy+'">'+copy+'</button></div>'+
     (formula?'<section class="mathSource"><code hidden>'+code+'</code>'+math(content,true,env)+'</section>':'<pre><code>'+code+'</code></pre>')+'</div>\n'
 }
-const local=s=>s.length<=500&&/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif)$/i.test(s)
+const local=s=>s.length<=500&&/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif|svg)$/i.test(s)
   &&!/(^[/\\]{2}|(^|[/\\])\.\.([/\\]|$)|[:<>|\x00-\x1f])/.test(s.replace(/^[A-Za-z]:[/\\]/,''))
 const span=href=>'<span '+(local(href)?'role="button" tabindex="0" class="docRef" ':'')+'title="'+escape(href)+'">'
 // No remote images, embeds or active external URLs.

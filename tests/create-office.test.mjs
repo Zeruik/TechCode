@@ -24,7 +24,7 @@ test('DOCX uses native headings and escaped paragraphs, XLSX uses only inline st
 test('PPTX contains the required presentation parts and escapes slide text',()=>{
   const unpack=args=>Object.fromEntries(Object.entries(unzipSync(makeOffice(args).bytes)).map(([k,v])=>[k,strFromU8(v)]))
   const files=unpack({file_path:'项目介绍.pptx',slides:[{title:'项目介绍 & 目标',bullets:['范围 <一>','里程碑']},{title:'计划'}]})
-  for(const part of ['ppt/presentation.xml','ppt/slideMasters/slideMaster1.xml','ppt/slideLayouts/slideLayout1.xml','ppt/theme/theme1.xml','ppt/slides/slide1.xml','ppt/slides/slide2.xml'])
+  for(const part of ['ppt/presentation.xml','ppt/_rels/presentation.xml.rels','ppt/slideMasters/slideMaster1.xml','ppt/slideLayouts/slideLayout1.xml','ppt/theme/theme1.xml','ppt/slides/slide1.xml','ppt/slides/slide2.xml'])
     assert(files[part],part)
   assert(files['ppt/presentation.xml'].includes('r:id="rId2"')&&files['ppt/presentation.xml'].includes('r:id="rId3"'))
   assert(files['ppt/slides/slide1.xml'].includes('项目介绍 &amp; 目标')&&files['ppt/slides/slide1.xml'].includes('范围 &lt;一&gt;'))

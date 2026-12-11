@@ -85,7 +85,9 @@ export async function webPage({op,ref,text,mark,at}){
     Object.getOwnPropertyDescriptor(proto,'value').set.call(e,text)
     e.dispatchEvent(new Event('input',{bubbles:true}))
     e.dispatchEvent(new Event('change',{bubbles:true}))
-    return true
+    await new Promise(resolve=>setTimeout(resolve,32))
+    if(location.href!==at||!visible(e)||!safe(e)||e.value!==text)throw Error('填写结果与请求不一致')
+    return {verified:true}
   }
   throw Error('操作不支持')
 }

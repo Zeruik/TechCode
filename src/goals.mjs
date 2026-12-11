@@ -7,7 +7,7 @@ export function startGoal(input,chat){
   if(typeof text!=='string'||!text.trim()||text.length>6000||hasSecret(text)||
      !Number.isInteger(limit)||limit<0||limit>10||
      previous&&(!prior||prior.id!==previous||!['paused','review'].includes(prior.state)))throw Error('请检查目标和自动继续次数。')
-  return {id:randomUUID(),text:text.trim(),limit,used:0,state:'active',steps:previous?prior.steps.slice(-48):[],elapsed:previous?prior.elapsed:0}
+  return {id:randomUUID(),text:text.trim(),limit:previous?Math.max(limit,prior.used):limit,used:previous?prior.used:0,state:'active',steps:previous?prior.steps.slice(-48):[],elapsed:previous?prior.elapsed:0}
 }
 export function report(goal,{state,evidence}){
   if(goal.state!=='active'||!['active','paused','review'].includes(state)||typeof evidence!=='string'||

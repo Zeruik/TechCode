@@ -298,7 +298,7 @@ function App(){
     const other=[...drafts.current.entries()].some(([k,v])=>k!==draftKey&&(v.draft?.trim()||v.files?.length||v.chosen?.length))
     document.documentElement.dataset.updateClear=s&&!other&&!unsaved&&!uploads.hasDraft&&!uploads.busy&&!draft.trim()&&!files.length&&!chosen.length&&!sending.current?'1':'0'
   })
-  async function act(op,a){
+  async function act(op,a,keepComposer=false){
     if(op!=='effort')P(null)
     try{
       const data=await call(op,a)
@@ -307,7 +307,7 @@ function App(){
       if(op==='theme')S(prev=>({...prev,theme:data}))
       if(data.history){
         if(op==='group'&&a.id){drafts.current.delete(a.id);uploads.clear(a.id);F([]);C([])}
-        if(op==='send'||(op==='new'&&!s.chat)){drafts.current.delete(draftKey);uploads.clear(draftKey);D('');F([]);C([])}
+        if((op==='send'&&!keepComposer)||(op==='new'&&!s.chat)){drafts.current.delete(draftKey);uploads.clear(draftKey);D('');F([]);C([])}
         if(op==='workspaceFile')picked.current={project:data.project,name:data.openFile}
         S(data)
         if(code&&['project','workspaceChat','open'].includes(op))showPane('agent')
@@ -323,13 +323,14 @@ function App(){
     if(await act('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,editor:code?activeTab.current:undefined}))D('')
   }
   async function send(goal){
-    const prompt=goal?.text?goal.text+(draft.trim()&&draft.trim()!==goal.text?'\n\n'+draft.trim():''):draft.trim()
+    const resume=!!goal?.previous
+    const prompt=resume?goal.text:goal?.text?goal.text+(draft.trim()&&draft.trim()!==goal.text?'\n\n'+draft.trim():''):draft.trim()
     if(!prompt||sending.current||uploads.busy)return
-    if(locked)return follow('queue')
+    if(locked)return resume?undefined:follow('queue')
     if(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider]){connect(s.provider);return}
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
     sending.current=true
-    try{return await act('send',{...scope(s),computer:s.computerActive?.token,editor:code?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files,media,extensions:chosen.map(x=>x.id)})}finally{sending.current=false}
+    try{return await act('send',{...scope(s),computer:resume?undefined:s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:resume?[]:media,extensions:resume?[]:chosen.map(x=>x.id)},resume)}finally{sending.current=false}
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{
@@ -455,7 +456,7 @@ function App(){
   const compose=<div className={'composerWrap width '+(!current?'welcomeBox':'')}>
     {!s.pending.length&&<GoalBadge turn={turnGoal} open={openGoal}/>}
     {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands {...{area,draft,D,focus,act,skills,modal:M}}/>}
-    {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary title={current.followups.map(q=>q.text).join(' · ').slice(0,4000)}>{locked?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}<span className="followPreview queuedPeek truncate" dir="auto">{current.followups.at(-1)?.text}</span></summary>
+    {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary title={current.followups.map(q=>q.text).join(' · ').slice(0,4000)}>{locked?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}<span className="followPreview queuedPeek truncate" dir="auto">{'· '+current.followups[0].text}</span></summary>
       {current.followups.map((q,i)=><div key={q.id}>
       <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.text}</span>
       {locked&&<IconBtn icon={CornerUpRight} size={14} label="插入" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'promote',item:q.id,text:q.text})}/>}

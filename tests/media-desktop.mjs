@@ -48,6 +48,14 @@ pack(xlsx,{
   'xl/worksheets/sheet1.xml':'<worksheet><row r="2"><c r="B2"><f>40+2</f><v>42</v></c></row></worksheet>',
   'xl/worksheets/sheet2.xml':'<worksheet><row r="1"><c r="A1"><v>hiddenMarker</v></c></row></worksheet>'
 })
+const slides='ordered.pptx'
+pack(slides,{
+  'ppt/presentation.xml':'<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId r:id="b"/><p:sldId r:id="a"/></p:sldIdLst></p:presentation>',
+  'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="b" Target="slides/extra.xml"/><Relationship Id="a" Target="slides/slide1.xml"/></Relationships>',
+  'ppt/slides/extra.xml':'<s><p><t>First marker</t></p></s>',
+  'ppt/slides/slide1.xml':'<s><p><t>Last marker</t></p></s>'
+})
+fs.writeFileSync(doc('sample.svg'),'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 50"><rect width="300" height="50" fill="blue"/></svg>')
 const draft=w.locator('.composer'),area=w.getByLabel('输入任务')
 const paste=text=>area.evaluate((el,text)=>{
   const data=new DataTransfer()
@@ -72,7 +80,7 @@ try{
       if(String(url)!=='https://api.openai.com/v1/responses')throw Error('Unexpected request')
       globalThis.payloads.push(opts.body)
       const ticks=String.fromCharCode(96).repeat(3)
-      const text=['[Word](sample.docx)','$$x^2$$',ticks+'js','const a = 1',ticks].join('\n')
+      const text=['[SVG](sample.svg)','[Word](sample.docx)','$$x^2$$',ticks+'js','const a = 1',ticks].join('\n')
       const args=globalThis.office?.shift()
       const output=args?[{type:'function_call',name:'CreateOffice',arguments:JSON.stringify(args),call_id:crypto.randomUUID()}]:
         [{type:'message',content:[{type:'output_text',text}]}]
@@ -96,7 +104,17 @@ try{
   assert(await paste(long))
   assert(await paste(''))
   await button('photo.png').waitFor()
-  await draft.locator('input[type=file]').setInputFiles([doc(docx),doc(xlsx)])
+  await draft.locator('input[type=file]').setInputFiles([doc(slides)])
+  await button(slides).click()
+  assert.match(await w.locator('.mediaDialog pre').innerText(),/First marker[\s\S]+Last marker/)
+  await w.keyboard.press('Escape')
+  await draft.getByRole('button',{name:'移除 '+slides,exact:true}).click()
+  const opaque=Buffer.from([80,75,3,4,255,0,128,37])
+  fs.writeFileSync(doc('board.epro'),opaque)
+  await draft.locator('input[type=file]').setInputFiles([doc(docx),doc(xlsx),doc('board.epro')])
+  await button('board.epro').click()
+  await w.getByText(/发送后保存到本机会话/).waitFor()
+  await w.keyboard.press('Escape')
   await button(xlsx).click()
   assert.equal(await w.locator('.mediaDialog pre').textContent(),'[Data]\n2\t\t42')
   await w.keyboard.press('Escape')
@@ -109,9 +127,17 @@ try{
   assert(first.includes(long)&&first.includes('Word private text')&&first.includes('2\\t\\t42')&&!first.includes('hiddenMarker'))
   assert(first.includes('input_image')&&first.includes('data:image/jpeg;base64,'))
   assert(!first.includes(JSON.stringify(doc(xlsx)).slice(1,-1)))
-  assert.equal(last(s).media.length,4)
+  assert.equal(last(s).media.length,5)
+  assert(!first.includes(opaque.toString('base64')))
   assert.equal(await draft.locator('.mediaChip').count(),0)
   await w.reload()
+  await button('board.epro').click()
+  await w.getByText(/已保存到本机会话/).waitFor()
+  await button('保存到项目').click()
+  const stored=w.locator('.mediaDialog [role=status]')
+  await stored.waitFor()
+  assert.deepEqual(fs.readFileSync(path.join(project,await stored.innerText())),opaque)
+  await w.keyboard.press('Escape')
   const thumb=w.locator('article .historyPhoto img').first()
   await thumb.waitFor()
   assert(await thumb.evaluate(i=>i.complete&&i.naturalWidth>0&&i.naturalWidth<=400))
@@ -127,6 +153,8 @@ try{
   const snip=w.locator('.snippet').last()
   await snip.locator('[aria-expanded=true]').click()
   assert(!await snip.locator('pre').isVisible())
+  await w.locator('span.docRef[title="sample.svg"]').click()
+  await w.waitForFunction(()=>[...document.querySelectorAll('img')].some(el=>el.alt==='sample.svg'&&el.naturalWidth>0))
   await w.locator('span.docRef[title="sample.docx"]').click()
   await w.getByText('Word private text',{exact:true}).first().waitFor()
   await area.fill('Continue')

@@ -49,7 +49,7 @@ async function search(expected){
   await w.keyboard.press('Control+k')
   await w.locator('.searchModal input').fill('venus')
   await w.waitForFunction(n=>document.querySelectorAll('.searchResults > button').length===n,expected)
-  await button('关闭').click()
+  await w.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click()
 }
 async function snap(name){
   if(!process.argv.includes('--picture'))return
@@ -85,7 +85,7 @@ try{
   assert.equal((await view()).rows[0].id,'chats')
   const saved=fs.readFileSync(path.join(data,'logic-repairs.json'),'utf8')
   assert(!saved.includes('normalize')&&!saved.includes('Ｔｅｃｈ'))
-  await button('关闭').click()
+  await w.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click()
   await search(1)
   await app.close()
   await start(['--no-local-repairs'])
@@ -99,7 +99,7 @@ try{
   await focusFixture()
   await button('一键回滚').click()
   await button('生成并测试').waitFor()
-  await button('关闭').click()
+  await w.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click()
   await search(0)
   assert.deepEqual((await view()).rows,[])
   if(process.argv.includes('--all'))for(const id of ['files','commands','table','code']){

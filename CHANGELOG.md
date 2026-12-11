@@ -2,6 +2,12 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.4.2
+
+- 修复部分演示文稿无法打开及预览页序错误。PPT 参数校验失败时允许在写入前纠正一次。聊天支持按明确清单合并 Word 分章草稿。
+- 聊天支持保存本地二进制附件并导出到项目，预览 SVG，保留继续目标时未发送的草稿和已用次数。浏览器填写后回读当前值。
+- Fixed PowerPoint relationships and slide order. Added one bounded retry for invalid slide content, explicit Word chapter merging, local binary attachments, SVG previews and draft-safe goal continuation.
+
 ## 2.4.1
 
 ### 简体中文

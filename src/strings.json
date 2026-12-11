@@ -1,4 +1,9 @@
 {
+"已保存到本机会话":["Saved to this chat","このチャットに保存済み","이 대화에 저장됨","In diesem Chat gespeichert","Enregistré dans cette discussion","Guardado en este chat","Salvo nesta conversa","Сохранено в этом чате","Salvato in questa chat"],
+"发送后保存到本机会话":["Saved locally when sent","送信時にローカル保存","전송 시 로컬에 저장","Beim Senden lokal gespeichert","Enregistré localement à l’envoi","Se guarda localmente al enviar","Salvo localmente ao enviar","Сохранится локально при отправке","Salvato localmente all’invio"],
+"保存到项目":["Save to project","プロジェクトに保存","프로젝트에 저장","Im Projekt speichern","Enregistrer dans le projet","Guardar en el proyecto","Salvar no projeto","Сохранить в проект","Salva nel progetto"],
+"暂无预览":["Preview unavailable","プレビューなし","미리 보기 없음","Keine Vorschau","Aperçu indisponible","Sin vista previa","Sem prévia","Предпросмотр недоступен","Anteprima non disponibile"],
+"二进制原件仅保存在本机会话。":["Binary originals are stored only in this chat on this device.","バイナリ原本はこの端末のチャットにのみ保存されます。","바이너리 원본은 이 기기의 대화에만 저장됩니다.","Binärdateien bleiben lokal in diesem Chat.","Les originaux binaires restent dans cette discussion sur cet appareil.","Los originales binarios se guardan solo en este chat local.","Os originais binários ficam apenas nesta conversa local.","Исходные файлы сохраняются только в локальном чате.","I file binari originali restano solo in questa chat locale."],
 "静林薄雾":["Quiet forest mist","静かな森の霧","고요한 숲 안개","Stiller Waldnebel","Brume forestière","Niebla del bosque","Névoa na floresta","Лесной туман","Nebbia nel bosco"],
 "赤砂暮色":["Copper dusk","赤い砂の夕暮れ","붉은 모래의 황혼","Kupferne Dämmerung","Crépuscule cuivré","Ocaso cobrizo","Crepúsculo acobreado","Медные сумерки","Crepuscolo ramato"],
 "午夜电光":["Midnight grid","真夜中のグリッド","한밤의 격자","Mitternachtsraster","Grille de minuit","Cuadrícula de medianoche","Grade da meia-noite","Полуночная сетка","Griglia di mezzanotte"],

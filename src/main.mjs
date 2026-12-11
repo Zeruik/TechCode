@@ -477,11 +477,14 @@ async function action(op,a={}){
       const {width,height}=picture.getSize(),scale=Math.min(1,400/width,280/height)
       return 'data:image/jpeg;base64,'+picture.resize({width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))}).toJPEG(77).toString('base64')
     }
+    case 'exportBinary':
+      if(!p.chat||a.chat!==p.chat||a.project!==p.project)throw Error('项目已改变，请重新打开。')
+      return store.exportBinary(a.chat,a.turn,a.id,a.project)
     case 'mediaPreview':
       if(!p.chat||a.chat!==p.chat)throw Error()
       return store.mediaPreview(p.chat,a.turn,a.id)
     case 'doc':case 'reveal':{
-      if(p.project!==a.project||!/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif)$/i.test(a.name))throw Error('项目已切换或格式不支持。')
+      if(p.project!==a.project||!/\.(docx?|xlsx|pptx|md|csv|tsv|pdf|png|jpe?g|webp|gif|svg)$/i.test(a.name))throw Error('项目已切换或格式不支持。')
       const path=inside(p.project,a.name)
       if(op==='reveal'){shell.showItemInFolder(path);return true}
       const st=fs.statSync(path)

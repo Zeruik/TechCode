@@ -118,7 +118,7 @@ function pptx(slides){
     '<p:sldSz cx="12192000" cy="6858000" type="screen16x9"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>'
   const parts={
     'ppt/presentation.xml':['presentationml.presentation.main',presentation],
-    'ppt/presentation.xml.rels':['',null],
+    'ppt/_rels/presentation.xml.rels':['',null],
     'ppt/slideMasters/slideMaster1.xml':['presentationml.slideMaster',master],
     'ppt/slideMasters/_rels/slideMaster1.xml.rels':['',null],
     'ppt/slideLayouts/slideLayout1.xml':['presentationml.slideLayout',layout],
@@ -128,7 +128,7 @@ function pptx(slides){
     'ppt/viewProps.xml':['presentationml.viewProps','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:viewPr '+pml+'><p:normalViewPr><p:restoredLeft sz="15620"/><p:restoredTop sz="94660"/></p:normalViewPr><p:slideViewPr><p:cSldViewPr><p:cViewPr varScale="1"><p:scale><a:sx n="104" d="100"/><a:sy n="104" d="100"/></p:scale><p:origin x="0" y="0"/></p:cViewPr><p:guideLst/></p:cSldViewPr></p:slideViewPr><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>']
   }
   const rel=(id,type,target)=>'<Relationship Id="'+id+'" Type="'+office+'/'+type+'" Target="'+target+'"/>'
-  parts['ppt/presentation.xml.rels'][1]='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+  parts['ppt/_rels/presentation.xml.rels'][1]='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
     rel('rId1','slideMaster','slideMasters/slideMaster1.xml')+list.map((s,i)=>rel('rId'+(i+2),'slide','slides/slide'+(i+1)+'.xml')).join('')+
     rel('rId'+(list.length+2),'presProps','presProps.xml')+rel('rId'+(list.length+3),'viewProps','viewProps.xml')+
     rel('rId'+(list.length+4),'theme','theme/theme1.xml')+'</Relationships>'
@@ -176,7 +176,15 @@ export async function createOffice(c,args,ask){
   const file=check(),merge=Object.hasOwn(args,'sections')
   if(merge&&(!c.enableWordSections||c.timer||!/\.docx$/i.test(name)||Object.keys(args).length!==2))throw invalid()
   const staged=merge?readWordDrafts(c,args.sections):null
-  const {bytes,after}=merge?packOffice(word(staged.paragraphs,2400),true,false):makeOffice(args)
+  let document
+  try{
+    document=merge?packOffice(word(staged.paragraphs,2400),true,false):makeOffice(args)
+  }catch(error){
+    if(!merge&&name.toLowerCase().endsWith('.pptx')&&error.message===invalid().message)
+      error.code='INVALID_PPT_CONTENT'
+    throw error
+  }
+  const {bytes,after}=document
   const digest=createHash('sha256').update(JSON.stringify(merge?[name,staged.parts]:args)).digest('hex')
   const auto=!merge&&!c.timer&&!!c.allowFull?.()
   const preview=merge?'分章来源（按此顺序）：\n'+staged.parts.map(p=>p.name).join('\n')+'\n\n正文：\n'+after:after

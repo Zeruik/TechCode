@@ -219,7 +219,7 @@ export class Jobs{
       // refreshed for the next message instead of delaying the current one.
       const openApps=recentApps()
       refreshApps().catch(()=>{})
-      return agent({...chat,chatId:chat.id,...t,...attachments,openApps,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
+      return agent({...chat,chatId:chat.id,...t,...attachments,openApps,enableWordSections:true,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
         hasInserts:()=>pending().length>0,steer:()=>{
           const active=pending()
           active.forEach(x=>x.used=true)

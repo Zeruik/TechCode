@@ -33,6 +33,8 @@ test('Goal continuation has a budget; only the user can accept',()=>{
   assert.throws(()=>startGoal({text:'try',limit:1,previous:'other'},chat))
   const next=startGoal({text:g.text,limit:0,previous:g.id},chat)
   assert.equal(next.elapsed,23)
+  assert.equal(next.used,g.used)
+  assert.equal(proceed(next),false)
   assert.notEqual(g.id,next.id)
   report(next,{state:'review',evidence:'verified'})
   assert.equal(g.steps.length,1)

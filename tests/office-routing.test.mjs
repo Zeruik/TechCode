@@ -51,3 +51,29 @@ test('Office routing can recover an omitted tool call without skipping the real 
     }finally{fs.rmSync(project,{recursive:true,force:true})}
   }
 })
+
+test('a malformed slideshow can be corrected once before approval',async()=>{
+  for(const outcome of ['correct','reject','invalid-again']){
+    const project=fs.mkdtempSync(path.join(os.tmpdir(),'ppt-correction-'))
+    const file_path='slides.pptx', output=path.join(project,file_path)
+    let requests=0, approvals=0
+    const run=()=>runAgent({project,prompt:'做个PPT，保存为 slides.pptx',controller:new AbortController(),
+      emit(){},mode:'review',provider:'openai',model:'gpt-6.2-astra',key:'sk-'+'G'.repeat(36),
+      ask:async()=>{approvals++;assert(!fs.existsSync(output));return outcome==='correct'},
+      request:async(_url,{body})=>{
+        requests++
+        if(requests===3)return response(say('已完成'))
+        const sent=JSON.parse(body)
+        if(requests===2)assert.deepEqual(sent.tools.map(t=>t.name),['CreateOffice'])
+        const slides=requests===1||outcome==='invalid-again'?['bad']:[{title:'验收',bullets:['完成']}]
+        return response([{type:'function_call',call_id:'fixture-'+requests,name:'CreateOffice',arguments:JSON.stringify({file_path,slides})}])
+      }})
+    try{
+      if(outcome==='correct')await run()
+      else await assert.rejects(run(),/文件操作未完成/)
+      assert.equal(fs.existsSync(output),outcome==='correct')
+      assert.equal(requests,outcome==='correct'?3:2)
+      assert.equal(approvals,outcome==='invalid-again'?0:1)
+    }finally{fs.rmSync(project,{recursive:true,force:true})}
+  }
+})

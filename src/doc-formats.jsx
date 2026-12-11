@@ -197,7 +197,17 @@ export function decode(ext,bytes,interactive=false){
         else if(ext==='doc')resolve({blocks:redact(legacy).split('\r').slice(0,5000).map((v,i)=><p key={i}>{v}</p>),note:'Word 97–2003 · 正文预览'})
         else if(ext==='xlsx')resolve(xlsx(data))
         else if(ext==='pptx'){
-          const keys=Object.keys(data).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).slice(0,240)
+          const manifest=data['ppt/presentation.xml']
+          const relationships=data['ppt/_rels/presentation.xml.rels']||data['ppt/presentation.xml.rels']
+          if(!manifest||!relationships)throw Error('幻灯片目录不完整。')
+          const targets=rels(relationships)
+          const keys=all(xml(manifest),'sldId').slice(0,240).map(el=>{
+            const id=el.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')||el.getAttribute('r:id')
+            const target=targets.get(id)||''
+            const name=target.startsWith('/ppt/')?target.slice(1):'ppt/'+target
+            if(!/^ppt\/slides\/[^/\\]+\.xml$/i.test(name)||!data[name])throw Error('幻灯片目录不完整。')
+            return name
+          })
           resolve({blocks:keys.flatMap((k,i)=>[null,<div key={k}>{all(xml(data[k]),'p').map((p,j)=><p key={j}>{text(p)}</p>)}</div>]),note:'幻灯片 · 文字预览'})
         }else throw Error('此格式无法预览。')
       }catch(e){reject(e)}

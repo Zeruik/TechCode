@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import {localProfile,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
 import path from 'node:path'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {providers,relayURL,validateModel,validateKey,hasSecret} from './providers.mjs'
 import {Recycle} from './recycle.mjs'
 import {inside,safeProject} from './paths.mjs'
@@ -236,7 +236,7 @@ export class Store{
     if(!/^[a-f0-9-]{36}$/.test(m?.id))throw Error(invalid)
     const folder=this.dir(id)
     if(create)fs.mkdirSync(folder,{recursive:true})
-    const file=inside(folder,m.id+(m.kind==='image'?'.jpeg':'.txt'),create)
+    const file=inside(folder,m.id+(m.kind==='image'?'.jpeg':m.kind==='binary'?'.bin':'.txt'),create)
     if(!create&&fs.statSync(file).size>8*1024*1024)throw Error(invalid)
     return file
   }
@@ -244,7 +244,28 @@ export class Store{
     const m=this.get(id)?.turns.find(t=>t.id===turn)?.media?.find(v=>v.id===item)
     if(!m)throw Error(invalid)
     const file=this.mediaFile(id,m)
+    if(m.kind==='binary'){
+      const bytes=fs.readFileSync(file)
+      if(bytes.length!==m.size||createHash('sha256').update(bytes).digest('hex')!==m.sha256)throw Error(invalid)
+      return checkMedia([{name:m.name,raw:bytes.toString('base64')}])[0]
+    }
     return checkMedia([{name:m.name,...(m.kind==='image'?{image:fs.readFileSync(file,'base64')}:{text:fs.readFileSync(file,'utf8')})}])[0]
+  }
+  exportBinary(id,turn,item,project){
+    const chat=this.get(id)
+    if(!chat||chat.project!==project)throw Error(invalid)
+    safeProject(project)
+    const {raw}=this.mediaPreview(id,turn,item)
+    if(typeof raw!=='string')throw Error(invalid)
+    const relative=path.join('attachments',item+'.bin')
+    const bytes=Buffer.from(raw,'base64')
+    fs.mkdirSync(inside(project,'attachments',true),{recursive:true})
+    const full=inside(project,relative,true)
+    try{fs.writeFileSync(full,bytes,{mode:0o600,flag:'wx'})}
+    catch(e){
+      if(e.code!=='EEXIST'||fs.statSync(full).size!==bytes.length||!fs.readFileSync(full).equals(bytes))throw e
+    }
+    return relative
   }
   branch(id,turn){
     const prior=this.get(id),index=prior?.turns.findIndex(t=>t.id===turn)
@@ -304,10 +325,11 @@ export class Store{
     const replace=prior&&prior===c.turns.at(-1)
     const {mediaInput=[],...options}=extras,created=[]
     try{
-      const media=replace?(prior.media||[]):checkMedia(mediaInput,files.length).map(({name,image,text})=>{
-        const m={id:randomUUID(),name,kind:image?'image':'text'}
+      const media=replace?(prior.media||[]):checkMedia(mediaInput,files.length).map(({name,image,text,raw})=>{
+        const bytes=raw!=null?Buffer.from(raw,'base64'):null
+        const m={id:randomUUID(),name,kind:image?'image':raw!=null?'binary':'text',...(raw!=null?{size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}:{})}
         const file=this.mediaFile(c.id,m,true)
-        fs.writeFileSync(file,image?Buffer.from(image,'base64'):text,{mode:0o600,flag:'wx'})
+        fs.writeFileSync(file,bytes??(image?Buffer.from(image,'base64'):text),{mode:0o600,flag:'wx'})
         created.push(file)
         return m
       })
