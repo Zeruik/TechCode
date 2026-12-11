@@ -2,6 +2,12 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.4.3
+
+- 通过输入框的 /联网 或 /research 使用公开搜索、网页阅读及已启用的技能。缺少检索结果时显示失败原因。
+- 修复对话正文被执行记录折叠、部分中文加粗残留和窗口按钮点击无响应。改进视频预览、选帧、项目外文件引用及只读搜索。
+- New research command, visible browser clicks, video frame attachments, cross-folder references and more reliable Windows button activation.
+
 ## 2.4.2
 
 - 修复部分演示文稿无法打开及预览页序错误。PPT 参数校验失败时允许在写入前纠正一次。聊天支持按明确清单合并 Word 分章草稿。

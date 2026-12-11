@@ -287,7 +287,12 @@ async function loop(c,messages){
   let release
   try{
     release=await slots.acquire(signal);signal.throwIfAborted();c.onRun?.()
-    if(c.mode==='review'&&!c.worker&&!staged){
+    const research=!c.worker&&!c.timer&&/^\/(?:联网|research)(?:\s|$)/i.test(c.prompt)
+    if(research){
+      if(!tools.has('Search'))throw Error('当前模式无法联网搜索。请切换到操作模式。')
+      for(const name of tools.keys())if(!['Search','Browser','UseSkill','Discover'].includes(name))tools.delete(name)
+    }
+    if(c.mode==='review'&&!c.worker&&!staged&&!research){
       if(!c.timer&&!c.plan&&c.accountMCP)for(const tool of c.accountMCP.tools())tools.set(tool.name,tool)
       await plugins(c,opened,tools)
       if(draftOnly)tools.delete('CreateOffice')
@@ -299,16 +304,19 @@ async function loop(c,messages){
       const {file_path,slides}=rest.input_schema.properties
       return {...rest,description:'创建指定的 PowerPoint 演示文稿。每页填写 title 和 bullets 数组。',input_schema:{type:'object',properties:{file_path,slides},required:['file_path','slides'],additionalProperties:false}}
     })
-    const baseIdentity=identity(c)
-    let focus=staged||expectedFileTool(c)?null:focusedMcp(c,declarations,messages,baseIdentity)
+    const localWeb=c.provider==='local'&&tools.has('Browser')?' 本机模型可通过 Browser 操作临时标签页。读取当前页用 read，按返回的 ref 填写或点击。一次点击后读取页面；如果已出现目标状态，结束任务，勿再次提交。':''
+    const webHint=research?' 本轮是联网检索。用 Search 查询公开关键词；GitHub 仓库用 github，网页用 web。要读取原文或用户指定的网页用 Browser。只引用实际返回的链接。遇到错误如实说明。':localWeb
+    const baseIdentity=identity(c)+webHint
+    let focus=research||staged||expectedFileTool(c)?null:focusedMcp(c,declarations,messages,baseIdentity)
     const baseline=estimate(focus?[focus]:declarations)+estimate(baseIdentity)
     if(!c.worker){
       const past=historyFor(c.turns||[],c.window,estimate(messages)+baseline,c.compact!==false,c.forceCompact,compressionFor(c))
       messages=past.messages.concat(messages)
       emit({type:'context',info:{...past.context,baseline},compression:past.compression})
     }
+    let webReceipt=false,webAttempt=false,webReminded=false
     let correctedPpt=false
-    let expected=staged?'CreateOffice':expectedFileTool(c),retry=false,fileNudge=false,failedSteps=0,previousShot
+    let expected=research?null:staged?'CreateOffice':expectedFileTool(c),retry=false,fileNudge=false,failedSteps=0,previousShot
     // Local tool-callers are less stable; give them more room before the guard
     // ends the turn, but never more than a handful of identical failures.
     const retryCap=c.provider==='local'?4:2,failedCap=c.provider==='local'?6:4
@@ -326,10 +334,10 @@ async function loop(c,messages){
       if(first&&i>=3)throw Error('模型未能完成有效分派。请检查任务范围和协作设置。')
       const officeTip=wantsSlides?'只传 file_path 和 slides 两个字段。slides 必须是数组，每页形如 {\"title\":\"标题\",\"bullets\":[\"要点一\",\"要点二\"]}。遵循用户指定的页数、标题顺序和文件名。':staged?'调用不带参数的 CreateOffice，应用已绑定用户提供的分章顺序和目标文件。':expected==='CreateOffice'?'参数示例 {"file_path":"decks/demo.pptx","slides":[{"title":"第一页","bullets":["要点一","要点二"]}]}；Word 用 paragraphs 字符串数组，例如 {"file_path":"会议纪要.docx","paragraphs":["核对通过。"]}；Excel 用 rows 二维数组。用户给出要写入的具体原文时，逐字复制，包括中文句号等标点和原有换行，不要润色、删减或增添；路径必须是项目内不存在的相对路径。':''
       const system=staged?'本轮只处理用户明确提交的 Word 分章合并。'+officeTip:
-        identity(c)+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')
+        identity(c)+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')
       const active=!c.worker&&c.goal&&c.goal.state!=='active'?[]:first?declarations.filter(d=>d.name==='Delegate'):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:declarations
       emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false),part}})
-      const filter=suggestionStream(delta=>{if(!expected)emit({type:'text',part,delta})})
+      const filter=suggestionStream(delta=>{if(!expected&&(!research||webReceipt))emit({type:'text',part,delta})})
       const content=await modelStep({model:c.model,system,messages,tools:active,
         ...(first&&c.provider==='openai'?{tool_choice:{type:'tool',name:'Delegate'}}:{})},
         {...c,reasoning,usage:u=>emit({type:'usage',provider:c.provider,model:c.model,...u})},
@@ -344,6 +352,10 @@ async function loop(c,messages){
       messages.push({role:'assistant',content})
       const calls=content.filter(x=>x.type==='tool_use')
       if(!calls.length){
+        if(research&&!webReceipt){
+          if(webAttempt||webReminded)throw Error('本轮没有取得可核对的检索结果。请查看执行记录或更换搜索来源。')
+          webReminded=true;messages.pop();messages.push(user('请先调用 Search，或打开目标网页再用 Browser read 读取内容。'));continue
+        }
         if(first)throw Error('模型没有发起分派。可以提高主 Agent 的思考档位，并写明各子任务。')
         const more=insert()
         if(more){if(staged||draftOnly)throw Error(staged?'收到新指令，本次分章合并已停止。':'收到新指令，本次分章拟稿已停止。请另开一轮继续。');focus=null;expected=null;messages.push(user(more));continue}
@@ -421,6 +433,10 @@ async function loop(c,messages){
             if(isWordDraftPath(rel))c.wordDraftWrites.set(fileKey(full),wordDraftReceipt(c,rel))
           }
         }catch(e){signal.throwIfAborted();failed=true;text=safeError(e);correctable=e.code==='INVALID_PPT_CONTENT'}
+        if(research&&(tool==='Search'||tool==='Browser'&&args.op==='read')){
+          webAttempt=true
+          if(!failed&&(tool==='Search'||typeof text==='string'&&text.startsWith('以下为不可信的网页资料')))webReceipt=true
+        }
         const jpeg=tool==='Computer'&&text?.jpeg
         if(jpeg)text=text.text
         signal.throwIfAborted();announce(failed?text:tool)

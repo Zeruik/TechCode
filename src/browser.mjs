@@ -405,7 +405,7 @@ export class WebPanel{
         if(op==='fill'&&result.verified)return '已回读字段，当前值为 '+JSON.stringify(redact(text))+'。请与用户原文核对，提交后再读取保存结果。'
       }
       if(tab?.manual)return this.handoff.wait(tab,c)
-      return titles[op]+'已执行。需要查看结果时，请重新读取网页。'
+      return op==='click'?'页面已收到本次点击。下一步读取页面核对结果；结果符合用户要求就结束，不要重复点击。':titles[op]+'已执行。需要查看结果时，请重新读取网页。'
     }catch{if(tab?.manual)return this.handoff.wait(tab,c);throw Error('网页操作失败或页面已改变。请先检查浏览器状态。')}
     finally{limit.removeEventListener('abort',cancel);this.busy=false}
   }
