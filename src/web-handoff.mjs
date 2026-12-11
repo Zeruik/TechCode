@@ -1,7 +1,7 @@
 import {BrowserWindow,shell} from 'electron'
 import {randomUUID} from 'node:crypto'
 import {checkedUrl} from './web-actions.mjs'
-import {privatePage,webOrigin,externalLogin,googleAuth,popupRoute,canvaRegion} from './web-login-policy.mjs'
+import {privatePage,webOrigin,externalLogin,googleAuth,secureLink,popupRoute,canvaRegion} from './web-login-policy.mjs'
 
 const deny={action:'deny'}
 const manual='请手动登录或验证。'
@@ -67,6 +67,11 @@ export class WebHandoff{
   open(t,d){
     const w=this.web,s=siteOf(t)
     if(w.tab!==t||!s||w.clearing)return deny
+    const upgraded=this.fresh(t)&&!t.manual&&!d.postBody&&!d.features&&(!d.frameName||d.frameName==='_blank')?secureLink(d.url):d.url
+    if(upgraded!==d.url&&popupRoute({...d,url:upgraded},t.wc.getURL())==='tab'){
+      if(w.tabs.length<16){t.gesture=0;w.create(t.personal);w.bar('open',{url:upgraded}).catch(()=>{})}
+      return deny
+    }
     const route=popupRoute(d,t.wc.getURL())
     if(route==='google'){this.google(t);return deny}
     if(route==='deny'||d.url&&d.url!=='about:blank'&&!safe(d.url)){

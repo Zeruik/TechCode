@@ -49,6 +49,16 @@ export function externalLogin(site){
   if(!site||site!==webOrigin(site)||!site.startsWith('https://')||googleAuth(site))return ''
   return site+(/^https:\/\/(?:www\.)?canva\.(com|cn)$/.test(site)?'/login/':'/')
 }
+// Some HTTPS portals still publish plain-HTTP links. Only upgrade ordinary
+// navigation: no credentials, custom ports, authentication paths or form POST.
+export function secureLink(url){
+  try{
+    const u=new URL(url)
+    if(u.protocol!=='http:'||u.username||u.password||u.port||!/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(u.hostname))return url
+    u.protocol='https:'
+    return !privatePage(u.href)&&browserUrl(u.href)?u.href:url
+  }catch{return url}
+}
 export function popupRoute({url,frameName,features,postBody,disposition},source){
   if(!webOrigin(source))return 'deny'
   if(googleAuth(url))return 'google'

@@ -1,3 +1,4 @@
+import {secureLink} from '../src/web-login-policy.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -139,4 +140,9 @@ test('unavailable protection without a saved file still allows memory-only histo
   await s.clear('all')
   assert.equal((await s.list('history')).length,0)
   assert(!fs.existsSync(s.file))
+})
+
+test('legacy public links can open via HTTPS while login and local links keep their original policy',()=>{
+  assert.equal(secureLink('http://news.baidu.com/'),'https://news.baidu.com/')
+  for(const url of ['http://localhost:9000','http://192.168.1.2/x','http://person:pw@example.org/','http://example.org:8080/x','http://example.org/login','javascript:void(0)'])assert.equal(secureLink(url),url)
 })
