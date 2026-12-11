@@ -67,6 +67,10 @@ small,.fine,.minor{font-size:12px;color:var(--mute)}
 .drag button,.scrim,.pop,.toast{app-region:no-drag}
 .winControls{position:fixed;top:0;right:0;z-index:90;display:flex;height:52px;app-region:no-drag;color:var(--sub)}
 .coding .winControls{height:35px}
+/* Windows hit-tests draggable rectangles before dispatching pointer events.
+   Keep the caption buttons outside both headers' native drag rectangles. */
+.shell:has(> .winControls) .topbar{margin-right:138px;padding-right:20px}
+.shell:has(> .winControls) .ideTitle{margin-right:138px;padding-right:5px}
 .winControls button{display:grid;place-items:center;width:46px;height:100%;border:0;border-radius:0;background:transparent;color:inherit;cursor:default}
 .winControls button:hover{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}
 .winControls button.close:hover{background:#c42b1c;color:#fff}
