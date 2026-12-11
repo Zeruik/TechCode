@@ -29,6 +29,16 @@ export function inside(root, name, create=false) {
   }
   return resolved
 }
+export function externalRoot(project,file,create=false){
+  if(typeof file!=='string'||!path.isAbsolute(file))return null
+  const rel=path.relative(project,file)
+  if(!path.isAbsolute(rel)&&!rel.split(path.sep).includes('..'))return null
+  const root=path.parse(file).root
+  if(root.startsWith('\\\\')||path.resolve(file)===root)throw Error('请选择具体的本机文件夹。')
+  safeProject(file)
+  inside(root,file,create)
+  return root
+}
 export function toolCheck(root,tool,args,mode){
   if(tool==='Bash'){
     if(mode==='read'||args.run_in_background||!args.command||args.command.length>16000)throw Error('此模式无法执行这条命令。')

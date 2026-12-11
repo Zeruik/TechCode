@@ -15,6 +15,11 @@ using System.Windows.Forms;
 public class WindowLink : Form {
   [StructLayout(LayoutKind.Sequential)] struct Rect { public int L,T,W,H; }
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+  [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int mode);
   [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
@@ -54,7 +59,7 @@ public class WindowLink : Form {
   static int pid(IntPtr h){int id;GetWindowThreadProcessId(h,out id);return id;}
   static void require(bool v){if(!v)throw new InvalidOperationException();}
   public class WindowInfo {
-    public string id, app, label;
+    public string id, app, label, monitor;
     public int process;
     internal IntPtr handle;
   }
@@ -66,6 +71,7 @@ public class WindowLink : Form {
   Size captured;
   Size display;
   Dictionary<string,WindowInfo> entries=new Dictionary<string,WindowInfo>();
+  List<WindowInfo> granted=new List<WindowInfo>();
   public WindowLink(){
     ShowInTaskbar=false; FormBorderStyle=FormBorderStyle.None;
     TopMost=true; StartPosition=FormStartPosition.Manual; BackColor=Color.Lime;
@@ -106,7 +112,7 @@ public class WindowLink : Form {
       if(GetAncestor(x,3)!=x||string.IsNullOrWhiteSpace(title(x)))return null;
       using(Process app=Process.GetProcessById(pid(x))){
         if(forbidden.IsMatch(app.ProcessName)||app.Id==Process.GetCurrentProcess().Id)return null;
-        var item=new WindowInfo{id=Guid.NewGuid().ToString(),app=app.ProcessName,process=app.Id,label=title(x),handle=x};
+        var item=new WindowInfo{id=Guid.NewGuid().ToString(),app=app.ProcessName,process=app.Id,label=title(x),monitor=Screen.FromHandle(x).DeviceName,handle=x};
         entries.Add(item.id,item);return item;
       }
     }catch{return null;}
@@ -143,8 +149,39 @@ public class WindowLink : Form {
       using(MemoryStream s=new MemoryStream()){
         thumb.Save(s,ImageFormat.Jpeg);
         frame=true;
-        return new {width=display.Width,height=display.Height,jpeg=Convert.ToBase64String(s.ToArray())};
+        var screens=new List<object>();
+        foreach(var screen in Screen.AllScreens){
+          Rectangle bnd=screen.Bounds;
+          screens.Add(new {id=screen.DeviceName,primary=screen.Primary,x=bnd.X,y=bnd.Y,width=bnd.Width,height=bnd.Height});
+        }
+        return new {width=display.Width,height=display.Height,monitor=Screen.FromHandle(h).DeviceName,screens=screens,foreground=GetForegroundWindow()==h,jpeg=Convert.ToBase64String(s.ToArray())};
       }
+    }
+  }
+  object overview(){
+    int columns=Math.Min(2,granted.Count),rows=(granted.Count+columns-1)/columns;
+    int tileW=640,tileH=Math.Min(400,1280/rows);
+    using(var sheet=new Bitmap(columns*tileW,rows*tileH))
+    using(var g=Graphics.FromImage(sheet))
+    using(var font=new Font("Segoe UI",14))
+    using(var stream=new MemoryStream()){
+      g.Clear(Color.FromArgb(32,32,32));
+      var original=h;var originalFocus=focus;int originalProcess=process;
+      try{
+        for(int i=0;i<granted.Count;i++){
+          var w=granted[i];h=w.handle;process=w.process;focus=h;
+          var data=json.Deserialize<Dictionary<string,object>>(json.Serialize(shot()));
+          int x=i%columns*tileW,y=i/columns*tileH;
+          using(var src=new MemoryStream(Convert.FromBase64String((string)data["jpeg"])))
+          using(var img=Image.FromStream(src)){
+            double scale=Math.Min((double)tileW/img.Width,(double)(tileH-30)/img.Height);
+            g.DrawImage(img,x,y+30,(int)(img.Width*scale),(int)(img.Height*scale));
+          }
+          g.DrawString((i+1)+" | "+w.app+" | "+data["monitor"],font,Brushes.White,x+6,y+3);
+        }
+      }finally{h=original;process=originalProcess;focus=originalFocus;frame=false;pointer=new Point(-1,-1);update();Invalidate();}
+      sheet.Save(stream,ImageFormat.Jpeg);
+      return new {width=sheet.Width,height=sheet.Height,jpeg=Convert.ToBase64String(stream.ToArray())};
     }
   }
   void post(uint msg,int a,int b){
@@ -175,6 +212,12 @@ public class WindowLink : Form {
       require(h==IntPtr.Zero);
       var w=entries[(string)a["id"]];
       require(pid(w.handle)==w.process&&title(w.handle)==w.label&&SetProp(w.handle,prop,nonce));
+      granted.Add(w);
+      if(a.ContainsKey("others"))foreach(string id in (System.Collections.IEnumerable)a["others"]){
+        var next=entries[id];
+        require(granted.Count<8&&!granted.Contains(next)&&pid(next.handle)==next.process&&title(next.handle)==next.label);
+        bounds(next.handle);require(SetProp(next.handle,prop,nonce));granted.Add(next);
+      }
       h=w.handle;process=w.process;focus=h;entries.Clear();
       if(a.ContainsKey("badge")&&!String.IsNullOrEmpty((string)a["badge"])){
         using(var s=new MemoryStream(Convert.FromBase64String((string)a["badge"])))
@@ -183,11 +226,47 @@ public class WindowLink : Form {
       check();Show();ShowWindow(Handle,4);require(IsWindowVisible(Handle));Refresh();return true;
     }
     require(h!=IntPtr.Zero);
-    if(op=="see")return shot();
+    if(op=="see"){
+      if(a.ContainsKey("window")){
+        if((int)a["window"]==0)return overview();
+        int index=(int)a["window"]-1;require(index>=0&&index<granted.Count);
+        var next=granted[index];require(pid(next.handle)==next.process&&GetProp(next.handle,prop)==nonce);
+        if(h!=next.handle){h=next.handle;process=next.process;focus=h;frame=false;pointer=new Point(-1,-1);Invalidate();}
+      }
+      return shot();
+    }
     check();require(frame&&captured==Size);
-    if(op=="click"||op=="wheel"){
+    frame=false;
+    if(op=="focus"&&GetForegroundWindow()!=h){
+      SetForegroundWindow(h);Thread.Sleep(120);update();
+      if(GetForegroundWindow()!=h)return new {blocked="目标窗口未取得前台，请切到该窗口后重新观察。"};
+      return new {blocked="已切到目标窗口，请重新截图定位后操作。"};
+    }
+    if(op=="focus")return true;
+    // Navigation is sent to the leased handle even when a reader is in the background.
+    // Text or activating keys require the intended control to remain visible.
+    bool navigation=op=="key"&&(int)a["code"]>=33&&(int)a["code"]<=40;
+    if(op=="type"||op=="key"&&!navigation){
+      Rect box;require(GetClientRect(focus,out box));
+      Point center=new Point(box.W/2,box.H/2);require(ClientToScreen(focus,ref center));
+      Hide();IntPtr hit;
+      try{hit=WindowFromPoint(center);}finally{Show();SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53);Refresh();}
+      if(hit==IntPtr.Zero||GetAncestor(hit,2)!=h)return new {blocked="输入目标被遮挡，未发送按键；请先 focus 并重新截图。"};
+    }
+    if(op=="click"||op=="wheel"||op=="move"){
       point((int)a["x"],(int)a["y"]);
       var p=pointer;require(ClientToScreen(h,ref p));
+      Hide();
+      IntPtr hit;
+      try{hit=WindowFromPoint(p);}finally{Show();SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53);Refresh();}
+      if(hit==IntPtr.Zero||GetAncestor(hit,2)!=h){
+        pointer=new Point(-1,-1);Invalidate();
+        return new {blocked="目标位置被遮挡或焦点改变，未发送输入，请重新观察。"};
+      }
+      if(op=="move"){
+        require(ScreenToClient(focus,ref p));
+        post(0x200,0,(p.X&65535)|(p.Y<<16));return true;
+      }
       if(op=="wheel")post(0x20a,(int)a["delta"]<<16,(p.X&65535)|(p.Y<<16));
       else{
         require(ScreenToClient(focus,ref p));
@@ -209,7 +288,7 @@ public class WindowLink : Form {
   public static void Run(){
     var principal=new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent());
     require(!principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator));
-    SetProcessDPIAware();
+    try{if(!SetProcessDpiAwarenessContext((IntPtr)(-4)))SetProcessDPIAware();}catch(EntryPointNotFoundException){SetProcessDPIAware();}
     using(WindowLink w=new WindowLink()){
       try{
         var input=System.Threading.Tasks.Task.Run(()=>Console.ReadLine());
@@ -223,7 +302,7 @@ public class WindowLink : Form {
           if(w.h!=IntPtr.Zero)w.update();
           Application.DoEvents();Thread.Sleep(45);
         }
-      }finally{if(w.h!=IntPtr.Zero&&GetProp(w.h,prop)==w.nonce)RemoveProp(w.h,prop);}
+      }finally{foreach(var item in w.granted)if(GetProp(item.handle,prop)==w.nonce)RemoveProp(item.handle,prop);}
     }
   }
 }
