@@ -1,0 +1,33 @@
+import nacl from 'tweetnacl'
+export const hex=b=>Array.from(b,n=>n.toString(16).padStart(2,'0')).join('')
+export const random=()=>hex(nacl.randomBytes(32))
+export function bytes(text){
+  if(typeof text!=='string'||!/^[0-9a-f]{64}$/.test(text))throw Error('Invalid public key')
+  return Uint8Array.from(text.match(/../g),v=>parseInt(v,16))
+}
+export function endpoint(secret=nacl.box.keyPair()){
+  const pub=hex(secret.publicKey)
+  return {pub,connect(peer,room,side){
+    const publicKey=bytes(peer)
+    if(!nacl.scalarMult(secret.secretKey,publicKey).some(Boolean))throw Error('Invalid key')
+    const key=nacl.box.before(publicKey,secret.secretKey)
+    const tag=new TextEncoder().encode(room)
+    const fingerprint=nacl.hash(new Uint8Array([...key,...tag]))
+    const code=String(new DataView(fingerprint.buffer).getUint32(0)%1000000).padStart(6,'0')
+    let sent=0,received=0
+    return {code,seal(data){
+      const nonce=nacl.randomBytes(24)
+      const packet=new TextEncoder().encode(JSON.stringify([room,side,++sent,data]))
+      const cipher=nacl.box.after(packet,nonce,key)
+      return new Uint8Array([...secret.publicKey,...nonce,...cipher])
+    },open(packet){
+      if(packet.length>256*1024||hex(packet.subarray(0,32))!==peer)throw Error('Invalid peer')
+      const raw=nacl.box.open.after(packet.subarray(56),packet.subarray(32,56),key)
+      if(!raw)throw Error('Invalid message')
+      const [target,from,counter,data]=JSON.parse(new TextDecoder().decode(raw))
+      if(target!==room||from!==(side==='phone'?'host':'phone')||!Number.isSafeInteger(counter)||counter<=received)throw Error('Stale message')
+      received=counter
+      return data
+    }}
+  }}
+}

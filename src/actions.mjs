@@ -149,6 +149,8 @@ async function scan(root,dir,args,grep,signal,absolute=false){
 // File tools always re-check the path and previous contents after an approval.
 export async function execute(c,call,exec){
   const {name:tool,input:args}=call,{project,signal,mode,skills=[]}=c
+  if(c.companion&&!['Read','Glob','Grep','TextStats','JsonCheck'].includes(tool)&&
+     !(mode==='review'&&!c.plan&&['Write','Edit'].includes(tool)))throw Error('手机任务不能执行该工具。')
   const raw=JSON.stringify(args)
   if(raw.length>900000||hasSecret(raw)||/[\u202a-\u202e\u2066-\u2069]/.test(raw))throw Error('参数过大或包含敏感内容，已阻止操作。')
   const checkAccess=()=>{if(c.readOnly?.()&&!['Read','Grep','Glob','Environment','Discover','UseSkill'].includes(tool))throw Error('此模式不允许该操作。')}
@@ -231,6 +233,8 @@ export async function execute(c,call,exec){
       return readPDF(pdfs.filter(m=>m.name===file))
     }
   }
+  // Ollama may return the absolute path of a file in the granted project.
+  if(c.companion&&typeof file==='string')inside(project,file,tool==='Write')
   const fileTool=['Glob','Grep','Read','Edit','Write'].includes(tool)
   const readOnlyTool=['Glob','Grep','Read'].includes(tool)
   const expanded=fileTool&&!c.timer&&!c.plan&&c.allowFull?.()&&c.allowExpanded?.()&&(!c.worker||readOnlyTool||typeof file==='string'&&c.writeSet?.has(fileKey(path.resolve(file))))?externalRoot(project,file,tool==='Write'):null
@@ -315,6 +319,8 @@ export async function execute(c,call,exec){
   }
   if(typeof after!=='string'||Buffer.byteLength(after)>700000||hasSecret(before||'')||hasSecret(after))throw Error('内容无效、过长或可能包含密钥。')
   const patch={before,after,replaceAll:!!args.replace_all}
+  if(c.companion&&(!ordinaryWrite(summary,patch)||!/\.(txt|md|csv|tsv|rst)$/i.test(summary)))
+    throw Error('手机任务只能修改当前项目内的普通文档。')
   const simple=!/(^|[\\/])\.|(?:^|[\\/])(?:AGENTS|CLAUDE|SKILL)\.md$|\.(exe|dll|lnk|cmd|bat|ps1|reg|url|msi|vbs)$/i.test(summary)
   const assisted=mode==='review'&&!c.worker&&!c.timer&&!c.plan&&simple&&c.allowAssist?.()&&assistNote(tool,summary,patch)
   const workerFile=c.worker&&c.writeSet?.has(fileKey(full))&&c.allowExpanded?.()

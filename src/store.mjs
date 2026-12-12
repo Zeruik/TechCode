@@ -162,7 +162,11 @@ export class Store{
   rememberOptions(c=this.get(this.prefs.chat)){
     if(c&&c.id===this.prefs.chat){c.options=choices(this.prefs);this.save(c)}
   }
-  save(c){put(path.join(this.dir(c.id),'chat.json'),c);this.index(c)}
+  save(c){
+    put(path.join(this.dir(c.id),'chat.json'),c);this.index(c)
+    // Journal failures must never make a committed file operation look retryable.
+    try{this.ledger?.record(c)}catch{this.ledgerFailed=true}
+  }
   change(data){
     const prefs={...this.prefs,...data}
     if(prefs.access!=='full')delete prefs.fullGrant

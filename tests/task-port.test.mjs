@@ -1,0 +1,147 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import path from 'node:path'
+import fs from 'node:fs'
+import os from 'node:os'
+import {endpoint,random} from '../companion/channel.mjs'
+import {digest,TaskLedger} from '../src/task-ledger.mjs'
+import {TaskPort} from '../src/task-port.mjs'
+import {relayOrigin} from '../src/companion-host.mjs'
+import {execute} from '../src/actions.mjs'
+
+test('Companion binds packets to both keys, channel, direction and increasing counter',()=>{
+  const a=endpoint(),b=endpoint(),room=random()
+  const host=a.connect(b.pub,room,'host'),mobile=b.connect(a.pub,room,'phone')
+  assert.equal(host.code,mobile.code)
+  const msg={text:'local-only-data'}
+  const packet=mobile.seal(msg),modified=packet.slice()
+  modified[60]^=1
+  assert(!Buffer.from(packet).includes(msg.text))
+  assert.throws(()=>host.open(modified))
+  assert.throws(()=>a.connect(b.pub,random(),'host').open(packet))
+  assert.throws(()=>a.connect(b.pub,room,'phone').open(packet))
+  assert.throws(()=>a.connect('0'.repeat(64),room,'host'))
+  assert.deepEqual(host.open(packet),msg)
+  assert.throws(()=>host.open(packet))
+  assert.deepEqual(mobile.open(host.seal(msg)),msg)
+  const trusted='https://techcode-link.demo.workers.dev'
+  assert.equal(relayOrigin(trusted),trusted)
+  for(const value of ['http://127.0.0.1:5000',trusted+'.other',trusted+'/x',trusted+'#x','https://a@'+trusted.slice(8)])
+    assert.throws(()=>relayOrigin(value))
+})
+
+function fixture(t){
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'companion-'))
+  const file=path.join(root,'db.sqlite'),ledger=new TaskLedger(file)
+  const turn={id:'t1',status:'done',items:[],companion:'paired',prompt:'message-one'}
+  const c={id:'a',project:root,turns:[turn],provider:'local'}
+  const store={prefs:{projects:[root],chat:'b'},history:new Map([['a',c],['b',{id:'b',project:root+'/else'}]]),get:()=>c}
+  const jobs={get:()=>null}
+  const port=new TaskPort({store,jobs,ledger,root,device:'paired',control:true,valid:()=>true})
+  t.after(()=>{port.ledger.close();fs.rmSync(root,{recursive:true,force:true})})
+  const base={device:'paired',v:1,project:port.project,thread:'a'}
+  const call=(op,extra={})=>port.handle({...base,op,...extra})
+  const req=()=>({turn:turn.id,revision:call('thread.history').revision,id:randomUUID()})
+  return {port,c,turn,file,store,call,req,jobs,root}
+}
+test('Task port limits project, turn, protocol, device, access and event replay',t=>{
+  const {port,c,turn,store,call,req}=fixture(t)
+  const l=port.ledger
+  l.record(c);l.record({id:'b',turns:[turn]})
+  assert.deepEqual(call('events.subscribe',{cursor:0}).events.map(e=>e.thread),['a'])
+  assert.deepEqual(call('events.subscribe',{cursor:2}).events,[])
+  assert.deepEqual(call('thread.list').rows.map(row=>row.id),['a'])
+  for(const a of [{v:2},{project:'else'},{thread:'b'},{device:'other'}])
+    assert.throws(()=>call('thread.history',a))
+  port.control=false
+  assert.throws(()=>call('turn.start',{...req(),text:'hello'}))
+  port.control=true
+  const a={...req(),text:'hello'}
+  turn.status='changed'
+  assert.throws(()=>call('turn.start',a))
+  assert.equal(store.prefs.chat,'b')
+  port.valid=()=>false
+  assert.throws(()=>call('thread.list'))
+})
+test('Task receipt survives restart and never replays uncertain side effects',t=>{
+  const {port,c,call,req,file}=fixture(t)
+  const a={...req(),text:'private request'}
+  let n=0
+  port.start=()=>{n++;c.turns.push({id:'t2',items:[],status:'done'})}
+  assert(call('turn.start',a).accepted)
+  const id=port.ledger.id
+  port.ledger.close()
+  port.ledger=new TaskLedger(file)
+  assert.equal(port.ledger.id,id)
+  assert(call('turn.start',a).duplicate)
+  assert.throws(()=>call('turn.start',{...a,text:'other'}))
+  const key=randomUUID()
+  assert.throws(()=>port.ledger.once('d',key,a,()=>{n++;throw Error('connection lost')}))
+  port.ledger.close()
+  assert(!fs.readFileSync(file).includes(a.text))
+  port.ledger=new TaskLedger(file)
+  assert.throws(()=>port.ledger.once('d',key,a,()=>n++))
+  assert.equal(n,2)
+})
+test('A patch needs fresh approval, belongs to the phone and can only be approved once',t=>{
+  const {call,req,jobs,c,turn,port}=fixture(t)
+  const q={callId:'op',tool:'Write',summary:'result.txt',patch:{before:null,after:'sample'}}
+  const pending=[q],entry={chat:c,job:{requests:pending}}
+  let calls=0
+  jobs.get=()=>entry
+  jobs.activeRequest=()=>({question:pending[0]})
+  jobs.permission=()=>{pending.pop();calls++}
+  const ticket=()=>({...req(),call:'op',yes:true,token:call('thread.history').approval.token})
+  const first=ticket()
+  q.patch.after='changed'
+  assert.throws(()=>call('approval.respond',first))
+  for(const name of ['.git/file.txt','AGENTS.md','cmd.ps1','../test.md']){
+    q.summary=name
+    assert.equal(call('thread.history').approval,null)
+  }
+  q.summary='result.txt'
+  turn.companion='other'
+  assert.equal(call('thread.history').approval,null)
+  turn.companion=port.device
+  c.options={mode:'read'}
+  assert.equal(call('thread.history').approval,null)
+  c.options={mode:'review'}
+  const next=ticket()
+  assert(call('approval.respond',next).accepted)
+  assert(call('approval.respond',next).duplicate)
+  assert.throws(()=>call('approval.respond',{...next,id:randomUUID()}))
+  assert.equal(calls,1)
+})
+test('Only verified in-project text artifacts can be previewed and companion tools cannot escape',async t=>{
+  const {turn,call,root}=fixture(t)
+  const file='result.txt',full=path.join(root,file)
+  turn.artifacts=[{verified:true,file,hash:digest('sample')}]
+  const preview=()=>call('artifact.preview',{turn:turn.id,index:0})
+  fs.writeFileSync(full,'sample')
+  assert.equal(preview().text,'sample')
+  fs.writeFileSync(full,'changed')
+  assert.throws(preview)
+  fs.unlinkSync(full)
+  assert.throws(preview)
+  const c={project:root,companion:'test',mode:'review'}
+  for(const name of ['Bash','Browser','Computer','CreateOffice','Schedule','Delegate'])
+    await assert.rejects(execute(c,{name,input:{}}),/手机任务/)
+  await assert.rejects(execute(c,{name:'Write',input:{file_path:'../external.txt',content:'no'}}),/项目外/)
+})
+
+test('Only a clean paused goal is eligible for a read-only check',t=>{
+  const {port,call,req,turn}=fixture(t)
+  turn.goal={text:'check draft',id:'g',state:'paused',used:1,limit:3,steps:[{evidence:'Read once'}]}
+  turn.items=[{kind:'tool',tool:'Write',done:false}]
+  assert.equal(call('thread.history').resume,null)
+  assert.throws(()=>call('goal.resume',{...req(),goal:'g'}))
+  turn.items=[{kind:'tool',tool:'Read',done:true}]
+  const req1={...req(),goal:'g'}
+  turn.goal.steps.push({evidence:'changed'})
+  assert.throws(()=>call('goal.resume',req1))
+  let resumed
+  port.start=(c,prompt,device,goal)=>{resumed=goal.id}
+  call('goal.resume',{...req(),goal:'g'})
+  assert.equal(resumed,'g')
+})

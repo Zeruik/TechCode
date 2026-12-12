@@ -1,4 +1,5 @@
 import {updateNotes,effectiveNotes} from './rolling-memory.mjs'
+import {digest} from './task-ledger.mjs'
 import {finishGoal} from './goals.mjs'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -164,7 +165,7 @@ export class Jobs{
     const ask=(question,signal)=>new Promise(resolve=>{
       const id=question.callId
       if(!id||signal.aborted||this.pending.has(id))return resolve(false)
-      const hash=grantKey(chat,t,question)
+      const hash=t.companion?null:grantKey(chat,t,question)
       if(hash&&chat.options?.mode==='review'&&chat.options.model===t.model&&chat.grants?.some(g=>g.hash===hash)){
         const item=find(id)
         if(item)Object.assign(item,{granted:true,patch:question.patch})
@@ -219,8 +220,8 @@ export class Jobs{
       const pending=()=>t.inserts?.filter(i=>!i.used)||[]
       // The cached open-window names keep this turn instant; the list is
       // refreshed for the next message instead of delaying the current one.
-      const openApps=recentApps()
-      refreshApps().catch(()=>{})
+      const openApps=t.companion?[]:recentApps()
+      if(!t.companion)refreshApps().catch(()=>{})
       return agent({...chat,chatId:chat.id,...t,...attachments,openApps,enableWordSections:true,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
         hasInserts:()=>pending().length>0,steer:()=>{
           const active=pending()
@@ -243,6 +244,16 @@ export class Jobs{
         clearTimeout(checkpointTimer)
         this.deny()
         if(controller.signal.aborted)t.status='stopped'
+        const writes=new Map()
+        for(const i of t.items)if(i.done&&!i.failed&&i.patch&&typeof i.summary==='string'&&
+          ['Write','Edit'].includes(i.tool)&&typeof i.patch.after==='string'&&!path.isAbsolute(i.summary)&&!i.summary.includes(' · '))
+          writes.set(i.summary,i)
+        if(writes.size){
+          t.artifacts=[...writes.values()].map(i=>({file:i.summary,hash:digest(i.patch.after),verified:writtenTextMatches(chat.project,i)}))
+          if(t.status==='done'&&t.artifacts.some(x=>!x.verified)){
+            t.status='error';t.error='部分写入的文件已变化或无法读回，请核对结果后再继续。'
+          }
+        }
         t.delegating=false
         t.end=Date.now();finishGoal(t)
         for(const w of t.workers||[])if(['running','queued','approval'].includes(w.status)){w.status='stopped';w.end=t.end}
@@ -290,7 +301,7 @@ export class Scheduler{
   }
   enqueue(chat,key,attachments){
     this.capacity(chat.id)
-    const folders=chat.turns.at(-1).timer?[]:this.store.prefs.folders?.[chat.project]||[]
+    const folders=chat.turns.at(-1).timer||chat.turns.at(-1).companion?[]:this.store.prefs.folders?.[chat.project]||[]
     const entry={chat,roots:[chat.project,...folders],mode:chat.turns.at(-1).mode,attachments,key}
     this.entries.set(chat.id,entry)
     this.drain()
@@ -312,16 +323,16 @@ export class Scheduler{
       },this.request)
       entry.job=job;active.push(entry)
       const t=chat.turns.at(-1)
-      const extended=()=>t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full'&&
+      const extended=()=>!t.companion&&t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full'&&
         chat.options.fullGrant===fullConsent(this.store.prefs,chat.project,chat.provider,t.relay,t.localService)&&
         JSON.stringify([...entry.roots.slice(1)].sort())===JSON.stringify([...(this.store.prefs.folders?.[chat.project]||[])].sort())
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,workerSlots:this.workerSlots,
         allowExpanded:extended,
         persona:this.store.prefs.persona,
         readOnly:()=>t.plan||t.mode==='read'||(!t.timer&&chat.options?.mode==='read'),
-        allowFull:()=>t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
-        allowAssist:()=>t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,
-        allowWrite:()=>!t.plan&&!(t.timer&&t.access==='auto')&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
+        allowFull:()=>!t.companion&&t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
+        allowAssist:()=>!t.companion&&t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,
+        allowWrite:()=>!t.companion&&!t.plan&&!(t.timer&&t.access==='auto')&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
         folders:entry.roots.slice(1),
         projectTitle:!chat.standalone&&this.store.prefs.projectTitles?.[chat.project]?.title,
         ...effectiveNotes(this.store,chat)},this.agent)
@@ -333,8 +344,8 @@ export class Scheduler{
           try{
             const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
             const editor=editorContext(chat.project,chat.followups[0].editor)
-            const next=this.store.begin(chat.followups[0].text,[],{editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
-              {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode:chat.options?.mode||mode,consume:true})
+            const next=this.store.begin(chat.followups[0].text,[],{companion:t.companion,editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
+              {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode:t.companion?mode:chat.options?.mode||mode,consume:true})
             this.enqueue(next,key,{workerKey:attachments?.workerKey})
             this.send({type:'reload'})
           }catch{this.send({type:'queue-error'})}
@@ -385,7 +396,11 @@ export class Scheduler{
   }
   follow(id,last,kind,text,item,editor){
     if(!id||id!==this.store.prefs.chat)throw Error('对话已切换。')
+    return this.followBound(id,last,kind,text,item,editor)
+  }
+  followBound(id,last,kind,text,item,editor,device){
     const e=this.get(id),c=e?.chat||this.store.get(id),t=c.turns.at(-1)
+    if(device&&t.companion!==device)throw Error('当前设备不能修改此任务。')
     if(last!==t.id)throw Error('任务已变化，请重试。')
     c.followups??=[]
     const original=c.followups.find(i=>i.id===item)

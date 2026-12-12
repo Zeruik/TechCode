@@ -130,6 +130,7 @@ export class Recycle{
       try{if(stat(receipt))fs.unlinkSync(receipt);fs.rmdirSync(dst)}catch{}
       throw e
     }
+    try{s.ledger?.remove.run(id)}catch{s.ledgerFailed=true}
     s.notes?.delete(id);s.history.delete(id);s.skillUses.delete(id)
     if(owned===expected)this.cleanup(chat,refs,ticket,expected)
     return ticket

@@ -1,0 +1,58 @@
+# TechCode 2.9 手机接力 · 个人测试
+
+## 使用范围
+
+电脑有自己的本地资料，手机通过 Cloudflare Worker 访问已选项目。无需在路由器开放端口。没有配对时，电脑不会为了接力发起网络请求。本功能不改变应用原有的更新检查和模型联网设置。
+
+1. 在电脑选择独立项目并打开一条已有对话。进入「设置 → 关联账号 → 手机接力」。首次部署点击「查看部署用电脑公钥」。该公钥只用于本人的 Worker。不要分享二维码或复制应用数据目录。
+2. 按下文把自己的 Worker 部署到 workers.dev。只使用本人控制、核对过代码的地址。输入 https 地址，默认只读。授权范围包含本项目的历史和归档对话。请先用测试项目试验。
+3. 如需推进任务，勾选允许使用本地模型。使用已在电脑配置并检测到的 Ollama 对话，选择目标模型支持的思考档。点击「生成配对码」，用手机系统相机在两分钟内扫码。两端六位数一致才在电脑确认。
+4. 手机选择对话。读历史时每页显示四轮摘录，切换不会改变桌面正在查看的对话。只有从本次手机连接发起的任务能在手机排队、插入、停止和审批。一次审批仅适用于展示的普通文档修改。电脑端完全访问不会让接力继承系统权限。
+5. 在本地模型执行完文字写入后，点「查看」读回文件。对话中说已完成不代表有可核对文件。仅预览已核验、未再次改变、大小在 128 KiB 以内的普通文档，正文预览最长 12,000 字符。修改后的文件应在电脑重新核对。目标继续仅限可核实的只读检查点，不能重放之前的副作用。
+6. 手机短暂掉线时电脑继续。保持网页打开，恢复网络后核对状态。网络问题导致回执未知时，先查对话与文件，勿直接重发。关闭网页不等于撤销。需要立即结束时在电脑点「断开并撤销」。锁屏、睡眠、退出及八小时到期都会结束当前授权。重新加载网页或密钥丢失后请重新配对。
+
+## 部署与回退
+
+使用独立的个人 Workers 账户，先核对套餐、现有 Worker 名称和所在地区的网络。使用项目锁文件，从仓库根目录执行以下 PowerShell 命令。公钥是「查看部署用电脑公钥」显示的 64 位十六进制内容。不要输入 API 密钥或签名私钥。
+
+```powershell
+npm ci
+npm ci --prefix companion
+node companion/build.mjs
+$env:TECHCODE_HOST_PUBLIC_ID = Read-Host '设备公钥'
+Set-Location companion
+& .\node_modules\.bin\cf.cmd deploy --dry-run
+```
+
+预检成功后检查生成的配置里有 Link 类和 sqlite 存储，目标名称由 techcode-link- 与公钥前十二位组成。通过官方 Cloudflare 登录，在正确账户内确认该名称未被占用，避免覆盖。仅在个人测试环境执行以下部署命令。
+
+```powershell
+& .\node_modules\.bin\cf.cmd deploy
+```
+
+如提示要新开付费服务，停止并检查账户。公网验收需独立使用手机移动网络和电脑网络。撤销连接后可在 Cloudflare 控制台禁用该 Worker 的公开地址或回滚专属 Worker 至上一个已验证部署。不要移除桌面的 Data 目录。用户手动断开后，原始对话与文件仍留在电脑。
+
+## 设计与边界
+
+- 独立电脑身份由操作系统安全存储保护。Worker 只配置电脑公钥。房间、角色、地址和到期时间绑定到 Ed25519 签名，校验后才进入 Durable Object。每个房间同时接收一台电脑和一台手机。
+- 电脑和手机每次配对生成临时密钥，消息通过 TweetNaCl box 认证加密。接收端校验对端、房间、方向和递增序号。二维码把临时信息放在 URL 片段中，页面载入后移除片段。防止随意转发，部署者仍控制手机加载的代码，受恶意修改的客户端无法保证机密性。此协议尚未经过第三方审计。
+- 中继不写聊天、差异、文件和模型凭据，不开启应用正文日志。平台仍能看到 IP、连接时间、房间标识和流量。不能保证所有用户粘贴到历史中的秘密都可自动识别。选择项目意味着允许本次配对手机看到其历史摘录。
+- 本机 SQLite 保存设备编号、事件序列和请求回执，不复制消息正文。对话文件是权威记录。断电遗留的待定回执会变成未知，不自动重放。事件超限或不连续时重读当前快照。撤销后，已完成的写入不会撤回。
+- 手机端仅限已授权项目。没有通用 Electron IPC 转发，无远程终端、桌面控制、浏览器、插件安装、账号管理、云模型调用、跨项目写入或软件发布权限。
+- 此阶段仅支持单机与单手机的临时连接。手机端中文，电脑端接力设置有十种语言。没有正式账号体系、跨机调度、永久信任、后台推送或离线自动发送。
+
+## 可复现验收
+
+在 Windows 上准备 Node 22.23 或兼容版本、Edge 和本机 Ollama 的 qwen3.5:4b。先按上文安装依赖、构建 Worker，然后在根目录运行 npm run build、npm test 和 node companion/desktop-test.mjs。脚本使用独立临时配置、两个本地对话、真实二维码图片和实际本地推理。可追加独立候选 exe 路径。设置 COMPLETE_BUNDLE=1 可验证部署预检输出；OFFLINE_MS=300000 可运行五分钟断线测试。请勿使用真实个人对话或外部客户数据。
+
+## English quick start
+
+Open a dedicated test project, go to Settings → Linked accounts → Phone link and display the computer public key. Deploy the Worker using only that public key. Enter its trusted HTTPS origin, scan the QR code and compare both six-digit codes. The default is read-only. Opt in to local Ollama tasks before pairing. Check changes before approving a single document edit. Verify results using the file preview. If delivery is uncertain, inspect the conversation before resubmitting. Revoke from the desktop when done. Only a personal, temporary session is supported. The relay serves the mobile code, so only deploy code you trust.
+
+## 2.9.0 Beta 验收记录
+
+- 基线 1900486。Windows 应用版本 2.9.0.0。测试实例使用隔离资料目录和测试开关。另一次正常模式启动独立 Windows 副本，验证了电脑公钥生成和预检绑定，未在现用版本执行安装或升级。
+- app.asar SHA-256 为 EF03FAB1BBD96070FB505325E8A40B638C4D5DB7490D3680E00A115A33C7ECF2。部署预检产出的 Worker 模块 SHA-256 为 9A9C240E2E6D799940B200B3953E673E532125AC9686153735A4E7C1E5B1CD2B。身份通过环境绑定，未写入模块。
+- 实际执行了 Edge 390×844 移动视口和本地 workerd，解码电脑端生成的二维码图像。伪造房间被拒。号码匹配后点击同意，手机从甲对话请求本机 qwen3.5:4b 回复，桌面仍为乙。第二次任务请求写入 handoff.txt，授权前文件不存在，手机批准后文件为预期文字，手机可读回。
+- 强制断开 WebSocket 和手机浏览器网络 300 秒，检查没有新连接接收数据。网络恢复到重新显示已核验内容本次为 1875 毫秒。甲对话仅增加两轮，乙对话没有变化。电脑端撤销后移动页面清空。该单次耗时包含重新打开预览，不能推算公网 P95。离线窗口内没有新增长任务事件，批量补发尚待实测。
+- 自动回归 320 项通过。未完成公网部署、实体手机、真实多电脑、安全审计及跨平台发布验收。

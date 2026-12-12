@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TechCode · 手机接力</title><meta name="theme-color" content="#b71928">
+<link rel="manifest" href="/app.webmanifest"><link rel="apple-touch-icon" href="/icon.png">
+<style>
+:root{color-scheme:light dark;--bg:#f7f6f4;--card:#fff;--fg:#211f20;--muted:#696666;--red:#bc1929;--stroke:#211f2017;--tint:#bd13200c}
+@media(prefers-color-scheme:dark){:root{--bg:#181719;--card:#262427;--fg:#eee;--muted:#bbb;--red:#ff858d;--stroke:#ffffff26;--tint:#fc69761a}}
+*{box-sizing:border-box}body{margin:auto;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif;max-width:720px;padding:0 18px;overflow-wrap:anywhere}
+header,footer{position:sticky;background:color-mix(in srgb,var(--bg) 93%,transparent);backdrop-filter:blur(16px);z-index:2;padding:12px 0}
+header{top:0;display:flex;align-items:center;gap:8px;padding-top:max(12px,env(safe-area-inset-top))}header img{width:32px}
+footer{bottom:0;padding-bottom:max(12px,env(safe-area-inset-bottom))}h1{font-size:25px;margin:.5em 0}h2{font-size:18px}small,#status{color:var(--muted);font-size:13px}#status{margin-left:auto}
+button,textarea{color:inherit;font:inherit;padding:10px 14px;border:1px solid var(--stroke);border-radius:14px;background:var(--card);max-width:100%}
+button{cursor:pointer;margin:3px 4px 3px 0;min-height:44px}button.primary{background:#b71928;color:white}button:disabled{opacity:.5}textarea{width:100%;resize:vertical}
+.row,article,.box{display:block;border-radius:18px;padding:16px;margin:10px 0;width:100%;text-align:left;background:var(--card);border:1px solid var(--stroke)}
+.row strong,.row small{display:block}.row:active,.user{background:var(--tint)}.user{margin-left:12%;padding:12px 16px;border-radius:18px;white-space:pre-wrap}
+pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}strong,.accent,#error{color:var(--red)}#code{letter-spacing:6px;font:700 32px monospace}
+#intro{text-align:center;padding:15vh 8px}#intro img{width:88px}#error{font-size:14px}#approval{max-height:42vh;overflow:auto}
+nav,#actions{display:flex;align-items:center;justify-content:space-between;gap:4px}
+#actions .primary{margin-left:auto;margin-right:0}
+#approval strong{display:block}#approval pre{border-left:3px solid var(--red);padding-left:12px}
+#approval button:last-child{color:white;background:#b71928}
+footer:has(#approval strong) textarea,footer:has(#approval strong) #actions button:not(:first-child){display:none}
+footer:has(#approval strong) #actions{justify-content:flex-end}
+#approval pre{max-height:25vh;overflow:auto}
+#approval:empty{display:none}
+#approval button{position:sticky;bottom:0}
+@media(max-width:360px){#actions button{font-size:14px;padding:8px}}
+</style></head><body>
+<header><img src="/icon.png" alt=""><b>TechCode</b><span id="status" role="status">未连接</span><button hidden id="exit">断开</button></header>
+<div id="error" role="alert"></div>
+<main id="main"><div id="intro"><img src="/icon.png" alt=""><h1>让电脑接着做</h1><p id="hint">在电脑上进入项目，打开设置中的关联账号，扫描手机接力配对码。</p><strong id="code"></strong></div></main>
+<footer hidden><div id="approval"></div><textarea rows="2" maxlength="4000" placeholder="给这台电脑发送任务…"></textarea><div id="actions"></div></footer>
+<script src="/client.js"></script></body></html>

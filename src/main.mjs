@@ -12,6 +12,8 @@ import path from 'node:path'
 import fs from 'node:fs'
 import {Store,Vault} from './store.mjs'
 import {profileDirectory,defaultProject,prepareProject,installData} from './profile.mjs'
+import {CompanionHost} from './companion-host.mjs'
+let companion
 import {Scheduler} from './jobs.mjs'
 import {Catalog} from './catalog.mjs'
 import {discover,selectExtensions,publicRows,bundledSkills} from './extensions.mjs'
@@ -306,7 +308,7 @@ function applyLiveFullAccess(id){
   const entry=jobs.get(id),p=store.prefs
   if(!entry?.job||p.chat!==id||p.access!=='full'||p.mode!=='review')return
   const {chat,job,roots}=entry,t=chat.turns.at(-1)
-  if(t.timer||t.plan||t.mode!=='review'||t.access!=='full'||chat.options?.access!=='full'||
+  if(t.companion||t.timer||t.plan||t.mode!=='review'||t.access!=='full'||chat.options?.access!=='full'||
     chat.project!==p.project||chat.provider!==p.provider||t.model!==p.models[p.provider])return
   const expanded=chat.options.fullGrant===fullConsent(p,chat.project,chat.provider,t.relay,t.localService)&&
     JSON.stringify(roots.slice(1).sort())===JSON.stringify([...(p.folders?.[chat.project]||[])].sort())
@@ -346,6 +348,13 @@ function applyLiveFullAccess(id){
 async function action(op,a={}){
   const p=store.prefs
   switch(op){
+    case 'mobileIdentity':return companion.identity().publicId
+    case 'mobileStatus':return companion.status()
+    case 'mobileRevoke':companion.stop();return companion.status()
+    case 'mobilePair':case 'mobileConfirm':{
+      if(!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
+      return guard(()=>op==='mobilePair'?companion.pair(a):companion.confirm(a.code))
+    }
     case 'pasteText':{
       const text=await clipboard.readText()
       if(!text||text.length>64000||hasSecret(text))throw Error('请先复制不含密钥的文字。')
@@ -979,11 +988,13 @@ async function action(op,a={}){
         projectPreview=null
         if(!preview||preview.token!==a.token||preview.snapshot.root!==a.path||preview.expires<Date.now())throw Error('请重新确认项目。')
         store.bin.removeProject(preview.snapshot,busy,a.clearMemory===true)
+        if(companion.session?.root===a.path)companion.stop()
         for(const id of preview.snapshot.ids)titles.pending.get(id)?.abort()
         jobs.resync()
         break
       }
       case 'hideProject':{
+        if(companion.session?.root===a.path)companion.stop()
         const projects=p.projects.filter(dir=>dir!==a.path)
         if(!projects.length&&p.project===a.path){store.newChat();store.change({projects});break}
         store.change(p.project===a.path?{projects,project:projects[0],chat:null,access:'default',standalone:false}:{projects});break
@@ -1004,7 +1015,7 @@ async function action(op,a={}){
         if(p.chat&&jobs.get(p.chat)){
           const {chat}=jobs.get(p.chat),t=chat.turns.at(-1)
           if(!t.plan&&!t.timer){
-            t.access=a.access||'ask'
+            if(!t.companion)t.access=a.access||'ask'
             store.rememberOptions(chat)
             if(a.access==='full')applyLiveFullAccess(p.chat)
           }
@@ -1149,6 +1160,22 @@ async function start(){
   catalog=new Catalog(dir,store,vault,request,emit)
   editorPacks=new EditorPacks(dir,registry(net))
   jobs=new Scheduler(store,emit,request)
+  companion=new CompanionHost({store,jobs,storage:safeStorage,data:dir,testing:isolated,guard,start:(c,prompt,device,prior)=>{
+    const last=c.turns.at(-1),options=c.options||last
+    jobs.capacity(c.id)
+    const model=options.model
+    const localService=localProfile(options.localService||last.localService,model)
+    if(!catalog.view().local.includes(model)||localService.kind!=='ollama'||
+       localService.url!==store.prefs.localService?.url)throw Error('请在电脑上确认本地模型。')
+    const mode=!prior&&options.mode==='review'?'review':'read'
+    const goal=prior?startGoal({text:prior.text,previous:prior.id,limit:prior.used},c):undefined
+    const chat=store.begin(prompt,[],{goal,companion:device,localService,access:'ask',team:null,effort:options.effort||last.effort,
+      policy:{writes:false},palette:last.palette,lead:last.lead,compact:true,window:last.window},
+      {project:c.project,provider:'local',mode,models:{local:model},chat:c.id})
+    jobs.enqueue(chat,undefined,{})
+    emit({type:'reload'})
+  }})
+  app.once('will-quit',()=>companion.close())
   metrics=new Metrics(dir)
   if(store.fresh)store.newChat()
   titles=new Titles(store,jobs,request,metrics,emit)
@@ -1196,6 +1223,7 @@ async function start(){
     if(!badge.isEmpty())computer.badge=badge.resize({width:32,height:32}).toPNG().toString('base64')
   }
   for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>{openingWindow?.abort();computer.stop(true);web.revoke()})
+  for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>companion.stop())
   win.on('hide',()=>{openingWindow?.abort();computer.stop(true)})
   win.webContents.on('render-process-gone',()=>computer.stop(true))
   win.on('closed',()=>computer.stop(true))
@@ -1215,7 +1243,7 @@ async function start(){
     if(items.length)Menu.buildFromTemplate(items).popup({window:win})
   })
   win.webContents.on('did-start-navigation',()=>patchDesk.cancel())
-  win.webContents.on('render-process-gone',()=>{patchDesk.cancel();shells.close();jobs.stopAll().finally(()=>win.reload())})
+  win.webContents.on('render-process-gone',()=>{companion.stop();patchDesk.cancel();shells.close();jobs.stopAll().finally(()=>win.reload())})
   // Reloading replaces the xterm buffers. Never leave unreachable PTYs running.
   win.webContents.on('did-navigate',()=>shells.close())
   ipcMain.handle('local-app',async(event,op,args)=>{
@@ -1263,7 +1291,7 @@ async function start(){
     if(pet.stay)pet.background()
     else setImmediate(()=>app.quit())
   })
-  win.on('closed',()=>{accounts.close();repairs.cancel();patchDesk.cancel();evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
+  win.on('closed',()=>{companion.stop();accounts.close();repairs.cancel();patchDesk.cancel();evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
   win.once('ready-to-show',()=>{
     if(process.argv.includes('--start-hidden'))return
     win.show()

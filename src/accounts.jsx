@@ -3,6 +3,7 @@ import {ArrowUpRight,ShieldCheck,Mail,CodeXml,Unlink,Link as LinkIcon} from 'luc
 import {call,CopyBtn} from './widgets.jsx'
 import {tr} from './i18n.mjs'
 import './accounts.css'
+import {MobileLink} from './mobile-link.jsx'
 
 export function AccountSettings(){
   const [status,S]=useState(null),[busy,B]=useState(''),[code,C]=useState(null),[error,E]=useState(''),[confirm,F]=useState('')
@@ -35,6 +36,7 @@ export function AccountSettings(){
   const disabled=!!busy||!!code||!status
   const page=(id,settings)=>call('accountPage',{id,settings}).catch(e=>E(tr(e.message)))
   return <div className="linkedAccounts">
+    <MobileLink/>
     <div className="split"><h3>关联账号</h3>
       <button className="link inline" onClick={()=>call('helpLink',{id:'accounts'}).catch(e=>E(tr(e.message)))}>使用指南<ArrowUpRight size={14}/></button>
     </div>

@@ -244,6 +244,7 @@ async function coordinate(c,args,workers,delegateId){
 }
 function available(c){
   return new Map(basics.filter(({name:n})=>{
+    if(c.companion&&!['Read','Glob','Grep','TextStats','JsonCheck','GoalStatus'].includes(n)&&!(c.mode==='review'&&!c.plan&&['Write','Edit'].includes(n)))return false
     if(c.textTeam)return !c.worker&&n==='Delegate'&&c.team?.enabled
     if(c.worker)return ['Read','Glob','Grep'].includes(n)||c.mode==='review'&&['Write','Edit'].includes(n)
     if(n==='JsonCheck'||n==='TextStats')return localCheckEnabled(c,n)
@@ -302,7 +303,7 @@ async function loop(c,messages){
   if(draftOnly)tools.delete('CreateOffice')
   const xiumiDraft=!!c.xiumiDraft
   if(xiumiDraft)for(const name of tools.keys())if(!['Read','Write','Glob','UseSkill'].includes(name))tools.delete(name)
-  const staged=c.enableWordSections&&!c.worker&&!c.timer&&!c.plan&&c.mode==='review'&&/^\/合并Word\s/u.test(c.prompt)
+  const staged=!c.companion&&c.enableWordSections&&!c.worker&&!c.timer&&!c.plan&&c.mode==='review'&&/^\/合并Word\s/u.test(c.prompt)
   c.enableWordSections=!!staged
   if(staged){
     const hints=c.prompt.trim().split(/\r?\n/u),out=hints.shift().replace(/^\/合并Word\s+/u,'')
@@ -347,8 +348,8 @@ async function loop(c,messages){
     const browserOnly=c.provider==='local'&&tools.has('Browser')&&/三个临时标签页|三个浏览页|三页浏览|three browser tabs/iu.test(c.prompt)&&!/写入文件|另存为|下载|保存到项目/iu.test(c.prompt)
     if(browserOnly)for(const name of tools.keys())if(name!=='Browser')tools.delete(name)
     if(c.mode==='review'&&!c.worker&&!staged&&!research&&!xiumiDraft&&!browserOnly&&!controlsOnly&&!c.textTeam){
-      if(!c.timer&&!c.plan&&c.accountMCP)for(const tool of c.accountMCP.tools())tools.set(tool.name,tool)
-      await plugins(c,opened,tools)
+      if(!c.companion&&!c.timer&&!c.plan&&c.accountMCP)for(const tool of c.accountMCP.tools())tools.set(tool.name,tool)
+      if(!c.companion)await plugins(c,opened,tools)
       if(draftOnly)tools.delete('CreateOffice')
     }
     const wantsSlides=!staged&&expectedFileTool(c)==='CreateOffice'&&/pptx?|PowerPoint|幻灯片|演示文稿/i.test(c.prompt)&&!/docx?|xlsx?|Word|Excel|电子表格/i.test(c.prompt)
@@ -619,7 +620,7 @@ export async function runAgent(opts){
   // Do not infer this from an ordinary request for a written answer.
   c.textTeam=!!c.team?.enabled&&/^\/(?:分工|team)\s/iu.test(c.prompt)&&
     /(?:只|仅)(?:输出|返回|回复)(?:纯)?文(?:本|字)[，,。；;、\s]*(?:不|不要|禁止)(?:调用|使用)(?:任何)?(?:文件)?工具(?:[，,。；;！!\s]|$)/u.test(c.prompt)
-  const routedSkill=c.textTeam?null:autoBuiltinSkill(c)
+  const routedSkill=c.textTeam||c.companion?null:autoBuiltinSkill(c)
   if(routedSkill){c.skills.push(routedSkill.skill);c.xiumiDraft=routedSkill.skill.name==='techcode-xiumi-article'&&isXiumiLocalDraft(c.prompt)}
   // A large skill body can crowd out tool declarations on small windows. Above
   // 40% of the window, keep an index note and let UseSkill load the body instead.
@@ -633,8 +634,9 @@ export async function runAgent(opts){
     Object.assign(c,{skillsOmitted:new Set(c.skills.map(x=>x.id))})
     refs.push('技能正文已按需加载，不要假设未读取的技能内容。')
   }
-  const index=c.textTeam?'':skillIndex(c)
+  const index=c.textTeam||c.companion?'':skillIndex(c)
   if(index)refs.unshift(index)
+  if(c.companion)refs.unshift('当前为手机接力。工具只能处理当前项目，使用相对路径。无法执行命令或操作桌面。只在实际写入并验证后报告成功。')
   if(c.retryNotes)refs.push('上次尝试的记录，仅供核对。先检查已完成或结果未知的操作，避免重复写入、发送或创建任务。已有拒绝仍然有效。\n'+c.retryNotes)
   if(c.files?.length)refs.push('本轮参考文件\n'+c.files.join('\n'))
   c.emit({type:'session',session})
