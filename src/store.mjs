@@ -110,7 +110,7 @@ export class Store{
       this.change({agentLimit:Number.isInteger(previous)&&previous>=1&&previous<=10?previous:10})
     }
     if(!this.prefs.parallelCustom)this.prefs.parallel=50
-    this.history=new Map();this.skillUses=new Map()
+    this.notes=new Map();this.history=new Map();this.skillUses=new Map()
     for(const f of fs.readdirSync(this.base,{withFileTypes:true})){
       if(!f.isDirectory()||!uuid.test(f.name))continue
       const c=this.get(f.name)
@@ -137,6 +137,7 @@ export class Store{
   }
   get(id){return id?read(path.join(this.dir(id),'chat.json'),null):null}
   index(c){
+    this.notes.set(c.id,c.notes||[])
     const tail=c.turns.at(-1)
     if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c

@@ -87,7 +87,7 @@ const web=new WebPanel(dir,safeStorage)
 const computer=new Computer(globalShortcut,message=>{
   if(win&&!win.isDestroyed())win.webContents.send('change',{type:'computer',info:computer.state(),message})
 },chat=>jobs.stop(chat))
-let trashPreview,transferPreview
+let trashPreview,transferPreview,emptyPreview,projectPreview,emptying=false
 // Terminals can change their working directory at any time. Keep folders if
 // one is open or an editor has unsaved changes. Include paused schedules.
 const recycleRefs=()=>shells.sessions.size||dirty?null:[
@@ -153,6 +153,7 @@ const emit=obj=>{
   if(win&&!win.isDestroyed())win.webContents.send('change',obj)
   pet?.update(obj)
 }
+import {effectiveNotes} from './rolling-memory.mjs'
 function view(){
   const active=jobs.get(store.prefs.chat)
   return {...store.prefs,current:active?.chat||store.get(store.prefs.chat),
@@ -164,7 +165,8 @@ function state(){
   if(web.grant&&(web.grant.chat!==store.prefs.chat||store.prefs.access!=='full'))web.revoke()
   const rows=[...store.history.values()]
   const connection=computer.state()
-  return {...view(),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
+  const currentView=view()
+  return {...currentView,notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
     ...connection,archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
     pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }
@@ -645,7 +647,8 @@ async function action(op,a={}){
         if(a.reset===true)c.compression=null
         else{
           const limit=windowFor(p.provider,model,effortFor({...p,...catalog.view()}).meta)
-          const {fixed,compression}=occupancy(c,model,c.standalone?'':p.memories?.[p.project],'',p.persona)
+          const notes=effectiveNotes(store,c)
+          const {fixed,compression}=occupancy({...c,memory:notes.chatMemory},model,notes.memory,'',p.persona)
           const result=historyFor([...c.turns,null],limit,fixed,true,true,compression)
           if(result.compression===compression)throw Error('历史已经很简短，继续压缩不会节省空间。')
           c.compression=result.compression
@@ -654,6 +657,7 @@ async function action(op,a={}){
         store.save(c)
         break
       }
+      case 'autoNotes':store.change({autoNotes:a.enabled===true});break
       case 'memory':{
         if(p.standalone&&a.text)throw Error('独立对话没有项目记忆。')
         if(a.text===undefined)a.text=p.memories?.[p.project]||''
@@ -757,6 +761,7 @@ async function action(op,a={}){
         inside(target,'.');safeProject(target)
         if(c){
           if(target.toLowerCase()===c.project.toLowerCase())throw Error('此对话已在该项目内。')
+          for(const note of c.notes||[]){note.shared='';note.root=null}
           c.standalone=!choosing&&!!a.detach
           c.pinned=false
           if(c.options)c.options.access='ask'
@@ -834,8 +839,24 @@ async function action(op,a={}){
       case 'open':store.open(a.id,a.workspace);jobs.resync();break
       case 'manage':{
         if(a.type==='binList')return store.bin.rows().map(({ticket,title,at,project,standalone,broken})=>({ticket,title,at,project,standalone,broken}))
+        if(emptying&&a.type.startsWith('bin'))throw Error('正在清空回收站，请稍候。')
+        if(a.type==='binEmptyPreview'){
+          const snapshot=store.bin.batch(recycleRefs()),token=randomUUID()
+          emptyPreview={snapshot,token,expires:Date.now()+300000}
+          return {token,count:snapshot.entries.length,skipped:snapshot.skipped,cleanup:snapshot.entries.filter(c=>c.claim).length}
+        }
+        if(a.type==='binEmpty'){
+          const preview=emptyPreview
+          emptyPreview=null
+          if(!preview||preview.token!==a.token||preview.expires<Date.now())throw Error('请重新确认清空范围。')
+          emptying=true
+          try{return await store.bin.empty(preview.snapshot,p=>shell.trashItem(p),recycleRefs)}
+          finally{emptying=false}
+        }
         if(a.type==='binRestore'){
-          store.bin.restore(a.ticket)
+          const restored=store.bin.restore(a.ticket)
+          if(!restored.standalone&&!p.projects.includes(restored.project))
+            store.change({projects:[...p.projects,restored.project]})
           break
         }
         if(a.type==='binPreview'){
@@ -946,9 +967,25 @@ async function action(op,a={}){
         else if(!p.projects.includes(root))throw Error('请通过文件选择器打开项目。')
         store.project(root,a.keepCurrent===true);break
       }
+      case 'projectDeletePreview':case 'projectDelete':{
+        const busy=ids=>dirty&&p.project===a.path||ids.some(id=>jobs.get(id))||
+          timers.rows.some(t=>t.enabled&&(t.config.project===a.path||ids.includes(t.config.chat)))
+        if(op==='projectDeletePreview'){
+          const snapshot=store.bin.projectSnapshot(a.path,busy),token=randomUUID()
+          projectPreview={snapshot,token,expires:Date.now()+300000}
+          return {path:a.path,token,count:snapshot.ids.length,archived:snapshot.archived,hasMemory:snapshot.hasMemory}
+        }
+        const preview=projectPreview
+        projectPreview=null
+        if(!preview||preview.token!==a.token||preview.snapshot.root!==a.path||preview.expires<Date.now())throw Error('请重新确认项目。')
+        store.bin.removeProject(preview.snapshot,busy,a.clearMemory===true)
+        for(const id of preview.snapshot.ids)titles.pending.get(id)?.abort()
+        jobs.resync()
+        break
+      }
       case 'hideProject':{
         const projects=p.projects.filter(dir=>dir!==a.path)
-        if(!projects.length)throw Error('请至少保留一个项目。')
+        if(!projects.length&&p.project===a.path){store.newChat();store.change({projects});break}
         store.change(p.project===a.path?{projects,project:projects[0],chat:null,access:'default',standalone:false}:{projects});break
       }
       case 'attach':{

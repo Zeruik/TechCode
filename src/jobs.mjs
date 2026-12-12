@@ -1,3 +1,4 @@
+import {updateNotes,effectiveNotes} from './rolling-memory.mjs'
 import {finishGoal} from './goals.mjs'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -246,7 +247,7 @@ export class Jobs{
         t.end=Date.now();finishGoal(t)
         for(const w of t.workers||[])if(['running','queued','approval'].includes(w.status)){w.status='stopped';w.end=t.end}
         for(const item of t.items)if(item.kind==='tool')item.end??=t.end
-        try{this.store.save(chat)}catch{t.status='error';t.error='对话未保存，请检查磁盘空间。'}
+        try{updateNotes(chat,t,this.store.prefs);this.store.save(chat)}catch{t.status='error';t.error='对话未保存，请检查磁盘空间。'}
         this.controller=null
         this.chat=null
         flush()
@@ -323,7 +324,7 @@ export class Scheduler{
         allowWrite:()=>!t.plan&&!(t.timer&&t.access==='auto')&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
         folders:entry.roots.slice(1),
         projectTitle:!chat.standalone&&this.store.prefs.projectTitles?.[chat.project]?.title,
-        chatMemory:chat.memory||'',memory:chat.standalone?'':this.store.prefs.memories?.[chat.project]||''},this.agent)
+        ...effectiveNotes(this.store,chat)},this.agent)
       entry.key=undefined
       job.done.finally(()=>{
         this.entries.delete(chat.id)

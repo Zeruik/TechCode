@@ -26,7 +26,7 @@ function records(dir){
   const file=inside(dir,'chat.json'),raw=fs.readFileSync(file,'utf8'),chat=JSON.parse(raw)
   const names=new Set(['chat.json'])
   for(const turn of chat.turns)for(const m of turn.media||[])
-    names.add(m.id+(m.kind==='image'?'.jpeg':'.txt'))
+    names.add(m.id+(m.kind==='image'?'.jpeg':m.kind==='binary'?'.bin':'.txt'))
   const parts=fs.readdirSync(dir).sort().map(name=>{
     const s=stat(inside(dir,name))
     if(!s?.isFile()||!names.has(name))throw Error(changed)
@@ -115,10 +115,10 @@ export class Recycle{
       fs.unlinkSync(proof)
     }catch{/* A changed or busy workspace remains untouched. */}
   }
-  move(id,refs,expected){
+  move(id,refs,expected,batch=false){
     const s=this.store,src=s.dir(id),{chat,digest}=records(src)
     if(chat.id!==id||chat.followups?.length||['running','queued'].includes(chat.turns.at(-1)?.status))throw Error(changed)
-    if(s.prefs.chat===id)s.newChat()
+    if(!batch&&s.prefs.chat===id)s.newChat()
     const ticket=randomUUID(),dst=inside(this.home,ticket,true)
     const {project,standalone,title}=chat,owned=standalone&&this.eligible(chat,refs)
     fs.mkdirSync(dst,{mode:0o700})
@@ -130,7 +130,7 @@ export class Recycle{
       try{if(stat(receipt))fs.unlinkSync(receipt);fs.rmdirSync(dst)}catch{}
       throw e
     }
-    s.history.delete(id);s.skillUses.delete(id)
+    s.notes?.delete(id);s.history.delete(id);s.skillUses.delete(id)
     if(owned===expected)this.cleanup(chat,refs,ticket,expected)
     return ticket
   }
@@ -160,6 +160,70 @@ export class Recycle{
     fs.unlinkSync(inside(dir,'entry.json'))
     fs.rmdirSync(dir)
     return chat
+  }
+  batch(refs){
+    const all=this.rows(),entries=[]
+    for(const row of all){
+      if(row.broken)continue
+      const {ticket,digest}=row
+      entries.push({ticket,digest,claim:this.eligible(row,refs,ticket)})
+    }
+    return {entries,skipped:all.length-entries.length}
+  }
+  async empty(snapshot,trash,refs){
+    let moved=0,cleaned=0,kept=0
+    for(const {ticket,digest,claim} of snapshot.entries){
+      try{
+        const row=this.row(ticket)
+        if(row.digest!==digest)continue
+        const present=row.standalone&&!!stat(row.project)
+        await this.discard(ticket,trash,refs,claim)
+        moved++
+        if(present){if(stat(row.project))kept++;else cleaned++}
+      }catch{/* Leave changed or locked entries available for individual review. */}
+    }
+    return {moved,cleaned,kept,skipped:snapshot.skipped+snapshot.entries.length-moved}
+  }
+  projectSnapshot(root,busy){
+    const s=this.store,p=s.prefs
+    if(!p.projects.includes(root))throw Error('项目已变更。')
+    const rows=[...s.history.values()].filter(c=>!c.standalone&&c.project===root)
+    const ids=rows.map(c=>c.id).sort()
+    if(busy(ids))throw Error('请先停止项目任务、暂停关联定时任务并保存编辑中的文件。')
+    const recordsById=ids.map(id=>{
+      const {chat,digest}=records(s.dir(id))
+      if(chat.id!==id||chat.standalone||chat.project!==root||chat.followups?.length||['running','queued'].includes(chat.turns.at(-1)?.status))
+        throw Error('请先处理项目里的运行或排队消息。')
+      return [id,digest]
+    })
+    return {root,ids,archived:rows.filter(c=>c.archived).length,hasMemory:!!p.memories?.[root],
+      revision:hash(JSON.stringify([recordsById,p.memories?.[root],p.projectTitles?.[root]]))}
+  }
+  removeProject(snapshot,busy,clearMemory){
+    const {root,ids,revision}=this.projectSnapshot(snapshot.root,busy)
+    if(revision!==snapshot.revision)throw Error(changed)
+    const s=this.store,p=s.prefs,tickets=[]
+    const next={projects:p.projects.filter(d=>d!==root)}
+    if(p.sideOrder){
+      next.sideOrder={...p.sideOrder}
+      delete next.sideOrder['chat:'+root]
+      for(const group of ['projects','pinnedProjects'])if(next.sideOrder[group])
+        next.sideOrder[group]=next.sideOrder[group].filter(id=>id!==root)
+    }
+    for(const key of ['pins','projectTitles','folders','policies',...(clearMemory?['memories']:[])]){
+      next[key]={...p[key]};delete next[key][root]
+    }
+    if(p.project===root)Object.assign(next,{standalone:true,chat:null,access:'ask',mode:'review'})
+    try{
+      for(const id of ids)tickets.push(this.move(id,null,undefined,true))
+      if(p.project===root)next.project=s.workspace()
+      s.change(next)
+    }catch(error){
+      let partial=false
+      for(const ticket of tickets.reverse())try{this.restore(ticket)}catch{partial=true}
+      if(partial)throw Error('项目未删除。部分对话请从 TechCode 回收站恢复。')
+      throw error
+    }
   }
   async discard(ticket,trash,refs,expected){
     const {dir,chat}=this.checked(ticket)

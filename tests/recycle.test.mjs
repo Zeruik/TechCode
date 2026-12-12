@@ -123,3 +123,47 @@ test('content edits and unknown files prevent system transfer; references are re
   assert.ok(fs.existsSync(dir))
   assert.throws(()=>bin.restore('../chat'))
 })
+
+test('batch only transfers the confirmed snapshot, leaving changed and new records',async t=>{
+  const {s,bin,c,dir,claim,tmp}=fixture(t)
+  const ticket=bin.move(c.id,[],claim)
+  assert(!fs.existsSync(dir))
+  const snapshot=bin.batch([])
+  const later=s.begin('later',[])
+  later.turns[0].status='done';s.save(later)
+  fs.writeFileSync(path.join(later.project,'keep.txt'),'keep')
+  const b=bin.move(later.id,[],undefined)
+  const moved=await bin.empty(snapshot,file=>fs.renameSync(file,path.join(tmp,'sim-trash')),()=>[])
+  assert.equal(moved.moved,1)
+  assert(!fs.existsSync(path.join(bin.home,ticket)))
+  assert.equal(bin.rows()[0].ticket,b)
+  const next=bin.batch([])
+  fs.writeFileSync(path.join(bin.home,b,'records','chat.json'),'{}')
+  assert.equal((await bin.empty(next,()=>assert.fail(),()=>[])).skipped,1)
+  assert.equal(fs.readFileSync(path.join(later.project,'keep.txt'),'utf8'),'keep')
+})
+
+test('project deletion rejects stale memory, busy chats and rolls back a failed move',t=>{
+  const {s,bin,root}=fixture(t)
+  const ready=()=>false
+  for(const prompt of ['abc','def']){
+    s.project(root)
+    const c=s.begin(prompt,[])
+    c.turns[0].status='done';s.save(c)
+  }
+  const snapshot=bin.projectSnapshot(root,ready)
+  assert.throws(()=>bin.removeProject(snapshot,()=>true,true))
+  s.change({memories:{[root]:'revised'}})
+  assert.throws(()=>bin.removeProject(snapshot,ready,true))
+  const next=bin.projectSnapshot(root,ready)
+  const move=bin.move.bind(bin)
+  bin.move=(id,...args)=>{if(id===next.ids[1])throw Error('locked');return move(id,...args)}
+  assert.throws(()=>bin.removeProject(next,ready,true),/locked/)
+  assert(next.ids.every(id=>s.get(id)))
+  assert.equal(s.prefs.memories[root],'revised')
+  bin.move=move
+  bin.removeProject(next,ready,true)
+  assert.equal(s.prefs.memories[root],undefined)
+  assert.equal(bin.rows().length,2)
+  assert(fs.existsSync(root))
+})

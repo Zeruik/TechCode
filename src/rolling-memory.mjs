@@ -1,0 +1,47 @@
+import {hasSecret} from './providers.mjs'
+
+// Extractive notes only. No second model request and no attachment/tool bodies.
+function excerpt(value,n){
+  if(typeof value!=='string'||hasSecret(value)||/密码|口令|密钥|验证码|令牌|私钥|隐私|私密|不(?:要)?(?:记住|记录|共享)|仅(?:限)?(?:本|当前)对话|password|secret|bearer|api[_ -]?key|token|authorization|cookie|https?:\/\/|[\w.-]+@[\w.-]+|[a-z]:[\\/]|[a-z0-9+/=_-]{28,}|\d{10,}/i.test(value))return ''
+  const text=value.replace(/[\s\u0000-\u001f]+/g,' ').trim()
+  return text.length<=n?text:text.slice(0,n-1).replace(/[\ud800-\udbff]$/,'')+'…'
+}
+function bounded(lines,max){
+  const result=[]
+  let left=max
+  for(const line of new Set(lines.filter(Boolean))){
+    if(line.length>left)continue
+    result.push(line);left-=line.length+1
+  }
+  return result.join('\n')
+}
+export function updateNotes(chat,t,prefs){
+  if(t.status!=='done'||prefs?.autoNotes===false||t.timer||t.originProject)return
+  const prompt=excerpt(t.prompt,120).replace(/(?:^|[，,。；;\n])\s*(?:请)?(?:这次|本次|本轮)?(?:只需?|仅需?)?(?:回复|回答|输出|返回|reply only|respond only).*/iu,'').trim()
+  if(!prompt||/^(?:谢谢|好的?|继续|你好|ok|thanks)[!！。]*$/i.test(prompt))return
+  const reply=excerpt(t.items.findLast(i=>i.kind==='text')?.content,180)
+  const files=t.items.filter(i=>i.kind==='tool'&&i.done&&!i.failed&&['Write','Edit','CreateOffice'].includes(i.tool))
+    .map(i=>excerpt(i.summary,100)).filter(Boolean).slice(-3)
+  const topic='任务：'+prompt+(files.length?' · 写入记录：'+files.join('、'):'')
+  const share=files.length||!/[?？]$/.test(prompt)
+  const local=topic+(reply?' · 回复摘要：'+reply:'')
+  const prev=(chat.notes||[]).filter(r=>r.turn!==t.id&&r.local!==local)
+  const next=[{turn:t.id,at:t.end,local,shared:chat.standalone||!share?'':topic,root:chat.standalone?null:chat.project},...prev]
+  let left=4000
+  chat.notes=next.filter(r=>{if(r.local.length>left)return false;left-=r.local.length+1;return true})
+}
+export function effectiveNotes(store,chat){
+  const p=store.prefs,root=chat?.project??p.project,solo=chat?.standalone??p.standalone
+  const manual=chat?.memory||'',project=solo?'':p.memories?.[root]||''
+  const recent=[]
+  const own=new Set((chat?.notes||[]).map(r=>r.turn))
+  if(!solo&&p.autoNotes!==false)for(const row of store.history.values()){
+    if(row.standalone||row.project!==root||row.archived)continue
+    for(const note of store.notes?.get(row.id)||[])if(note.root===root&&note.shared)recent.push(note)
+  }
+  const roll=(fixed,lines)=>bounded(lines,4000-fixed.length-(fixed?1:0))
+  const shared=roll(project,recent.sort((a,b)=>b.at-a.at).map(r=>r.shared))
+  const personal=roll(manual,p.autoNotes===false?[]:(chat?.notes||[]).map(r=>r.local))
+  const others=roll(project,recent.filter(r=>!own.has(r.turn)).map(r=>r.shared))
+  return {shared,personal,memory:[project,others].filter(Boolean).join('\n'),chatMemory:[manual,personal].filter(Boolean).join('\n')}
+}

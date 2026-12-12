@@ -113,7 +113,7 @@ function Policy({s,act,levels,access,trust}){
 export function capacity(s,draft='',extra=0){
   const model=s.models[s.provider]
   const limit=windowFor(s.provider,model,effortFor(s).meta)
-  const usage=occupancy(s.current,model,s.standalone?'':s.memories?.[s.project],draft,s.persona)
+  const usage=occupancy(s.current?{...s.current,memory:s.notesView?.chatMemory??s.current.memory}:null,model,s.notesView?.memory,draft,s.persona)
   usage.used+=extra;usage.delta+=extra
   return {...limit,...usage,percent:Math.min(100,Math.ceil(1000*usage.used/limit.size)/10)}
 }
@@ -121,6 +121,7 @@ function Notes({s,act,notify}){
   const [scope,S]=useState(s.standalone?'chat':'project')
   const [previous,P]=useState({chat:s.current?.memory||'',project:s.standalone?'':s.memories?.[s.project]||''})
   const [draft,D]=useState(previous)
+  const auto=(scope==='chat'?s.notesView?.personal:s.notesView?.shared)||''
   const single=scope==='chat',text=draft[scope],title=single?s.current?.title:projectName(s)
   async function save(){
     const args={text,previous:previous[scope]}
@@ -141,6 +142,10 @@ function Notes({s,act,notify}){
       </button>)}
     </div>}
     {single&&!s.chat?<p className="fine">发送第一条消息后，就可以保存当前对话专用的记忆。</p>:<>
+      <label className="toggle"><input type="checkbox" checked={s.autoNotes!==false} onChange={e=>act('autoNotes',{enabled:e.target.checked})}/>自动更新记忆（所有对话）</label>
+      <p className="fine">每轮成功后在本机提取摘要。项目内共享任务与写入记录，回复摘录只留在本对话。下轮会随请求交给所选模型。关闭后暂停记录和引用。</p>
+      {auto&&<details><summary>查看自动摘要 · {num(auto.length)} / 4,000</summary><p className="wrap" style={{whiteSpace:'pre-wrap'}}>{auto}</p></details>}
+      <p className="fine">对话与项目各限 4,000 字，合计最多 8,000 字。手写优先，较早的自动记录会让位。</p>
       <p className="truncate" title={single?title:s.project}>{single?'仅当前对话':'项目共享'} · {title}</p>
       <textarea aria-label={single?'对话记忆':'项目记忆'} className="formText" maxLength={4000} value={text}
         onChange={e=>D({...draft,[scope]:e.target.value})}

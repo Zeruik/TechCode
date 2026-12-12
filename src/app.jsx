@@ -157,6 +157,17 @@ function Sidebar({s,act,modal,menu,hide,connect}){
 }
 function RecycleDialog({s,act,close}){
   const [list,setList]=useState(null),[v,V]=useState(''),[target,setTarget]=useState(null)
+  const [busy,B]=useState(false),[report,R]=useState(null)
+  async function empty(){
+    if(busy)return
+    B(true)
+    try{
+      const result=await manage('binEmpty',{token:target.token})
+      if(result)R(result)
+      setList(await manage('binList')||[])
+      setTarget(null)
+    }finally{B(false)}
+  }
   const manage=(type,a={})=>act('manage',{type,...a})
   useEffect(()=>{manage('binList').then(rows=>setList(rows||[]))},[])
   async function finish(type,a){
@@ -166,7 +177,14 @@ function RecycleDialog({s,act,close}){
     }
   }
   const rows=(list||[]).filter(c=>c.broken||(c.title+' '+projectName(s,c.project)).toLowerCase().includes(v.trim().toLowerCase()))
-  if(target)return <Dialog key="transfer" title="移至系统回收站" styleName="rename" close={()=>setTarget(null)}>
+  if(target?.batch)return <Dialog key="batch" title="清空 TechCode 回收站？" styleName="choice" close={()=>{if(!busy)setTarget(null)}}>
+    <p>对话总数 {target.count}</p><p>全部记录和附件将移至系统回收站，包括搜索隐藏项。TechCode 内无法恢复。</p>
+    <p className="fine">只清理可验证归属的空对话目录。项目文件、非空目录及系统回收站中原有内容不动。</p>
+    {!!target.skipped&&<p>跳过 {target.skipped}</p>}
+    <div className="actionrow"><button autoFocus className="btn" disabled={busy} onClick={()=>setTarget(null)}>取消</button>
+      <button className="btn danger" disabled={busy||!target.count} onClick={empty}>{busy?'正在清空…':'确认清空'}</button></div>
+  </Dialog>
+  if(target)return <Dialog key="transfer"  title="移至系统回收站" styleName="rename" close={()=>setTarget(null)}>
     <p className="truncate"><b>{target.title}</b></p>
     <p>移走后无法在 TechCode 内恢复。</p>
     {target.cleanup&&<><p>将尝试清理此对话专用的空目录。</p><small className="pathLine">{target.project}</small></>}
@@ -176,7 +194,12 @@ function RecycleDialog({s,act,close}){
     </div>
   </Dialog>
   return <Dialog key="recycle" title="TechCode 回收站" close={close} styleName="plans">
-    <p className="fine">对话、专属记忆和附件可随时恢复，不会自动清空。</p>
+    <div className="sectionTop"><span className="fine">对话总数 {list?.length??0}</span>
+      <button className="btn danger" disabled={!list?.length} onClick={async()=>{
+        const preview=await manage('binEmptyPreview')
+        if(preview)setTarget({...preview,batch:true})
+      }}><Trash2 size={15}/>清空回收站</button></div>
+    {report&&<p role="status" className="fine">已移至系统回收站 {report.moved} · {tr('跳过')} {report.skipped} · {tr('清理空目录')} {report.cleaned} · {tr('保留独立目录')} {report.kept}</p>}
     <div className="inputField"><I icon={Search}/><input placeholder="搜索对话标题或项目名称" autoFocus value={v} onChange={e=>V(e.target.value)}/></div>
     <div className="archiveList">
       {rows.map(c=>c.broken?<p className="fine" key={c.ticket}>记录或目录已变化，请重新核对。</p>:<div key={c.ticket}><span><b className="truncate" title={c.title}>{c.title}</b><small className="truncate" title={c.project}>{c.standalone?tr('独立对话'):projectName(s,c.project)} · {ago(c.at)}</small></span>
@@ -616,7 +639,11 @@ function App(){
         {menuAction(Settings,'项目设置',()=>{M({type:'projectSettings',project:pop.project});P(null)})}
         {menuAction(Pin,s.pins?.[pop.project]?'取消置顶项目':'置顶项目',()=>act('pinProject',{path:pop.project}))}
         {menuAction(Brain,'项目记忆',async()=>{const path=pop.project;if(project===path||await act('project',{path}))settings('memory')})}
-        {menuAction(FolderMinus,'从侧栏移除',()=>act('hideProject',{path:pop.project}),{disabled:s.projects.length<2})}
+        {menuAction(FolderMinus,'从侧栏移除',()=>act('hideProject',{path:pop.project}))}
+        <hr/>{menuAction(Trash2,'删除项目',async()=>{
+          const target=await act('projectDeletePreview',{path:pop.project})
+          if(target)M({type:'projectDelete',target,clearMemory:false})
+        },{className:'danger'})}
       </>}
       {pop.type==='row'&&<>
         {menuAction(Pencil,'重命名',()=>{M({type:'rename',c:pop.c});P(null)})}
@@ -637,6 +664,14 @@ function App(){
         },{className:'danger'})}
       </>}
     </Pop>}
+    {modal?.type==='projectDelete'&&<Dialog title="删除项目？" close={closeModal} styleName="choice">
+      <b className="wrap">{projectName(s,modal.target.path)}</b>
+      <p className="pathLine">{modal.target.path}</p>
+      <p>对话总数 {modal.target.count} · {tr('已归档')} {modal.target.archived}</p><p>全部对话和自动记忆将移到 TechCode 回收站。磁盘文件保留。</p>
+      {modal.target.hasMemory&&<label className="toggle"><input type="checkbox" checked={modal.clearMemory} onChange={e=>M({...modal,clearMemory:e.target.checked})}/>同时清除手写项目记忆（不可恢复，默认保留）</label>}
+      <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button>
+        <button className="btn danger" onClick={async()=>{if(await act('projectDelete',{...modal.target,clearMemory:modal.clearMemory})){closeModal();notify('已删除项目，磁盘文件已保留')}}}>删除项目</button></div>
+    </Dialog>}
     {modal?.type==='recycle'&&<RecycleDialog s={s} close={closeModal} act={act}/>}
     {modal?.type==='archive'&&<Archived s={s} close={closeModal} act={act}/>}
     {modal?.type==='computer'&&<ComputerPanel s={s} close={closeModal} act={act}/>}
