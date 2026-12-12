@@ -12,7 +12,12 @@ test('count Unicode code points and distinguish blank lines from paragraphs',()=
 test('JSON errors do not leak fragments',()=>{
   assert.deepEqual(JSON.parse(localCheck('JsonCheck','{"x":1}')),{valid:true,root:'object'})
   const error=localCheck('JsonCheck','{\n"private":1,\n}')
-  assert.equal(JSON.parse(error).line,3)
+  assert.equal(JSON.parse(error).line,2)
+  const trailing=JSON.parse(localCheck('JsonCheck','{"list":[1,2,]}'))
+  assert.equal(trailing.column,13)
+  assert.match(trailing.reason,/多余的逗号/)
+  assert.equal(JSON.parse(localCheck('JsonCheck','{"x":",]"}')).valid,true)
+  assert.doesNotMatch(JSON.parse(localCheck('JsonCheck','{"a":,}')).reason||'',/多余的逗号/)
   assert(!error.includes('private'))
 })
 test('dispatch respects current builtin identity, disable and cancellation',async()=>{
