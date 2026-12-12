@@ -36,9 +36,11 @@ export class WebHandoff{
   }
   // A Google authorization cannot complete inside an embedded user-agent.
   // Never copy its URL, cookies, client data or redirect into another browser.
-  google(t){
+  google(t,direct=false){
     const origin=siteOf(t)
-    const site=googleAuth(origin)?'':origin
+    // For an address-bar request, never send a prior, unrelated site to
+    // the system browser. Only offer Google's fixed public home page.
+    const site=direct||!origin||googleAuth(origin)?'https://www.google.com':origin
     this.pause(t,'google',site)
     if(t.popup){
       const p=t.popup
@@ -160,7 +162,16 @@ export class WebHandoff{
     }
     const m=t.manual
     if(!m||m.key!==a.key||a.tab!==t.id)throw Error('请核对网站后重试。')
-    if(kind==='showPopup'){
+    if(kind==='personalLogin'){
+      // Never transfer the current URL (it may contain an OAuth state or code),
+      // page contents, cookies, a POST, or an automation grant between profiles.
+      const url=externalLogin(m.site)
+      if(t.personal||t.popup||t!==w.tab||!url||['google','external'].includes(m.kind))throw Error(manual)
+      const fresh=w.create(true)
+      this.stop(t)
+      if(w.personalDefault===undefined)w.preferPersonal(true)
+      return w.bar('open',{tab:fresh.id,url})
+    }else if(kind==='showPopup'){
       if(!t.popup)throw Error(manual)
       t.popup.show()
     }else if(kind==='externalLogin'||kind==='canvaGlobal'){

@@ -15,8 +15,16 @@ function Personal({s,go,reading}){
   const ops=[['clearSession','清除个人会话'],['clearLogins','删除全部密码']]
   if(s.saved)ops.unshift(['forgetLogin','删除本网站密码'])
   return <div className="webPrefs">
+    <section className="webSession">
+      <strong><Lock size={14}/>{tr('保持登录')}</strong>
+      <p>{tr('在此设备保留网站允许的登录状态。AI 只能使用临时标签页。')}</p>
+      <label><input type="checkbox" checked={!!s.personalDefault} onChange={e=>go('personalDefault',{value:e.target.checked})}/>{tr('默认打开个人标签页')}</label>
+      <footer>
+        <button className="btn" onClick={()=>go('create',{personal:true})}><Lock size={14}/>新建个人标签页</button>
+        <button className="btn" onClick={()=>go('create',{personal:false})}><Globe size={14}/>新建临时标签页</button>
+      </footer>
+    </section>
     <ReadingPrefs r={reading}/>
-    <button className="btn" onClick={()=>go('create',{personal:true})}><Lock size={14}/>新建个人标签页</button>
     <p>个人标签页在本机保留网站数据，AI 浏览工具无法访问。密码仅在你点击后加密保存或填写。请自行登录和完成验证。</p>
     {s.origin&&<form onSubmit={e=>{
       e.preventDefault()
@@ -48,7 +56,7 @@ export function Web({hide,connect}){
   actions.current=kind=>{
     if(kind==='web-star'&&canStar)go('star')
     if(kind==='web-history')openList('history')
-    if(kind==='web-new')go('create')
+    if(kind==='web-new')go('create',{personal:!!s.personal})
     if(kind==='web-remove')go('remove',{id:s.id})
     if(kind==='web-next'&&s.tabs?.length>1)go('switch',{id:s.tabs[(s.tabs.findIndex(t=>t.id===s.id)+1)%s.tabs.length].id})
   }
@@ -134,12 +142,12 @@ export function Web({hide,connect}){
       </button>
       <IconBtn size={12} label="关闭标签页" icon={X} onClick={()=>go('remove',{id:t.id})}/>
     </div>)}</div>
-    <IconBtn label="新建临时标签页" icon={Plus} onClick={()=>go('create')}/>
+    <IconBtn label={s.personal?'新建个人标签页':'新建临时标签页'} icon={Plus} onClick={()=>go('create',{personal:!!s.personal})}/>
     <IconBtn label={focus?'恢复面板':'放大面板'} icon={focus?Minimize2:Maximize2} onClick={()=>F(!focus)}/>
     <IconBtn label="收起右侧栏" icon={PanelRightClose} onClick={hide}/>
     <IconBtn label="关闭网页" icon={X} onClick={()=>go('close')}/></div>
     <div className="webTools">
-      <button onClick={()=>{Y('');P(!prefs)}} title="浏览器设置" aria-label="浏览器设置"><Gear size={14}/><span>{tr(s.personal?'个人会话':'临时会话')}</span></button>
+      <button onClick={()=>{Y('');P(!prefs)}} title="浏览器设置" aria-label="浏览器设置">{s.personal?<Lock size={14}/>:<Gear size={14}/>}<span>{tr(s.personal?'个人会话':'临时会话')}</span></button>
       <span className="spacer"/>
       <IconBtn size={15} icon={BookMarked} label="网页收藏" className={library==='bookmarks'?'chosen':''} onClick={()=>openList(library==='bookmarks'?'':'bookmarks')}/>
       <IconBtn size={16} icon={History} label="浏览历史" className={library==='history'?'chosen':''} onClick={()=>openList(library==='history'?'':'history')}/>
@@ -152,6 +160,7 @@ export function Web({hide,connect}){
       {s.extension?<button onClick={()=>go('marketItem',s.extension)}>在 VS Code 打开</button>:s.url&&chooser}
     </div>
     {prefs&&<Personal key={s.id+':'+s.revision} s={s} go={go} reading={reading}/>}
+    {s.profileWarning&&<div role="alert" className="webError">{tr('个人会话设置未保存，请检查本地存储。')}</div>}
     {s.autoSite&&<div className="webError"><button onClick={()=>go('revoke')}>撤销网站授权</button> · {s.autoSite}</div>}
     <form className="webBar" onSubmit={e=>submit(e,input.current.value)}>
       <IconBtn type="button" icon={ArrowLeft} label="后退" disabled={!s.back} onClick={()=>go('back')}/>
@@ -180,7 +189,8 @@ export function Web({hide,connect}){
         </form>
         <nav aria-label="常用开发网站">{links.map(([Icon,name,url])=><button key={name} title={url} onClick={()=>go('open',url)}><Icon size={15}/>{name}</button>)}</nav>
       </div>
-      <small>收起面板会保留网页。AI 浏览需经你确认。</small>
+      {s.personal?<small className="webKeep"><Lock size={13}/>{tr('个人会话 · 保持登录')}</small>:
+        <button className="webKeep" onClick={()=>go('create',{personal:true})}><Lock size={13}/>{tr('使用个人标签页可保留登录状态')}</button>}
     </div>}
     </div>
   </section>

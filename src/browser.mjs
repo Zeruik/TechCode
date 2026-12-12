@@ -9,6 +9,8 @@ import {WebLogins,fillLogin,loginSite} from './browser.logins.mjs'
 import {redact,hasSecret} from './providers.mjs'
 import {extensionId} from './editor.mjs'
 import {OfflineReader,publicPage,publicIP,extractReading} from './translate.mjs'
+import {inside} from './paths.mjs'
+import {read,put} from './store.mjs'
 import {language} from './i18n.mjs'
 const allowed=url=>{try{checkedUrl(url);return true}catch{return false}}
 const home='about:blank'
@@ -20,6 +22,11 @@ export class WebPanel{
     this.handoff=new WebHandoff(this)
     this.pendingApprovals=new Set()
     if(dir){
+      this.dir=dir
+      try{
+        const pref=read(inside(dir,'web-profile.json',true),null)?.personal
+        if(typeof pref==='boolean')this.personalDefault=pref
+      }catch{this.profileWarning=true}
       this.logins=new WebLogins(dir,protect)
       this.library=new BrowserLibrary(dir,protect,()=>this.sync())
     }
@@ -105,15 +112,35 @@ export class WebPanel{
       if(tab===old){this.tab=null;this.pending=null;this.wc=null;this.view=null;this.changed();this.grant=null}
       this.tabs.splice(this.tabs.indexOf(tab),1)
       if(!tab.wc.isDestroyed())tab.wc.close()
+      if(tab.personal&&!this.clearing)void this.persistPersonal()
     }
     if(!this.tabs.some(t=>!t.personal)&&this.library?.tail)this.library.clear('temporary').catch(()=>{})
     if(!this.tabs.length){this.reader.cache.clear();this.notice('web-close')}
     else if(!this.tab)this.select(this.tabs.at(-1))
     else this.sync()
   }
+  // Persist only the choice of partition. Chromium owns the site's cookies,
+  // storage, expiration and logout. Never export, extend or inject cookies.
+  preferPersonal(value){
+    if(typeof value!=='boolean'||!this.dir)return
+    try{
+      put(inside(this.dir,'web-profile.json',true),{personal:value})
+      this.personalDefault=value
+      this.profileWarning=false
+    }catch{this.profileWarning=true}
+    this.sync()
+  }
+  async persistPersonal(){
+    const s=this.personalSession
+    if(!s)return
+    try{
+      s.flushStorageData()
+      await s.cookies.flushStore()
+    }catch{this.profileWarning=true}
+  }
   show(agent=false){
     const first=!this.wc
-    if(first)this.create()
+    if(first)this.create(!agent&&this.personalDefault===true)
     if(!agent||first)this.notice('web-show')
     return true
   }
@@ -121,6 +148,7 @@ export class WebPanel{
       if(this.tabs.length>=16||this.clearing)throw Error('无法再新建标签页。')
       this.library?.serial(()=>{}).catch(()=>{})
       const sessionWeb=session.fromPartition(personal?'persist:techcode-personal':'techcode-web',{cache:false})
+      if(personal)this.personalSession=sessionWeb
       if(!this.sessions.has(sessionWeb)){
         sessionWeb.setPermissionCheckHandler(()=>false)
         sessionWeb.setPermissionRequestHandler((wc,p,done)=>done(false))
@@ -212,7 +240,8 @@ export class WebPanel{
     const tabs=this.tabs.map(({id,personal,wc,activity,role})=>({id,personal,activity,role,title:wc.getURL()&&wc.getURL()!==home?wc.getTitle().slice(0,120):''}))
     let saved=false
     try{saved=this.logins?.has(origin)}catch{}
-    return {url,personal,zoom,id,tabs,saved,origin,handoff:this.handoff.view(this.tab),library:this.library?.state(this.tab.manual?'':url,personal),autoSite:this.grant?.site,revision:this.revision,extension:extensionId(item)?item:null,back:h.canGoBack(),forward:h.canGoForward(),pending:this.pending?.url,busy:!!this.pending||wc.isLoadingMainFrame(),error:this.error}
+    return {url,personal,personalDefault:this.personalDefault===true,profileWarning:this.profileWarning,
+      zoom,id,tabs,saved,origin,handoff:this.handoff.view(this.tab),library:this.library?.state(this.tab.manual?'':url,personal),autoSite:this.grant?.site,revision:this.revision,extension:extensionId(item)?item:null,back:h.canGoBack(),forward:h.canGoForward(),pending:this.pending?.url,busy:!!this.pending||wc.isLoadingMainFrame(),error:this.error}
   }
   revoke(chat){
     for(const ticket of this.pendingApprovals)if(!chat||ticket.owner===chat)this.pendingApprovals.delete(ticket)
@@ -232,7 +261,7 @@ export class WebPanel{
     if(op==='translate')return this.translatePage(a)
     if(op==='cancelTranslation'){this.cancelReading();return true}
     const tab=this.tab,wc=this.wc,h=wc.navigationHistory
-    if(['assist','showPopup','resumeWeb','dismissLogin','externalLogin','canvaGlobal'].includes(op))return this.handoff.action(tab,op,a)
+    if(['assist','personalLogin','showPopup','resumeWeb','dismissLogin','externalLogin','canvaGlobal'].includes(op))return this.handoff.action(tab,op,a)
     if(op==='libraryList')return this.library.list(a.list)
     if(op==='libraryOpen'){
       const entry=(await this.library.list(a.list)).find(r=>r.id===a.id)
@@ -252,7 +281,12 @@ export class WebPanel{
       await this.library.clear('all')
       return true
     }
-    if(op==='create'){this.create(a.personal===true);return true}
+    if(op==='personalDefault'){this.preferPersonal(a.value);return true}
+    if(op==='create'){
+      this.create(a.personal===true)
+      if(a.personal===true&&this.personalDefault===undefined)this.preferPersonal(true)
+      return true
+    }
     if(op==='remove'&&this.tabs.some(t=>t.id===a.id)){this.close(a.id);return true}
     if(op==='switch'&&this.tabs.some(t=>t.id===a.id)){this.select(this.tabs.find(t=>t.id===a.id));return true}
     if(op==='zoom'&&[0,.65,.8,1,1.25,1.5].includes(a.value)){tab.zoom=a.value;this.scale();this.sync();return true}
@@ -263,6 +297,7 @@ export class WebPanel{
         for(const t of this.tabs.slice())if(t.personal)this.close(t.id)
         await this.library.clear('personal')
         await session.fromPartition('persist:techcode-personal').clearData()
+        await this.persistPersonal()
       }finally{this.clearing=false;if(!this.wc)this.show()}
       return true
     }
@@ -293,7 +328,7 @@ export class WebPanel{
     }else if(this.goingHome)throw Error('正在返回首页，请稍候。')
     else if(op==='open'||op==='address'){
       const url=op==='open'?browserUrl(a.url):addressUrl(a.url,a.engine)
-      if(googleAuth(url)){this.handoff.google(tab);return true}
+      if(googleAuth(url)){this.handoff.google(tab,true);return true}
       if(tab.manual?.site&&webOrigin(url)!==tab.manual.site)this.handoff.stop(tab)
       this.changed()
       const request=this.pending=tab.pending={url}

@@ -18,6 +18,7 @@ export function LoginAssist({s,go,connect}){
     </div>
     {h.site&&<bdi translate="no" dir="ltr">{h.site}</bdi>}
     <p>{tr(outside?'请在系统浏览器完成登录。登录状态不会同步到这里。':
+      kind==='google'&&h.site==='https://www.google.com'?'Google 登录需要系统浏览器，登录状态不会同步到内置浏览器。':
       kind==='google'?'Google 登录需要系统浏览器。打开原网站后再选 Google。要留在这里，可尝试网站的邮箱登录。':
       kind==='blocked'?'此弹窗无法加载。可在系统浏览器重新打开原网站。':
       popup?'请核对弹窗标题栏中的网站地址，再自行登录或授权。':
@@ -29,6 +30,7 @@ export function LoginAssist({s,go,connect}){
     {!outside&&waiting&&<small>AI 已暂停。请自行完成验证，再交回当前网页。</small>}
     <div className="loginActions">
       {popup&&<button className="btn" onClick={()=>send('showPopup')}><PanelTop size={14}/>显示弹窗</button>}
+      {!s.personal&&!outside&&!popup&&external&&kind!=='google'&&<button className="btn primary" title={external} onClick={()=>send('personalLogin')}><Lock size={14}/>在个人标签页中登录</button>}
       {!outside&&external&&<button className={'btn'+(kind==='google'?' primary':'')} title={external} onClick={()=>send('externalLogin')}><ExternalLink size={14}/>用系统浏览器登录</button>}
       {!outside&&h.canva==='cn'&&<button className="btn" title="https://www.canva.com/login/" onClick={()=>send('canvaGlobal')}><ExternalLink size={14}/>Canva 国际版</button>}
       {outside&&connect&&<button className="btn primary" onClick={connect}><Monitor size={14}/>连接应用窗口</button>}

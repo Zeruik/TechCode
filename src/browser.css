@@ -70,3 +70,15 @@
 .readingArticle small{color:var(--sub);font-size:12px}
 .readingArticle p{white-space:pre-line}
 .readingArticle p:first-of-type{font-size:17px;font-weight:600}
+
+.webPrefs .webSession{padding:12px;background:color-mix(in srgb,var(--card) 85%,transparent);border:1px solid var(--line);border-radius:13px;margin-bottom:12px}
+.webPrefs .webSession :is(strong,label,footer),.webWelcome .webKeep{display:flex;align-items:center;gap:7px}
+.webPrefs .webSession strong{padding:0;font-size:13px;color:var(--fg)}
+.webPrefs .webSession :is(strong,label) svg,.webWelcome .webKeep svg{color:var(--warm);flex:none}
+.webPrefs .webSession p{color:var(--sub);line-height:1.55;margin:6px 0 10px}
+.webPrefs .webSession input[type=checkbox]{width:15px;height:15px;margin:0;padding:0;accent-color:var(--warm)}
+.webPrefs .webSession label{cursor:pointer}
+.webPrefs .webSession footer{margin-top:10px;flex-wrap:wrap}
+.webPrefs .webSession button{font-size:12px}
+.webWelcome .webKeep{font-size:12px;margin-top:16px;color:var(--sub);padding:7px 10px;border-radius:10px}
+.webWelcome button.webKeep:hover{color:var(--fg);background:var(--hover)}

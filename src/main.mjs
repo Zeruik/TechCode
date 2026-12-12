@@ -1128,9 +1128,25 @@ async function start(){
       return {error:tr(error)}
     }
   })
+  let savingBrowser=false,browserSaved=false
   app.on('before-quit',e=>{
     if(updates.installing){e.preventDefault();win.show();return}
-    if(ctrl||!dirty&&!jobs.running&&!shells.sessions.size){pet.quitting=true;return}
+    if(ctrl||!dirty&&!jobs.running&&!shells.sessions.size){
+      if(web.personalSession&&!browserSaved){
+        e.preventDefault()
+        if(!savingBrowser){
+          savingBrowser=true
+          // Keep Chromium alive long enough to commit a just-completed login.
+          // Do not leave the application stuck if the storage service is down.
+          Promise.race([web.persistPersonal(),new Promise(resolve=>setTimeout(resolve,2000))]).finally(()=>{
+            browserSaved=true;savingBrowser=false;app.quit()
+          })
+        }
+        return
+      }
+      pet.quitting=true;return
+    }
+    browserSaved=false
     e.preventDefault()
     showExit()
   })
