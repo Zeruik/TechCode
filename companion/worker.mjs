@@ -1,13 +1,13 @@
 import {DurableObject} from 'cloudflare:workers'
-import {page,client,manifest,license,icon} from './generated.mjs'
+import {page,client,manifest,license,icon,small,large,mask,apple,sw} from './generated.mjs'
 
 const fail=status=>new Response(null,{status})
 export default {
   async fetch(req,env,ctx){
     const url=new URL(req.url)
-    if(req.method!=='GET'||url.search)return fail(400)
+    if((req.method!=='GET'&&req.method!=='HEAD')||url.search)return fail(400)
     if(url.pathname==='/link'){
-      if(req.headers.get('Upgrade')?.toLowerCase()!=='websocket')return fail(426)
+      if(req.method!=='GET'||req.headers.get('Upgrade')?.toLowerCase()!=='websocket')return fail(426)
       const origin=req.headers.get('Origin')
       if(origin&&origin!==url.origin)return fail(403)
       // Route and role are not URL parameters. No credential or chat is logged.
@@ -22,12 +22,14 @@ export default {
       return ctx.exports.Link.getByName(id).fetch(req)
     }
     const asset=new Map([['/',['text/html',page]],['/client.js',['text/javascript',client]],
+      ['/apple-touch-icon.png',['image/png',apple]],['/icon-192.png',['image/png',small]],
+      ['/icon-512.png',['image/png',large]],['/maskable.png',['image/png',mask]],['/sw.js',['text/javascript',sw]],
       ['/app.webmanifest',['application/manifest+json',manifest]],['/notice',['text/plain',license]],['/icon.png',['image/png',icon]]]).get(url.pathname)
     if(!asset)return fail(404)
-    return new Response(asset[0]==='image/png'?Uint8Array.from(atob(asset[1]),c=>c.charCodeAt(0)):asset[1],{headers:{
-      'Content-Type':asset[0]+'; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+    return new Response(req.method==='HEAD'?null:asset[0]==='image/png'?Uint8Array.from(atob(asset[1]),c=>c.charCodeAt(0)):asset[1],{headers:{
+      'Content-Type':asset[0]==='image/png'?asset[0]:asset[0]+'; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
       'Permissions-Policy':'camera=(),microphone=(),geolocation=()','X-Content-Type-Options':'nosniff',
-      'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self' "+url.origin.replace(/^http/,'ws')+"; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+      'Content-Security-Policy':"default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self' "+url.origin.replace(/^http/,'ws')+"; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
     }})
   }
 }

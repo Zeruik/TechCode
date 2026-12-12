@@ -1,11 +1,14 @@
 import {Miniflare} from 'miniflare'
 import jsqr from 'jsqr'
-import {chromium,_electron} from 'playwright-core'
+import {chromium,webkit,devices,_electron} from 'playwright-core'
 import fs from 'node:fs'
 import path from 'node:path'
 import {Store} from '../src/store.mjs'
 import sharp from 'sharp'
 import assert from 'node:assert/strict'
+const ios=process.env.PHONE_ENGINE==='webkit',route=process.env.PAIR_VIA||'camera'
+assert(['camera','image','paste'].includes(route))
+const label=(ios?'webkit':'chromium')+'-'+route
 let mf
 const options={modules:true,scriptPath:process.env.COMPLETE_BUNDLE?'companion/.cloudflare/output/v1/workers/default/bundle/index.js':'build/companion/worker.mjs',compatibilityDate:'2026-05-01',durableObjects:{LINKS:{className:'Link',useSQLite:true}},host:'127.0.0.1'}
 fs.mkdirSync('qa',{recursive:true})
@@ -17,7 +20,7 @@ const model='qwen3.5:4b'
 store.select('local',model,{kind:'ollama',url:'http://127.0.0.1:11434',model,context:16384})
 store.change({access:'ask',mode:'review'})
 fs.writeFileSync(path.join(data,'update-state.json'),'{"auto":false,"autoDownload":false,"idleInstall":false}')
-const seed=text=>{const c=store.begin(text,[],{localService:store.prefs.localService,model,effort:'none'});const t=c.turns[0];t.status='done';t.items=[{kind:'text',content:'已收到'}];store.save(c);return c.id}
+const seed=text=>{const c=store.begin(text,[],{localService:store.prefs.localService,model,effort:'none'});const t=c.turns[0];t.status='done';t.items=[{kind:'text',content:'**已收到** <img src=/never.png>，请核实文件。'}];store.save(c);return c.id}
 seed('不共享的其他项目')
 const root=path.join(dir,'接力 测试');fs.mkdirSync(root);store.project(root)
 const a=seed('手机对话甲');store.project(root);const b=seed('桌面对话乙')
@@ -49,17 +52,31 @@ try{
  const image=await sharp(Buffer.from(svg)).resize(600,600).ensureAlpha().raw().toBuffer()
  const code=jsqr(new Uint8ClampedArray(image),600,600)
  assert(code?.data.startsWith(origin))
- browser=await chromium.launch({channel:'msedge',headless:true})
- phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true})
+ browser=ios?await webkit.launch():await chromium.launch({channel:'msedge',headless:true})
+ phone=await browser.newPage({...devices[ios?'iPhone 13':'Pixel 7'],deviceScaleFactor:1})
+ console.log('mobile regression',label)
  phone.setDefaultTimeout(12000)
  phone.on('pageerror',e=>console.log(e.message.slice(0,130)))
  await phone.addInitScript(()=>{window.WebSocket=class extends WebSocket{constructor(...args){super(...args);window.socket=this}}})
- await phone.goto(code.data)
+ await phone.goto(route==='camera'?code.data:origin)
+ if(route==='image'){
+   const buffer=await sharp(Buffer.from(svg)).resize(740,740).png().toBuffer()
+   await phone.locator('#photo').setInputFiles({name:'pair.png',mimeType:'image/png',buffer})
+ }else if(route==='paste'){
+   await phone.locator('#paste').click()
+   await phone.locator('#pairLink').fill(code.data)
+   await phone.locator('#pairConfirm').click()
+ }
  await w.getByText('数字一致，允许连接').waitFor()
  assert.equal((await link()).code,await phone.locator('#code').textContent())
+ assert.equal(await phone.evaluate(()=>location.hash),'')
+ assert.equal(await phone.locator('#pairLink').inputValue(),'')
  assert(!((await phone.locator('body').innerText()).includes('手机对话甲')))
  await click(w,'数字一致，允许连接')
  await phone.getByText('手机对话甲').click()
+ await phone.locator('article .answer b').filter({hasText:'已收到'}).first().waitFor()
+ assert.equal(await phone.locator('article .answer img').count(),0)
+ assert((await phone.locator('article .answer').first().textContent()).includes('<img src=/never.png>'))
  assert(!(await phone.locator('body').innerText()).includes('不共享的其他项目'))
  await phone.locator('textarea').fill('只回复 接力已成功 不要做其他操作。')
  await click(phone,'发送')
@@ -73,7 +90,7 @@ try{
  await phone.getByText('允许一次',{exact:true}).waitFor({timeout:60000})
  const file=path.join(root,'handoff.txt')
  assert(!fs.existsSync(file))
- await phone.screenshot({path:'qa/290-approval.png'})
+ await phone.screenshot({path:'qa/290-approval-'+label+'.png'})
  await click(phone,'允许一次')
  await phone.getByText('查看 · handoff.txt',{exact:true}).click({timeout:60000})
  await phone.locator('article pre').filter({hasText:/^接力文件724\s*$/}).last().waitFor()
@@ -93,7 +110,7 @@ try{
  await phone.getByText('查看 · handoff.txt',{exact:true}).click()
  await phone.locator('article pre').filter({hasText:/^接力文件724\s*$/}).last().waitFor()
  console.log('offline ms',Number(process.env.OFFLINE_MS||3000),'reconnect to verified preview ms',Date.now()-reconnect)
- await phone.screenshot({path:'qa/290-mobile.png'})
+ await phone.screenshot({path:'qa/290-mobile-'+label+'.png'})
  await click(w,'断开并撤销')
  assert.equal((await link()).state,'off')
  await phone.getByText('离线',{exact:true}).waitFor({timeout:17000})
