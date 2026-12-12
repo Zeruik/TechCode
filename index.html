@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090b14">
+<meta name="description" content="TechCode 桌面 AI 工作台。连接本机 Ollama 或云端模型，用对话编程、读文档、协作交付。支持 Windows、macOS、Linux、统信 UOS 和银河麒麟。">
+<meta name="referrer" content="no-referrer">
+<meta property="og:title" content="TechCode · 你的 AI 桌面工作台">
+<meta property="og:image" content="https://zeruik.top/media/orbit.webp">
+<title>TechCode · 你的 AI 桌面工作台</title>
+<link rel="icon" href="media/icon.png"><link rel="preload" as="image" href="media/orbit.webp">
+<link rel="stylesheet" href="site.css"><script defer src="site.js"></script></head>
+<body id="top">
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="gh" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.16c-3.22.7-3.9-1.34-3.9-1.34-.52-1.32-1.27-1.68-1.27-1.68-1.03-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.68 1.25 3.34.96.11-.74.4-1.25.73-1.53-2.56-.3-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.17 1.18a11.2 11.2 0 0 1 5.78 0c2.19-1.49 3.16-1.18 3.16-1.18.64 1.59.24 2.77.12 3.06.74.81 1.18 1.84 1.18 3.1 0 4.42-2.69 5.39-5.26 5.68.42.36.79 1.06.79 2.14v3.14c0 .31.2.68.79.56A11.5 11.5 0 0 0 12 .7Z"/></symbol>
+<symbol id="code" viewBox="0 0 24 24"><path d="M7 7 2 12l5 5M17 7l5 5-5 5M14 4l-4 16"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6m-6 4h6"/></symbol>
+<symbol id="stack" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6"/></symbol>
+</svg>
+<header><div class="wrap bar">
+<a class="brand" href="#top"><img src="media/red.webp" width="37" height="37" alt="">TechCode</a>
+<nav><a href="#features">功能</a><a href="#link">手机接力</a><a href="#download">下载</a><a href="https://github.com/Zeruik/TechCode#readme">文档 <svg><use href="#arrow"/></svg></a></nav>
+<div class="right"><a href="https://github.com/Zeruik/TechCode" aria-label="GitHub"><svg><use href="#gh"/></svg></a><a class="pill" href="#download">获取 TechCode</a></div>
+</div></header>
+<main>
+<section class="hero"><div class="sky"></div><div class="stars"></div>
+<div class="wrap intro"><div class="copy">
+<a class="release" href="https://github.com/Zeruik/TechCode/releases/latest"><i></i><span class="ver">v2.8.4</span> 新版已发布 <span>›</span></a>
+<h1>TechCode</h1><h2>你的 AI 桌面工作台</h2>
+<p>和小红一起写代码、查资料、做文档。<br>在本机运行模型，也能接入云端 API。</p>
+<div class="actions"><a href="#download" class="cta"><svg><use href="#down"/></svg>下载 TechCode</a><a href="https://github.com/Zeruik/TechCode" class="ghost"><svg><use href="#gh"/></svg>GitHub</a></div>
+<small>Windows　 /　 macOS　 /　 Linux</small>
+</div>
+<div class="demo">
+<div class="window"><div class="appbar"><img src="media/red.webp" width="23" height="23" alt="">TechCode <span> / </span> <span id="project">星环观测计划</span><em>−　□　×</em></div>
+<div id="panel" aria-live="polite"><div class="bubble">把观测记录整理成一份图文报告</div>
+<div class="bot"><img src="media/red.webp" alt="">小红 <small>主 Agent</small></div>
+<p>我把任务分给了三位助手，保留了每条数据的来源。</p>
+<div class="crew"><div><img src="media/frog.webp" alt=""><b>研究员</b>核对观测记录<i>✓</i></div><div><img src="media/blue.webp" alt=""><b>分析师</b>生成轨道图表<i>✓</i></div><div><img src="media/rabbit.webp" alt=""><b>编辑</b>排版并校对报告<i>✓</i></div></div>
+<div class="output"><svg><use href="#file"/></svg> 星环观测报告.docx <span>已生成</span></div></div></div>
+<div class="tabs" aria-label="切换功能演示"><button aria-pressed="true"><svg><use href="#stack"/></svg>协作</button><button aria-pressed="false"><svg><use href="#code"/></svg>编程</button><button aria-pressed="false"><svg><use href="#file"/></svg>文档</button></div>
+</div></div>
+<div class="wrap caption"><a href="#features">↓　向下探索</a><span>星环之下　 ·　 TechCode 内置壁纸　 /　 交互示意</span></div>
+</section>
+<section class="wrap section" id="features">
+<div class="eyebrow">WORKSPACE　 /　01</div><h2>同一个项目，<br>从第一句到最后一行。</h2>
+<div class="bento">
+<article class="ide"><div><svg><use href="#code"/></svg><h3>对话与代码，并肩工作。</h3><p>打开项目，让小红解释文件、修改代码。切换到编辑器，逐行看改动，在终端里跑起来。</p></div><button id="zoom" aria-label="放大编程界面"><img loading="lazy" src="media/editor.png" alt="TechCode 深色代码编辑器、项目文件树和对话区"><svg><use href="#arrow"/></svg></button></article>
+<article class="team"><svg><use href="#stack"/></svg><h3>让合适的助手分头做。</h3><p>每个对话最多十位子 Agent，按任务分工。主 Agent 接回各自的结果，再一起核对。</p><div class="faces"><img src="media/frog.webp" alt=""><img src="media/blue.webp" alt=""><img src="media/red.webp" alt=""><img src="media/rabbit.webp" alt=""><img src="media/fox.webp" alt=""></div></article>
+<article class="models"><svg><use href="#shield"/></svg><h3>你来选择模型和权限。</h3><p>用 Ollama 运行本地模型，或接入自有 API。按对话设置操作权限，重要修改先看差异。</p><div class="chips"><span>Ollama</span><span>OpenAI</span><span>DeepSeek</span><span>+ 自定义接口</span></div></article>
+</div></section>
+<section class="wrap mobile" id="link"><div><div class="eyebrow">COMPANION　 /　02</div><h2>离开桌面，<br>进度随行。</h2><p>电脑继续运行，手机扫码接力。在手机查看项目对话，核对文件，再决定是否允许写入。</p><small>2.9 Beta 个人测试中，稳定版暂未开放。<br>仅连接自己信任的电脑和中继。</small></div>
+<div class="phone" aria-label="手机接力界面示意"><div class="appbar"><img src="media/red.webp" alt="">TechCode <em>已连接</em></div><div class="bubble">把结论整理进报告</div><div class="bot"><img src="media/red.webp" alt="">小红</div><p>报告草稿已整理好，请核对本次修改。</p><div class="output"><svg><use href="#file"/></svg> 观测摘要.md</div><div class="approval">拒绝　　<strong>允许一次</strong></div></div></section>
+<section class="wrap section" id="download"><div class="eyebrow">DOWNLOAD　 /　03</div><h2>让小红住进你的电脑。</h2><p>稳定版 <span class="ver">v2.8.4</span>　·　安装包由 GitHub Releases 提供</p>
+<div id="packages"></div><div class="links"><a id="hash" href="https://github.com/Zeruik/TechCode/releases/download/v2.8.4/SHA256SUMS.txt">SHA-256 校验清单 ↗</a><a href="https://github.com/Zeruik/TechCode/releases">全部版本与说明 ↗</a></div>
+<noscript><a href="https://github.com/Zeruik/TechCode/releases/latest">在 GitHub 选择安装包</a></noscript>
+<details id="privacy"><summary>我的数据会去哪里？</summary><p>本站不要求登录，不设置跟踪 Cookie。网站托管方可能处理访问信息。TechCode 桌面版将对话与项目记忆保存在电脑上。使用云模型、联网工具或插件时，相关内容会发送给你选择的服务。手机接力属于可选测试功能，连接时中继传递加密消息和必要的连接信息。</p></details>
+<details><summary>安装后如何开始？</summary><p>打开「模型连接」，选择本机 Ollama 中已安装的模型，或配置自己的服务商。新建项目，先用只读模式认识文件结构，再按需允许修改。模型服务可能单独收费。</p></details>
+<details><summary>如何检查版本与提交反馈？</summary><p>在帮助与版权界面检查更新。遇到问题，可在 <a href="https://github.com/Zeruik/TechCode/issues">GitHub Issues</a> 提交复现步骤。请移除密钥、项目路径和个人信息。</p></details></section>
+</main>
+<footer class="wrap"><a class="brand" href="#top"><img src="media/red.webp" alt="">TechCode</a><small>© 2026 TechABJ · Zeruik</small><a href="https://github.com/Zeruik/TechCode/issues">问题反馈 ↗</a><a href="#top">回到顶部 ↑</a></footer>
+<dialog><button aria-label="关闭预览">×</button><img src="media/editor.png" alt="编程界面大图"></dialog>
+</body></html>
