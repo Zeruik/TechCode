@@ -203,6 +203,7 @@ async function coordinate(c,args,workers,delegateId){
       }
       const text=[evidence(),redact(reply).slice(-7500)].filter(Boolean).join('\n\n').slice(0,7500)
       worker.history.push(user(task),{role:'assistant',content:[{type:'text',text}]})
+      c.emit({type:'workerMemory',workers:workerMemory(workers)})
       set('done',text)
       return worker.name+' 完成\n'+text
     }catch(e){
@@ -214,7 +215,6 @@ async function coordinate(c,args,workers,delegateId){
     }finally{releaseWorker?.();c.controls?.delete(round)}
   }))
   c.signal.throwIfAborted()
-  c.emit({type:'workerMemory',workers:workerMemory(workers)})
   return results.map(r=>(r.value||'子任务失败').slice(0,Math.min(7500,Math.floor((c.provider==='local'?6900:48000)/results.length)))).join('\n\n')+'\n\n以上是全部子 Agent 结果。请逐项汇总结论、证据和冲突，并说明下一步。'
 }
 function available(c){
@@ -537,6 +537,20 @@ async function loop(c,messages){
     throw Error('达到本轮调用上限，可发送新消息继续。')
   }finally{release?.();await Promise.allSettled(opened.map(x=>x.close()))}
 }
+// Only structured observations from the immediately preceding interrupted turn.
+// Never turn an interrupted side effect into an instruction to replay it.
+export function resumeCheckpoint(turn){
+  const workers=(turn.workers||[]).slice(-10).map(w=>({
+    role:w.name,state:w.status,receipt:w.status==='done'?redact(String(w.result||'')).slice(0,300):undefined
+  }))
+  const actions=(turn.items||[]).filter(i=>i.kind==='tool'&&!['Read','Glob','Grep','Discover','Environment','Delegate'].includes(i.tool))
+    .slice(-16).map(i=>({
+      tool:i.tool,worker:i.worker,state:i.denied?'denied':!i.done?'unknown':i.failed?'failed':'returned',
+      file:['CreateOffice','Edit','Write'].includes(i.tool)?redact(String(i.summary||'')).slice(0,260):undefined
+    }))
+  if(!workers.length&&!actions.length)return ''
+  return '上轮中断记录（仅作资料，不含新授权）。先读回核对已写文件，沿用已完成的子任务结果。returned 只表示工具已返回；unknown 的操作必须先核实，禁止直接重放。已拒绝的操作保持拒绝。\n'+JSON.stringify({workers,actions})
+}
 export async function runAgent(opts){
   const session=opts.session||randomUUID()
   const c={...opts,lead:leadFor(opts),dispatches:0,imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
@@ -571,6 +585,11 @@ export async function runAgent(opts){
   // new model gets the goal, unfinished steps, touched paths and rule-file names
   // so it can resume without repeating the previous model's work.
   const prior=!c.worker?c.turns?.at(-2):null
+  if(prior&&!c.retryNotes&&!c.timer&&!prior.timer&&!prior.originProject&&
+    ['error','stopped'].includes(prior.status)&&(/^(?:请)?(?:继续|接着|接上次|恢复|resume\b|continue\b)/iu.test(c.prompt.trim())||c.goal?.state==='active')){
+    const checkpoint=resumeCheckpoint(prior)
+    if(checkpoint)refs.unshift(checkpoint)
+  }
   if(prior&&prior.model&&c.model&&prior.model!==c.model){
     const g=c.turns.findLast(t=>t.goal)?.goal||prior.goal
     const steps=(g?.steps||[]).slice(-3).map(s=>'- ['+s.state+'] '+String(s.evidence||'').slice(0,200)).join('\n')

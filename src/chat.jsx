@@ -194,7 +194,10 @@ function Activity({t,running,peek,showAgents}){
     </details>
     {!!workers.length&&<button className="turnAgents" onClick={()=>showAgents(workers.length===1?agentKey(t,workers[0]):null,t.id)}>
       <span className="agentFaces">{workers.slice(0,4).map(w=><img key={w.name} src={portrait(w.avatar)}/>)}</span>
-      子 Agent · {workers.length}{running&&' · '+tr('执行中')+' '+workers.filter(activeAgent).length}<I icon={ChevronRight} size={14}/>
+      子 Agent · {workers.filter(w=>w.status==='done').length}/{workers.length} {tr('已完成')}
+      {workers.some(w=>w.status==='error')&&<span className="warm">{tr('失败')} {workers.filter(w=>w.status==='error').length}</span>}
+      {workers.some(w=>w.status==='stopped')&&<span>{tr('已停止')} {workers.filter(w=>w.status==='stopped').length}</span>}
+      {running&&workers.some(activeAgent)&&' · '+tr('执行中')+' '+workers.filter(activeAgent).length}<I icon={ChevronRight} size={14}/>
     </button>}
     {replies.map((item,i)=><Markdown key={item.id||i} value={item.content} peek={peek}/>)}
   </>

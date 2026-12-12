@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import {runAgent} from '../src/framework.mjs'
+import {runAgent,resumeCheckpoint} from '../src/framework.mjs'
 import {validateTeam,teamFor,levelsFor,defaultAvatar,agentName,workerName} from '../src/team.mjs'
 import {Slots} from '../src/slots.mjs'
 import {historyFor,limitLoop,windowFor} from '../src/context.mjs'
@@ -143,4 +143,38 @@ for(const approved of [true,false])test('worker output failure reports only actu
     assert.match(failed.worker.result,/已确认落盘/)
     assert.match(failed.worker.result,/handoff\.txt/)
   }else assert.doesNotMatch(failed.worker.result,/已确认落盘/)
+})
+test('completed worker memory reaches durable storage before a sibling finishes',async()=>{
+  let release
+  const pending=new Promise(resolve=>{release=resolve})
+  let snapshot
+  const f=fixture()
+  f.emit=e=>{
+    f.events.push(e)
+    if(e.type==='workerMemory')snapshot=e.workers
+    if(e.type==='worker'&&e.worker.name==='资料核对'&&e.worker.status==='done'){
+      f.controller.abort()
+      release()
+    }
+  }
+  f.request=async(url,{body})=>{
+    const b=JSON.parse(body)
+    if(b.model===f.model)return reply('Delegate',{tasks:[{name:'资料核对',task:'check source'},{name:'排版整理',task:'slow job'}]})
+    if(JSON.stringify(b.input).includes('slow job'))await pending
+    return reply(null,null,'checked source 917')
+  }
+  await assert.rejects(runAgent(f))
+  assert(snapshot?.some(w=>w.name==='资料核对'&&JSON.stringify(w.history).includes('checked source 917')))
+  assert(!snapshot.some(w=>w.name==='排版整理'))
+})
+
+test('interrupted tasks preserve worker outcomes and distinguish uncertain side effects',()=>{
+  const note=resumeCheckpoint({workers:[{name:'资料核对',status:'done',result:'verified 917'},{name:'排版整理',status:'stopped'}],
+    items:[{kind:'tool',tool:'Write',summary:'ready.md',done:true},{kind:'tool',tool:'Bash',summary:'private command'},
+      {kind:'tool',tool:'Browser',denied:true,summary:'private URL'}]})
+  assert.match(note,/verified 917/)
+  assert.match(note,/ready.md/)
+  assert.match(note,/unknown/)
+  assert.match(note,/denied/)
+  assert.doesNotMatch(note,/private/)
 })
