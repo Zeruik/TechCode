@@ -1,11 +1,45 @@
-.dialog.choice.appPicker{display:grid;grid-template-rows:auto auto minmax(60px,1fr) auto auto;width:min(520px,96vw);max-height:90vh;gap:12px}
-.appPicker aside{line-height:1.6}
-.appPicker aside p{margin:0 0 4px;color:var(--sub)}
-.appPicker aside strong{color:var(--red);font-size:12px;overflow-wrap:anywhere}
-.appList{min-width:0;overflow:auto;max-height:360px}
-.appList button{width:100%;border-radius:12px;padding:10px 14px;gap:12px}
-.appList button[aria-pressed=true]{background:var(--warmBg)}
-.appList span{flex:1;text-align:left;min-width:0}
-.appList small{display:block;color:var(--mute)}
-.appPicker label{display:flex;align-items:center;gap:8px}
+.dialog.choice.appPicker{
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;
+  width:min(568px,100%);max-height:100%;gap:10px;padding:clamp(14px,3vh,22px)
+}
+.appPicker .windowBody{display:flex;flex-direction:column;min-height:0;gap:11px;overflow:auto;overscroll-behavior:contain}
+.appPicker aside{flex:none;padding:12px 14px;border:1px solid var(--line);border-radius:13px;background:color-mix(in srgb,var(--warm) 5%,transparent)}
+.appPicker aside p{margin:6px 0 0;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.appPicker aside p+p{font-size:12px;color:var(--sub)}
+.appPicker .windowShortcut{border-top:1px solid var(--line);padding-top:6px;line-height:1.8}
+.appPicker .windowShortcut code{padding:2px 5px;color:var(--fg);background:var(--sel);border-radius:5px;white-space:nowrap}
+.appPicker .windowGuide,.appPicker .windowGuide strong,.appPicker .windowStop,.appPicker .windowFilter,.appPicker .windowFilter>div{display:flex;align-items:center;gap:7px}
+.appPicker .windowGuide strong{color:var(--warm);overflow-wrap:anywhere}
+.appPicker .windowGuide span{margin-left:auto;color:var(--sub);font-size:12px;max-width:46%}
+.appPicker .windowFilter{flex:none;gap:12px;color:var(--sub);font-size:13px}
+.appPicker .windowFilter>div{flex:1;min-width:0;height:36px;padding:0 6px 0 10px;border:1px solid var(--line2);border-radius:10px}
+.appPicker .windowFilter>div:focus-within{border-color:var(--warm);box-shadow:inset 0 0 0 1px var(--warm)}
+.dialog.choice.appPicker .windowFilter input{flex:1;min-width:0;border:none;background:transparent;padding:0;font:inherit}
+.appPicker .windowFilter output{font-size:12px;font-variant-numeric:tabular-nums}
+.appList{min-width:0;overflow:auto;min-height:86px;height:clamp(140px,34vh,320px);padding-right:3px;scroll-padding:4px}
+.appList>p,.appList>progress{display:block;margin:18px auto;text-align:center;color:var(--sub);font-size:13px}
+.appList>div+div{border-top:1px solid var(--line);padding-top:3px;margin-top:3px}
+.appList button{width:100%;border-radius:10px;padding:8px 12px;gap:12px;min-height:54px}
+.appList button>svg{color:var(--mute)}
+.appList button>span{flex:1;text-align:left;min-width:0}
+.appList strong{font-size:13px}
+.appList small{display:block;color:var(--sub)}
+.appList button:focus-visible small{white-space:normal;overflow-wrap:anywhere}
+.appList button>b{display:flex;align-items:center;justify-content:center;min-width:17px;height:18px;border-radius:6px;border:1px solid var(--line2);font-size:11px}
+.appList button[aria-pressed=true]{background:color-mix(in srgb,var(--warm) 10%,transparent)}
+.appList button[aria-pressed=true]>svg{color:var(--warm)}
+.appList button[aria-pressed=true]>b{border-color:transparent;padding-inline:3px;background:var(--warm);color:var(--card);gap:2px}
+.appList button:disabled{opacity:.6}
+.appPicker .windowStop{flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px;color:var(--sub);font-size:12px}
+.appPicker .windowStop kbd{margin-left:auto;border:1px solid var(--line2);padding:2px 8px;border-radius:6px;font-weight:600;color:var(--fg);white-space:nowrap}
+.dialog.appPicker>label{display:flex;align-items:center;gap:8px;margin:0;color:var(--sub);overflow-wrap:anywhere}
+.appPicker>label input{flex:none;margin:0;accent-color:var(--warm)}
+.appPicker>label input:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+.dialog.appPicker .actionrow{margin:0;padding:2px 0 0;box-shadow:none;gap:7px}
+.appPicker .actionrow .btn{white-space:normal;overflow-wrap:anywhere;min-width:0;padding-inline:clamp(7px,2vw,14px)}
+@media(max-height:560px){
+  .dialog.choice.appPicker,.appPicker .windowBody{gap:6px}
+  .appPicker aside{padding:8px 10px}
+  .appPicker .windowStop{padding-top:6px}
+}
 .windowShare{color:var(--red);border:1px solid currentColor;border-radius:50%}

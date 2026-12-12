@@ -1,0 +1,28 @@
+# Windows 应用窗口操作
+
+在输入框点「＋ → 连接应用窗口」。先打开目标应用并还原窗口，按希望的编号顺序勾选。只选择可以让本轮主助手查看的窗口。控件名称和状态会进入对话记录，普通模型任务会把这些信息发给当前模型。视觉模型还可以请求窗口截图。请先隐藏私人内容。
+
+## 直接操作一个控件
+
+只连接一个窗口，单独发出一条带引号的指令，例如 **点击「刷新」**、**勾选「自动换行」** 或 **取消勾选「自动换行」**。请使用实际显示的完整名称。这些简短指令可在本机匹配控件，仍按当前权限确认。没有找到、同名或列表不完整时，快捷操作会停止。勾选之前先检查当前状态，已经符合要求就不再点击。
+
+## 交给模型做多步任务
+
+可以连接 1 到 8 个窗口，按选择顺序告诉助手在哪个窗口操作。比如“先查看窗口 1 的勾选状态，再到窗口 2 点击‘刷新’，最后回窗口 1 重新核对。”不要把列表里的窗口编号当成屏幕编号。一个窗口里的控件编号只能用于当次观察，切换目标后要重新读取。
+
+- 快捷键 **Ctrl + Alt + F8** 或输入栏的停止共享按钮可撤销本轮连接。已经送达应用的操作不会被撤销。
+- 保持目标可见，尽量并排放置。确认卡在前台时，仅部分独立的可见原生按钮支持直接点击。其他控件可能需要切回目标应用。界面变化后不要沿用旧位置，先查看最新状态。
+- 按钮收到点击和文件真正保存是两件事。重要操作请核对页面状态或打开产物。没有确认结果时请先检查，不要连续重试。
+- 这项能力适用于 Windows 普通权限的桌面应用。第三方自绘组件可能不提供控件信息。纯文本模型不能按像素操作；视觉模型可请求查看截图。请自己完成登录、验证和敏感确认。
+
+## 滚动、拖动与调整窗口
+
+- 要调整窗口，请说明外框尺寸或移动距离，例如“把窗口 1 向右移 100 像素，调成 900 × 640，再核对尺寸”。也可以要求最大化、还原。应用本身须允许相应操作，目标外框要放得进显示器工作区。
+- 视觉模型可以根据最新截图尝试左键、右键、双击、按步滚动和控件内拖动。新出的菜单和弹窗可能是独立窗口，不会自动取得授权。
+- 常用组合键只对受支持的控件或菜单生效。复制可能替换剪贴板，保存可能覆盖文件，这两项会另外确认。系统快捷键和跨窗口拖放不支持。
+
+## English quick start
+
+On Windows, open **+ → Connect app window**. Select only the windows you want to share with the lead assistant for the next turn. Selection order assigns window numbers. Control labels and states may be sent to the selected model. Vision models can also request screenshots.
+
+For a single selected window, send one exact command such as **click "Refresh"**, **check "Wrap text"** or **uncheck "Wrap text"**. Matching happens locally and keeps the existing approvals. For multi-step work, name each window by number. Keep targets visible and verify the result in the application. **Ctrl + Alt + F8** revokes the connection and stops further input. It cannot undo actions already delivered.

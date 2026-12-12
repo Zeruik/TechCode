@@ -1,3 +1,6 @@
+import {layoutSource} from './desktop.layout.win.mjs'
+import {controlSource} from './desktop.controls.win.mjs'
+import {gestureSource} from './desktop.gestures.win.mjs'
 export const nativeSource=String.raw`
 using System;
 using System.IO;
@@ -11,6 +14,7 @@ using System.Web.Script.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using UI=System.Windows.Automation;
 
 public class WindowLink : Form {
   [StructLayout(LayoutKind.Sequential)] struct Rect { public int L,T,W,H; }
@@ -120,6 +124,8 @@ public class WindowLink : Form {
   void update(){
     require(pid(h)==process&&GetProp(h,prop)==nonce);
     Rectangle box=bounds(h);
+    if(controlView!=null&&!matchesView(controlView,box,true))controlView.expired=true;
+    if(frame&&gestureView!=null&&!matchesView(gestureView,box))gestureView.expired=true;
     if(Bounds!=box){if(Size!=box.Size)frame=false;Bounds=box;Invalidate();}
   }
   void check(){
@@ -137,6 +143,7 @@ public class WindowLink : Form {
   }
   object shot(){
     check();
+    recordGestureView();
     captured=Size;
     double k=Math.Min(1.0,1280.0/Math.Max(Width,Height));
     display=new Size((int)(Width*k),(int)(Height*k));
@@ -154,7 +161,7 @@ public class WindowLink : Form {
           Rectangle bnd=screen.Bounds;
           screens.Add(new {id=screen.DeviceName,primary=screen.Primary,x=bnd.X,y=bnd.Y,width=bnd.Width,height=bnd.Height});
         }
-        return new {width=display.Width,height=display.Height,monitor=Screen.FromHandle(h).DeviceName,screens=screens,foreground=GetForegroundWindow()==h,jpeg=Convert.ToBase64String(s.ToArray())};
+        return new {layout=layoutInfo(),width=display.Width,height=display.Height,monitor=Screen.FromHandle(h).DeviceName,screens=screens,foreground=GetForegroundWindow()==h,jpeg=Convert.ToBase64String(s.ToArray())};
       }
     }
   }
@@ -201,6 +208,9 @@ public class WindowLink : Form {
       focus=next;
     }
   }
+  ${controlSource}
+  ${gestureSource}
+  ${layoutSource}
   object command(Dictionary<string,object> a){
     var op=(string)a["op"];
     if(op=="list"){
@@ -223,9 +233,15 @@ public class WindowLink : Form {
         using(var s=new MemoryStream(Convert.FromBase64String((string)a["badge"])))
         using(var image=Image.FromStream(s))badge=new Bitmap(image);
       }
-      check();Show();ShowWindow(Handle,4);require(IsWindowVisible(Handle));Refresh();return true;
+      check();Show();ShowWindow(Handle,4);require(IsWindowVisible(Handle));Refresh();
+      if(a.ContainsKey("hostPid")&&a.ContainsKey("hostWindow"))watchHost((int)a["hostPid"],(string)a["hostWindow"]);
+      return true;
     }
     require(h!=IntPtr.Zero);
+    if(op=="moveWindow"||op=="resizeWindow"||op=="restore"||op=="maximize")return layoutCommand(a,op);
+    if(op=="inspect"||op=="activate"||controlView!=null&&(op=="focus"||op=="key"||op=="type"))
+      return controlCommand(a,op);
+    controlView=null;
     if(op=="see"){
       if(a.ContainsKey("window")){
         if((int)a["window"]==0)return overview();
@@ -235,8 +251,10 @@ public class WindowLink : Form {
       }
       return shot();
     }
-    check();require(frame&&captured==Size);
+    check();
+    if(!frame||captured!=Size)return new {blocked="原截图已失效，未发送输入。请重新截图或检查控件。"};
     frame=false;
+    if(op=="rightClick"||op=="doubleClick"||op=="drag"||op=="shortcut")return gesture(a,op);
     if(op=="focus"&&GetForegroundWindow()!=h){
       SetForegroundWindow(h);Thread.Sleep(120);update();
       if(GetForegroundWindow()!=h)return new {blocked="目标窗口未取得前台，请切到该窗口后重新观察。"};
@@ -247,19 +265,23 @@ public class WindowLink : Form {
     // Text or activating keys require the intended control to remain visible.
     bool navigation=op=="key"&&(int)a["code"]>=33&&(int)a["code"]<=40;
     if(op=="type"||op=="key"&&!navigation){
+      if(GetForegroundWindow()!=h||activeChild(h)!=focus)
+        return new {blocked="输入焦点已变化，请重新确认目标窗口。"};
       Rect box;require(GetClientRect(focus,out box));
       Point center=new Point(box.W/2,box.H/2);require(ClientToScreen(focus,ref center));
-      Hide();IntPtr hit;
-      try{hit=WindowFromPoint(center);}finally{Show();SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53);Refresh();}
-      if(hit==IntPtr.Zero||GetAncestor(hit,2)!=h)return new {blocked="输入目标被遮挡，未发送按键；请先 focus 并重新截图。"};
+      IntPtr hit=WindowFromPoint(center);
+      if(hit==Handle){
+        Hide();
+        try{hit=WindowFromPoint(center);}finally{Show();SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53);Refresh();}
+      }
+      if(hit!=focus||GetForegroundWindow()!=h||activeChild(h)!=focus)
+        return new {blocked="输入目标被遮挡或失去焦点，未发送按键；请先 focus 并重新截图。"};
     }
     if(op=="click"||op=="wheel"||op=="move"){
       point((int)a["x"],(int)a["y"]);
       var p=pointer;require(ClientToScreen(h,ref p));
-      Hide();
-      IntPtr hit;
-      try{hit=WindowFromPoint(p);}finally{Show();SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53);Refresh();}
-      if(hit==IntPtr.Zero||GetAncestor(hit,2)!=h){
+      IntPtr hit=hitWithoutPointer(p);
+      if(hit==IntPtr.Zero||GetAncestor(hit,2)!=h||hit!=focus){
         pointer=new Point(-1,-1);Invalidate();
         return new {blocked="目标位置被遮挡或焦点改变，未发送输入，请重新观察。"};
       }
@@ -279,8 +301,9 @@ public class WindowLink : Form {
         else {post(0x200,0,at);post(0x201,1,at);post(0x202,0,at);}
       }
     }else if(op=="type"){
-      foreach(char ch in (string)a["text"])post(0x102,(int)ch,1);
+      foreach(char ch in (string)a["text"]){require(GetForegroundWindow()==h&&activeChild(h)==focus);post(0x102,(int)ch,1);}
     }else if(op=="key"){
+      if(!navigation)require(GetForegroundWindow()==h&&activeChild(h)==focus);
       int code=(int)a["code"]; post(0x100,code,1);post(0x101,code,unchecked((int)0xc0000001));
     }else throw new InvalidOperationException();
     return true;
@@ -300,9 +323,9 @@ public class WindowLink : Form {
             input=System.Threading.Tasks.Task.Run(()=>Console.ReadLine());
           }
           if(w.h!=IntPtr.Zero)w.update();
-          Application.DoEvents();Thread.Sleep(45);
+          Application.DoEvents();input.Wait(40);
         }
-      }finally{foreach(var item in w.granted)if(GetProp(item.handle,prop)==w.nonce)RemoveProp(item.handle,prop);}
+      }finally{w.stopWatch();foreach(var item in w.granted)if(GetProp(item.handle,prop)==w.nonce)RemoveProp(item.handle,prop);}
     }
   }
 }

@@ -4,7 +4,7 @@ import {Computer,command,stopKey} from '../src/desktop.mjs'
 import {execute} from '../src/actions.mjs'
 
 const scope={chat:null,project:'mock',model:'test-model',provider:'local',mode:'review',access:'full'}
-async function prepare(auto=true,multi=false){
+async function prepare(auto=true,multi=false,vision=true){
   const ops=[],cancel=[],shortcuts=new Map()
   const helper={run:async args=>{
     ops.push(args)
@@ -16,7 +16,7 @@ async function prepare(auto=true,multi=false){
     ()=>{},id=>cancel.push(id),()=>helper)
   const rows=await control.list()
   assert.equal(rows.length,multi?2:1)
-  await control.select({id:'fake',ids:multi?['fake','second']:undefined,auto},scope,()=>true)
+  await control.select({id:'fake',ids:multi?['fake','second']:undefined,auto},scope,()=>true,vision)
   const token=control.state().computerActive.token
   assert.throws(()=>control.verify(token,{...scope,chat:'other'}))
   assert.throws(()=>control.verify(token,scope,true))
@@ -71,5 +71,125 @@ test('overview and window changes require a new target-specific frame before inp
     await assert.rejects(control.control(c,{op:'see',window:3},ask))
     await control.control(c,{op:'move',x:1,y:1,window:2},ask)
     assert.deepEqual(ops.at(-1),{op:'move',x:1,y:1})
+  }finally{control.stop()}
+})
+
+function addControls(control){
+  const d=control.link,orig=d.helper.run
+  let ref=0
+  d.helper.run=async cmd=>{
+    const value=await orig(cmd)
+    if(!['inspect','activate'].includes(cmd.op))return value
+    return {foreground:true,controls:[
+      {ref:++ref,role:'checkbox',name:'核对',enabled:true,checked:cmd.op==='activate'},
+      {ref:++ref,role:'button',name:'禁用',enabled:false},
+      {ref:++ref,role:'edit',name:'输入框',enabled:true,value:'not public',focused:true},
+      {ref:++ref,role:'unknown',name:'not public',enabled:true},
+      {ref:++ref,role:'button',name:'没有焦点',enabled:true,actionable:false}
+    ]}
+  }
+}
+test('semantic controls use single-use window-specific refs, check approval and read back once',async()=>{
+  const {control,c,ops}=await prepare(true,true)
+  try{
+    addControls(control)
+    const ask=(s,_,auto)=>{assert(auto);return true}
+    const run=input=>control.control(c,input,ask)
+    const activate=ref=>run({op:'activate',ref})
+    const list=await run({op:'inspect',window:2})
+    assert.match(list,/unchecked/)
+    assert.doesNotMatch(list,/not public/)
+    for(const ref of [2,4,5,'1',null,0,0.1,-1,Number.MAX_VALUE])await assert.rejects(activate(ref))
+    await assert.rejects(run({op:'activate',window:1,ref:1}))
+    await assert.rejects(run({op:'click',x:1,y:1}))
+    await assert.rejects(run({op:'type',text:'text'}))
+    assert.match(await control.control(c,{op:'activate',ref:1,hostPid:123,x:1},summary=>assert.match(summary,/reference.*核对/)),/"checked"/)
+    assert.deepEqual(ops.at(-1),{op:'activate',ref:1})
+    await assert.rejects(activate(1))
+    await run({op:'see'})
+    await assert.rejects(activate(6))
+    await run({op:'inspect',window:1})
+    await run({op:'inspect',window:2})
+    await assert.rejects(activate(11))
+    assert.equal(ops.filter(x=>x.op==='activate').length,1)
+    await activate(18)
+    await run({op:'type',text:'Hello'})
+    await assert.rejects(run({op:'type',text:'again'}))
+  }finally{control.stop()}
+})
+test('text models can use named controls, never a screenshot or pixel fallback',async()=>{
+  const {control,c,ops}=await prepare(false,false,false)
+  try{
+    addControls(control)
+    const go=input=>control.control(c,input,(_,p,auto)=>assert.equal(auto,false))
+    await go({op:'inspect'})
+    for(const op of ['see','move','wheel','click'])await assert.rejects(go({op,x:1,y:1,direction:'up'}),/仅能使用控件/)
+    await go({op:'activate',ref:1})
+    assert.deepEqual(ops.map(x=>x.op),['list','arm','inspect','activate'])
+  }finally{control.stop()}
+})
+test('a second request and a late reply cannot dispatch while approval is pending or revoked',async()=>{
+  const {control,c,ops,shortcuts}=await prepare(false)
+  try{
+    addControls(control)
+    await control.control(c,{op:'inspect'},()=>true)
+    let resume
+    const pending=control.control(c,{op:'activate',ref:1},()=>new Promise(done=>resume=done))
+    await assert.rejects(control.control(c,{op:'inspect'},()=>true),/上一个窗口/)
+    shortcuts.get(stopKey)()
+    resume(true)
+    await assert.rejects(pending)
+    assert(!ops.some(x=>x.op==='activate'))
+  }finally{control.stop()}
+})
+
+test('window gestures only accept bounded, scoped arguments and an allowlisted key chord',()=>{
+  const frame={width:641,height:481}
+  assert.deepEqual(command({op:'drag',coordinates:'normalized1000',x:0,y:0,toX:500,toY:1000},frame),
+    {op:'drag',x:0,y:0,toX:320,toY:480})
+  assert.deepEqual(command({op:'shortcut',key:'Ctrl+Shift+Z'}),{op:'shortcut',code:90,modifier:'ctrlShift'})
+  assert.deepEqual(command({op:'wheel',x:3,y:4,direction:'up',steps:4}),{op:'wheel',x:3,y:4,delta:480})
+  assert.deepEqual(command({op:'moveWindow',dx:-100,dy:32,handle:7}),{op:'moveWindow',dx:-100,dy:32})
+  for(const bad of [
+    {op:'shortcut',key:'Alt+F4'},{op:'shortcut',key:'Ctrl+V'},{op:'shortcut',key:'Win+R'},
+    {op:'shortcut',key:'constructor'},{op:'shortcut',key:['Ctrl+A']},{op:'shortcut',code:65,modifier:'ctrl'},
+    {op:'resizeWindow',width:8192,height:8192},{op:'resizeWindow',width:0,height:50},{op:'moveWindow',dx:20000,dy:1},
+    {op:'drag',x:3,y:7,toX:3,toY:7},{op:'drag',x:3,y:0,toX:1,toY:1001,coordinates:'normalized1000'},
+    {op:'wheel',x:0,y:0,direction:'up',steps:11},{op:'rightClick',x:-1,y:1}
+  ])assert.throws(()=>command(bad,frame))
+})
+test('window geometry is observed, not supplied by the caller, and consumed on each action',async()=>{
+  const {control,ops,c}=await prepare(true,true,false)
+  const d=control.link,orig=d.helper.run
+  const layout={left:-1600,top:18,width:600,height:300,maximized:false,monitor:'second'}
+  d.helper.run=async cmd=>{
+    await orig(cmd)
+    if(cmd.op==='inspect')return {controls:[],layout,foreground:true}
+    return {...layout,left:-1530}
+  }
+  const run=args=>control.control(c,args,()=>true)
+  try{
+    const move={op:'moveWindow',dx:70,dy:0,observed:{left:20}}
+    await assert.rejects(run(move))
+    await run({op:'inspect',window:2})
+    await assert.rejects(run({...move,window:1}))
+    await assert.rejects(run({op:'drag',x:1,y:2,toX:3,toY:4}))
+    assert.match(await run(move),/-1530/)
+    assert.deepEqual(ops.at(-1).observed,layout)
+    await assert.rejects(run({op:'maximize'}))
+  }finally{control.stop()}
+})
+test('drag endpoints are bounded, and save and clipboard replacement keep explicit approval',async()=>{
+  const {control,c,ops}=await prepare(true)
+  const run=(args,auto)=>control.control(c,args,(_,p,a)=>assert.equal(a,auto))
+  try{
+    await run({op:'see'},true)
+    await assert.rejects(run({op:'drag',x:1,y:1,toX:20,toY:3},true))
+    assert.equal(ops.at(-1).op,'see')
+    await run({op:'drag',x:1,y:1,toX:19,toY:3},true)
+    for(const key of ['Ctrl+C','Ctrl+S','Ctrl+A']){
+      await run({op:'see'},true)
+      await run({op:'shortcut',key},key==='Ctrl+A')
+    }
   }finally{control.stop()}
 })

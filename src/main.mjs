@@ -360,8 +360,8 @@ async function action(op,a={}){
       if(a.kind==='list')return computer.list()
       if(a.kind!=='select'||jobs.get(p.chat)||!win.isVisible())throw Error()
       const expected=scope(view())
-      if(!visionFor(expected.provider,expected.model,effortFor(view()).meta))throw Error('请选择支持图片的模型。')
-      await computer.select(a,expected,()=>matches(scope(view()),a.scope)&&matches(expected,a.scope))
+      const vision=visionFor(expected.provider,expected.model,effortFor(view()).meta)
+      await computer.select(a,expected,()=>matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
       return state()
     }
     case 'editDirty':
