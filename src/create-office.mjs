@@ -4,7 +4,7 @@ import {wordParagraphs} from './word-reader.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {inside} from './paths.mjs'
-import {checkSecrets} from './attachments.mjs'
+import {checkSecrets,checkPageSerial} from './attachments.mjs'
 import {readWordDrafts} from './word-drafts.mjs'
 
 const office='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -186,6 +186,7 @@ export async function createOffice(c,args,ask){
     throw error
   }
   const {bytes,after}=document
+  if(!merge&&/\.docx$/iu.test(name))checkPageSerial(c.mediaInput,c.prompt,after)
   const digest=createHash('sha256').update(JSON.stringify(merge?[name,staged.parts]:args)).digest('hex')
   const auto=!merge&&!c.timer&&!!c.allowFull?.()
   const preview=merge?'分章来源（按此顺序）：\n'+staged.parts.map(p=>p.name).join('\n')+'\n\n正文：\n'+after:after

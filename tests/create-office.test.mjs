@@ -77,3 +77,14 @@ test('Read opens real DOCX paragraphs and generated headings are verified on dis
   fs.writeFileSync(path.join(project,file_path),'not a zip')
   await assert.rejects(read(),/无法提取/)
 })
+
+test('a fabricated serial next to a real one must not create an Office file',async t=>{
+  const project=fs.mkdtempSync(path.join(os.tmpdir(),'word-evidence-'))
+  t.after(()=>fs.rmSync(project,{recursive:true,force:true}))
+  const c={project,signal:new AbortController().signal,mode:'review',announce(){},confirm:async()=>true,
+    prompt:'只读附件 PDF 第 2 页的编号',mediaInput:[{name:'来源.pdf',text:'[PDF 1 / 2]\nPINE-382\n[PDF 2 / 2]\nWEST-817'}]}
+  const write=paragraphs=>execute(c,{name:'CreateOffice',input:{file_path:'报告.docx',paragraphs}})
+  await assert.rejects(write(['WEST-817','WEST-818']),/未写入/)
+  assert.equal(fs.existsSync(path.join(project,'报告.docx')),false)
+  await write(['WEST-817'])
+})

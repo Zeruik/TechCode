@@ -447,7 +447,7 @@ async function loop(c,messages){
         }
         const digest=createHash('sha256').update(JSON.stringify([tool,Object.keys(args).sort().map(k=>[k,args[k]])])).digest('hex')
         if(!c.hasInserts?.()&&(failures.get(digest)||0)>=retryCap)throw Error('相同操作反复失败，已停止重试。请查看工具记录。\n'+tool+' · '+failureReasons.get(digest)+'\n换个方式重试：例如改用 Read 分块读取、缩短路径、调整参数，或换一个工具完成同一目标。')
-        let verifiedParagraphs,said=false,text,failed=false,correctable=false
+        let serialMismatch=false,verifiedParagraphs,said=false,text,failed=false,correctable=false
         const announce=summary=>{if(!said){emit({type:'tool',callId,tool,summary:redact(summary)});said=true}}
         try{
           if(staged&&(calls.length!==1||Object.keys(call.input).length))throw Error('分章合并不接受模型传入的路径或其他参数，未写入。')
@@ -477,7 +477,7 @@ async function loop(c,messages){
             const rel=path.relative(c.project,full)
             if(isWordDraftPath(rel))c.wordDraftWrites.set(fileKey(full),wordDraftReceipt(c,rel))
           }
-        }catch(e){signal.throwIfAborted();failed=true;text=safeError(e);correctable=e.code==='INVALID_PPT_CONTENT'}
+        }catch(e){signal.throwIfAborted();failed=true;text=safeError(e);correctable=e.code==='INVALID_PPT_CONTENT';serialMismatch=e.code==='PDF_SERIAL_MISMATCH'}
         if(tool==='Browser'&&c.provider==='local'){
           if(args.op==='click')staleClick=failed&&text==='请先重新读取网页。'
           else if(failed||args.op!=='read')staleClick=false
@@ -493,6 +493,11 @@ async function loop(c,messages){
         if(failed){failures.set(digest,text.startsWith('用户拒绝了操作')?2:(failures.get(digest)||0)+1);failureReasons.set(digest,redact(text).slice(0,300))}
         else failures.delete(digest)
         if(expected&&tool===expected){
+          if(serialMismatch&&!retry&&calls.length===1){
+            retry=true
+            results.push({type:'tool_result',tool_use_id:call.id,is_error:true,content:text})
+            continue
+          }
           if(failed&&correctable&&!correctedPpt&&calls.length===1){
             correctedPpt=true
             retry=true
