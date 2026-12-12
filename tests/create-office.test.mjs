@@ -3,8 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {unzipSync,strFromU8} from 'fflate'
+import {unzipSync,strFromU8,zipSync,strToU8} from 'fflate'
 import {makeOffice} from '../src/create-office.mjs'
+import {wordParagraphs} from '../src/word-reader.mjs'
 import {execute} from '../src/actions.mjs'
 
 test('DOCX uses native headings and escaped paragraphs, XLSX uses only inline strings and numbers',()=>{
@@ -41,8 +42,10 @@ test('Office creation checks path, permissions, buffer and existence again after
   try{
     for(const bad of ['../x.docx','.git/x.docx',path.join(project,'a.docx'),'x.xlsx'])await assert.rejects(write(bad))
     c.allowWrite=()=>true
-    c.confirm=({patch})=>{assert.equal(patch.after,'# 标题\n测试');return false}
-    await assert.rejects(write())
+    let preview
+    c.confirm=({patch})=>{preview=patch.after;return false}
+    await assert.rejects(write(),/用户拒绝/)
+    assert.equal(preview,'标题\n测试')
     c.confirm=()=>{c.isDirty=()=>true;return true}
     await assert.rejects(write())
     c.isDirty=()=>false
@@ -87,4 +90,63 @@ test('a fabricated serial next to a real one must not create an Office file',asy
   await assert.rejects(write(['WEST-817','WEST-818']),/未写入/)
   assert.equal(fs.existsSync(path.join(project,'报告.docx')),false)
   await write(['WEST-817'])
+})
+
+test('DOCX approval, native list and emphasis runs, disk receipt and Read all agree',async t=>{
+  const project=fs.mkdtempSync(path.join(os.tmpdir(),'office-visible-'))
+  t.after(()=>fs.rmSync(project,{recursive:true,force:true}))
+  const file_path='资料 核对.docx',file=path.join(project,file_path)
+  const paragraphs=['# **核对记录**','- **网页**：A&B','* 正文有*重点*和__结论__。','3. 读 PDF <二>','4. ~~修订~~','7) \x60**原样**\x60','尾段','1. 完成']
+  const visible=['核对记录','• 网页：A&B','• 正文有重点和结论。','3. 读 PDF <二>','4. 修订','7) **原样**','尾段','1. 完成']
+  let verified,preview
+  const c={project,signal:new AbortController().signal,mode:'review',announce(){},wordVerified:n=>{verified=n},
+    confirm:({patch})=>{preview=patch.after;assert(!fs.existsSync(file));return true}}
+  await execute(c,{name:'CreateOffice',input:{file_path,paragraphs}})
+  assert.equal(preview,visible.join('\n'))
+  assert.equal(verified,visible.length)
+  assert.deepEqual(wordParagraphs(file),visible)
+  assert.equal(await execute({...c,mode:'read'},{name:'Read',input:{file_path}}),preview)
+  const parts=unzipSync(fs.readFileSync(file)),xml=strFromU8(parts['word/document.xml'])
+  assert.match(xml,/<w:b\/>/);assert.match(xml,/<w:i\/>/);assert.match(xml,/<w:strike\/>/)
+  assert.equal((xml.match(/<w:numPr>/g)||[]).length,6)
+  assert.match(strFromU8(parts['[Content_Types].xml']),/wordprocessingml\.numbering\+xml/)
+  assert.match(strFromU8(parts['word/_rels/document.xml.rels']),/Target="numbering\.xml"/)
+  const listXml=strFromU8(parts['word/numbering.xml'])
+  assert.match(listXml,/w:val="bullet"/);assert.match(listXml,/w:val="decimal"/)
+  parts['word/numbering.xml']=strToU8(listXml.replace('w:start w:val="3"','w:start w:val="6"'))
+  fs.writeFileSync(file,zipSync(parts))
+  assert.equal(wordParagraphs(file)[3],'6. 读 PDF <二>')
+  parts['word/numbering.xml']=strToU8('<!DOCTYPE root><root/>')
+  fs.writeFileSync(file,zipSync(parts))
+  assert.throws(()=>wordParagraphs(file),/无法提取/)
+})
+
+test('literal requests, plain prose, code blocks and invalid values do not become styling',async t=>{
+  const project=fs.mkdtempSync(path.join(os.tmpdir(),'office-literal-'))
+  t.after(()=>fs.rmSync(project,{recursive:true,force:true}))
+  const file_path='原样.docx',body='# **标题** | - **内容**'
+  const c={project,signal:new AbortController().signal,mode:'review',announce(){},
+    prompt:'写入 Word，正文原样写入：“'+body+'”。',confirm:q=>q.patch.after===body}
+  await execute(c,{name:'CreateOffice',input:{file_path,paragraphs:[body]}})
+  assert.deepEqual(wordParagraphs(path.join(project,file_path)),[body])
+  const plain=['x**2 + y**3 = 5','a*b*c','src/**/*.tsx','*.*','- 35 °C','+ 5 = 8','FOO__BAR__BAZ','未配对 **加粗','\\**原样**',
+    '~~~md','# 示例','- 不转换','**原样**','~~~','  结尾  ']
+  assert.equal(makeOffice({file_path,paragraphs:plain}).after,plain.join('\n'))
+  for(const value of [true,{},null,'a\nb','**\x00**'])assert.throws(()=>makeOffice({file_path,paragraphs:[value]}),/无效/)
+})
+
+test('staged chapters use the same visible approval and restart independent lists',async t=>{
+  const project=fs.mkdtempSync(path.join(os.tmpdir(),'office-chapters-'))
+  t.after(()=>fs.rmSync(project,{recursive:true,force:true}))
+  const file_path='汇总.docx',sections=['techcode-drafts/current/a.md','techcode-drafts/current/b.md']
+  fs.mkdirSync(path.dirname(path.join(project,sections[0])),{recursive:true})
+  for(const [i,name] of sections.entries())fs.writeFileSync(path.join(project,name),'## **章节 '+(i+1)+'**\n1. **头**\n2. 尾\n')
+  let preview,verified
+  const c={project,signal:new AbortController().signal,mode:'review',enableWordSections:true,announce(){},
+    confirm:q=>{preview=q.patch.after;return true},wordVerified:n=>{verified=n}}
+  await execute(c,{name:'CreateOffice',input:{file_path,sections}})
+  const lines=['章节 1','1. 头','2. 尾','章节 2','1. 头','2. 尾']
+  assert.equal(verified,lines.length)
+  assert.deepEqual(wordParagraphs(path.join(project,file_path)),lines)
+  assert.equal(preview.split('正文：\n')[1],lines.join('\n'))
 })

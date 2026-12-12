@@ -15,7 +15,7 @@ export function focusedMcp(c,declarations,messages,system){
   if(!identify.includes(explicit[1]))return null
   const selected=declarations.find(d=>d.name==='mcp__'+service.tag+'__'+explicit[2])
   if(!selected)return null
-  const room=budgets(c.window.size).loop-estimate(messages)-estimate(system)
+  const room=budgets(c.window.size,c.window.maxInput).loop-estimate(messages)-estimate(system)
   if(estimate(declarations)<=room||estimate([selected])>room)return null
   return selected
 }

@@ -254,7 +254,7 @@ export class Store{
       if(bytes.length!==m.size||createHash('sha256').update(bytes).digest('hex')!==m.sha256)throw Error(invalid)
       return checkMedia([{name:m.name,raw:bytes.toString('base64')}])[0]
     }
-    return checkMedia([{name:m.name,...(m.kind==='image'?{image:fs.readFileSync(file,'base64')}:{text:fs.readFileSync(file,'utf8')})}])[0]
+    return checkMedia([{name:m.name,...(m.kind==='image'?{image:fs.readFileSync(file,'base64')}:{text:fs.readFileSync(file,'utf8'),pdfHash:m.pdfHash})}])[0]
   }
   exportBinary(id,turn,item,project){
     const chat=this.get(id)
@@ -330,9 +330,9 @@ export class Store{
     const replace=prior&&prior===c.turns.at(-1)
     const {mediaInput=[],...options}=extras,created=[]
     try{
-      const media=replace?(prior.media||[]):checkMedia(mediaInput,files.length).map(({name,image,text,raw})=>{
+      const media=replace?(prior.media||[]):checkMedia(mediaInput,files.length).map(({name,image,text,raw,pdfHash})=>{
         const bytes=raw!=null?Buffer.from(raw,'base64'):null
-        const m={id:randomUUID(),name,kind:image?'image':raw!=null?'binary':'text',...(raw!=null?{size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}:{})}
+        const m={id:randomUUID(),name,...(pdfHash?{pdfHash}:{}),kind:image?'image':raw!=null?'binary':'text',...(raw!=null?{size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}:{})}
         const file=this.mediaFile(c.id,m,true)
         fs.writeFileSync(file,bytes??(image?Buffer.from(image,'base64'):text),{mode:0o600,flag:'wx'})
         created.push(file)

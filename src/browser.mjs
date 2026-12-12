@@ -4,7 +4,7 @@ import {privatePage,webOrigin,secureLink,googleAuth,googleChoice} from './web-lo
 import {WebContentsView,session} from 'electron'
 import {randomUUID} from 'node:crypto'
 import {checkedUrl,webPage,quotedFill} from './web-actions.mjs'
-import {addressUrl,browserUrl,searchChallenge,requestedBrowserUrl} from './browser.search.mjs'
+import {addressUrl,browserUrl,searchChallenge,requestedBrowserUrl,singleBrowserSource} from './browser.search.mjs'
 import {WebLogins,fillLogin,loginSite} from './browser.logins.mjs'
 import {redact,hasSecret} from './providers.mjs'
 import {extensionId} from './editor.mjs'
@@ -18,6 +18,7 @@ export class WebPanel{
   constructor(dir,protect){
     this.nextControlRef=1;this.revision=0;this.tabs=[];this.sessions=new Set();this.reader=new OfflineReader()
     this.handoff=new WebHandoff(this)
+    this.pendingApprovals=new Set()
     if(dir){
       this.logins=new WebLogins(dir,protect)
       this.library=new BrowserLibrary(dir,protect,()=>this.sync())
@@ -214,6 +215,7 @@ export class WebPanel{
     return {url,personal,zoom,id,tabs,saved,origin,handoff:this.handoff.view(this.tab),library:this.library?.state(this.tab.manual?'':url,personal),autoSite:this.grant?.site,revision:this.revision,extension:extensionId(item)?item:null,back:h.canGoBack(),forward:h.canGoForward(),pending:this.pending?.url,busy:!!this.pending||wc.isLoadingMainFrame(),error:this.error}
   }
   revoke(chat){
+    for(const ticket of this.pendingApprovals)if(!chat||ticket.owner===chat)this.pendingApprovals.delete(ticket)
     for(const t of this.tabs)if(!chat||t.owner===chat||t.snapshot?.chat===chat){t.generation++;t.snapshot=null}
     if(!this.grant||chat&&chat!==this.grant.chat)return
     this.grant=null;this.changed();this.sync()
@@ -323,6 +325,7 @@ export class WebPanel{
     return roles.size===1?[...roles][0]:undefined
   }
   async control(c,{op,url,ref,text='',tabId,actions},ask){
+    c.signal.throwIfAborted()
     if(op==='parallel'){
       if(!Array.isArray(actions)||actions.length<2||actions.length>4||
           new Set(actions.map(a=>a?.tabId)).size!==actions.length||
@@ -336,13 +339,34 @@ export class WebPanel{
       if(!owner)throw Error('请先打开对话。')
       return JSON.stringify(this.tabs.filter(t=>!t.personal&&t.owner===owner).map(t=>({tabId:t.id,role:t.role,title:redact(t.wc.getTitle()).slice(0,120),activity:t.activity||''})))
     }
-    if(op==='new'||op==='open')url=requestedBrowserUrl(url,c.prompt)
+    // A pending new tab has no generation to invalidate on lock or revocation.
+    const authorize=async(summary,auto)=>{
+      const ticket={owner}
+      this.pendingApprovals.add(ticket)
+      try{
+        await ask(summary,undefined,!!auto)
+        c.signal.throwIfAborted()
+        if(!this.pendingApprovals.has(ticket))throw Error('浏览器授权已改变，请重新确认。')
+      }finally{this.pendingApprovals.delete(ticket)}
+    }
+    if(op==='new'||op==='open')url=browserUrl(requestedBrowserUrl(url,c.prompt))
+    const sameSource=t=>owner&&c.id&&t.owner===owner&&!t.personal&&t.source?.turn===c.id&&
+      t.source.generation===t.generation&&!t.manual&&!t.goingHome&&!t.pending&&!t.busy&&
+      !t.wc.isDestroyed()&&!t.wc.isLoadingMainFrame()&&t.wc.getURL()===url
     if(op==='new'){
       if(!owner)throw Error('请先打开对话。')
-      url=browserUrl(url)
       if(googleAuth(url)||privatePage(url)||searchChallenge(url)||hasSecret(url))throw Error('请手动登录或验证。')
+      const single=singleBrowserSource(c.prompt,url)
+      const existing=single&&this.tabs.find(sameSource)
+      if(existing){
+        // No navigation, focus change, approval reuse or fresh page disclosure.
+        if(existing.source.reused)throw Error('请勿重复打开已存在的网页。请使用该页 tabId 或继续处理附件。')
+        existing.source.reused=true
+        c.announce?.('沿用本轮已打开的标签页')
+        return JSON.stringify({tabId:existing.id,reused:true,next:existing.snapshot?'本轮已读取该页。请继续处理剩余任务。':'请用此 tabId 调用 read，无需重复打开。'})
+      }
       const full=!c.timer&&!c.plan&&!!c.allowFull?.()
-      await ask('新建临时标签页 · '+url,undefined,full)
+      await authorize('新建临时标签页 · '+url,full)
       c.signal.throwIfAborted()
       if(full&&!c.allowFull())throw Error('项目或文件授权已改变，请重新确认。')
       const first=!this.tab
@@ -351,11 +375,16 @@ export class WebPanel{
       if(first)this.notice('web-show')
       try{
         await this.navigateTab(tab,url,c.signal)
+        if(single&&tab.wc.getURL()===url)tab.source={turn:c.id,generation:tab.generation}
         return JSON.stringify({tabId:tab.id,role:tab.role,title:redact(tab.wc.getTitle()).slice(0,120)})
       }catch(e){this.close(tab.id);throw e}
     }
     const explicit=tabId!==undefined
     if(explicit&&(!owner||typeof tabId!=='string'))throw Error('标签页不可用。')
+    if(!explicit&&op==='open'){
+      const background=this.tabs.find(t=>t!==this.tab&&sameSource(t))
+      if(background)throw Error('该网页已在后台打开，未更改当前页。请用 read 读取 tabId '+background.id+'。')
+    }
     if(!explicit&&!this.tab&&op==='open')this.show(true)
     const tab=explicit?this.tabs.find(t=>t.id===tabId&&t.owner===owner&&!t.personal):this.tab
     if(tab?.personal)throw Error('个人标签页不能交给 AI。请手动切换到临时标签页。')
@@ -388,9 +417,17 @@ export class WebPanel{
       this.handoff.google(current)
       return this.handoff.wait(current,c)
     }
-    if(op==='open')url=browserUrl(url)
-    else if(!at||!allowed(at)||wc.isLoadingMainFrame())throw Error('请先打开网页并等待其加载。')
-    if(op!=='open')browserUrl(at)
+    if(op==='open'){
+      if(sameSource(tab)&&!previous){
+        if(tab.source.repeatedOpen)throw Error('无需重复打开网页。请调用 read 读取当前标签页。')
+        tab.source.repeatedOpen=true
+        c.announce?.('沿用本轮已打开的标签页')
+        return '网页已打开，无需重复打开。请调用 read 读取该页。'
+      }
+    }else{
+      if(!at||!allowed(at)||wc.isLoadingMainFrame())throw Error('请先打开网页并等待其加载。')
+      browserUrl(at)
+    }
     if(searchChallenge(at)||searchChallenge(url))throw Error('请手动完成网站验证。')
     const pointed=op==='fill'||op==='click',index=explicit?previous?.controls.findIndex(t=>t.ref===ref)+1:ref,target=previous?.controls[index-1]
     if(pointed&&(!Number.isInteger(ref)||!target||previous.explicit!==explicit||previous.turn!==c.id||previous.at!==at))throw Error('请先重新读取网页。')
@@ -401,8 +438,8 @@ export class WebPanel{
     if(hasSecret(summary))throw Error('地址或控件可能包含凭据，已阻止操作。')
     const site=webOrigin(op==='open'?url:at)
     const ordinaryTarget=!pointed||!target.link||target.link.length<400&&(webOrigin(target.link)===site||target.navigation&&webOrigin(target.link)&&!privatePage(target.link))
-    const full=site&&ordinaryTarget&&!c.timer&&!c.plan&&c.allowFull?.()&&(!to||webOrigin(to)===site)
-    await ask(summary,undefined,!!full)
+    const full=site&&ordinaryTarget&&!(op==='open'&&privatePage(url))&&!c.timer&&!c.plan&&c.allowFull?.()&&(!to||webOrigin(to)===site)
+    await authorize(summary,full)
     c.signal.throwIfAborted()
     if(!selected()||tab.manual||tab.pending||tab.busy||tab.generation!==revision||previous!==tab.snapshot||at!==address()||full&&!c.allowFull())throw Error('浏览器状态已改变，请重新申请。')
     tab.busy=true;tab.activity=titles[op];this.sync()
@@ -442,7 +479,8 @@ export class WebPanel{
             if(t.link&&t.navigation)t.link=secureLink(t.link)
             if(t.link&&privatePage(t.link))t.link=webOrigin(t.link)||''
           }
-          if(!selected())throw Error('标签页已切换。')
+          limit.throwIfAborted()
+          if(!selected()||full&&!c.allowFull())throw Error('标签页或授权已改变。')
           if(referencePage)result.controls=[]
           if(tab.role)result.role=tab.role
           if(explicit)for(const t of result.controls)t.ref=this.nextControlRef++

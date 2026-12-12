@@ -140,3 +140,31 @@ test('message provider output limit preserves display and rejects incomplete too
     {provider:'anthropic',model:'claude-sonnet-4-6',key,signal,request},s=>{seen+=s}),/达到本轮输出上限/)
   assert.equal(seen,'partial message')
 })
+test('Astra 6.3 follows account availability, Responses effort and separate input budget',async()=>{
+  const {efforts,displayModel}=await import('../src/providers.mjs')
+  const {windowFor,budgets}=await import('../src/context.mjs')
+  const {responsesBody}=await import('../src/convert.mjs')
+  const id='gpt-6.3-astra',old='gpt-6.2-astra'
+  const discover=async data=>checkCloud('openai','sk-'+'G'.repeat(36),async url=>{
+    assert.equal(url,'https://api.openai.com/v1/models')
+    return Response.json({data})
+  })
+  assert.deepEqual((await discover([{id:old}])).map(m=>m.id),[old])
+  assert.deepEqual((await discover([{id:old},{id},{id}])).map(m=>m.id),[id,old])
+  assert.equal(displayModel(id),'GPT-6.3 Astra')
+  assert.equal(visionFor('openai',id),true)
+  assert.deepEqual(efforts('openai',id),['auto','low','medium','high','xhigh','max'])
+  assert.deepEqual(efforts('openai',id,{levels:['medium']}),['auto','medium'])
+  const b=responsesBody(message(),id,new Map(),'max')
+  assert.equal(b.model,id)
+  assert.equal(b.reasoning.effort,'max')
+  assert.equal(b.tools[0].name,'Read')
+  assert.equal(responsesBody(message(),id).reasoning,undefined)
+  for(const model of [id,id+'-2026-12-12']){
+    const cap=windowFor('openai',model)
+    assert.equal(cap.size,1050000)
+    assert.equal(budgets(cap.size,cap.maxInput).loop,922000)
+  }
+  assert.equal(windowFor('openai',id,{id,context:64000}).size,64000)
+  assert.equal(windowFor('relay',id).size,64000)
+})

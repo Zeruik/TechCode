@@ -1,7 +1,7 @@
 import {modelKey} from './local-profile.mjs'
 const preset=(title,brand,models,base,keys,protocol='Chat Completions')=>({title,brand,profile:brand,models,base,keys,protocol,endpoint:new URL(base).host})
 export const providers = {
-  openai: { title:'GPT', brand:'OpenAI', profile:'OpenAI', models:['gpt-6.2-astra','gpt-6.2-sol','gpt-5.4-mini'], endpoint:'api.openai.com', keys:'https://platform.openai.com/api-keys' },
+  openai: { title:'GPT', brand:'OpenAI', profile:'OpenAI', models:['gpt-6.3-astra','gpt-6.2-astra','gpt-6.2-sol','gpt-5.4-mini'], endpoint:'api.openai.com', keys:'https://platform.openai.com/api-keys' },
   deepseek: { title:'DeepSeek', brand:'DeepSeek', profile:'DeepSeek', models:['deepseek-flash','deepseek-v4-pro'], endpoint:'api.deepseek.com', keys:'https://platform.deepseek.com/api_keys' },
   local: { title:'本地模型', brand:'本地模型', profile:'本地模型', models:[], endpoint:'127.0.0.1' },
   glm:preset('GLM','Zhipu GLM',['glm-5.4','glm-5.3'],'https://open.bigmodel.cn/api/paas/v4','https://bigmodel.cn/usercenter/proj-mgmt/apikeys'),
@@ -64,7 +64,7 @@ export function efforts(provider,model,meta){
   if(provider==='grok'&&/^grok-4\.[3567](?:$|-)/.test(model))return ['auto','low','medium','high',...(/^grok-4\.[67]/.test(model)?['xhigh']:[])]
   if(provider==='relay')return ['auto','low','medium','high']
   if(provider!=='openai')return ['auto']
-  if(/^gpt-6/.test(model))return ['auto','low','medium','high','xhigh',...(/^gpt-6\.[12]-(astra|sol)/.test(model)?['max']:[])]
+  if(/^gpt-6/.test(model))return ['auto','low','medium','high','xhigh',...(/^gpt-6\.(?:[12]-(?:astra|sol)|3-astra)(?:-\d{4}-\d{2}-\d{2})?$/.test(model)?['max']:[])]
   if(/^gpt-5\.[1-6]/.test(model)&&!/pro|codex/.test(model))return ['auto','none','low','medium','high']
   if(/^(o[134]|gpt-5($|-|\.))/.test(model)&&!/pro/.test(model))return ['auto','low','medium','high']
   return ['auto']

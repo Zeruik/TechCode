@@ -23,7 +23,7 @@ test('Office routing can recover an omitted tool call without skipping the real 
         ask:async q=>{
           approvals++
           assert.equal(q.tool,'CreateOffice')
-          assert.equal(q.patch.after,paragraphs.join('\n'))
+          assert.equal(q.patch.after,'现场验收\n按约定复核 & 交班。')
           assert(!fs.existsSync(output))
           return approved
         },request:async(_url,{body})=>{

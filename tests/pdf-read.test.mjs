@@ -1,0 +1,35 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import {createHash} from 'node:crypto'
+import {checkMedia,attachmentBlocks} from '../src/attachments.mjs'
+import {execute} from '../src/actions.mjs'
+test('PDF pages stay bound to the current attachment or exact file bytes',async t=>{
+  const project=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'tc-pages-')))
+  t.after(()=>fs.rmSync(project,{recursive:true,force:true}))
+  const name='证据 PDF.pdf',pdf='%PDF-1.4\nfixture',file=path.join(project,name)
+  const mediaInput=checkMedia([{name,pdfHash:createHash('sha256').update(pdf).digest('hex'),
+    text:'[PDF 1 / 2]\nnot-for-report\n[PDF 2 / 2]\nsource-two'}])
+  const prompt='只读附件 PDF 第 2 页'
+  const ctx={project,mode:'read',signal:new AbortController().signal,announce(){},mediaInput,prompt}
+  const read=(file_path,page,opts)=>execute({...ctx,...opts},{name:'Read',input:{file_path,page}})
+  const ref='attachment:'+name
+  assert(attachmentBlocks(mediaInput,prompt)[0].text.includes(ref))
+  for(const token of [name,ref]){
+    assert.match(await read(token),/source-two/)
+    assert.doesNotMatch(await read(token),/not-for-report/)
+    await assert.rejects(read(token,1),/仅核对/)
+    await assert.rejects(read(token,0),/整数/)
+  }
+  await assert.rejects(read(ref,2,{worker:{}}),/本轮/)
+  await assert.rejects(read(ref,2,{mediaInput:[]}),/本轮/)
+  await assert.rejects(read(ref,2,{mediaInput:[...mediaInput,...mediaInput]}),/同名/)
+  fs.writeFileSync(file,pdf)
+  assert.match(await read(file,2),/source-two/)
+  fs.writeFileSync(file,pdf+'CHANGED')
+  await assert.rejects(read(name,2),/一致/)
+  assert.match(await read(ref,2),/source-two/)
+  await assert.rejects(read('../'+name,2),/项目外/)
+})

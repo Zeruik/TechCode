@@ -1,7 +1,7 @@
 // API windows (input + output), checked against developers.openai.com/api/docs/models
 // and api-docs.deepseek.com/api/list-models. Only match known IDs and dated snapshots.
 const openAIWindows=new Map([
-  [1050000,['gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-sol','gpt-6.1-terra','gpt-6-astra','gpt-6-sol','gpt-6-luna',
+  [1050000,['gpt-6.3-astra','gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-sol','gpt-6.1-terra','gpt-6-astra','gpt-6-sol','gpt-6-luna',
     'gpt-5.6-sol','gpt-5.6-terra','gpt-5.6-luna','gpt-5.5','gpt-5.4','gpt-5.4-pro']],
   [400000,['gpt-5.4-mini','gpt-5.4-nano','gpt-5.3-codex','gpt-5.2','gpt-5.1','gpt-5','gpt-5-mini','gpt-5-nano']],
   [1047576,['gpt-4.1','gpt-4.1-mini','gpt-4.1-nano']],
@@ -11,18 +11,19 @@ const openAIWindows=new Map([
 const deepSeek=new Set(['deepseek-flash','deepseek-v4-pro','deepseek-v4-flash','deepseek-v4-flash-vision-exp'])
 export function windowFor(provider,model,meta){
   if(provider==='local')return {size:meta?.id===model&&Number.isSafeInteger(meta.localContext)&&meta.localContext>0?Math.min(meta.localContext,2097152):16384,source:'本机运行上限'}
-  if(Number.isSafeInteger(meta?.context)&&meta.context>0&&(!meta.id||meta.id===model))return {size:meta.context,source:'账户目录'}
+  const input=provider==='openai'&&/^gpt-6\.3-astra(?:-\d{4}-\d{2}-\d{2})?$/u.test(model)?{maxInput:922000}:{}
+  if(Number.isSafeInteger(meta?.context)&&meta.context>0&&(!meta.id||meta.id===model))return {...input,size:meta.context,source:'账户目录'}
   const id=model?.replace(/-\d{4}-\d{2}-\d{2}$/,'')
-  if(provider==='openai'&&openAIWindows.has(id))return {size:openAIWindows.get(id),source:'模型规格'}
+  if(provider==='openai'&&openAIWindows.has(id))return {...input,size:openAIWindows.get(id),source:'模型规格'}
   if(({glm:['glm-5.4','glm-5.3'],kimi:['kimi-k3.1-pro'],minimax:['MiniMax-M4','MiniMax-M3.1-Flash'],
     mimo:['mimo-v2.5','mimo-v2.6-pro','mimo-v2.6-pro-ultraspeed','mimo-v2.6-flash']})[provider]?.includes(id))return {size:1000000,source:'模型规格'}
   if(provider==='deepseek'&&deepSeek.has(id))return {size:1048576,source:'模型规格'}
   return {size:64000,source:'保守估计'}
 }
 // Reserve a larger fraction for tools and output on small windows.
-export function budgets(size){
+export function budgets(size,maxInput=Infinity){
   const [history,loop]=size<50000?[.49,.75]:size<400000?[.75,.82]:[.8,.9]
-  return {history:Math.floor(size*history),loop:Math.floor(size*loop)}
+  return {history:Math.floor(size*history),loop:Math.min(maxInput,Math.floor(size*loop))}
 }
 // A conservative, tokenizer-independent estimate. Never label estimates as billed usage.
 export function estimate(value){
@@ -92,7 +93,7 @@ export function occupancy(chat,model,memory='',draft='',persona){
   return {used:base+delta,delta,retained,fixed,live,compression,c}
 }
 export function historyFor(turns,capacity,overhead,enabled=true,force=false,previous=null){
-  const window=capacity.size,{history,loop}=budgets(window),cap=history-overhead
+  const window=capacity.size,{history,loop}=budgets(window,capacity.maxInput),cap=history-overhead
   let spent=0,chars=0
   const past=turns.slice(0,-1),prior=compressionFor({turns:past,compression:previous})
   const start=prior?.count||0,before=historyCost(past,prior)
@@ -188,7 +189,7 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
 }
 // Shrink old tool results in-place without separating associated tool call IDs.
 export function limitLoop(messages,capacity,overhead,enabled){
-  const limit=budgets(capacity.size).loop
+  const limit=budgets(capacity.size,capacity.maxInput).loop
   const size=()=>estimate(messages)+overhead
   const before=size()
   const frames=[],maxEncoded=24*1024*1024

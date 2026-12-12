@@ -36,7 +36,17 @@ export function requestedBrowserUrl(value,prompt){
   if(matches.length!==1)throw Error('打开网页需要 url 参数。请从用户当前请求中选择完整网址，再调用 Browser。')
   return matches[0]
 }
+// Only collapse retries for a single, unambiguous user-supplied source.
+// Distinct roles, explicit duplicates and ordinary programmatic tab creation
+// still get independent tab identities even when URLs coincide.
+export function singleBrowserSource(prompt,url){
+  const multiple=/(?:[2-9两二三四五六七八九十多]|1\d|另|再|不同|分别)[个一的独立临时浏览器新开\s]{0,12}(?:标签|页签|浏览页|页面|窗口)|(?:two|three|four|multiple|another|separate|[2-9]|1\d)\s+(?:(?:temporary|browser|separate)\s+){0,3}(?:tabs?|windows?|pages?)\b/iu
+  if(!prompt||multiple.test(prompt))return false
+  try{return browserUrl(requestedBrowserUrl(undefined,prompt))===url}catch{return false}
+}
 export function browserUrl(value){
+  if(typeof value==='string'&&/^\s*(?:file:|[a-z]:[\\/]|\\\\|\/(?!\/))/i.test(value))
+    throw Error('浏览器不能读取本地文件。请使用本轮附件已提取的文字或授权的本地文件工具，不要重复打开网页。')
   inspect(value)
   if(!/^https?:\/\/[^/]/i.test(value))throw Error('请输入完整的 HTTPS 网址或本机开发地址。')
   return checkedUrl(value)

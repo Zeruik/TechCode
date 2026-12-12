@@ -188,3 +188,21 @@ test('resume distinguishes a bounded excerpt from an interrupted worker',()=>{
   assert(worker.end.endsWith('结尾'))
   assert(!worker.receipt)
 })
+
+test('a worker cannot deliver a missing project file by claiming completion',async()=>{
+  let requests=0
+  const f=fixture({request:async(_,{body})=>{
+    const b=JSON.parse(body)
+    if(b.model==='gpt-6.1-sol')return reply(null,null,'文件已创建。')
+    if(++requests===1)return reply('Delegate',{tasks:[{name:'资料编辑',task:'新建报告',files:['report.md']}]})
+    const input=JSON.stringify(b.input)
+    assert.match(input,/未完成：资料编辑/)
+    assert.match(input,/尚未核实分派的新文件已写入/)
+    return reply(null,null,'未找到报告，需检查写入。'.repeat(14))
+  }})
+  await runAgent(f)
+  assert.equal(requests,3)
+  assert(!fs.existsSync(path.join(f.project,'report.md')))
+  assert(f.events.some(e=>e.type==='worker'&&e.worker.status==='error'))
+  assert(!f.events.some(e=>e.type==='worker'&&e.worker.status==='done'))
+})

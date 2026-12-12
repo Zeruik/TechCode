@@ -76,7 +76,14 @@ async function prepare(file){
   if(!office.test(name)&&file.size>8*1024*1024)throw Error('大文件请从加号菜单选择「引用本机文件」。')
   const bytes=new Uint8Array(await file.arrayBuffer())
   if(office.test(name)){
-    try{return {name,text:await extract(ext,bytes.slice())}}
+    try{
+      const text=await extract(ext,bytes.slice())
+      if(ext==='pdf'&&crypto.subtle){
+        const pdfHash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)).toHex()
+        return {name,text,pdfHash}
+      }
+      return {name,text}
+    }
     catch(error){if(bytes.length>8*1024*1024)throw error;return {name,raw:bytes.toBase64()}}
   }
   if(/\.(mp4|webm|mov|ogv)$/i.test(name))return {name,raw:bytes.toBase64()}

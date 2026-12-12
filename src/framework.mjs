@@ -14,6 +14,7 @@ import {estimate,historyFor,compressionFor,windowFor,limitLoop,editorHint} from 
 import {focusedMcp} from './mcp-focus.mjs'
 import {isWordDraftPath,wordDraftReceipt} from './word-drafts.mjs'
 
+import {verbatimWordBody} from './word-body.mjs'
 import {attachmentBlocks} from './attachments.mjs'
 // Long tasks must not be cut off by the old single-turn step budget. The lead
 // keeps a smaller ceiling to bound runaway orchestration; workers are allowed
@@ -116,7 +117,7 @@ async function coordinate(c,args,workers,delegateId){
     if(externalWrites.length&&(!c.allowExpanded?.()||!c.allowFull?.()))throw Error('项目外写入需要当前对话的完全访问。')
     const files=Array.isArray(t.files??[])?[...new Set([...(t.files||[]),...externalWrites])]:t.files
     if(!Array.isArray(files)||files.length>24)throw Error('分配的文件范围无效。')
-    const writeSet=new Set(),writeFiles=[],readFiles=[]
+    const writeSet=new Set(),writeFiles=[],readFiles=[],newFiles=[]
     for(const file of files){
       if(typeof file!=='string'||!file)throw Error('请选择普通项目文件。')
       let actual
@@ -138,7 +139,12 @@ async function coordinate(c,args,workers,delegateId){
       }
       const full=fileKey(actual)
       if(fs.statSync(actual,{throwIfNoEntry:false})?.isDirectory()||full===fileKey(c.project)||paths.has(full))throw Error('不能同时分配相同文件。')
-      if(c.mode==='review'){paths.add(full);writeSet.add(full);writeFiles.push(file)}
+      if(c.mode==='review'){
+        paths.add(full);writeSet.add(full);writeFiles.push(file)
+        // An existing target may be an inspection task. A missing project file
+        // cannot be reported as produced without a matching tool receipt.
+        if(!externalWrites.includes(file)&&!fs.existsSync(actual))newFiles.push(file)
+      }
       else readFiles.push(file)
     }
     const face=team.faces?.find(i=>!used.has(i))??t.avatar
@@ -147,7 +153,7 @@ async function coordinate(c,args,workers,delegateId){
     else if(!Number.isInteger(worker.avatar)||!avatars[worker.avatar])worker.avatar=pickFace(face,used)
     used.add(worker.avatar)
     // Some local planners list the files to READ. They can never elevate a read-only task.
-    return {worker,writeSet,externalWrites,files:writeFiles,
+    return {worker,writeSet,externalWrites,newFiles,files:writeFiles,
       task:t.task+(readFiles.length?'\n只读参考文件（不得改写，读取关联目录时使用绝对路径） '+readFiles.join('、'):'')}
   })
   const newWorkers=batch.filter(o=>!workers.has(o.worker.name)).length
@@ -157,7 +163,7 @@ async function coordinate(c,args,workers,delegateId){
   c.signal.throwIfAborted()
   c.lead=lead;c.dispatches+=batch.length
   c.emit({type:'lead',person:lead})
-  const results=await Promise.allSettled(batch.map(async ({worker,writeSet,externalWrites,files,task})=>{
+  const results=await Promise.allSettled(batch.map(async ({worker,writeSet,externalWrites,newFiles,files,task})=>{
     c.signal.throwIfAborted()
     workers.set(worker.name,worker)
     worker.files=files
@@ -201,21 +207,35 @@ async function coordinate(c,args,workers,delegateId){
         if(!wordDraftWrites.has(full))throw Error('子 Agent 未成功写入分配的分章草稿，不能标为完成。')
         if(wordDraftWrites.get(full)!==wordDraftReceipt({...c,signal},file))throw Error('分章草稿已变动，请重新核对。')
       }
+      const missing=newFiles.filter(name=>{
+        const actual=inside(c.project,name,true)
+        return ![...writes].some(saved=>fileKey(path.resolve(c.project,saved))===fileKey(actual))||
+          !fs.statSync(actual,{throwIfNoEntry:false})?.isFile()
+      })
+      if(missing.length)throw Error('尚未核实分派的新文件已写入：'+missing.map(x=>JSON.stringify(x)).join('、'))
       const text=[evidence(),redact(reply).slice(-7500)].filter(Boolean).join('\n\n').slice(0,7500)
       worker.history.push(user(task),{role:'assistant',content:[{type:'text',text}]})
       c.emit({type:'workerMemory',workers:workerMemory(workers)})
       set('done',text)
-      return worker.name+' 完成\n'+text
+      return {done:true,text:worker.name+' 完成\n'+text}
     }catch(e){
       const message=signal.aborted?'已停止':safeError(e)
       const discovered=externalReads.size?'已实际读取的外部文件；如需修改，请按此路径重新分派：\n'+[...externalReads].join('\n'):''
       const result=[message,evidence(),discovered].filter(Boolean).join('\n\n')
       set(signal.aborted?'stopped':'error',result)
-      return worker.name+' 未完成 · '+result
+      return {done:false,text:worker.name+' 未完成 · '+result,
+        needsPathHandoff:externalWrites.length>0&&externalReads.size>0&&!writes.size}
     }finally{releaseWorker?.();c.controls?.delete(round)}
   }))
   c.signal.throwIfAborted()
-  return results.map(r=>(r.value||'子任务失败').slice(0,Math.min(7500,Math.floor((c.provider==='local'?6900:48000)/results.length)))).join('\n\n')+'\n\n以上是全部子 Agent 结果。请逐项汇总结论、证据和冲突，并说明下一步。'
+  // Compute status before truncating the messages for small context windows.
+  // Never use model-authored prose as the signal to retry an external write.
+  const incomplete=results.flatMap((r,i)=>r.value?.done?[]:[batch[i].worker.name])
+  const limit=Math.min(7500,Math.floor((c.provider==='local'?6900:48000)/results.length))
+  const summary=incomplete.length?'未完成：'+incomplete.join('、')+'。不可将未核实的产物报告为已完成，不要重放已写入的操作。\n':''
+  return {needsPathHandoff:results.some(r=>r.value?.needsPathHandoff),incomplete,
+    text:summary+results.map(r=>(r.value?.text||'子任务失败').slice(0,limit)).join('\n\n')+
+      '\n\n以上是全部子 Agent 结果。请逐项汇总结论、证据和冲突，并说明下一步。'}
 }
 function available(c){
   return new Map(basics.filter(({name:n})=>{
@@ -251,7 +271,7 @@ const officeSkillThen=/^(?:请\s*)?先\s*(?:加载|读取|引用|使用|调用)\
 // Commit the draft-only scope only for the explicit split command and modifier.
 const draftOnlySplit=/^\/(?:分工|team)\s+(?:先)?(?:只|仅)(?:写入?|编写|撰写|准备|产出)(?:分章|章节)草稿(?=$|[\s：:，,。；;！!])/u
 const isDraftOnly=c=>!c.worker&&!c.timer&&!c.plan&&c.mode==='review'&&draftOnlySplit.test((c.prompt||'').trim())
-const verbatimWordBody=/正文(?:逐字使用|原样写入)[：:]\s*\u201c([^\u201d\r\n]{1,2000})\u201d[。.]?\s*$/u
+
 export function expectedFileTool(c){
   if(c.xiumiDraft&&c.mode==='review')return 'Write'
   if(c.worker||c.mode!=='review')return null
@@ -339,6 +359,7 @@ async function loop(c,messages){
     // Local tool-callers are less stable; give them more room before the guard
     // ends the turn, but never more than a handful of identical failures.
     const retryCap=c.provider==='local'?4:2,failedCap=c.provider==='local'?6:4
+    const incompleteWorkers=new Set()
     let delegated=false,summaryAsked=false,dispatched=false,needsPathHandoff=false,pathHandoffRetried=false
     const failures=new Map(),failureReasons=new Map()
     const quickDraft=xiumiDraft&&c.provider==='local'&&quickXiumiDraft(c.prompt)
@@ -415,9 +436,9 @@ async function loop(c,messages){
         }
         // A lead that delegates and then stops without summarizing has not
         // finished the handoff. Ask once for the consolidated report.
-        if(delegated&&!summaryAsked&&reply.trim().length<120){
+        if(delegated&&!summaryAsked&&(reply.trim().length<120||incompleteWorkers.size)){
           delegated=false;summaryAsked=true
-          messages.push(user('请先汇总以上子 Agent 的完成情况、证据、冲突和下一步，再决定是否继续或结束本轮。不要只回复“已完成”。'))
+          messages.push(user((incompleteWorkers.size?'需核对未完成项：'+[...incompleteWorkers].join('、')+'。只汇报有回执的文件，不得重放已成功操作。':'')+'请先汇总以上子 Agent 的完成情况、证据、冲突和下一步，再决定是否继续或结束本轮。不要只回复“已完成”。'))
           continue
         }
         if(!c.worker&&proceed(c.goal)){
@@ -460,7 +481,12 @@ async function loop(c,messages){
           }else if(tool==='Delegate'){
             announce((args.tasks?.length||0)+' 项子任务')
             release();release=null;emit({type:'delegating',value:true})
-            try{text=await coordinate(c,args,workers,callId);delegated=true;dispatched=true;needsPathHandoff=text.includes('尚未核实分派的外部文件已写入')&&text.includes('已实际读取的外部文件')&&!text.includes('已确认落盘')}
+            try{
+              const result=await coordinate(c,args,workers,callId)
+              text=result.text;delegated=true;dispatched=true;needsPathHandoff=result.needsPathHandoff
+              for(const {name} of args.tasks)incompleteWorkers.delete(name.trim())
+              for(const name of result.incomplete)incompleteWorkers.add(name)
+            }
             finally{if(!signal.aborted)release=await slots.acquire(signal);emit({type:'delegating',value:false})}
           }else if(tool==='AskUser'){
             const {options,question}=args

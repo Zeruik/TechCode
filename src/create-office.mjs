@@ -1,6 +1,7 @@
 import {zipSync,strToU8} from 'fflate'
 import {createHash} from 'node:crypto'
-import {wordParagraphs} from './word-reader.mjs'
+import {wordParagraphs,wordXmlLimit} from './word-reader.mjs'
+import {wordBody,verbatimWordBody} from './word-body.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {inside} from './paths.mjs'
@@ -18,18 +19,17 @@ function esc(s){
   if(typeof s!=='string'||/[\x00-\x1f\u202a-\u202e\u2066-\u2069\uD800-\uDFFF\uFFFE\uFFFF]/u.test(s))throw invalid()
   return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 }
-function word(paragraphs,limit=1000){
+function word(paragraphs,limit=1000,verbatim=false){
   if(!Array.isArray(paragraphs)||!paragraphs.length||paragraphs.length>limit)throw invalid()
-  const body=paragraphs.map(p=>{
-    const text=esc(p),level=text.match(/^(#{1,3}) /)?.[1].length
-    const style=level?'<w:pStyle w:val="Heading'+level+'"/>':''
-    return '<w:p><w:pPr>'+style+'<w:spacing w:before="'+(level?240:0)+'" w:after="140" w:line="310" w:lineRule="auto"/></w:pPr><w:r><w:t xml:space="preserve">'+(level?text.slice(level+1):text)+'</w:t></w:r></w:p>'
-  }).join('')
+  const {body,after,numbers}=wordBody(paragraphs,w,esc,verbatim)
+  checkSecrets(after)
+  const links=rel('styles.xml','styles')
   const styles=[40,32,28].map((size,i)=>'<w:style w:type="paragraph" w:styleId="Heading'+(i+1)+'"><w:name w:val="heading '+(i+1)+'"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="'+i+'"/></w:pPr><w:rPr><w:b/><w:color w:val="243D55"/><w:sz w:val="'+size+'"/></w:rPr></w:style>').join('')
-  return {after:paragraphs.join('\n'),parts:{
+  return {after,parts:{
     'word/document.xml':['wordprocessingml.document.main','<w:document xmlns:w="'+w+'"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>'],
     'word/styles.xml':['wordprocessingml.styles','<w:styles xmlns:w="'+w+'"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="23"/></w:rPr></w:style>'+styles+'</w:styles>'],
-    'word/_rels/document.xml.rels':['',rel('styles.xml','styles')]
+    'word/_rels/document.xml.rels':['',numbers?links.replace('</Relationships>','<Relationship Id="r2" Type="'+office+'/numbering" Target="numbering.xml"/></Relationships>'):links],
+    ...(numbers?{'word/numbering.xml':['wordprocessingml.numbering',numbers]}:{})
   }}
 }
 function sheet(rows){
@@ -144,13 +144,13 @@ function pptx(slides){
   })
   return {after:list.map((s,i)=>(i+1)+'. '+s.title+(s.bullets.length?'\n'+s.bullets.map(b=>'   - '+b).join('\n'):'')).join('\n'),parts}
 }
-export function makeOffice(args){
+export function makeOffice(args,{verbatim=false}={}){
   const {file_path:name,paragraphs,rows,slides}=args,raw=JSON.stringify(args)
   if(raw.length>150000||Object.keys(args).length!==2)throw invalid()
   checkSecrets(raw)
   const docx=/\.docx$/i.test(name),pptxFile=/\.pptx$/i.test(name)
   if(!docx&&!pptxFile&&!/\.xlsx$/i.test(name))throw invalid()
-  return packOffice(docx?word(paragraphs):pptxFile?pptx(slides):sheet(rows),docx,pptxFile)
+  return packOffice(docx?word(paragraphs,1000,verbatim):pptxFile?pptx(slides):sheet(rows),docx,pptxFile)
 }
 function packOffice({after,parts},docx,pptxFile){
   if(!after.trim())throw invalid()
@@ -161,6 +161,7 @@ function packOffice({after,parts},docx,pptxFile){
   parts['[Content_Types].xml']=['','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+types+'</Types>']
   const declaration='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
   const files=Object.fromEntries(Object.entries(parts).map(([name,[,xml]])=>[name,strToU8(xml.startsWith('<?xml')?xml:declaration+xml)]))
+  if(docx&&files[main].length>wordXmlLimit)throw invalid()
   return {bytes:zipSync(files),after}
 }
 export async function createOffice(c,args,ask){
@@ -179,7 +180,8 @@ export async function createOffice(c,args,ask){
   const staged=merge?readWordDrafts(c,args.sections):null
   let document
   try{
-    document=merge?packOffice(word(staged.paragraphs,2400),true,false):makeOffice(args)
+    const verbatim=verbatimWordBody.test(c.prompt||'')||/(?:逐字(?:保留|照抄|写入)|原样(?:保留|复制)|保留\s*Markdown\s*(?:标记|符号))/iu.test(c.prompt||'')
+    document=merge?packOffice(word(staged.paragraphs,2400),true,false):makeOffice(args,{verbatim})
   }catch(error){
     if(!merge&&name.toLowerCase().endsWith('.pptx')&&error.message===invalid().message)
       error.code='INVALID_PPT_CONTENT'
@@ -187,7 +189,9 @@ export async function createOffice(c,args,ask){
   }
   const {bytes,after}=document
   if(!merge&&/\.docx$/iu.test(name))checkPageSerial(c.mediaInput,c.prompt,after)
-  const digest=createHash('sha256').update(JSON.stringify(merge?[name,staged.parts]:args)).digest('hex')
+  const hash=createHash('sha256').update(JSON.stringify(merge?[name,staged.parts]:args))
+  if(/\.docx$/iu.test(name))hash.update(after)
+  const digest=hash.digest('hex')
   const auto=!merge&&!c.timer&&!!c.allowFull?.()
   const preview=merge?'分章来源（按此顺序）：\n'+staged.parts.map(p=>p.name).join('\n')+'\n\n正文：\n'+after:after
   await ask(name,{before:null,after:preview,digest,...(merge?{wordSections:{chapters:staged.parts.length,paragraphs:staged.paragraphs.length}}:{})},auto)
@@ -200,8 +204,8 @@ export async function createOffice(c,args,ask){
   if(/\.docx$/iu.test(name)){
     try{
       const lines=wordParagraphs(inside(c.project,name))
-      const expected=merge?staged.paragraphs:args.paragraphs
-      if(lines.length!==expected.length||lines.some((line,i)=>line!==expected[i].replace(/^#{1,3} /u,'')))throw invalid()
+      const expected=after.split('\n')
+      if(lines.length!==expected.length||lines.some((line,i)=>line!==expected[i]))throw invalid()
       c.wordVerified?.(lines.length)
       return '已创建 '+name+'。已从磁盘逐段核对 '+lines.length+' 段正文，内容与写入请求一致。可用 Read 复核正文。排版与事实需另行核对。'
     }catch{throw Error('Word 文件已写入，正文回读校验失败。请检查原件，避免重复创建。')}

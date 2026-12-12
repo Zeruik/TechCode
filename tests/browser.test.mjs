@@ -42,12 +42,7 @@ test('unsafe or malformed addresses, credentials and local paths cannot become s
 
 test('returning home immediately invalidates pending agent approvals and the old page',async()=>{
   // Stub Electron only for this isolated unit test. Exercise real WebPanel.control.
-  const hooks=registerHooks({resolve(id,ctx,next){
-    if(id==='electron')return {url:'data:text/javascript,export let WebContentsView,session,BrowserWindow,shell',shortCircuit:true}
-    return next(id,ctx)
-  }})
-  let web
-  try{web=new (await import('../src/browser.mjs')).WebPanel()}finally{hooks.deregister()}
+  const web=await testPanel()
   let old='https://example.org/previous'
   web.wc={getURL:()=>old,isLoadingMainFrame:()=>false,isDestroyed:()=>false};web.tab={wc:web.wc,generation:0};web.tabs.push(web.tab);web.sync=()=>{}
   const c={signal:AbortSignal.timeout(5000)}
@@ -113,4 +108,92 @@ test('browser fill retains unambiguous user-quoted spacing',()=>{
   assert.equal(quotedFill('输入“New York”','NewYork'),'New York')
   assert.equal(quotedFill('比较“A B”和“AB”','A B'),'A B')
   assert.equal(quotedFill('输入“123”','132'),'132')
+})
+
+async function testPanel(){
+  const hooks=registerHooks({resolve(id,ctx,next){
+    if(id==='electron')return {url:'data:text/javascript,export let WebContentsView,session,BrowserWindow,shell',shortCircuit:true}
+    return next(id,ctx)
+  }})
+  let web
+  try{web=new (await import('../src/browser.mjs')).WebPanel()}finally{hooks.deregister()}
+  web.sync=()=>{}
+  web.create=(personal,owner)=>{
+    const tab={id:'tab-'+web.tabs.length,personal,owner,generation:0,view:{getVisible:()=>true}}
+    tab.wc={getURL:()=>tab.url,getTitle:()=>'Example Domains',isDestroyed:()=>false,
+      isLoadingMainFrame:()=>false,executeJavaScriptInIsolatedWorld:async()=>({controls:[],body:'example.org'})}
+    web.tabs.push(tab)
+    web.tab??=tab
+    return tab
+  }
+  web.navigateTab=async(tab,url)=>{tab.generation++;tab.url=url}
+  return web
+}
+
+const exampleUrl='https://www.iana.org/help/example-domains'
+const singlePage=()=>({chatId:'sample',id:'turn',prompt:'新建临时标签页，读取 '+exampleUrl+' 再核对附件 PDF 第 2 页。',signal:AbortSignal.timeout(5000)})
+
+test('single-source retries reuse only the same live page and cannot send a local PDF',async()=>{
+  const web=await testPanel(),c=singlePage(),approvals=[]
+  const go=input=>web.control(c,input,(_s,_p,auto)=>approvals.push(auto))
+  const {tabId}=JSON.parse(await go({op:'new'}))
+  assert.match(await go({op:'open',tabId,url:exampleUrl}),/无需重复打开/)
+  assert.match(await go({op:'read',tabId}),/example.org/)
+  await assert.rejects(go({op:'open',tabId,url:'file:///C:/sample.pdf'}),/本地文件/)
+  const retry=JSON.parse(await go({op:'new',url:exampleUrl}))
+  assert.equal(retry.tabId,tabId)
+  assert.equal(retry.reused,true)
+  await assert.rejects(go({op:'new'}),/重复打开/)
+  assert.equal(web.tabs.length,1)
+  assert.deepEqual(approvals,[false,false])
+  web.tabs[0].generation++
+  assert.notEqual(JSON.parse(await go({op:'new'})).tabId,tabId)
+  c.id='next-turn'
+  await go({op:'new'})
+  c.chatId='other-chat'
+  await go({op:'new'})
+  assert.equal(web.tabs.length,4)
+  assert.deepEqual(approvals,[false,false,false,false,false])
+})
+
+test('deliberate same-URL temporary pages keep independent identities under full access',async()=>{
+  for(const prompt of ['开三个临时标签页，分别访问 '+exampleUrl,'开两个独立的临时标签页 '+exampleUrl,
+    '资料页 '+exampleUrl+' 排版页 '+exampleUrl,'open two tabs at '+exampleUrl,undefined]){
+    const web=await testPanel(),c={...singlePage(),prompt,allowFull:()=>true}
+    const go=()=>web.control(c,{op:'new',url:exampleUrl},(_s,_p,auto)=>assert.equal(auto,true))
+    assert.notEqual(JSON.parse(await go()).tabId,JSON.parse(await go()).tabId)
+  }
+})
+
+test('a missing tab id cannot overwrite a different foreground page on an open retry',async()=>{
+  const web=await testPanel(),c=singlePage()
+  const active=web.create(false,null)
+  active.url='https://example.org/unrelated'
+  const {tabId}=JSON.parse(await web.control(c,{op:'new'},()=>{}))
+  await assert.rejects(web.control(c,{op:'open'},()=>assert.fail()),e=>e.message.includes(tabId))
+  assert.equal(web.tab,active)
+  assert.equal(active.url,'https://example.org/unrelated')
+})
+
+test('dropping full access mid-read cannot disclose the result or leave usable refs',async()=>{
+  const web=await testPanel(),c={...singlePage(),allowFull:()=>true}
+  const {tabId}=JSON.parse(await web.control(c,{op:'new'},()=>web.revoke('other-chat')))
+  web.tab.wc.executeJavaScriptInIsolatedWorld=async()=>{
+    c.allowFull=()=>false
+    return {controls:[{label:'click'}],body:'never returned'}
+  }
+  await assert.rejects(web.control(c,{op:'read',tabId},(_s,_p,auto)=>assert.equal(auto,true)),/网页操作失败/)
+  assert.ok(!web.tab.snapshot)
+})
+
+test('withdrawn grants cannot open a late page, and login pages need manual approval',async()=>{
+  const web=await testPanel(),c=singlePage()
+  await assert.rejects(web.control(c,{op:'new'},()=>web.revoke(c.chatId)),/授权已改变/)
+  c.allowFull=()=>true
+  await assert.rejects(web.control(c,{op:'new'},()=>{c.allowFull=()=>false}),/授权已改变/)
+  assert.equal(web.tabs.length,0)
+  c.allowFull=()=>true
+  const {tabId}=JSON.parse(await web.control(c,{op:'new'},(_s,_p,auto)=>assert.equal(auto,true)))
+  await web.control(c,{op:'open',tabId,url:'https://example.org/login'},(_s,_p,auto)=>assert.equal(auto,false))
+  await assert.rejects(web.control(c,{op:'new',url:'https://example.org/?password=sample'},()=>assert.fail()),/凭据/)
 })

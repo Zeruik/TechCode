@@ -82,7 +82,7 @@
   &.glass :is(.topbar,.ideTitle){background:color-mix(in srgb,var(--card) 48%,transparent)}
   & :is(.context,.goalBadge,.followList){border-radius:12px}
   & .context{margin-top:5px;padding:3px 6px;color:var(--sub)}
-  & .start :is(h1,.welcomeBox .composer){backdrop-filter:blur(2px)}
+  & .start :is(h1,.welcomeBox .composer){backdrop-filter:var(--welcomeBlur,blur(2px))}
   & .start h1{width:fit-content;align-self:center;margin-inline:auto;border-radius:16px;padding:5px 20px}
   & .agentWelcome{margin:auto 16px;flex:0 1 auto;border-radius:16px;padding:16px 8px}
   & .history article{background:transparent;border:0;box-shadow:none;backdrop-filter:none}
@@ -106,27 +106,82 @@
   }
   & .goalBadge{border:1px solid var(--line2)}
 }
-:root[data-liquid=on] .shell.glass{
-  --surfaceBlur:blur(var(--glass-blur,28px)) saturate(172%);
-  --sheen:light-dark(#fff8,#fff1);
-  & :is(.composer,.dialog,.pop,.sidebar,.filepanel,.context,.wallPreview i,.wallPreview span){
-    background-image:linear-gradient(142deg,var(--sheen),transparent 29%,transparent 71%,var(--sheen));
-    box-shadow:inset 1px 1px light-dark(#fff,#ffffff35),inset -1px -1px light-dark(#fff9,#fff2),0 7px 20px #1416321c;
-    border-color:light-dark(#fff9,#ffffff2a)
-  }
-  & :is(.composer,.dialog,.pop,.sidebar,.filepanel,.context){
-    background-size:220% 220%;
-    animation:liquidDrift 16s ease-in-out infinite
-  }
-  & :is(.dialog,.pop){animation-duration:22s}
-}
-@keyframes liquidDrift{0%,100%{background-position:0% 45%}50%{background-position:100% 55%}}
-@media(prefers-reduced-motion:reduce){:root[data-liquid=on] .shell.glass :is(.composer,.dialog,.pop,.sidebar,.filepanel,.context){animation:none}}
 .glass .wallPreview :is(i,span){backdrop-filter:blur(5px)}
+/* The nested .glass rule above takes the specificity of the wallpaper branch.
+   Match it here, including with the wallpaper off. Keep the slider-controlled
+   fill intact. The glass reflections live in the background, below the text. */
+@media (prefers-reduced-transparency:no-preference) and (forced-colors:none){
+  :root[data-wall=off][data-liquid=on] .shell.glass{
+    background-image:radial-gradient(ellipse at 3% 4%,color-mix(in srgb,var(--warm) 24%,transparent),transparent 54%),
+      radial-gradient(ellipse at 86% 88%,light-dark(#9ccaff78,#467ac854),transparent 58%)
+  }
+  :root[data-wall][data-liquid=on] .shell.glass{
+    --surfaceBlur:blur(calc(var(--glass-blur,28px) * .48)) saturate(168%) contrast(1.04);
+    --welcomeBlur:var(--surfaceBlur);
+    --glass-light:light-dark(#ffffff99,#fff5);
+    --glass-shade:light-dark(#36415c26,#06091752);
+    --glass-rim:inset 0 1px var(--glass-light),inset 0 -1px var(--glass-shade),inset 0 0 9px light-dark(#fff6,#eaf6ff10);
+    --glass-glint:linear-gradient(116deg,light-dark(#fff9,#ffffff20),transparent 18%,transparent 78%,light-dark(#fff5,#fff1) 94%,transparent);
+    --glass-depth:linear-gradient(165deg,light-dark(#ffffff36,#10132154),light-dark(#ffffff1a,#0f132233));
+    --glass-cool:light-dark(#87caff45,#64b7ff2b);
+    --glass-warm:color-mix(in srgb,var(--warm) 14%,transparent);
+    --glass-lens:radial-gradient(ellipse 68% 85% at 8% -38%,var(--glass-light),transparent),
+      radial-gradient(ellipse 60% 120% at 104% 122%,var(--glass-cool),transparent),
+      linear-gradient(150deg,var(--glass-warm),transparent 33%,transparent 81%,light-dark(#fff5,#fff1));
+    & :is(.sidebar,.activities,.primarySide,.wallPreview i:first-child){
+      background-image:radial-gradient(ellipse 105% 70% at -14% 4%,var(--glass-cool),transparent),
+        radial-gradient(ellipse 85% 48% at 105% 102%,var(--glass-warm),transparent),var(--glass-glint),var(--glass-depth);
+      box-shadow:inset -1px 0 var(--glass-light),inset -7px 0 20px -16px var(--glass-light);
+      border-color:var(--glass-shade)
+    }
+    /* The inner pane owns the material. A tinted webDock would double the
+       fill and prevent the document, browser and worker panes seeing the art. */
+    & .webDock{background:transparent;backdrop-filter:none}
+    & :is(.filepanel,.webPane,.documents:not(.fullDoc),.agentsPane:not(.wideAgents),.aux:has(.stage),.wallPreview i:last-child){
+      background-image:radial-gradient(ellipse 92% 50% at 100% -4%,var(--glass-warm),transparent),
+        radial-gradient(ellipse 85% 56% at -7% 106%,var(--glass-cool),transparent),var(--glass-glint),var(--glass-depth);
+      box-shadow:inset 1px 0 var(--glass-light),inset 0 1px var(--glass-light),-5px 0 18px -14px var(--glass-shade);
+      border-color:var(--glass-shade)
+    }
+    & :is(.topbar,.ideTitle,.editHead,.pathBar,.auxHead,.terminalPane>header,.bottomPane>header){
+      background-image:var(--glass-lens);border-color:var(--glass-shade)
+    }
+    & :is(.ideHome,.codeSurface,.bottomPane,.terminalPane){
+      background-image:radial-gradient(ellipse 68% 70% at 100% 110%,var(--glass-cool),transparent)
+    }
+    & .webDock>.terminalPane{background-color:var(--terminalSurface)}
+    & :is(.composer,.start :where(h1),.context,.agentWelcome,.approval,.goalBadge,.followList,.dialog,.pop,.wallPreview :where(span)){
+      background-image:var(--glass-lens);
+      border-color:var(--glass-shade);box-shadow:var(--glass-rim);
+      backdrop-filter:var(--surfaceBlur)
+    }
+    & :is(.composer,.dialog,.pop){
+      box-shadow:var(--glass-rim),0 12px 28px -10px light-dark(#202b4b40,#0008),0 2px 5px #10142b0d
+    }
+    & .history .user .bubble{background-image:var(--glass-lens);box-shadow:var(--glass-rim)}
+    & .history .markdown>:is(p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,table,.katex-display){
+      background-image:linear-gradient(110deg,light-dark(#fff6,#fff1),transparent 50%);
+      box-shadow:inset 0 1px light-dark(#fff8,#fff2)
+    }
+    & .history :is(.byline,.turnFoot,.runLog>summary,.turnAgents){background-image:var(--glass-glint)}
+    & .composer{position:relative}
+    & .composer:focus-within{border-color:color-mix(in srgb,var(--warm) 46%,transparent)}
+    /* Only a thin strip moves on interaction. Never repaint the full panes
+       on a timer or add a backdrop/filter to each item of a long transcript. */
+    & .composer::after{
+      content:"";position:absolute;pointer-events:none;left:10%;top:0;width:36%;height:2px;
+      background:linear-gradient(90deg,transparent,var(--glass-cool),light-dark(white,#fff9),var(--glass-warm),transparent)
+    }
+    @media(prefers-reduced-motion:no-preference){
+      & .composer:is(:hover,:focus-within)::after{animation:glassSweep 1.2s ease-in-out both}
+    }
+  }
+}
+@keyframes glassSweep{to{transform:translateX(120%)}}
 @media(prefers-reduced-transparency:reduce),(forced-colors:active){
   :is(.shell.glass,:root[data-wall] .shell) :is(.topbar,.ideTitle){background:var(--card)!important;backdrop-filter:none!important}
   :root[data-wall] .shell,.wallPreview{
     --readSurface:var(--card)!important;--leftSurface:var(--nav)!important;--rightSurface:var(--card)!important;--messageSurface:var(--card)!important;--userMessageSurface:var(--card)!important;--toolsSurface:var(--card)!important;--editorSurface:var(--bg)!important;--terminalSurface:var(--bg)!important;
-    --surfaceBlur:none!important;--sheen:transparent!important
+    --surfaceBlur:none!important;--welcomeBlur:none!important
   }
 }

@@ -34,7 +34,11 @@ test('opt-in Word drafting requires a present, freshly verified write before rep
         }})
       assert.equal(asks,['written','changed','denied','malformed'].includes(kind)?1:0)
       const final=events.filter(e=>e.type==='worker').at(-1)?.worker
-      assert.equal(final.status,['written','ordinary'].includes(kind)?'done':'error',kind)
+      assert.equal(final.status,kind==='written'?'done':'error',kind)
+      if(kind==='ordinary'){
+        assert.match(final.result,/尚未核实分派的新文件已写入/)
+        assert(!fs.existsSync(full))
+      }
       if(kind==='written')assert.equal(fs.readFileSync(full,'utf8'),content)
       if(['missing','denied'].includes(kind))assert(!fs.existsSync(full))
       if(kind==='malformed')assert(fs.existsSync(full),'preserve the approved draft for repair, but do not report completion')
