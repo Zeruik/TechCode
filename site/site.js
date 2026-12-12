@@ -22,3 +22,37 @@ for(const [os,arch,file] of systems){
  a.innerHTML='<div><b>'+os+'</b><small>'+arch+'　·　.'+file.split('.').at(-1)+'</small></div>'+icons('down')
  q('#packages').append(a)
 }
+
+// The installation guide adapts locally. Pairing happens only on the user's relay.
+const picker=q('.platform-picker')
+const platforms=[...picker.querySelectorAll('button')]
+function showPlatform(button){
+  for(const item of platforms){
+    item.setAttribute('aria-pressed',String(item===button))
+    document.getElementById(item.getAttribute('aria-controls')).hidden=item!==button
+  }
+}
+for(const button of platforms)button.onclick=()=>showPlatform(button)
+showPlatform(platforms[/Android/i.test(navigator.userAgent)?1:0])
+picker.hidden=false
+
+// This preview is local UI only. It has no connection to the companion protocol.
+const choices=q('.approval'),decision=q('.decision')
+choices.hidden=false
+for(const button of choices.querySelectorAll('button')){
+  button.onclick=()=>{
+    const approved=button.dataset.decision==='allow'
+    choices.hidden=true
+    decision.textContent=approved?'演示已允许本次修改':'演示已保留原文'
+    const replay=document.createElement('button')
+    replay.type='button'
+    replay.textContent='重播演示'
+    replay.onclick=()=>{
+      decision.replaceChildren()
+      choices.hidden=false
+      button.focus({preventScroll:true})
+    }
+    decision.append(replay)
+    replay.focus({preventScroll:true})
+  }
+}
