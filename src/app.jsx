@@ -669,7 +669,7 @@ function App(){
     </Dialog>}
     {modal?.type==='trust'&&<Dialog title="为当前对话开启完全访问？" close={closeModal} styleName="choice">
       <p>主 Agent 可以直接改写文件、运行当前 Windows 账户有权执行的命令，并在浏览器和已连接的窗口中操作。命令没有沙箱，能访问工作目录外的文件和网络，可能造成资料泄露或丢失。</p>
-      <p className="pathLine">{s.project}</p><p className="fine">仅在信任模型和任务资料时启用。当前对话会记住此选择，可随时在权限菜单中撤销。插件安装、保存记忆和创建定时任务仍需单独确认。</p>
+      <p className="pathLine">{s.project}</p><p className="fine">仅在信任模型和任务资料时启用。当前对话会记住此选择，可随时在权限菜单中撤销。连接窗口或共享整屏后，默认自动批准本轮所选范围内的常规操作，可在连接面板关闭。复制、保存快捷键及插件安装等仍需确认。</p>
       {!modal.request&&<label><input type="checkbox" checked={modal.extended!==false} onChange={e=>M({...modal,extended:e.target.checked})}/>同时授权子 Agent 写入已分配文件，并允许写入当前关联目录</label>}
       {modal.extended&&<div className="fine"><p>子 Agent 可修改明确分配的主目录普通文件。主 Agent 可写入下列关联目录的普通文件，命令无需再次确认。MCP 方法可在调用时单独授权。</p>
         {(s.folders?.[s.project]||[]).map(f=><div className="pathLine" key={f}>{f}</div>)}</div>}

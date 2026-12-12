@@ -7,16 +7,29 @@ import {tr} from './i18n.mjs'
 import './desktop.css'
 
 export function ComputerPanel({s,act,close}){
-  const [rows,R]=useState(null),[ids,I]=useState([]),[auto,A]=useState(false),[busy,B]=useState(false)
+  const [rows,R]=useState(null),[ids,I]=useState([]),[auto,A]=useState(true),[busy,B]=useState(false)
   const [query,Q]=useState(''),search=useRef(),list=useRef()
   const model=s.models[s.provider],vision=visionFor(s.provider,model,effortFor(s).meta)
-  function refresh(){R(null);I([]);A(false);act('computer',{kind:'list'}).then(r=>R(r||[]))}
-  useEffect(()=>{refresh();return ()=>{call('computer',{kind:'leave'}).catch(()=>{})}},[])
-  useEffect(()=>{if(s.access!=='full')A(false)},[s.access])
+  const [display,D]=useState(''),[catalog,C]=useState({apps:[],screens:[],ids:[]}),[hint,H]=useState('')
+  const [launching,L]=useState(''),generation=useRef(0)
+  async function refresh(app){
+    const seq=++generation.current
+    R(null);I([]);D('');Q('');L(app?.name||'');H('')
+    const result=await act('computer',app?{kind:'openApp',id:app.id}:{kind:'picker'})
+    if(seq!==generation.current)return
+    L('')
+    if(!result){H('无法连接，请刷新后重试。');R([]);return}
+    C(result)
+    const fresh=new Set(result.ids)
+    R([...result.rows].sort((a,b)=>Number(fresh.has(b.id))-Number(fresh.has(a.id))))
+    H(result.status==='blocked'?'浏览器窗口暂不可用。请在浏览器中处理弹窗后刷新列表。':result.status==='opened'?'已找到新窗口，请勾选后连接。':result.status==='timeout'?'等待超时。请确认窗口已打开，再刷新列表。':result.status==='ambiguous'?'发现多个可能的窗口，请核对后勾选。':'')
+  }
+  useEffect(()=>{refresh();return ()=>{generation.current++;call('computer',{kind:'leave'}).catch(()=>{})}},[])
   const words=query.toLowerCase().trim().split(/\s+/)
   const groups=new Map()
   let matches=0
   for(const row of rows||[]){
+    if(display&&display!==row.monitor)continue
     const monitor=row.monitor?.split('\\').at(-1)||''
     const text=[row.app,row.label,monitor].join(' ').toLowerCase()
     const match=words.every(word=>text.includes(word))
@@ -47,12 +60,24 @@ export function ComputerPanel({s,act,close}){
         </div>
         <p>{vision?tr('可识别、点击控件并回读结果。不支持控件时，可查看截图并用可见指针操作。'):tr('可识别、点击控件并回读结果。当前模型无法查看截图或按坐标点击。')}</p>
         <p>{tr('仅下一轮主 Agent 可操作勾选的窗口。')}{' '}{vision?tr('截图和控件名称会发给当前模型。'):tr('控件名称会发给当前模型。')}{' '}{tr('请先隐藏私人信息。操作可能引起实际变更。')}</p>
-        <p className="windowShortcut">
+        <details className="windowShortcut"><summary>怎样快速操作一个控件？</summary>
           {tr('快捷指令仅限单窗口，每次单独发送一条。')}{' '}
           <code>{tr('勾选「Include」')}</code>{' '}<code>{tr('点击「刷新」')}</code>{' '}
           {tr('控件重名时不点击，复杂任务交给模型。')}
-        </p>
+        </details>
       </aside>
+      <div className="launchLine">
+        <label><Monitor size={15}/><select aria-label="共享范围" value={display} disabled={!vision||!rows||busy} onChange={e=>{I([]);D(e.target.value);Q('')}}>
+          <option value="">仅所选窗口</option>
+          {catalog.screens.map((m,i)=><option key={m.id} value={m.id}>整屏 · {m.id.split('\\').at(-1)}{m.primary?'（主屏）':''} · {m.width}×{m.height}</option>)}
+        </select></label>
+        <select value="" aria-label="新开应用窗口" disabled={!rows||busy||!!ids.length} title={ids.length?'请先取消勾选，再打开新应用':'新开窗口后手动选择'} onChange={e=>{const app=catalog.apps.find(item=>item.id===e.target.value);if(app)refresh(app)}}>
+          <option value="" disabled>＋ 新开应用窗口</option>
+          {catalog.apps.map(item=><option key={item.id} value={item.id}>{tr(item.name)}</option>)}
+        </select>
+      </div>
+      {display&&<div role="alert" className="displayNotice">整屏概览会将该屏幕所有可见内容发给当前模型。请先隐藏隐私，把目标窗口完整放在此屏。仅可操作下方勾选的窗口，整屏模式不能移动和缩放。</div>}
+      {(launching||hint)&&<div role="status" className="launchStatus">{launching?'正在等待 '+tr(launching)+'，最长 20 秒。取消等待不会关闭已启动的程序。':tr(hint)}</div>}
       <div className="windowFilter">
         <div>
           <Search size={15} aria-hidden="true"/>
@@ -72,7 +97,7 @@ export function ComputerPanel({s,act,close}){
               I(prev=>prev.includes(row.id)?prev.filter(key=>key!==row.id):[...prev,row.id])
             }}>
               <Monitor size={17} aria-hidden="true"/>
-              <span className="raw"><strong className="truncate">{row.app}</strong>
+              <span className="raw"><strong className="truncate">{catalog.ids.includes(row.id)&&<em>新窗口</em>}{row.app}</strong>
                 <small className="truncate" title={row.label}>{row.monitor&&row.monitor+' · '}{row.label}</small>
               </span>
               <b aria-hidden="true">{!!order&&<><Check size={13}/>{order}</>}</b>
@@ -82,15 +107,15 @@ export function ComputerPanel({s,act,close}){
       </div>
     </div>
     <div className="windowStop"><ShieldCheck size={15} aria-hidden="true"/>{tr('停止共享窗口')}<kbd>Ctrl + Alt + F8</kbd></div>
-    <label><input type="checkbox" checked={s.access==='full'&&auto} disabled={s.access!=='full'||busy} onChange={e=>A(e.target.checked)}/>完全访问时允许本轮免确认操作此窗口</label>
+    <label className="windowAuto"><input type="checkbox" checked={auto} disabled={busy} onChange={e=>A(e.target.checked)}/>{s.access==='full'?'本轮自动批准所选范围内的常规操作':'本轮切换至完全访问后自动批准常规操作'} · 复制和保存仍询问</label>
     <div className="actionrow">
-      <button className="btn" disabled={busy||!rows} onClick={refresh}>刷新</button><span className="spacer"/>
+      <button className="btn" disabled={busy||!rows} onClick={()=>refresh()}>刷新</button><span className="spacer"/>
       <button className="btn" disabled={busy} onClick={close}>取消</button>
       <button className="btn primary" disabled={busy||!ids.length||s.mode!=='review'} onClick={async()=>{
         B(true)
-        if(await act('computer',{kind:'select',id:ids[0],ids,auto:s.access==='full'&&auto,scope:scope(s)}))close()
+        if(await act('computer',{kind:'select',id:ids[0],ids,auto,monitor:display||undefined,scope:scope(s)}))close()
         else B(false)
-      }}>连接应用窗口</button>
+      }}>{display?'确认共享整屏':'连接应用窗口'}</button>
     </div>
   </Dialog>
 }

@@ -115,26 +115,46 @@ export class Computer {
     if(d.chat&&cancel)this.abort(d.chat)
     this.notify(message)
   }
-  async list(){
+  async list(includeKeys=false,waiting=false){
     if(this.link?.app)throw Error(denied)
-    this.stop()
-    const d={helper:this.make(()=>{if(this.link===d)this.stop(true,lost)})}
-    this.link=d;d.timer=setTimeout(()=>this.stop(),180000)
-    const rows=await d.helper.run({op:'list'})
+    // The native process recompiles its bridge at startup. Reuse only an
+    // unarmed picker, invalidating every ID and display grant on refresh.
+    const d=this.link||{helper:this.make(()=>{if(this.link===d)this.stop(true,lost)})}
+    if(d.registered||d.listing)throw Error(denied)
+    delete d.rows;delete d.monitors
+    clearTimeout(d.timer)
+    this.link=d;d.timer=setTimeout(()=>{if(this.link===d)this.stop()},180000)
+    d.listing=true
+    let rows
+    try{rows=await d.helper.run({op:'list',...(waiting?{waiting:true}:{})})}finally{d.listing=false}
     if(this.link!==d)throw Error(lost)
-    d.rows=rows.filter(r=>r.process!==process.pid&&!hasSecret(r.label)).map(({id,label,app,monitor})=>({id,app,monitor,label:redact(label)}))
-    return d.rows
+    d.rows=rows.filter(r=>!r.id.startsWith('waiting:')&&r.process!==process.pid&&!hasSecret(r.label)).map(({id,label,app,monitor})=>({id,app,monitor,label:redact(label)}))
+    if(!includeKeys)return d.rows
+    const byId=new Map(rows.map(r=>[r.id,r.windowKey]))
+    return [...d.rows.map(r=>({...r,windowKey:byId.get(r.id)})),...rows.filter(r=>r.id.startsWith('waiting:'))]
   }
-  async select({id,ids,auto},scope,check,vision=true,hostWindow){
+  async monitors(){
+    const d=this.link
+    if(!d?.rows||d.registered)throw Error(denied)
+    const monitors=await d.helper.run({op:'monitors'})
+    if(this.link!==d||!Array.isArray(monitors))throw Error(lost)
+    return d.monitors=monitors
+  }
+  mayAuto(question){
+    const d=this.link
+    return !!(d?.auto&&d.chat&&d.turn&&question.tool==='Computer'&&question.computerAuto===true&&question.computerTurn===d.turn)
+  }
+  async select({id,ids,auto,monitor},scope,check,vision=true,hostWindow){
     const d=this.link,item=d?.rows?.find(row=>row.id===id)
     const selected=ids??[id]
     if(!Array.isArray(selected)||selected[0]!==id||selected.length>8||new Set(selected).size!==selected.length||selected.some(key=>!d?.rows?.some(row=>row.id===key)))throw Error(denied)
     if(!item||d.registered||!check()||scope.mode!=='review')throw Error(denied)
+    if(monitor&&(!vision||!d.monitors?.some(m=>m.id===monitor)||selected.some(key=>d.rows.find(row=>row.id===key).monitor!==monitor)))throw Error('请选择同一显示器上的可见窗口，使用支持截图的模型。')
     d.registered=this.hotkeys.register(stopKey,()=>this.stop(true))
     if(!d.registered){this.stop();throw Error('请先释放快捷键 Ctrl+Alt+F8。')}
     try{
-      if(!await d.helper.run({op:'arm',id,hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
-      Object.assign(d,{scope,vision,auto:auto===true&&scope.access==='full',app:item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
+      if(!await d.helper.run({op:'arm',id,...(monitor?{monitor}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
+      Object.assign(d,{scope,vision,auto:auto!==false,monitor,app:monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
       delete d.rows
       clearTimeout(d.timer);d.timer=setTimeout(()=>this.stop(),300000)
       this.notify()
@@ -171,9 +191,9 @@ export class Computer {
     const cmd=command(args,d.frame)
     const reading=cmd.op==='see'||cmd.op==='inspect'
     const target=args.window??d.window??1
-    if(!Number.isInteger(target)||target<(cmd.op==='see'&&d.windows.length>1?0:1)||target>d.windows.length||(!reading&&target!==(d.window??1)))throw Error('请先查看所选目标窗口。')
+    if(!Number.isInteger(target)||target<(cmd.op==='see'&&(d.windows.length>1||d.monitor)?0:1)||target>d.windows.length||(!reading&&target!==(d.window??1)))throw Error('请先查看所选目标窗口。')
     if(!d.vision&&['see','move','wheel','click','rightClick','doubleClick','drag','shortcut'].includes(cmd.op))throw Error('当前模型仅能使用控件，请用 inspect。')
-    if(reading&&d.windows.length>1)cmd.window=target
+    if(reading&&(d.windows.length>1||d.monitor))cmd.window=target
     const row=d.controls?.get(cmd.ref)
     if(cmd.op==='activate'&&!row?.enabled)throw Error(stale)
     if(cmd.op==='activate'&&row.actionable===false)throw Error('该控件当前不可点击，请先 focus 再 inspect。')
@@ -191,7 +211,7 @@ export class Computer {
       cmd.op==='moveWindow'?'Δ '+cmd.dx+', '+cmd.dy:cmd.op==='resizeWindow'?cmd.width+' × '+cmd.height:
       cmd.op==='drag'?'终点 '+cmd.toX+', '+cmd.toY:cmd.text
     try{
-      await ask([target?(d.windows.length>1?'窗口 '+target+' · ':'')+d.windows[target-1].app:d.windows.map(w=>w.app).join('、'),names[cmd.op],detail,cmd.x!=null?cmd.x+', '+cmd.y:'',cmd.op==='wheel'?args.direction+' × '+(args.steps??1):''].filter(Boolean).join(' · '),undefined,auto)
+      await ask([target?(d.windows.length>1?'窗口 '+target+' · ':'')+d.windows[target-1].app:d.windows.map(w=>w.app).join('、'),!target&&d.monitor?'发送整屏（包括其他可见内容）给当前模型 · '+d.monitor:names[cmd.op],detail,cmd.x!=null?cmd.x+', '+cmd.y:'',cmd.op==='wheel'?args.direction+' × '+(args.steps??1):''].filter(Boolean).join(' · '),undefined,auto,{computerAuto:!hasSideEffect&&d.auto,computerTurn:d.turn})
     }catch(e){if(this.link===d)this.stop();throw e}
     check()
     if(auto&&!c.allowFull())throw Error(denied)
@@ -229,6 +249,10 @@ export class Computer {
       if(!jpeg||jpeg.length>2600000||!jpeg.startsWith('/9j/'))throw Error(lost)
       if(target===0){
         d.frame=null
+        if(d.monitor){
+          if(result.monitor!==d.monitor||!result.screen||!Array.isArray(result.windows))throw Error(lost)
+          return {text:'所选显示器整屏概览，仅供定位。必须再 inspect 或 see 授权窗口编号后操作。窗口位置为桌面物理像素，不能作为点击坐标。'+JSON.stringify({screen:result.screen,windows:result.windows}),jpeg}
+        }
         return {text:'已连接窗口总览。每格标有窗口编号、应用和所在显示器。先用 see 和具体 window 编号查看，再操作。',jpeg}
       }
       d.frame={width,height};d.window=target

@@ -193,3 +193,37 @@ test('drag endpoints are bounded, and save and clipboard replacement keep explic
     }
   }finally{control.stop()}
 })
+
+test('one explicitly selected monitor is overview-only, refreshed picker IDs expire, full control is scoped',async()=>{
+  let count=0,helpers=0,arm
+  const screen={id:'test',x:-200,y:0,width:200,height:100}
+  const control=new Computer({register:()=>true,unregister(){}},()=>{},()=>{},()=>{
+    helpers++
+    return {stop(){},run:async cmd=>{
+      if(cmd.op==='list')return [{id:'w'+(++count),label:'Probe',monitor:screen.id,app:'sample',windowKey:'private'}]
+      if(cmd.op==='monitors')return [screen]
+      if(cmd.op==='arm'){arm=cmd;return true}
+      if(cmd.op==='see')return {screen,windows:[],monitor:'test',jpeg:'/9j/mock',width:150,height:90}
+      throw Error('unexpected input')
+    }}
+  })
+  const c={mode:'review',model:scope.model,provider:scope.provider,id:'turn',chatId:'chat',allowFull:()=>true,signal:new AbortController().signal}
+  const allowed=async(text,patch,auto)=>{assert.equal(auto,true);assert.match(text,/整屏/)}
+  try{
+    assert.equal((await control.list())[0].windowKey,undefined)
+    await control.monitors()
+    assert.equal((await control.list(true))[0].windowKey,'private')
+    assert.equal(helpers,1)
+    const select=(id,monitor,vision=true)=>control.select({id,monitor},scope,()=>true,vision)
+    await assert.rejects(select('w1',undefined))
+    await assert.rejects(select('w2','test'))
+    await control.monitors()
+    await assert.rejects(select('w2','other'))
+    await assert.rejects(select('w2','test',false))
+    await select('w2','test')
+    assert.equal(arm.monitor,'test')
+    control.attach(control.link,{id:'chat',turns:[{id:'turn'}]})
+    assert.match((await control.control(c,{op:'see',window:0},allowed)).text,/整屏概览/)
+    await assert.rejects(control.control(c,{op:'click',x:4,y:8},allowed),/先获取/)
+  }finally{control.stop()}
+})

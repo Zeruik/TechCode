@@ -46,6 +46,9 @@ import {Updates} from './update.mjs'
 import {installedTarget,installNative} from './native-update.mjs'
 import {WebPanel} from './browser.mjs'
 import {Computer} from './desktop.mjs'
+import {ordinaryWrite} from './ordinary-write.mjs'
+import {desktopLaunchApps,launchDesktopApp} from './desktop-launch.mjs'
+let openingWindow
 import {fullConsent} from './full-consent.mjs'
 import {installBlocked,rendererClear} from './install-gate.mjs'
 import {globalShortcut,powerMonitor,nativeImage} from 'electron'
@@ -284,6 +287,60 @@ async function installVerified(idle,expected){
     child.once('spawn',()=>{child.unref();app.quit()});return true
   }finally{installChecking=false}
 }
+// Drop the lease and any unconsumed browser observations before settling
+// prompts. Stopping window sharing here must not abort unrelated chat work.
+function revokeLiveAccess(id,readOnly=false){
+  if(!id)return
+  const link=computer.link
+  if(link&&(link.turn?link.chat:link.scope?.chat)===id)computer.stop()
+  web.revoke(id)
+  for(const {question,answer} of jobs.get(id)?.job?.pending.values()||[]){
+    if(question.tool!=='AskUser'&&(readOnly||question.tool==='Computer'||question.tool==='Browser'))answer(false)
+  }
+}
+// Re-evaluate only operations the same live grant would cover if requested
+// now. In particular a pending prompt is not evidence of eligibility.
+function applyLiveFullAccess(id){
+  const entry=jobs.get(id),p=store.prefs
+  if(!entry?.job||p.chat!==id||p.access!=='full'||p.mode!=='review')return
+  const {chat,job,roots}=entry,t=chat.turns.at(-1)
+  if(t.timer||t.plan||t.mode!=='review'||t.access!=='full'||chat.options?.access!=='full'||
+    chat.project!==p.project||chat.provider!==p.provider||t.model!==p.models[p.provider])return
+  const expanded=chat.options.fullGrant===fullConsent(p,chat.project,chat.provider,t.relay,t.localService)&&
+    JSON.stringify(roots.slice(1).sort())===JSON.stringify([...(p.folders?.[chat.project]||[])].sort())
+  for(const {question:q,answer} of job.pending.values()){
+    if(q.patch?.wordSections)continue
+    const write=(q.tool==='Write'||q.tool==='Edit')&&typeof q.patch?.after==='string'
+    if(q.worker||q.requestedBy||q.round){
+      // Delegated writes have already passed the worker's exact write set.
+      if(write&&expanded&&q.requestedBy&&q.round&&!q.linked&&ordinaryWrite(q.summary,q.patch))answer(true)
+      continue
+    }
+    if(q.linked&&q.tool!=='Bash'){
+      const root=q.roots?.[0]
+      if(write&&expanded&&q.roots?.length===1&&roots.slice(1).includes(root)&&path.isAbsolute(q.summary)&&
+        ordinaryWrite(path.relative(root,q.summary),q.patch))answer(true)
+      continue
+    }
+    switch(q.tool){
+      case 'Computer':
+        if(computer.link?.chat===id&&computer.link.turn===t.id&&computer.mayAuto(q))answer(true)
+        break
+      case 'Browser':
+        if(q.browserAuto===true)answer(true)
+        break
+      case 'Bash':
+        if(roots.length===1||expanded)answer(true)
+        break
+      case 'Write':case 'Edit':
+        if(write)answer(true)
+        break
+      case 'CreateOffice':
+        if(q.patch?.digest)answer(true)
+        break
+    }
+  }
+}
 async function action(op,a={}){
   const p=store.prefs
   switch(op){
@@ -355,9 +412,27 @@ async function action(op,a={}){
     case 'browser':return web.show()
     case 'computer':{
       if(!windows)throw Error()
-      if(a.kind==='stop'){computer.stop(true);return state()}
-      if(a.kind==='leave'){if(!computer.link?.registered)computer.stop();return true}
+      if(a.kind==='stop'){openingWindow?.abort();computer.stop(true);return state()}
+      if(a.kind==='leave'){openingWindow?.abort();if(!computer.link?.registered)computer.stop();return true}
+      if(openingWindow)throw Error('正在等待应用窗口。')
       if(a.kind==='list')return computer.list()
+      if(a.kind==='picker'||a.kind==='openApp'){
+        if(jobs.get(p.chat)||!win.isVisible()||computer.link?.registered)throw Error('请先结束当前任务或连接。')
+        const context=scope(view()), controller=new AbortController()
+        openingWindow=controller
+        const check=()=>{
+          controller.signal.throwIfAborted()
+          if(!win?.isVisible()||!matches(context,scope(view()))||jobs.get(p.chat))throw Error('当前对话已变化，请刷新窗口。')
+        }
+        try{
+          const listWindows=async()=>{check();const rows=await computer.list(true,a.kind==='openApp');check();return rows}
+          const result=a.kind==='picker'?{rows:await listWindows(),ids:[]}:await launchDesktopApp(a.id,{listWindows,signal:controller.signal})
+          check()
+          const screens=result.rows.length?await computer.monitors():[]
+          check()
+          return {...result,rows:result.rows.map(({windowKey,...row})=>row),screens,apps:desktopLaunchApps}
+        }finally{if(openingWindow===controller)openingWindow=null}
+      }
       if(a.kind!=='select'||jobs.get(p.chat)||!win.isVisible())throw Error()
       const expected=scope(view())
       const vision=visionFor(expected.provider,expected.model,effortFor(view()).meta)
@@ -418,6 +493,7 @@ async function action(op,a={}){
       if(a.text!=null)throw Error('该操作需要明确授权。')
       if(a.grant!=null&&(!matches(scope(view()),a.scope)||a.grant==='full'&&a.trust!==true))throw Error('对话或权限已改变，请重新确认。')
       jobs.permission(a.chat,a.turn,a.id,a.yes,a.choice,a.grant)
+      if(a.grant==='full')applyLiveFullAccess(a.chat)
       return a.grant?state():true
     case 'theme':
       if(!['dark','light','system'].includes(a.theme))throw Error()
@@ -548,8 +624,9 @@ async function action(op,a={}){
         else{
           c.grants=[]
           store.change({access:'ask'})
-          if(c.options)c.options.access='ask'
+          if(c.options){c.options.access='ask';delete c.options.fullGrant}
           if(jobs.get(c.id))c.turns.at(-1).access='ask'
+          revokeLiveAccess(c.id)
         }
         store.save(c);break
       }
@@ -881,29 +958,22 @@ async function action(op,a={}){
       case 'mode':
         if(!Object.hasOwn(modes,a.id))throw Error()
         if(a.access&&!['ask','assist','auto','full','default'].includes(a.access))throw Error()
-        if(a.access==='full'&&(!a.trust||a.id!=='review'||!matches(scope(view()),a.scope)))throw Error('对话或权限已改变，请重新确认。')
+        if(a.access==='full'&&(a.trust!==true||a.id!=='review'||!matches(scope(view()),a.scope)))throw Error('对话或权限已改变，请重新确认。')
         if(p.chat&&(!a.access||a.access==='ask'||a.id==='read')){
           const c=jobs.get(p.chat)?.chat||store.get(p.chat)
           if(c?.grants?.length){delete c.grants;store.save(c)}
         }
         store.change({mode:a.id,access:a.access||'ask',fullGrant:a.id==='review'&&a.access==='full'&&a.extended===true?fullConsent(p):null})
         if(p.chat&&jobs.get(p.chat)){
-          const {chat,job}=jobs.get(p.chat),t=chat.turns.at(-1)
+          const {chat}=jobs.get(p.chat),t=chat.turns.at(-1)
           if(!t.plan&&!t.timer){
             t.access=a.access||'ask'
             store.rememberOptions(chat)
-            // Apply the new permission to requests that are already on screen.
-            // Full access auto-approves everything except questions; linked
-            // folders and worker writes only when the extended grant is on.
-            for(const {question,answer} of job?.pending.values()||[]){
-              if(question.tool==='AskUser')continue
-              if(a.id==='read'){answer(false);continue}
-              if(a.access!=='full')continue
-              if((question.linked||question.requestedBy)&&a.extended!==true)continue
-              answer(question.webOrigin?{web:true}:true)
-            }
+            if(a.access==='full')applyLiveFullAccess(p.chat)
           }
         }
+        if(a.id==='read'||p.access==='full'&&a.access!=='full'||p.access!=='ask'&&(!a.access||a.access==='ask'))
+          revokeLiveAccess(p.chat,a.id==='read')
         break
       case 'localSelect':
         await catalog.activate(a.service,validateModel('local',a.model))
@@ -1088,8 +1158,8 @@ async function start(){
     const badge=nativeImage.createFromPath(path.join(app.getAppPath(),'techcode.png'))
     if(!badge.isEmpty())computer.badge=badge.resize({width:32,height:32}).toPNG().toString('base64')
   }
-  for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>{computer.stop(true);web.revoke()})
-  win.on('hide',()=>computer.stop(true))
+  for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>{openingWindow?.abort();computer.stop(true);web.revoke()})
+  win.on('hide',()=>{openingWindow?.abort();computer.stop(true)})
   win.webContents.on('render-process-gone',()=>computer.stop(true))
   win.on('closed',()=>computer.stop(true))
   pet=new Companion(win,{dir,view,action,jobs,icon})

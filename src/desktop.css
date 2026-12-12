@@ -43,3 +43,16 @@
   .appPicker .windowStop{padding-top:6px}
 }
 .windowShare{color:var(--red);border:1px solid currentColor;border-radius:50%}
+
+.appPicker .launchLine,.appPicker .launchLine label,.appPicker .windowAuto{display:flex;align-items:center;gap:7px;min-width:0}
+.appPicker .launchLine{flex-wrap:wrap}
+.appPicker .launchLine label{flex:1;color:var(--warm);min-width:155px}
+.appPicker .launchLine select{min-width:0;max-width:100%;height:32px;font:inherit;font-size:12px;border-radius:9px;border:1px solid var(--line2);color:var(--fg);background:var(--sel);padding:0 6px}
+.appPicker .launchLine label select{flex:1}
+.appPicker .launchLine option{background:var(--bg);color:var(--fg)}
+.appPicker .displayNotice,.appPicker .launchStatus,.appPicker .windowAuto,.appPicker summary{font-size:12px;line-height:1.5;color:var(--sub)}
+.appPicker .displayNotice{color:var(--warm);border-left:2px solid currentColor;padding-left:9px}
+.appPicker summary{cursor:pointer}
+.appPicker em{font-size:11px;font-style:normal;color:var(--warm);margin-right:6px}
+.appPicker .windowBody>*{flex-shrink:0}
+.appPicker .windowBody .appList{flex-shrink:1;min-height:126px}

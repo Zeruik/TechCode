@@ -63,8 +63,145 @@ Filename: "{app}\TechCode.exe"; WorkingDir: "{app}"; Flags: nowait; Check: AppUp
 [Code]
 const
   LocationKey = 'Software\TechABJ\TechCode';
+  MediaHelp = 'https://support.microsoft.com/zh-cn/windows/experience/platform-variants/media-feature-pack-for-windows-n';
+  RepairHelp = 'https://support.microsoft.com/zh-cn/windows/experience/backup-recovery/using-system-file-checker-in-windows';
+  FrameworkHelp = 'https://learn.microsoft.com/zh-cn/dotnet/framework/install/on-windows-and-server';
 var
   ForgetProfile, Failed: Boolean;
+  RuntimePage: TWizardPage;
+  RuntimePageNeeded: Boolean;
+  RuntimeSummary: TNewStaticText;
+  RuntimeDetails: TNewMemo;
+  RuntimeButtons: array[0..5] of TNewButton;
+
+// Only optional feature dependencies, never an install prerequisite. The x64
+// package imports Media Foundation lazily and has no external MSVC runtime
+// import in either Electron or the shipped ConPTY modules.
+procedure CheckRuntime;
+var
+  OS: TWindowsVersion;
+  Edition, ProductName, Details: String;
+  FxRelease: Cardinal;
+  MissingMedia, IsN, MissingShell, MissingFx, MissingAutomation, OldTerminal: Boolean;
+  I, Slot, W: Integer;
+begin
+  if WizardSilent then Exit;
+  GetWindowsVersionEx(OS);
+  OldTerminal := (OS.Major = 10) and (OS.Build < 17763);
+  MissingMedia := not FileExists(ExpandConstant('{sys}\mf.dll')) or
+    not FileExists(ExpandConstant('{sys}\mfplat.dll')) or
+    not FileExists(ExpandConstant('{sys}\mfreadwrite.dll'));
+  IsN := False;
+  if MissingMedia then
+  begin
+    RegQueryStringValue(HKLM64, 'SOFTWARE\Microsoft\Windows NT\CurrentVersion', 'EditionID', Edition);
+    RegQueryStringValue(HKLM64, 'SOFTWARE\Microsoft\Windows NT\CurrentVersion', 'ProductName', ProductName);
+    IsN := (Copy(Edition,Length(Edition),1) = 'N') or (Pos(' N ', ' ' + ProductName + ' ') > 0);
+  end;
+  MissingShell := not FileExists(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'));
+  MissingAutomation := not FileExists(ExpandConstant('{sys}\UIAutomationCore.dll'));
+  MissingFx := not FileExists(ExpandConstant('{win}\Microsoft.NET\Framework64\v4.0.30319\clr.dll')) or
+    not FileExists(ExpandConstant('{win}\Microsoft.NET\Framework64\v4.0.30319\csc.exe'));
+  // A refused registry read by itself is not evidence of a missing framework.
+  if RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full', 'Release', FxRelease) then
+    MissingFx := MissingFx or (FxRelease < 378389);
+
+  Details := '';
+  if MissingMedia then
+  begin
+    if IsN then
+      Details := '媒体播放可能受限。请在 Windows 可选功能中添加“媒体功能包”（Media Feature Pack），按系统提示重启。' + #13#10#13#10
+    else
+      Details := '未找到完整的 Windows 媒体组件，部分音视频可能无法播放。请查看系统修复指南。' + #13#10#13#10;
+  end;
+  if MissingShell then
+    Details := Details + '未找到系统自带的 Windows PowerShell，默认终端和窗口操作可能不可用。' + #13#10#13#10;
+  if MissingAutomation then
+    Details := Details + '未找到 Windows UI 自动化组件，可能无法识别窗口控件。' + #13#10#13#10;
+  if MissingFx then
+    Details := Details + '未检测到完整的 .NET Framework 4.x 运行或编译组件，可能无法连接桌面窗口。' + #13#10#13#10;
+  if OldTerminal then
+    Details := Details + '内置终端需要 Windows 10 1809 或更高版本的伪控制台支持。请通过 Windows 更新检查可用版本。';
+  RuntimePageNeeded := Details <> '';
+  if not RuntimePageNeeded then
+  begin
+    RuntimeSummary.Caption := '未发现上述组件缺失';
+    Details := '点击“下一步”继续安装。';
+  end
+  else RuntimeSummary.Caption := '部分功能可能受限，仍可继续安装';
+  RuntimeDetails.Text := Trim(Details);
+  RuntimeButtons[0].Visible := MissingMedia and IsN;
+  RuntimeButtons[1].Visible := MissingMedia and IsN;
+  RuntimeButtons[2].Visible := MissingShell or MissingAutomation or (MissingMedia and not IsN) or MissingFx;
+  RuntimeButtons[3].Visible := MissingFx;
+  RuntimeButtons[4].Visible := OldTerminal;
+  Slot := 0;
+  W := (RuntimePage.SurfaceWidth - ScaleX(16)) div 3;
+  for I := 0 to 5 do
+    if RuntimeButtons[I].Visible then
+    begin
+      RuntimeButtons[I].SetBounds((Slot mod 3)*(W+ScaleX(8)),
+        RuntimePage.SurfaceHeight - ScaleY(60) + (Slot div 3)*ScaleY(32), W, ScaleY(26));
+      Slot := Slot + 1;
+    end;
+end;
+
+procedure RuntimeClick(Sender: TObject);
+var
+  Destination: String;
+  ErrorCode: Integer;
+begin
+  if WizardSilent then Exit;
+  if Sender = RuntimeButtons[5] then
+  begin
+    CheckRuntime;
+    Exit;
+  end;
+  // Only static Microsoft support pages and built-in Settings pages. No
+  // downloaded executables, automatic installs, elevation or registry writes.
+  if Sender = RuntimeButtons[0] then Destination := 'ms-settings:optionalfeatures'
+  else if Sender = RuntimeButtons[1] then Destination := MediaHelp
+  else if Sender = RuntimeButtons[2] then Destination := RepairHelp
+  else if Sender = RuntimeButtons[3] then Destination := FrameworkHelp
+  else if Sender = RuntimeButtons[4] then Destination := 'ms-settings:windowsupdate'
+  else Exit;
+  if not ShellExec('open', Destination, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode) then
+    MsgBox('无法打开下列页面。可以继续安装，稍后手动检查。' + #13#10 + Destination, mbInformation, MB_OK);
+end;
+
+procedure AddRuntimePage;
+var
+  I: Integer;
+begin
+  if WizardSilent then Exit;
+  RuntimePage := CreateCustomPage(wpLicense, '检查 Windows 组件',
+    '下方入口仅打开系统设置或微软指南。安装向导不会自动更改系统。');
+  RuntimeSummary := TNewStaticText.Create(RuntimePage);
+  RuntimeSummary.Parent := RuntimePage.Surface;
+  RuntimeSummary.Font.Style := [fsBold];
+  RuntimeSummary.Font.Color := $3614BB;
+  RuntimeDetails := TNewMemo.Create(RuntimePage);
+  RuntimeDetails.Parent := RuntimePage.Surface;
+  RuntimeDetails.SetBounds(0, ScaleY(25), RuntimePage.SurfaceWidth, RuntimePage.SurfaceHeight-ScaleY(95));
+  RuntimeDetails.ReadOnly := True;
+  RuntimeDetails.WordWrap := True;
+  RuntimeDetails.ScrollBars := ssVertical;
+  RuntimeDetails.BorderStyle := bsNone;
+  RuntimeDetails.Color := RuntimePage.Surface.Color;
+  for I := 0 to 5 do
+  begin
+    RuntimeButtons[I] := TNewButton.Create(RuntimePage);
+    RuntimeButtons[I].Parent := RuntimePage.Surface;
+    RuntimeButtons[I].OnClick := @RuntimeClick;
+  end;
+  RuntimeButtons[0].Caption := '打开可选功能';
+  RuntimeButtons[1].Caption := '媒体安装指南';
+  RuntimeButtons[2].Caption := '系统修复指南';
+  RuntimeButtons[3].Caption := '.NET 安装指南';
+  RuntimeButtons[4].Caption := 'Windows 更新';
+  RuntimeButtons[5].Caption := '重新检测';
+  CheckRuntime;
+end;
 
 procedure InitializeWizard;
 begin
@@ -77,6 +214,7 @@ begin
   end;
   WizardForm.FinishedHeadingLabel.Font.Color := $3614BB;
   WizardForm.PageNameLabel.Font.Color := $3614BB;
+  AddRuntimePage;
 end;
 
 function Attributes(Name: String): Cardinal;
@@ -249,6 +387,12 @@ function ShouldSkipPage(PageID: Integer): Boolean;
 var
   Existing: String;
 begin
+  if not WizardSilent then
+    if PageID = RuntimePage.ID then
+    begin
+      Result := not RuntimePageNeeded;
+      Exit;
+    end;
   Existing := RemoveBackslashUnlessRoot(WizardDirValue);
   Result := ((PageID = wpSelectDir) or (PageID = wpSelectTasks)) and
     PlainPath(Existing + '\TechCode.exe') and IsProfile(Existing + '\Data');

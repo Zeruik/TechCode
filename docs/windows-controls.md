@@ -26,3 +26,11 @@
 On Windows, open **+ → Connect app window**. Select only the windows you want to share with the lead assistant for the next turn. Selection order assigns window numbers. Control labels and states may be sent to the selected model. Vision models can also request screenshots.
 
 For a single selected window, send one exact command such as **click "Refresh"**, **check "Wrap text"** or **uncheck "Wrap text"**. Matching happens locally and keeps the existing approvals. For multi-step work, name each window by number. Keep targets visible and verify the result in the application. **Ctrl + Alt + F8** revokes the connection and stops further input. It cannot undo actions already delivered.
+
+## 整屏定位与打开新窗口
+
+- 在「连接应用窗口」中先用「新开应用窗口」启动标准位置安装的 Edge、Chrome、记事本或计算器。浏览器请求一个新的空白窗口。等候最长 20 秒，新窗口会高亮，核对后再勾选。未发现或没有响应时可刷新，取消等待不会强行关闭应用。
+- 默认只共享勾选的窗口。支持截图的模型可额外选择一个显示器，先把窗口完整放在这一屏。**整屏概览可能包含其他应用、通知和个人资料**，请先清理屏幕。概览只能帮助定位，鼠标和键盘仍需对应已连接的具体窗口。要移动或缩放请用窗口模式。切换显示器布局需重新连接。
+- 完全访问下默认批准本轮已选范围内的常规操作，可以在连接前取消勾选。切换为低权限会撤销共享。复制与保存快捷键仍会提示，新的窗口或显示器必须重新选择。
+
+The picker can launch a blank Edge or Chrome window, Notepad or Calculator. Confirm the new window before sharing. For a vision model, an optional single-monitor overview includes everything visible there. Clear private content first. Input remains bound to selected windows. Full access can approve routine operations within this turn. You can opt out. Copy and Save shortcuts still need confirmation.

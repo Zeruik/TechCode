@@ -375,13 +375,18 @@ export class WebPanel{
       return JSON.stringify(this.tabs.filter(t=>!t.personal&&t.owner===owner).map(t=>({tabId:t.id,role:t.role,title:redact(t.wc.getTitle()).slice(0,120),activity:t.activity||''})))
     }
     // A pending new tab has no generation to invalidate on lock or revocation.
-    const authorize=async(summary,auto)=>{
+    const authorize=async(summary,ordinary)=>{
       const ticket={owner}
+      const eligible=!!ordinary&&!c.timer&&!c.plan&&!c.worker
+      const auto=eligible&&!!c.allowFull?.()
       this.pendingApprovals.add(ticket)
       try{
-        await ask(summary,undefined,!!auto)
+        // Preserve the target decision while waiting. The permission picker
+        // must never infer eligibility from a model-supplied URL or label.
+        await ask(summary,undefined,auto,{browserAuto:eligible&&!!owner})
         c.signal.throwIfAborted()
         if(!this.pendingApprovals.has(ticket))throw Error('浏览器授权已改变，请重新确认。')
+        return auto||eligible&&!!c.allowFull?.()
       }finally{this.pendingApprovals.delete(ticket)}
     }
     if(op==='new'||op==='open')url=browserUrl(requestedBrowserUrl(url,c.prompt))
@@ -400,8 +405,7 @@ export class WebPanel{
         c.announce?.('沿用本轮已打开的标签页')
         return JSON.stringify({tabId:existing.id,reused:true,next:existing.snapshot?'本轮已读取该页。请继续处理剩余任务。':'请用此 tabId 调用 read，无需重复打开。'})
       }
-      const full=!c.timer&&!c.plan&&!!c.allowFull?.()
-      await authorize('新建临时标签页 · '+url,full)
+      const full=await authorize('新建临时标签页 · '+url,true)
       c.signal.throwIfAborted()
       if(full&&!c.allowFull())throw Error('项目或文件授权已改变，请重新确认。')
       const first=!this.tab
@@ -473,8 +477,7 @@ export class WebPanel{
     if(hasSecret(summary))throw Error('地址或控件可能包含凭据，已阻止操作。')
     const site=webOrigin(op==='open'?url:at)
     const ordinaryTarget=!pointed||!target.link||target.link.length<400&&(webOrigin(target.link)===site||target.navigation&&webOrigin(target.link)&&!privatePage(target.link))
-    const full=site&&ordinaryTarget&&!(op==='open'&&privatePage(url))&&!c.timer&&!c.plan&&c.allowFull?.()&&(!to||webOrigin(to)===site)
-    await authorize(summary,full)
+    const full=await authorize(summary,site&&ordinaryTarget&&!(op==='open'&&privatePage(url))&&(!to||webOrigin(to)===site))
     c.signal.throwIfAborted()
     if(!selected()||tab.manual||tab.pending||tab.busy||tab.generation!==revision||previous!==tab.snapshot||at!==address()||full&&!c.allowFull())throw Error('浏览器状态已改变，请重新申请。')
     tab.busy=true;tab.activity=titles[op];this.sync()

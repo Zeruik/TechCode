@@ -1,6 +1,7 @@
 import {layoutSource} from './desktop.layout.win.mjs'
 import {controlSource} from './desktop.controls.win.mjs'
 import {gestureSource} from './desktop.gestures.win.mjs'
+import {monitorSource} from './desktop.monitor.win.mjs'
 export const nativeSource=String.raw`
 using System;
 using System.IO;
@@ -63,7 +64,7 @@ public class WindowLink : Form {
   static int pid(IntPtr h){int id;GetWindowThreadProcessId(h,out id);return id;}
   static void require(bool v){if(!v)throw new InvalidOperationException();}
   public class WindowInfo {
-    public string id, app, label, monitor;
+    public string id, app, label, monitor, windowKey;
     public int process;
     internal IntPtr handle;
   }
@@ -97,7 +98,7 @@ public class WindowLink : Form {
       }
     }
   }
-  static Rectangle bounds(IntPtr h){
+  Rectangle bounds(IntPtr h){
     int cloak;uint affinity;
     require(IsWindowVisible(h)&&IsWindowEnabled(h)&&!IsIconic(h)&&!IsHungAppWindow(h));
     require(DwmGetWindowAttribute(h,14,out cloak,4)!=0||cloak==0);
@@ -108,6 +109,7 @@ public class WindowLink : Form {
     require(r.W>=100&&r.H>=80&&r.W<=8192&&r.H<=8192&&r.W*r.H<=18000000);
     var a=new Rectangle(p.X,p.Y,r.W,r.H);
     require(SystemInformation.VirtualScreen.IntersectsWith(a));
+    if(sharedScreen!=null){ensureDisplay();require(sharedScreen.box.Contains(a)&&GetAncestor(h,3)==h);}
     return a;
   }
   WindowInfo entry(IntPtr x){
@@ -116,7 +118,7 @@ public class WindowLink : Form {
       if(GetAncestor(x,3)!=x||string.IsNullOrWhiteSpace(title(x)))return null;
       using(Process app=Process.GetProcessById(pid(x))){
         if(forbidden.IsMatch(app.ProcessName)||app.Id==Process.GetCurrentProcess().Id)return null;
-        var item=new WindowInfo{id=Guid.NewGuid().ToString(),app=app.ProcessName,process=app.Id,label=title(x),monitor=Screen.FromHandle(x).DeviceName,handle=x};
+        var item=new WindowInfo{id=Guid.NewGuid().ToString(),app=app.ProcessName,process=app.Id,label=title(x),monitor=Screen.FromHandle(x).DeviceName,handle=x,windowKey=app.Id+":"+x.ToInt64()};
         entries.Add(item.id,item);return item;
       }
     }catch{return null;}
@@ -192,6 +194,7 @@ public class WindowLink : Form {
     }
   }
   void post(uint msg,int a,int b){
+    if(sharedScreen!=null)require(bounds(h)==Bounds);
     require(GetProp(h,prop)==nonce&&pid(focus)==process&&GetAncestor(focus,2)==h&&IsWindowEnabled(h)&&IsWindowEnabled(focus));
     require(PostMessage(focus,msg,(IntPtr)a,(IntPtr)b));
   }
@@ -211,11 +214,30 @@ public class WindowLink : Form {
   ${controlSource}
   ${gestureSource}
   ${layoutSource}
+  ${monitorSource}
   object command(Dictionary<string,object> a){
     var op=(string)a["op"];
+    if(op=="monitors")return monitorList();
     if(op=="list"){
       require(h==IntPtr.Zero);entries.Clear();
       EnumWindows(delegate(IntPtr x,IntPtr unused){entry(x);return entries.Count<200;},IntPtr.Zero);
+      if(a.ContainsKey("waiting")){
+        // Disabled Chromium owners are frequently waiting for first-run or
+        // profile dialogs. No title or control lease for these placeholders.
+        var result=new List<WindowInfo>(entries.Values);
+        EnumWindows(delegate(IntPtr x,IntPtr unused){
+          try{
+            if(!IsWindowVisible(x)||IsWindowEnabled(x)||IsIconic(x)||GetAncestor(x,3)!=x||!windowClass(x).StartsWith("Chrome_WidgetWin_"))return true;
+            using(Process app=Process.GetProcessById(pid(x))){
+              string name=app.ProcessName.ToLowerInvariant();
+              if(name=="msedge"||name=="chrome")
+                result.Add(new WindowInfo{id="waiting:"+Guid.NewGuid().ToString(),label="",app=name,windowKey=app.Id+":"+x.ToInt64()});
+            }
+          }catch{}
+          return result.Count<240;
+        },IntPtr.Zero);
+        return result;
+      }
       return entries.Values;
     }
     if(op=="arm"){
@@ -229,6 +251,7 @@ public class WindowLink : Form {
         bounds(next.handle);require(SetProp(next.handle,prop,nonce));granted.Add(next);
       }
       h=w.handle;process=w.process;focus=h;entries.Clear();
+      if(a.ContainsKey("monitor"))armDisplay((string)a["monitor"]);
       if(a.ContainsKey("badge")&&!String.IsNullOrEmpty((string)a["badge"])){
         using(var s=new MemoryStream(Convert.FromBase64String((string)a["badge"])))
         using(var image=Image.FromStream(s))badge=new Bitmap(image);
@@ -238,13 +261,18 @@ public class WindowLink : Form {
       return true;
     }
     require(h!=IntPtr.Zero);
+    if(sharedScreen!=null){
+      verifyDisplayWindows();
+      if(op=="moveWindow"||op=="resizeWindow"||op=="restore"||op=="maximize")
+        return new {blocked="整屏共享期间不调整窗口布局。请改为只连接窗口。"};
+    }
     if(op=="moveWindow"||op=="resizeWindow"||op=="restore"||op=="maximize")return layoutCommand(a,op);
     if(op=="inspect"||op=="activate"||controlView!=null&&(op=="focus"||op=="key"||op=="type"))
       return controlCommand(a,op);
     controlView=null;
     if(op=="see"){
       if(a.ContainsKey("window")){
-        if((int)a["window"]==0)return overview();
+        if((int)a["window"]==0)return sharedScreen==null?overview():monitorOverview();
         int index=(int)a["window"]-1;require(index>=0&&index<granted.Count);
         var next=granted[index];require(pid(next.handle)==next.process&&GetProp(next.handle,prop)==nonce);
         if(h!=next.handle){h=next.handle;process=next.process;focus=h;frame=false;pointer=new Point(-1,-1);Invalidate();}
@@ -325,7 +353,7 @@ public class WindowLink : Form {
           if(w.h!=IntPtr.Zero)w.update();
           Application.DoEvents();input.Wait(40);
         }
-      }finally{w.stopWatch();foreach(var item in w.granted)if(GetProp(item.handle,prop)==w.nonce)RemoveProp(item.handle,prop);}
+      }finally{w.stopDisplay();w.stopWatch();foreach(var item in w.granted)if(GetProp(item.handle,prop)==w.nonce)RemoveProp(item.handle,prop);}
     }
   }
 }
