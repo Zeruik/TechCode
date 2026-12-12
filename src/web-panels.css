@@ -18,7 +18,7 @@
 .libraryActions input{accent-color:var(--warm)}
 .historyConfirm{border-radius:10px;padding:12px;background:var(--warmBg);display:flex;flex-wrap:wrap;align-items:center;justify-content:end;gap:6px;font-size:12px}
 .historyConfirm span{width:100%}
-.webRecords{flex:1;min-height:76px;overflow:auto;scrollbar-width:thin}
+.webRecords{flex:1;min-height:76px;overflow:auto}
 .webDay{display:block;color:var(--sub);font-size:12px;margin:12px 6px 5px}
 .webRecord{display:flex;align-items:center;border-radius:12px;padding-right:4px}
 .webRecord:hover,.webRecord:focus-within{background:var(--nav)}

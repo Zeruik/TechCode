@@ -185,7 +185,7 @@
 .coding .btn:not(.primary){color:var(--fg)}
 .sidebar{position:relative;padding-left:47px;width:292px;background:linear-gradient(150deg,var(--tone),transparent 47%),var(--nav)}
 .sidebar .brand{height:51px;padding-left:14px}.brandPet{position:absolute;left:8px}
-.sidebar nav{padding:3px 9px 0}.sidebar nav>button{height:34px}.sidebar .groups{padding:16px 9px 10px;scrollbar-width:thin}
+.sidebar nav{padding:3px 9px 0}.sidebar nav>button{height:34px}.sidebar .groups{padding:16px 9px 10px}
 .sidebar .rail{position:absolute;left:0;top:49px;bottom:6px;width:47px;display:flex;flex-direction:column;align-items:center;gap:7px;border-right:1px solid var(--line)}
 .sidebar .rail button{position:relative;font-size:0;gap:0;padding:0;width:34px;height:35px;justify-content:center;color:var(--sub)}
 .sidebar .rail button:hover,.sidebar .rail button.sel{background:var(--tone);color:var(--warm)}

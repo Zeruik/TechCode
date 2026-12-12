@@ -1,7 +1,7 @@
 .sidebar .brand .iconBtn + .iconBtn{margin-left:0}
 .sidebar.labels{--rail:142px;width:calc(var(--rail) + 238px);padding-left:var(--rail)}
 .sidebar.labels .brand{padding-left:45px;margin-left:calc(-1 * var(--rail))}
-.sidebar.labels .rail{width:var(--rail);gap:3px;overflow:auto;scrollbar-width:thin;padding:4px 6px}
+.sidebar.labels .rail{width:var(--rail);gap:3px;overflow:auto;padding:4px 6px}
 .sidebar.labels .rail button{
   display:flex;gap:7px;padding:7px 6px;align-items:center;justify-content:flex-start;flex-shrink:0;
   text-align:start;width:100%;height:auto;min-height:35px;line-height:1.32;font-size:13px;
@@ -18,7 +18,7 @@
 @media(max-width:1050px){
   .sidebar.labels{width:272px;padding-left:0}
   .sidebar.labels .brand{margin:0}
-  .sidebar.labels nav{max-height:47vh;min-height:96px;overflow:auto;scrollbar-width:thin}
+  .sidebar.labels nav{max-height:47vh;min-height:96px;overflow:auto}
   .sidebar.labels .rail{position:static;display:grid;align-items:stretch;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;width:auto;border:0;padding:3px}
   .sidebar.labels .rail button{font-size:12px;padding:5px;gap:6px;min-height:31px}
   .sidebar.labels .rail .spacer{display:none}

@@ -12,14 +12,14 @@ test('shipped Office skill remains selectable by ID when a local skill has the s
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'tc-skill-identity-'))
   try{
     const absWorkingDir=fileURLToPath(new URL('..',import.meta.url))
-    const pkg=['environment','research','github','documents','extensions','xiumi-article'].map(x=>fs.readFileSync(new URL('../assets/builtin/techcode-'+x+'/SKILL.md',import.meta.url),'utf8'))
+    const pkg=['environment','research','github','documents','extensions','xiumi-article','text-stats','json-check','web-verify','file-compare'].map(x=>fs.readFileSync(new URL('../assets/builtin/techcode-'+x+'/SKILL.md',import.meta.url),'utf8'))
     const entry=path.join(folder,'loader.mjs')
     await build({absWorkingDir,stdin:{contents:"export {discover,bundledSkills} from './src/extensions.mjs'; export {autoBuiltinSkill,isXiumiLocalDraft,useSkill,skillIndex} from './src/on-demand.mjs';",resolveDir:absWorkingDir},
       define:{TECHCODE_SKILLS:JSON.stringify(pkg)},alias:parserAlias,bundle:true,platform:'node',format:'esm',
       banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},outfile:entry})
     const {discover,bundledSkills,autoBuiltinSkill,isXiumiLocalDraft,useSkill,skillIndex}=await import(pathToFileURL(entry).href)
     const builtin=bundledSkills(),name='techcode-documents'
-    assert.equal(builtin.length,6);assert.equal(new Set(builtin.map(r=>r.id)).size,6)
+    assert.equal(builtin.length,10);assert.equal(new Set(builtin.map(r=>r.id)).size,10)
     const docs=builtin.find(r=>r.name===name)
     const project=path.join(folder,'project'),home=path.join(folder,'home'),shared=path.join(folder,'shared')
     const file=path.join(project,'.techcode','skills','copy','SKILL.md')
@@ -38,6 +38,14 @@ test('shipped Office skill remains selectable by ID when a local skill has the s
     assert(!isXiumiLocalDraft('帮我做个秀米推文，先联网查资料'))
     const prefs={project,provider:'local',models:{local:'fixture'}}
     const c={...prefs,mode:'review',skills:[],skillCatalog:()=>builtin,skillOptions:(_c,r)=>({enabled:onDemand(prefs,r),permitted:review.permitted(prefs,r)})}
+    for(const [prompt,name] of [['帮我统计字数','text-stats'],['检查 JSON 语法','json-check'],['比对两份文档','file-compare'],['核对网页来源','web-verify']]){
+      const selected=autoBuiltinSkill({...c,prompt})
+      assert.equal(selected.skill.name,'techcode-'+name)
+      prefs.hiddenBuiltins=[selected.skill.name]
+      assert.equal(autoBuiltinSkill({...c,prompt}),null)
+      prefs.hiddenBuiltins=[]
+      assert.equal(autoBuiltinSkill({...c,prompt:'不要'+prompt}),null)
+    }
     for(const [provider,model] of [['local','qwen3.5:4b'],['deepseek','deepseek-chat'],['openai','fixture']]){
       const routed=autoBuiltinSkill({...c,provider,model,prompt:'/秀米 写一个周末推文'})
       assert.equal(routed.skill.id,xiumi.id)

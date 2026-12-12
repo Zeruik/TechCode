@@ -34,9 +34,14 @@ export function autoBuiltinSkill(c){
   if(c.worker||c.timer||c.plan||c.mode==='read'||typeof c.prompt!=='string'||!c.skillCatalog||!c.skillOptions)return null
   const p=c.prompt.trim()
   if(/(?:不要|不用|禁用|关闭|跳过)\s*(?:使用|启用)?\s*秀米/u.test(p))return null
-  if(!/^\/(?:秀米|xiumi)(?:\s|$)/i.test(p)&&
+  const extra=/(?:秀米|xiumi|不要|禁用|不用|跳过|关闭)/.test(p)?null:
+    /(?:校验|检查|验证|修复).{0,10}json|json.{0,8}(?:语法|校验|报错)|validate json/i.test(p)?'json-check':
+    /(?:统计|计算|多少|核对|数一数).{0,12}(?:字数|汉字|单词|多少字)|(?:有|共)?多少字|word count/i.test(p)?'text-stats':
+    /(?:比对|对比|比较).{0,14}(?:文件|文档|版本|代码)|compare files/i.test(p)?'file-compare':
+    /(?:核对|查证|交叉验证).{0,10}(?:网页|网站|来源)|fact.check sources/i.test(p)?'web-verify':null
+  if(!extra&&!/^\/(?:秀米|xiumi)(?:\s|$)/i.test(p)&&
      !(/(?:秀米|\bxiumi\b)/i.test(p)&&/(?:做|写|制作|生成|新建|排版|编辑|导入|create|draft|format)/i.test(p)&&/(?:图文|推文|稿|公众号|文章|markdown|article|post)/i.test(p)))return null
-  const row=c.skillCatalog(c).find(r=>r.builtin&&r.kind==='skill'&&r.name==='techcode-xiumi-article'&&!r.reason)
+  const row=c.skillCatalog(c).find(r=>r.builtin&&r.kind==='skill'&&r.name==='techcode-'+(extra||'xiumi-article')&&!r.reason)
   if(!row||c.skills?.some(s=>s.id===row.id)||c.skills?.length>=6)return null
   const opt=c.skillOptions(c,row)
   if(!opt?.enabled||!opt?.permitted)return null

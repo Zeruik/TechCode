@@ -1,3 +1,4 @@
+import {localCheckEnabled} from './local-checks.mjs'
 import {report,proceed} from './goals.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import fs from 'node:fs'
@@ -245,6 +246,7 @@ function available(c){
   return new Map(basics.filter(({name:n})=>{
     if(c.textTeam)return !c.worker&&n==='Delegate'&&c.team?.enabled
     if(c.worker)return ['Read','Glob','Grep'].includes(n)||c.mode==='review'&&['Write','Edit'].includes(n)
+    if(n==='JsonCheck'||n==='TextStats')return localCheckEnabled(c,n)
     if(n==='Environment')return !c.timer
     if(n==='Discover')return !c.timer&&!!c.discover
     if(n==='UseSkill')return !c.timer&&!!c.skillOptions&&!!c.discover
@@ -618,7 +620,7 @@ export async function runAgent(opts){
   c.textTeam=!!c.team?.enabled&&/^\/(?:分工|team)\s/iu.test(c.prompt)&&
     /(?:只|仅)(?:输出|返回|回复)(?:纯)?文(?:本|字)[，,。；;、\s]*(?:不|不要|禁止)(?:调用|使用)(?:任何)?(?:文件)?工具(?:[，,。；;！!\s]|$)/u.test(c.prompt)
   const routedSkill=c.textTeam?null:autoBuiltinSkill(c)
-  if(routedSkill){c.skills.push(routedSkill.skill);c.xiumiDraft=isXiumiLocalDraft(c.prompt)}
+  if(routedSkill){c.skills.push(routedSkill.skill);c.xiumiDraft=routedSkill.skill.name==='techcode-xiumi-article'&&isXiumiLocalDraft(c.prompt)}
   // A large skill body can crowd out tool declarations on small windows. Above
   // 40% of the window, keep an index note and let UseSkill load the body instead.
   const skillBudget=Math.floor((c.window?.size||64000)*.4)

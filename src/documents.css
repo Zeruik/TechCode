@@ -4,7 +4,7 @@
 .coding .documents.fullDoc{inset:35px 0 23px 48px}
 .documents>header,.docTabs,.docTabs>div,.sheetTabs,.pageNav{display:flex;align-items:center}
 .documents>header{flex:none;padding:6px 10px;gap:4px;border-bottom:1px solid var(--line);background:var(--card);font-size:13px}
-.docTabs,.sheetTabs{min-width:0;overflow:auto;scrollbar-width:thin}
+.docTabs,.sheetTabs{min-width:0;overflow:auto}
 .docTabs{flex:1}.docTabs>div{padding:1px 2px 1px 10px;border-radius:9px}
 .docTabs button span{max-width:186px}
 .docTabs .sel{background:var(--sel)}.documents select{background:var(--bg);border-radius:15px;padding:4px 8px;border:1px solid var(--line2)}
