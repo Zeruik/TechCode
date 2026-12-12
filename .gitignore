@@ -47,3 +47,5 @@ timeline/
 updates/
 update-state.json
 design-qa.md
+/.cloudflare/
+*.techcode-owner

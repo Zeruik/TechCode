@@ -10,6 +10,8 @@ function start(){
   let ws,project,thread,page=0,listPage=0,paired=false,ended=false,last=0,busy=null,poll=null,prev='',cursor=0
   const callbacks=new Map(),drafts=new Map()
   el('#code').textContent=channel.code
+  el('#guide').hidden=true
+  el('#headline').textContent='确认是你的电脑'
   el('#hint').textContent='请在电脑上核对以下数字并确认连接'
   el('#exit').hidden=false
   el('#exit').onclick=()=>{ended=true;if(ws?.readyState===1)send({op:'disconnect'});ws?.close();location.replace('/')}
@@ -21,10 +23,26 @@ function start(){
     send({v:1,op,request:id,...params})
     return id
   }
+  function offline(){
+    if(ended)return
+    const old=ws
+    ws=null
+    if(old){
+      old.onopen=old.onmessage=old.onclose=null
+      old.close()
+    }
+    paired=false;prev='';callbacks.clear();poll=null
+    if(busy)error.textContent='连接中断，请先核对电脑上的执行结果。'
+    busy=null;footer.hidden=true
+    el('#approval').replaceChildren();el('#actions').replaceChildren()
+    if(!el('#code'))main.replaceChildren(node('p','电脑离线或连接已结束。请保持电脑在线，必要时重新扫码。'))
+    status.textContent='离线'
+    setTimeout(connect,2500)
+  }
   function connect(){
     if(ended)return
     if(Number(end)<Date.now()){status.textContent='配对已结束';return}
-    status.textContent='连接中…'
+    if(!thread)status.textContent='连接中…'
     ws=new WebSocket(location.origin.replace(/^http/,'ws')+'/link',[role,room,end,sig].join('.'))
     ws.binaryType='arraybuffer'
     ws.onopen=()=>{last=Date.now();send({op:'hello'})}
@@ -42,13 +60,7 @@ function start(){
       if(reply.error)error.textContent=reply.error
       callback?.(reply.data)
     }
-    ws.onclose=()=>{
-      paired=false;prev='';callbacks.clear();poll=null
-      if(busy)error.textContent='连接中断，请先核对电脑上的执行结果。'
-      busy=null;footer.hidden=true;if(!el('#code'))main.replaceChildren(node('p','电脑离线或连接已结束。请保持电脑在线，必要时重新扫码。'))
-      status.textContent='离线'
-      if(!ended)setTimeout(connect,2400)
-    }
+    ws.onclose=offline
   }
   function select(id){
     if(thread)drafts.set(thread,draft.value)
@@ -131,8 +143,9 @@ function start(){
     })
   }
   setInterval(()=>{
+    if(ws&&paired&&Date.now()-last>10000)return offline()
     if(ws?.readyState!==1)return
-    if(Date.now()-last>12000){ws.close();return}
+    if(Date.now()-last>12000)return offline()
     if(!paired||busy)send({op:'hello'})
     else if(!poll)request('events.subscribe',{cursor},r=>{if(r)cursor=r.cursor;refresh()})
   },2000)

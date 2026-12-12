@@ -49,10 +49,12 @@ export class Link extends DurableObject{
     if(Date.now()-a.at>=1000){a.at=Date.now();a.count=0}
     if(++a.count>24)return ws.close(1008,'Slow down')
     ws.serializeAttachment(a)
-    for(const peer of this.ctx.getWebSockets(a.role==='phone'?'host':'phone'))if(peer.readyState===1)peer.send(data)
+    const peers=this.ctx.getWebSockets(a.role==='phone'?'host':'phone').filter(p=>p.readyState===1)
+    if(a.role==='phone'&&!peers.length)return ws.close(4000,'Host offline')
+    for(const peer of peers)peer.send(data)
   }
   webSocketClose(ws){
     if(ws.deserializeAttachment().role==='host')for(const p of this.ctx.getWebSockets('phone'))p.close(4000,'Host offline')
   }
-  webSocketError(ws){ws.close(1011,'Connection error')}
+  webSocketError(ws){this.webSocketClose(ws);ws.close(1011,'Connection error')}
 }

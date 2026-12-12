@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TechCode · 账号与设备</title><link rel="stylesheet" href="/account.css"><script defer src="/account.js"></script></head>
+<body><main>
+<header><b><i>T</i> TechCode</b><span>账号中心</span></header>
+<section id="welcome">
+<small>TECHCODE / IDENTITY</small><h1>欢迎回来</h1>
+<p>验证邮箱后，你可以管理个人资料。连接电脑仍需在桌面端单独授权。</p>
+<a class="primary" href="/me">使用邮箱继续 <span>→</span></a>
+<a href="/admin">管理员登录</a></section>
+<section id="member" hidden>
+<small>个人资料</small><h1>怎么称呼你？</h1><p id="email"></p>
+<label>昵称<input id="nickname" maxlength="40" placeholder="填写常用昵称" autocomplete="nickname"></label>
+<label>希望 AI 怎么称呼你（可选）<input id="address" maxlength="30" placeholder="例如，小林"></label>
+<label class="consent"><input id="consent" type="checkbox">我同意为账号管理保存加密的邮箱、昵称、称呼和本次同意记录。管理员通过邮箱验证后可用本地密钥查看。我可以随时删除资料。</label>
+<button id="save" class="primary">保存资料</button>
+<button id="remove" hidden>删除资料</button></section>
+<section id="manager" hidden>
+<small>管理员 · 邮箱验证已通过</small><h1>用户资料库</h1>
+<p>只导出加密记录。请在离线管理台打开，解密密钥始终留在你的电脑。</p>
+<button class="primary" id="download">导出加密资料</button></section>
+<p role="status" id="status"></p>
+<footer>TechCode · 不登录也可使用桌面版<a id="signout" href="/cdn-cgi/access/logout" hidden>退出登录</a></footer>
+</main></body></html>
