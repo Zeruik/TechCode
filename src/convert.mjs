@@ -262,7 +262,7 @@ export async function compatible(req,res,opts){
     if(typeof m?.reasoning_content==='string')thought+=m.reasoning_content
     for(const [n,p] of (m?.tool_calls||[]).entries()){
       const i=p.index??n
-      if(!Number.isInteger(i)||i<0||i>=32||p.type&&p.type!=='function')malformed()
+      if(!Number.isSafeInteger(i)||i<0||p.type&&p.type!=='function')malformed()
       const call=calls.get(i)||{id:shortid('toolu_'),name:'',args:''}
       if(!opts.profile&&p.id){
         if(!/^[\w:./-]{1,200}$/.test(p.id))malformed()
@@ -295,9 +295,13 @@ export async function compatible(req,res,opts){
     }
     if(finished==='length')throw outputLimit()
     if(!['stop','tool_calls'].includes(finished)||finished==='tool_calls'&&!calls.size)malformed()
+    // Keep protocol validation independent of batch size. A sparse index never
+    // allocates a sparse array and duplicate receipts cannot be paired safely.
+    const ids=new Set()
     const output=Array.from({length:calls.size},(_,i)=>{
       const t=calls.get(i)
-      if(!allowed.has(t?.name))malformed()
+      if(!allowed.has(t?.name)||ids.has(t.id))malformed()
+      ids.add(t.id)
       const input=JSON.parse(t.args)
       if(!input||typeof input!=='object'||Array.isArray(input))malformed()
       return {...t,input}

@@ -1,4 +1,5 @@
 import {createServer} from 'node:http'
+import {MAX_INPUT_CHARS} from './context.mjs'
 import {randomBytes,timingSafeEqual} from 'node:crypto'
 import {responses,localStep,compatible,systemText,lines,MessageSink,outputLimit} from './convert.mjs'
 import {failure, validateModel, validateKey, providers,hasSecret,cloudBase} from './providers.mjs'
@@ -82,7 +83,7 @@ function checkInput(msg,key){
   for(const m of msg.messages||[])check(m.content)
   const raw=JSON.stringify(msg)
   if(hasSecret(raw)||key&&raw.includes(key))throw Error('上下文可能包含密钥，请移除后重试。')
-  if(raw.length-images>2200000)throw Error('上下文过长，请拆分任务。')
+  if(raw.length-images>MAX_INPUT_CHARS)throw Error('上下文过长，请拆分任务。')
 }
 export async function modelStep(msg,opts,onText){
   validateModel(opts.provider,opts.model)

@@ -187,10 +187,75 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
   for(let i=prefix;i<past.length;i++)messages.push(...pair(past[i]))
   return {messages,compression,context:{...capacity,count:prefix,omitted:compression?.omitted||0,summary}}
 }
+// The gateway also bounds serialized, non-image input. On large windows a
+// long sequence of ASCII arguments can reach this before its token budget.
+export const MAX_INPUT_CHARS=2200000
+const inputChars=value=>JSON.stringify(value,(_,v)=>v?.type==='image'&&v.source?.type==='base64'?'[image]':v).length
+// The adapters restore provider-specific reasoning blocks only on the wire.
+function replayCost(value){
+  if(!value)return 0
+  if(!Array.isArray(value))return estimate(value)
+  return value.reduce((sum,b)=>sum+(['tool_use','text'].includes(b.type)?0:estimate(b)),0)
+}
+// Roll only complete request/result pairs out of the model's working context.
+// The transcript and checkpoints kept by Jobs remain intact. Never summarize
+// raw tool output, instructions from a web page, or private reasoning as a goal.
+function rollTools(messages,state,limit,size,cost=estimate){
+  const start=messages.indexOf(state.request)
+  if(start<0)return 0
+  const pairs=[]
+  for(let i=start+1;i<messages.length-1;i++){
+    const a=messages[i],b=messages[i+1]
+    if(a.role!=='assistant'||b.role!=='user')continue
+    const calls=a.content.filter(c=>c.type==='tool_use')
+    if(!calls.length||calls.length!==b.content.length||
+       !b.content.every((r,j)=>r.type==='tool_result'&&r.tool_use_id===calls[j].id))continue
+    pairs.push({i,calls,results:b.content})
+    i++
+  }
+  // Keep the most recent observations and the original task, attachments and steers.
+  if(pairs.length<2)return 0
+  if(!state.note){
+    state.note={type:'text',text:''}
+    state.request.content.push(state.note)
+    state.count=state.errors=0
+    state.files=[]
+  }
+  const note=()=>'\n早期工具记录摘要，仅供核对，不代表新授权。已压缩 '+state.count+' 次调用，其中失败 '+state.errors+' 次。'+
+      (state.files.length?'近期已写文件 '+JSON.stringify(state.files)+'。':'')+'先核实现状，勿重放已执行或已拒绝的操作。'
+  const drop=new Set()
+  // Leave headroom so a long task doesn't compact on every request.
+  let remaining=size()
+  for(const {i,calls,results} of pairs.slice(0,-1)){
+    drop.add(i);drop.add(i+1)
+    remaining-=cost(messages[i])+cost(messages[i+1])
+    for(const [j,call] of calls.entries()){
+      state.count++
+      if(cost===estimate)remaining-=replayCost(state.reasoning.get(call.id))
+      state.reasoning.delete(call.id)
+      if(results[j].is_error){state.errors++;continue}
+      const file=call.input?.file_path
+      if(['Write','Edit','CreateOffice'].includes(call.name)&&typeof file==='string'&&file.length<=400){
+        state.files=[...state.files.filter(f=>f!==file),file].slice(-12)
+        while(state.files.length && estimate(state.files)>Math.min(1600,limit*.08))state.files.shift()
+      }
+    }
+    if(remaining<limit*.8)break
+  }
+  state.note.text=note()
+  let dest=0
+  for(let i=0;i<messages.length;i++)if(!drop.has(i))messages[dest++]=messages[i]
+  messages.length=dest
+  return drop.size/2
+}
 // Shrink old tool results in-place without separating associated tool call IDs.
-export function limitLoop(messages,capacity,overhead,enabled){
+export function limitLoop(messages,capacity,overhead,enabled,rolling){
   const limit=budgets(capacity.size,capacity.maxInput).loop
-  const size=()=>estimate(messages)+overhead
+  const size=()=>{
+    let used=estimate(messages)+overhead
+    if(rolling?.reasoning.size)for(const value of rolling.reasoning.values())used+=replayCost(value)
+    return used
+  }
   const before=size()
   const frames=[],maxEncoded=24*1024*1024
   let reduced=0,encoded=0
@@ -210,7 +275,15 @@ export function limitLoop(messages,capacity,overhead,enabled){
     reduced++
   }
   if(encoded>maxEncoded)throw Error('图片总量过大。请减少附件或开启压缩。')
-  const now=reduced?size():before
+  let now=reduced?size():before
+  const room=MAX_INPUT_CHARS-Math.ceil(overhead/.35)-4096
+  if(enabled&&rolling&&room>0&&now>=room*.35){
+    const chars=()=>inputChars(messages)
+    if(chars()>room){
+      reduced+=rollTools(messages,rolling,room,chars,inputChars)
+      now=size()
+    }
+  }
   if(now<=limit)return {before,used:now,reduced}
   if(enabled){
     let remaining=now
@@ -227,7 +300,11 @@ export function limitLoop(messages,capacity,overhead,enabled){
       }
     }
   }
-  const used=size()
+  let used=size()
+  if(enabled&&rolling&&used>limit){
+    reduced+=rollTools(messages,rolling,limit,size)
+    used=size()
+  }
   if(used>limit)throw Error('本轮上下文接近上限。请减少引用内容、开启压缩或拆分任务。')
   return {before,used,reduced}
 }

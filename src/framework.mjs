@@ -18,10 +18,6 @@ import {isWordDraftPath,wordDraftReceipt} from './word-drafts.mjs'
 
 import {verbatimWordBody} from './word-body.mjs'
 import {attachmentBlocks} from './attachments.mjs'
-// Long tasks must not be cut off by the old single-turn step budget. The lead
-// keeps a smaller ceiling to bound runaway orchestration; workers are allowed
-// to keep working until their own failure guards stop them.
-const LEAD_STEPS=200,WORKER_STEPS=1000,DISPATCH_CAP=100
 const user=text=>({role:'user',content:[{type:'text',text}]})
 const workerText=value=>String(value??'').slice(0,4000)
 // Project rules live in plain markdown at the project root, like AGENTS.md in
@@ -96,7 +92,7 @@ async function coordinate(c,args,workers,delegateId){
     !['medium','high','xhigh','max',...(['local','kimi','minimax','glm','mimo'].includes(team.provider)?['enabled']:[])].includes(team.effort)||
     !Number.isInteger(team.limit)||team.limit<1||team.limit>10)throw Error('子 Agent 配置不符合当前平台或思考要求。')
   if(!Array.isArray(args.tasks)||!args.tasks.length||args.tasks.length>team.limit||
-    c.dispatches+args.tasks.length>DISPATCH_CAP||JSON.stringify(args).length>60000||hasSecret(JSON.stringify(args)))throw Error('分派参数不合法或超出本轮额度。')
+    JSON.stringify(args).length>60000||hasSecret(JSON.stringify(args)))throw Error('请检查分派参数、单批人数和任务内容。')
   const lead={...c.lead}
   if(lead.automatic&&!workers.size){
     if(args.leadName)lead.name=agentName(args.leadName)
@@ -166,7 +162,7 @@ async function coordinate(c,args,workers,delegateId){
   const child=cross?{provider:team.provider,key:await c.workerKey(team.provider,team.relay),workerKey:undefined,
     localService:team.localService,relay:team.relay,memory:'',prompt:'',editor:undefined}:{}
   c.signal.throwIfAborted()
-  c.lead=lead;c.dispatches+=batch.length
+  c.lead=lead
   c.emit({type:'lead',person:lead})
   const results=await Promise.allSettled(batch.map(async ({worker,writeSet,externalWrites,newFiles,files,task})=>{
     c.signal.throwIfAborted()
@@ -219,7 +215,7 @@ async function coordinate(c,args,workers,delegateId){
       })
       if(missing.length)throw Error('尚未核实分派的新文件已写入：'+missing.map(x=>JSON.stringify(x)).join('、'))
       const text=[evidence(),redact(reply).slice(-7500)].filter(Boolean).join('\n\n').slice(0,7500)
-      worker.history.push(user(task),{role:'assistant',content:[{type:'text',text}]})
+      worker.history=[...worker.history.slice(-8),user(workerText(task)),{role:'assistant',content:[{type:'text',text:workerText(text)}]}]
       c.emit({type:'workerMemory',workers:workerMemory(workers)})
       set('done',text)
       return {done:true,text:worker.name+' 完成\n'+text}
@@ -374,6 +370,12 @@ async function loop(c,messages){
     const baseIdentity=controlHint||identity(c)+webHint
     let focus=research||staged||expectedFileTool(c)?null:focusedMcp(c,declarations,messages,baseIdentity)
     const baseline=estimate(focus?[focus]:declarations)+estimate(baseIdentity)
+    if(c.worker&&c.compact!==false){
+      // A restored role's last few replies may themselves exceed a small window.
+      // Trim whole old exchanges on the request copy, never its current assignment.
+      const room=Math.floor(c.window.size*.55)-baseline
+      while(messages.length>=3&&estimate(messages)>room)messages.splice(0,2)
+    }
     if(!c.worker){
       const past=historyFor(c.turns||[],c.window,estimate(messages)+baseline,c.compact!==false,c.forceCompact,compressionFor(c))
       messages=past.messages.concat(messages)
@@ -388,11 +390,14 @@ async function loop(c,messages){
     const retryCap=c.provider==='local'?4:2,failedCap=c.provider==='local'?6:4
     const incompleteWorkers=new Set()
     let delegated=false,summaryAsked=false,dispatched=false,needsPathHandoff=false,pathHandoffRetried=false
-    const failures=new Map(),failureReasons=new Map()
+    const failures=new Map()
     const quickDraft=xiumiDraft&&c.provider==='local'&&quickXiumiDraft(c.prompt)
     const split=!c.worker&&!c.hasDelegated&&/^\/(?:分工|team)(?:\s|$)/.test(c.prompt)
     if(split&&!tools.has('Delegate'))throw Error('先在 Agent 协作中启用分派，再使用 /分工。')
-    for(let i=0;i<(c.worker?WORKER_STEPS:LEAD_STEPS);i++){
+    // The team limit counts distinct roles. A successful tool step consumes no
+    // lifetime quota, including when the same worker is called again.
+    const rolling={request:messages.at(-1),reasoning}
+    for(let i=0;;i++){
       const part=randomUUID()
       signal.throwIfAborted()
       const insert=()=>!c.worker&&c.steer?.()
@@ -405,7 +410,7 @@ async function loop(c,messages){
       const system=controlsOnly?controlHint:c.textTeam?baseIdentity+(first?' 现在调用 Delegate，使用 tasks 数组，每项仅填 name 和 task，完全按用户给定的文字任务。':''):staged?'本轮只处理用户明确提交的 Word 分章合并。'+officeTip:
         identity(c)+(xiumiDraft?'\n秀米本地制稿：用 Write 创建 UTF-8 Markdown 草稿，默认文件名 xiumi-draft.md。包含独立标题、摘要和分节正文。用户未给主题时用可编辑的示例主题，不编造来源。生成后读回或根据工具回执交付路径。':'')+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')
       const active=!c.worker&&c.goal&&c.goal.state!=='active'?[]:initialControls&&i===0?initialControls:first?declarations.filter(d=>d.name===(locateFirst?'Glob':'Delegate')):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:declarations
-      emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false),part}})
+      emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false,rolling),part}})
       const filter=suggestionStream(delta=>{if(!expected&&(!research||webReceipt))emit({type:'text',part,delta})})
       const content=await modelStep({model:c.model,system:quickDraft?'为用户撰写可直接编辑的秀米公众号 Markdown 成稿。直接输出一个 # 标题、一段摘要、至少两个 ## 小标题与正文，适当加粗。未指定主题用周末观察笔记作示例。不要介绍步骤、调用工具、编造来源或宣称发布。':system,messages:quickDraft?[user(c.prompt)]:messages,tools:quickDraft?[]:active,
         ...(first&&c.provider==='openai'?{tool_choice:{type:'tool',name:locateFirst?'Glob':'Delegate'}}:{})},
@@ -494,12 +499,13 @@ async function loop(c,messages){
             args={...args,file_path:parts[1]}
         }
         const digest=createHash('sha256').update(JSON.stringify([tool,Object.keys(args).sort().map(k=>[k,args[k]])])).digest('hex')
-        if(!c.hasInserts?.()&&(failures.get(digest)||0)>=retryCap)throw Error('相同操作反复失败，已停止重试。请查看工具记录。\n'+tool+' · '+failureReasons.get(digest)+'\n换个方式重试：例如改用 Read 分块读取、缩短路径、调整参数，或换一个工具完成同一目标。')
+        const previous=failures.get(digest)
+        if(!c.hasInserts?.()&&previous?.count>=retryCap)throw Error('相同操作反复失败，已停止重试。请查看工具记录。\n'+tool+' · '+previous.reason+'\n换个方式重试：例如改用 Read 分块读取、缩短路径、调整参数，或换一个工具完成同一目标。')
         let serialMismatch=false,verifiedParagraphs,said=false,text,failed=false,correctable=false
         const announce=summary=>{if(!said){emit({type:'tool',callId,tool,summary:redact(summary)});said=true}}
         try{
           if(staged&&(calls.length!==1||Object.keys(call.input).length))throw Error('分章合并不接受模型传入的路径或其他参数，未写入。')
-          if(!tools.has(tool)||focus&&focus.name!==tool||first&&tool!==(locateFirst?'Glob':'Delegate')||calls.length>24||hasSecret(JSON.stringify(args)))throw Error('当前工具或参数不可用。')
+          if(!tools.has(tool)||focus&&focus.name!==tool||first&&tool!==(locateFirst?'Glob':'Delegate')||hasSecret(JSON.stringify(args)))throw Error('当前工具或参数不可用。')
           if(c.hasInserts?.())throw Error('用户插入了新指令。请先核对新指令，再决定要执行的操作。')
           if(!c.worker&&c.goal&&c.goal.state!=='active')throw Error('目标已停止执行。请总结并结束本轮。')
           if(tool==='GoalStatus'){
@@ -544,8 +550,10 @@ async function loop(c,messages){
         signal.throwIfAborted();announce(failed?text:tool)
         emit({type:'toolResult',callId,failed,verifiedParagraphs,text:!failed&&tool==='UseSkill'?'本轮已引用该技能。':redact(text)})
         if(failed&&tool==='Computer'&&/^(输入请求的结果未确认|已发送点击，但|目标窗口未取得前台|已收到新指令)/.test(text))throw Error(text)
-        if(failed){failures.set(digest,text.startsWith('用户拒绝了操作')?2:(failures.get(digest)||0)+1);failureReasons.set(digest,redact(text).slice(0,300))}
-        else failures.delete(digest)
+        if(failed){
+          const count=text.startsWith('用户拒绝了操作')?retryCap:(previous?.count||0)+1
+          failures.set(digest,{count,reason:redact(text).slice(0,300)})
+        }else failures.delete(digest)
         if(expected&&tool===expected){
           if(serialMismatch&&!retry&&calls.length===1){
             retry=true
@@ -590,7 +598,6 @@ async function loop(c,messages){
       failedSteps=!c.hasInserts?.()&&results.every(r=>r.is_error)?failedSteps+1:0
       if(failedSteps>=failedCap)throw Error('连续多轮工具调用失败，已停止重试。请查看工具记录，换个方式再试。')
     }
-    throw Error('达到本轮调用上限，可发送新消息继续。')
   }finally{release?.();await Promise.allSettled(opened.map(x=>x.close()))}
 }
 // Only structured observations from the immediately preceding interrupted turn.
@@ -613,7 +620,7 @@ export function resumeCheckpoint(turn){
 }
 export async function runAgent(opts){
   const session=opts.session||randomUUID()
-  const c={...opts,lead:leadFor(opts),dispatches:0,imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
+  const c={...opts,lead:leadFor(opts),imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
   c.window=opts.window||windowFor(c.provider,c.model)
   c.skills=[...c.skills||[]]
   // A narrow, explicit text-only delegation must also constrain descendants.
