@@ -206,3 +206,24 @@ test('a worker cannot deliver a missing project file by claiming completion',asy
   assert(f.events.some(e=>e.type==='worker'&&e.worker.status==='error'))
   assert(!f.events.some(e=>e.type==='worker'&&e.worker.status==='done'))
 })
+
+test('explicit text-only delegation cannot expand into inspecting project files',async()=>{
+  let calls=0,workers=0
+  const f=fixture({prompt:'/分工 校对和写作。只输出文字，不调用文件工具。',request:async(_,{body})=>{
+    const b=JSON.parse(body)
+    if(b.model==='gpt-6.1-sol'){
+      workers++
+      assert.equal(b.tools?.length??0,0)
+      assert(!JSON.stringify(b.input).includes('unrequested project data'))
+      return reply(null,null,'文字核对完成。')
+    }
+    assert.deepEqual(b.tools.map(t=>t.name),['Delegate'])
+    if(++calls===1)return reply('Delegate',{tasks:[{name:'校对员',task:'校对短文'}]})
+    return reply(null,null,'以下是核对结果。'.repeat(20))
+  }})
+  fs.writeFileSync(path.join(f.project,'AGENTS.md'),'unrequested project data')
+  await runAgent(f)
+  assert.equal(calls,2)
+  assert.equal(workers,1)
+  assert.deepEqual(f.events.filter(e=>e.type==='tool').map(e=>e.tool),['Delegate'])
+})
