@@ -71,15 +71,15 @@
   }
   & .aux:has(.stage)>.auxHead{background:transparent;backdrop-filter:none}
   & .documents:not(.fullDoc)>header{background:transparent}
-  & :is(.topbar,.ideTitle,.ideHome,.pathBar,.composer,.approval,.goalBadge,.followList,.suggestions button,.start h1,.agentWelcome){
+  & :is(.ideHome,.pathBar,.composer,.approval,.goalBadge,.followList,.suggestions button,.start h1,.agentWelcome){
     background:var(--readSurface);backdrop-filter:var(--surfaceBlur)
   }
-  /* Paint the header once; the floating caption buttons must not tint it again. */
-  & :is(.topbar,.ideTitle){
+  /* Caption controls occupy a separate, non-overlapping native hit region. */
+  & .captionSurface{
     background:color-mix(in srgb,var(--card) 58%,transparent);
-    backdrop-filter:var(--surfaceBlur);border-bottom:1px solid var(--line)
+    backdrop-filter:var(--surfaceBlur);box-shadow:inset 0 -1px var(--line)
   }
-  &.glass :is(.topbar,.ideTitle){background:color-mix(in srgb,var(--card) 48%,transparent)}
+  &.glass .captionSurface{background:color-mix(in srgb,var(--card) 48%,transparent)}
   & :is(.context,.goalBadge,.followList){border-radius:12px}
   & .context{margin-top:5px;padding:3px 6px;color:var(--sub)}
   & .start :is(h1,.welcomeBox .composer){backdrop-filter:var(--welcomeBlur,blur(2px))}
@@ -143,7 +143,7 @@
       box-shadow:inset 1px 0 var(--glass-light),inset 0 1px var(--glass-light),-5px 0 18px -14px var(--glass-shade);
       border-color:var(--glass-shade)
     }
-    & :is(.topbar,.ideTitle,.editHead,.pathBar,.auxHead,.terminalPane>header,.bottomPane>header){
+    & :is(.captionSurface,.editHead,.pathBar,.auxHead,.terminalPane>header,.bottomPane>header){
       background-image:var(--glass-lens);border-color:var(--glass-shade)
     }
     & :is(.ideHome,.codeSurface,.bottomPane,.terminalPane){
@@ -179,7 +179,7 @@
 }
 @keyframes glassSweep{to{transform:translateX(120%)}}
 @media(prefers-reduced-transparency:reduce),(forced-colors:active){
-  :is(.shell.glass,:root[data-wall] .shell) :is(.topbar,.ideTitle){background:var(--card)!important;backdrop-filter:none!important}
+  :is(.shell.glass,:root[data-wall] .shell) .captionSurface{background:var(--card)!important;backdrop-filter:none!important}
   :root[data-wall] .shell,.wallPreview{
     --readSurface:var(--card)!important;--leftSurface:var(--nav)!important;--rightSurface:var(--card)!important;--messageSurface:var(--card)!important;--userMessageSurface:var(--card)!important;--toolsSurface:var(--card)!important;--editorSurface:var(--bg)!important;--terminalSurface:var(--bg)!important;
     --surfaceBlur:none!important;--welcomeBlur:none!important

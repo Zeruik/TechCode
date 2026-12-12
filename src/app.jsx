@@ -551,7 +551,7 @@ function App(){
     {code?<Editor key={project} {...{s,project,activeTab,picked,diagnose,act,add,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:M}}/>:<>
     {side&&<Sidebar {...{s,act,modal:M,menu,connect,hide:()=>{P(null);L(false)}}}/>}
     <main>
-      <header className="topbar drag" onDoubleClick={e=>{if(customFrame&&!e.target.closest('button'))act('window',{action:'maximize'})}}>
+      <div className="captionSurface"><header className="topbar drag" onDoubleClick={e=>{if(customFrame&&!e.target.closest('button'))act('window',{action:'maximize'})}}>
         {!side&&<><IconBtn icon={PanelLeft} label="展开侧栏" onClick={()=>L(true)}/><IconBtn icon={SquarePen} label="新建对话" onClick={()=>act('new')}/></>}
         <div className="modebar"><button aria-label="对话模式" className={code?'':'current'} onClick={()=>showCode(false)}><MessageCircle size={14}/>对话</button>
           <button aria-label="代码模式" className={code?'current':''} onClick={()=>showCode(true)}><CodeXml size={15}/>代码{unsaved>0&&<i title={unsaved+' 个文件未保存'}/>}</button></div>
@@ -567,7 +567,7 @@ function App(){
         <IconBtn icon={FolderOpen} label="在资源管理器中打开" onClick={()=>act('explore')}/>
         <IconBtn icon={Terminal} label="打开终端" className={pane==='terminal'?'sel':''} onClick={toggleTerminal}/>
         <IconBtn icon={PanelRight} label="项目文件与改动" className={panel?'sel':''} onClick={()=>{AUX('');R(!panel)}}/>
-      </header>
+      </header></div>
       <div className="body">
         {agent}
         {['web','docs','workers','terminal'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:pane==='terminal'?<TerminalPane key={project} s={s} notify={notify} hide={()=>AUX('')}/>:<Web hide={()=>AUX('')} connect={s.computerEnabled?()=>M({type:'computer'}):null}/>}</aside></>}

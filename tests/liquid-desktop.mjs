@@ -33,6 +33,14 @@ try{
   assert.equal((await w.evaluate(()=>window.desktop.call('init',{}))).value.dir,data)
   const click=name=>w.getByRole('button',{name,exact:true}).first().click()
   const sample=async(name,selectors)=>{
+    if(await w.locator('.winControls').count()){
+      const [bar,buttons,baseLayer]=await w.evaluate(()=>[document.querySelector('.ideTitle,.topbar'),document.querySelector('.winControls'),document.querySelector('.captionSurface')].map(el=>{
+        const c=getComputedStyle(el),r=el.getBoundingClientRect()
+        return {left:r.left,right:r.right,paint:[c.backgroundColor,c.backdropFilter,c.backgroundImage,c.borderBottomWidth,r.height]}
+      }))
+      assert(Math.abs(baseLayer.right-buttons.right)<1);assert.deepEqual(buttons.paint,bar.paint,name+' caption material')
+      assert(Math.abs(bar.right-buttons.left)<1,name+' caption seam')
+    }
     const snapshot={}
     for(const sel of selectors){
       snapshot[sel]=await w.locator(sel).first().evaluate(el=>{
@@ -88,7 +96,7 @@ try{
   await click('代码模式')
   await w.locator('.codeTree button').filter({hasText:'sky.ts'}).first().click()
   await w.locator('.view-lines').first().waitFor()
-  const ide=await sample('dark-ide',['.ideTitle','.primarySide','.codeSurface'])
+  const ide=await sample('dark-ide',['.captionSurface','.primarySide','.codeSurface'])
   for(const s of Object.values(ide.snapshot))assert(s.reflection)
   await w.emulateMedia({forcedColors:'active'})
   await w.waitForFunction(()=>getComputedStyle(document.querySelector('.primarySide')).backdropFilter==='none')

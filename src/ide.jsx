@@ -243,7 +243,7 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
     {bar===name&&<div className="ideMenu" popover="manual" ref={openTitleMenu}>{(commands[name]||Object.values(commands).flat()).map(([title,go,key])=><button key={title} onClick={()=>{B(null);go()}}>{title}<kbd>{key}</kbd></button>)}</div>}
   </div>}
   return <div ref={outer} className={'workbench '+(side?'withFiles ':'')+(pane?'withAux':'')}>
-    <header className="ideTitle drag">
+    <div className="captionSurface"><header className="ideTitle drag">
       <button className="product" title="帮助与版权" onClick={helper}>{logo}<span>TechCode</span></button>
       <div className="menubar">{[...Object.keys(commands),'菜单'].map(menu)}</div>
       <div className="spacer"/>
@@ -255,7 +255,7 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
       <Btn icon={side?'layout-sidebar-left':'layout-sidebar-left-off'} label="切换侧栏" onClick={left}/>
       <Btn icon={bottom?'layout-panel':'layout-panel-off'} label="底部面板" onClick={lower}/>
       <Btn icon={pane?'layout-sidebar-right':'layout-sidebar-right-off'} label="切换右侧栏" onClick={aux}/>
-    </header>
+    </header></div>
     <div className="ideBody">
       <div className="activities">
         {activity.map(([key,icon,label])=><Btn key={key} icon={icon} label={label} selected={side===key} onClick={()=>T(side===key?'':key)}/>)}

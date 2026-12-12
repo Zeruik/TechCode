@@ -14,7 +14,9 @@
 .workbench .ideBtn{flex:none;width:26px;height:24px;justify-content:center;padding:0;border-radius:4px}
 .ideBtn:hover:not(:disabled),.ideBtn.sel,.backChat:hover,.menubar button:hover,.menubar .sel,.results button:hover,.runList button:hover,.folderGroup button:hover{background:var(--sel)}
 .ideTitle,.editHead,.pathBar,.menubar,.folderGroup,.sideTitle,.bottomPane>header,.auxHead,.vsStatus,.editTabs{display:flex;align-items:center;flex:none}
-.ideTitle{height:35px;padding:0 143px 0 10px;background:light-dark(#f1f1f1,#181818);border-bottom:1px solid var(--line);gap:2px}
+.captionSurface{flex:none;min-width:0}
+.coding .captionSurface{background:light-dark(#f1f1f1,#181818);box-shadow:inset 0 -1px var(--line)}
+.ideTitle{height:35px;padding:0 143px 0 10px;gap:2px}
 .product img,.editTabs img{width:18px;height:18px}.product{font-weight:600;margin-right:6px}
 .menubar{app-region:no-drag}
 .menuSlot{position:relative}.menuSlot>button,.backChat{border-radius:4px;padding:4px 7px;white-space:nowrap}
