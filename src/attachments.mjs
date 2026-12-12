@@ -81,7 +81,7 @@ export function attachmentBlocks(media=[],prompt=''){
     if(m.raw!=null)return [{type:'text',text:title+' 二进制原件仅保存在本机会话，暂无预览。'}]
     if(single&&/\.pdf$/iu.test(m.name)&&typeof m.text==='string'){
       const excerpt=pageExcerpt(m.text,single)
-      if(excerpt!==null)return [{type:'text',text:title+' 按请求定位到第 '+single+' 页。仅引用原文编号，禁止自行递增或推测对应关系。\n'+(excerpt||'该页没有提取到文字，请核对页码或扫描件。')}]
+      if(excerpt!==null)return [{type:'text',text:title+' 按请求定位到第 '+single+' 页。仅引用原文编号，禁止自行递增或推测对应关系。网页来源与 PDF 来源分段列出，不能为各网页条目分配 PDF 编号。\n'+(excerpt||'该页没有提取到文字，请核对页码或扫描件。')}]
     }
     if(!m.image)return [{type:'text',text:title+(office.test(m.name)?'本机提取的预览文字，可能不完整。':'')+'\n'+m.text}]
     return [{type:'text',text:title},{type:'image',source:{type:'base64',media_type:'image/jpeg',data:m.image}}]

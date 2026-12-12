@@ -178,3 +178,13 @@ test('interrupted tasks preserve worker outcomes and distinguish uncertain side 
   assert.match(note,/denied/)
   assert.doesNotMatch(note,/private/)
 })
+
+test('resume distinguishes a bounded excerpt from an interrupted worker',()=>{
+  const note=resumeCheckpoint({workers:[{name:'文案创作员',status:'done',result:'开头'+'x'.repeat(900)+'结尾'}]})
+  const [worker]=JSON.parse(note.split('\n').at(-1)).workers
+  assert.equal(worker.state,'done')
+  assert.equal(worker.excerptOnly,true)
+  assert.equal(worker.characters,904)
+  assert(worker.end.endsWith('结尾'))
+  assert(!worker.receipt)
+})
