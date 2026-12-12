@@ -1,4 +1,5 @@
 .mediaTags{display:flex;flex-wrap:wrap;gap:6px;max-height:92px;overflow:auto;padding:2px;margin-bottom:5px}
+.wordReceipt{white-space:nowrap;color:var(--sub);padding-right:10px;font-size:11px}
 .mediaChip{display:inline-flex;align-items:center;max-width:min(246px,100%);min-width:0;background:var(--card);border:1px solid var(--line);border-radius:11px}
 .mediaChip button:first-child{display:flex;align-items:center;gap:8px;padding:4px 9px;min-width:0;min-height:34px;font-size:12px}
 .mediaChip svg{color:var(--sub);flex-shrink:0}

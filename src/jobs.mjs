@@ -150,6 +150,7 @@ export class Jobs{
       else if(e.type==='toolResult'){
         const item=find(e.callId)
         if(item){
+          if(!e.failed&&e.verifiedParagraphs)item.verifiedParagraphs=e.verifiedParagraphs
           item.failed=e.failed;item.done=true;item.end=Date.now()
           item.text=!e.failed&&item.tool==='Write'?'文件已写入。':
             !e.failed&&item.tool==='Edit'?'文件已修改。':

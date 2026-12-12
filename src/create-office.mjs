@@ -1,5 +1,6 @@
 import {zipSync,strToU8} from 'fflate'
 import {createHash} from 'node:crypto'
+import {wordParagraphs} from './word-reader.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {inside} from './paths.mjs'
@@ -195,5 +196,14 @@ export async function createOffice(c,args,ask){
   if(merge&&JSON.stringify(readWordDrafts(c,args.sections).parts)!==JSON.stringify(staged.parts))throw Error('分章草稿在确认期间有变动，请重新预览并确认。')
   fs.mkdirSync(path.dirname(file),{recursive:true})
   fs.writeFileSync(check(),bytes,{flag:'wx'})
+  if(/\.docx$/iu.test(name)){
+    try{
+      const lines=wordParagraphs(inside(c.project,name))
+      const expected=merge?staged.paragraphs:args.paragraphs
+      if(lines.length!==expected.length||lines.some((line,i)=>line!==expected[i].replace(/^#{1,3} /u,'')))throw invalid()
+      c.wordVerified?.(lines.length)
+      return '已创建 '+name+'。已从磁盘逐段核对 '+lines.length+' 段正文，内容与写入请求一致。可用 Read 复核正文。排版与事实需另行核对。'
+    }catch{throw Error('Word 文件已写入，正文回读校验失败。请检查原件，避免重复创建。')}
+  }
   return '已创建 '+name+'。请提供可预览的文件链接。未经检查勿声称已验证排版或计算结果。'
 }

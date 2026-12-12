@@ -60,3 +60,20 @@ test('Office creation checks path, permissions, buffer and existence again after
     assert(unzipSync(fs.readFileSync(path.join(project,'report/new.docx')))['word/document.xml'])
   }finally{fs.rmSync(project,{recursive:true,force:true})}
 })
+
+test('Read opens real DOCX paragraphs and generated headings are verified on disk',async t=>{
+  const project=fs.mkdtempSync(path.join(os.tmpdir(),'word-result-'))
+  t.after(()=>fs.rmSync(project,{recursive:true,force:true}))
+  let verified
+  const c={project,signal:new AbortController().signal,mode:'review',announce(){},confirm:async()=>true,wordVerified:n=>{verified=n}}
+  const file_path='南区记录.docx'
+  const paragraphs=['# 标题','A&B <中> 😃','尾段']
+  await execute(c,{name:'CreateOffice',input:{file_path,paragraphs}})
+  assert.equal(verified,3)
+  const read=(options={})=>execute({...c,mode:'read'},{name:'Read',input:{file_path,...options}})
+  assert.equal(await read(),'标题\nA&B <中> 😃\n尾段')
+  assert.equal(await read({offset:2,limit:1}),paragraphs[1])
+  await assert.rejects(read({file_path:'../南区记录.docx'}))
+  fs.writeFileSync(path.join(project,file_path),'not a zip')
+  await assert.rejects(read(),/无法提取/)
+})

@@ -447,7 +447,7 @@ async function loop(c,messages){
         }
         const digest=createHash('sha256').update(JSON.stringify([tool,Object.keys(args).sort().map(k=>[k,args[k]])])).digest('hex')
         if(!c.hasInserts?.()&&(failures.get(digest)||0)>=retryCap)throw Error('相同操作反复失败，已停止重试。请查看工具记录。\n'+tool+' · '+failureReasons.get(digest)+'\n换个方式重试：例如改用 Read 分块读取、缩短路径、调整参数，或换一个工具完成同一目标。')
-        let said=false,text,failed=false,correctable=false
+        let verifiedParagraphs,said=false,text,failed=false,correctable=false
         const announce=summary=>{if(!said){emit({type:'tool',callId,tool,summary:redact(summary)});said=true}}
         try{
           if(staged&&(calls.length!==1||Object.keys(call.input).length))throw Error('分章合并不接受模型传入的路径或其他参数，未写入。')
@@ -470,7 +470,7 @@ async function loop(c,messages){
             const r=await c.ask({tool,callId,summary:question,options,until:c.policy?.questions==='wait'?null:Date.now()+180000},signal)
             text=r?.text?'用户自填答复 · '+r.text+'\n这不是权限批准。':
               r?.choice!=null?(r.auto?'未收到回复，按安全可逆建议继续 · ':'用户选择 · ')+options[r.choice]+'。这不是权限批准。':'用户跳过此问题，请勿假定已获授权。'
-          }else text=await execute({...c,createOnly:quickDraft,step:part,announce,auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
+          }else text=await execute({...c,createOnly:quickDraft,step:part,announce,wordVerified:count=>{verifiedParagraphs=count},auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
             confirm:q=>c.ask({tool,callId,...q},signal)},args!==call.input?{...call,input:args}:call,tools.get(tool).exec)
           if(c.wordDraftWrites&&['Write','Edit'].includes(tool)){
             const full=inside(c.project,args.file_path)
@@ -489,7 +489,7 @@ async function loop(c,messages){
         const jpeg=tool==='Computer'&&text?.jpeg
         if(jpeg)text=text.text
         signal.throwIfAborted();announce(failed?text:tool)
-        emit({type:'toolResult',callId,failed,text:!failed&&tool==='UseSkill'?'本轮已引用该技能。':redact(text)})
+        emit({type:'toolResult',callId,failed,verifiedParagraphs,text:!failed&&tool==='UseSkill'?'本轮已引用该技能。':redact(text)})
         if(failed){failures.set(digest,text.startsWith('用户拒绝了操作')?2:(failures.get(digest)||0)+1);failureReasons.set(digest,redact(text).slice(0,300))}
         else failures.delete(digest)
         if(expected&&tool===expected){

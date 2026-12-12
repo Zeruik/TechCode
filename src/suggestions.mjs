@@ -65,6 +65,7 @@ export function nextPrompt(turn,tr){
   if(saved)return saved
   if(turn.plan)return tr('这份方案还有哪些风险？')
   const tools=turn.items.filter(i=>i.kind==='tool'&&i.done&&!i.failed&&!i.denied)
+  if(tools.some(i=>i.tool==='CreateOffice'&&i.verifiedParagraphs))return tr('帮我对照原始资料，检查文档里有没有遗漏或写错的地方。')
   if(tools.some(i=>['Edit','Write'].includes(i.tool)))return tr('怎么验证这些改动？')
   if(tools.length)return tr('根据这些结果，你建议下一步做什么？')
   return tr('能举个具体例子吗？')

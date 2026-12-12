@@ -175,6 +175,7 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
         {m.image?<img src={url(m)} alt=""/>:m.kind==='image'&&history?<HistoryImage m={m} history={history}/>:m.kind==='image'?<Image size={18}/>:<FileText size={18}/>}
         <span className="truncate">{m.name}{(m.raw!=null||m.kind==='binary')&&' · '+(m.size??Uint8Array.fromBase64(m.raw).length)+' B'}</span>
       </button>
+      {!!m.verifiedParagraphs&&<small className="wordReceipt" title={tr('写入时已逐段核对正文')}>✓ {m.verifiedParagraphs} {tr('段')}</small>}
       {remove&&<IconBtn icon={X} size={14} label={tr('移除')+' '+m.name} disabled={busy} onClick={()=>remove(m)}/>}
     </span>)}{busy&&<small className="inline"><LoaderCircle size={13}/>正在读取附件…</small>}</div>
     {remove&&!!media.length&&<small className="mediaNote" role="status">

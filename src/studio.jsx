@@ -35,7 +35,7 @@ function Team({s,act,notify}){
   const faces=t.faces||[]
   const set=change=>T({...t,...change})
   const apply=async()=>{
-    if(await act('team',{lead,team:t,effort:power,key:teamKey(s)}))notify('已保存，从下一轮生效')
+    if(await act('team',{lead,team:t,effort:power,key:teamKey(s)}))notify('协作设置已保存')
   }
   return <div className="teamEditor">
     <div className="sectionTop"><h3>主 Agent</h3><span className="inline muted"><Logo id={s.provider}/>{displayModel(s.models[s.provider])}</span></div>
@@ -72,7 +72,7 @@ function Team({s,act,notify}){
       <p className="fine">开启后由主 Agent 判断是否需要分工。点击输入框下的「先分工」或用 /分工 开头，可要求先分派再执行。</p>
       {!levels.length&&<p className="fine danger">没有可用的安全思考档位，协作暂不可用。</p>}
     </div>
-    <div className="actionrow"><small>协作设置按主模型保存</small><button className="btn primary" disabled={t.enabled&&!levels.includes(t.effort)} onClick={apply}>保存协作设置</button></div>
+    <div className="actionrow"><small>人数上限全局共享，模型配置分别保存</small><button className="btn primary" disabled={t.enabled&&!levels.includes(t.effort)} onClick={apply}>保存协作设置</button></div>
   </div>
 }
 function Policy({s,act,levels,access,trust}){

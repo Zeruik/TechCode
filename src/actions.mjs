@@ -3,6 +3,7 @@ import {createOffice} from './create-office.mjs'
 import {assistNote} from './assisted.mjs'
 import {ordinaryWrite} from './ordinary-write.mjs'
 import {useSkill} from './on-demand.mjs'
+import {wordParagraphs} from './word-reader.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {spawn} from 'node:child_process'
@@ -22,7 +23,7 @@ const obj=(properties,required)=>({type:'object',properties,required,additionalP
 const fn=(name,description,props,keys)=>({name,description,input_schema:obj(props,keys?keys.split(' '):[])})
 export const basics=[
   fn('GoalStatus','记录进度 active、阻碍 paused 或验收证据 review。',{state:{type:'string',enum:['active','paused','review']},evidence:str},'state evidence'),
-  fn('Read','读取项目内 UTF-8 文本。offset 为起始行，从 1 开始。',{file_path:str,offset:int,limit:int},'file_path'),
+  fn('Read','读取 UTF-8 文本或 Word .docx 正文（不含图像、页眉及批注）。offset 为起始行，从 1 开始。',{file_path:str,offset:int,limit:int},'file_path'),
   fn('Glob','按通配符列出文件，如 **/*.txt。',{path:str,pattern:str},'pattern'),
   fn('Grep','搜索字面文本，返回文件名、行号和匹配行。',{path:str,pattern:str,glob:str},'pattern'),
   fn('Write','新建或覆盖 UTF-8 文本文件。',{file_path:str,content:str},'file_path content'),
@@ -240,7 +241,7 @@ export async function execute(c,call,exec){
   checkExpanded()
   if(tool==='Read'){
     c.announce(summary)
-    const text=preview(base,full,2400000)
+    const text=/\.docx$/iu.test(full)?wordParagraphs(full).join('\n'):preview(base,full,2400000)
     if(/\.pdf$/iu.test(full)&&text.startsWith('%PDF-'))throw Error('Read 只读取文本文件。请依据当前 PDF 附件已按页提取的预览文字；未附文件时请添加 PDF。')
     if(hasSecret(text))throw Error('文件含有可能的密钥，已阻止读取。')
     if(c.worker&&expanded)c.onWorkerRead?.(full)
