@@ -1,5 +1,6 @@
 import {displayModel,effortFor,providers,validateModel} from './providers.mjs'
-import {chatLocal,endpointKey,savedLocalProfile} from './local-profile.mjs'
+import {chatLocal,endpointKey,localEndpoint,savedLocalProfile} from './local-profile.mjs'
+import {inspectModel} from './local-transport.mjs'
 import {windowFor} from './context.mjs'
 import {digest} from './task-ledger.mjs'
 
@@ -10,7 +11,10 @@ const allowedLevels=new Set(['none','enabled','auto','minimal','low','medium','h
 // The desktop owns all endpoints, secrets and model capabilities. A pairing
 // authorizes specific connections; a changed credential needs a new pairing.
 export class MobileModels{
-  constructor(store,catalog,vault){Object.assign(this,{store,catalog,vault})}
+  constructor(store,catalog,vault,inspect=inspectModel){
+    Object.assign(this,{store,catalog,vault,inspect})
+    this.scans=new WeakMap()
+  }
   connections(view=this.catalog.view()){
     const p=this.store.prefs
     const rows=[]
@@ -30,8 +34,51 @@ export class MobileModels{
     if(control===true&&!grants.some(r=>r.id==='local'))reject()
     return grants
   }
+  // Ollama /api/tags has no reliable thinking or context metadata. The
+  // desktop catalog already inspects its selected model. Probe the other
+  // models only for an authorized pairing, outside the status/IPC hot path.
+  localStamp(p,entry){
+    return digest([this.catalog.epochs.local,entry.time,p.models.local,p.localService,p.localContexts])
+  }
+  async prepareLocal(grants,signal){
+    const grant=grants.find(g=>g.id==='local')
+    if(!grant||signal.aborted)return
+    const p=this.store.prefs,view=this.catalog.view(),entry=view.catalog.local
+    if(localEndpoint(p.localService).kind!=='ollama'||
+       !this.connections(view).some(g=>g.token===grant.token))return
+    const stamp=this.localStamp(p,entry)
+    if(this.scans.get(grant)?.stamp===stamp)return
+    const scan={stamp,models:new Map(),signal}
+    this.scans.set(grant,scan)
+    const todo=entry.items.filter(m=>m.id!==p.models.local).slice(0,35)
+    const current=()=>!signal.aborted&&this.scans.get(grant)===scan&&this.localStamp(this.store.prefs,entry)===stamp
+    const worker=async()=>{
+      while(todo.length&&current()){
+        const {id}=todo.shift()
+        try{
+          validateModel('local',id)
+          const profile=savedLocalProfile(p.localService,id,p.localContexts)
+          const limit=AbortSignal.any([signal,AbortSignal.timeout(4000)])
+          const info=await this.inspect(id,profile,limit,entry.items)
+          if(current()&&!limit.aborted&&info.id===id&&Array.isArray(info.levels)&&info.levels.length&&
+            Number.isSafeInteger(info.localContext)&&info.localContext>0)
+            scan.models.set(id,info)
+        }catch{/* Skip this model. A shallow listing cannot certify its capabilities. */}
+      }
+    }
+    await Promise.all([worker(),worker()])
+  }
+  sessionView(grants){
+    const view=this.catalog.view(),p=this.store.prefs,entry=view.catalog.local
+    const grant=grants.find(g=>g.id==='local')
+    if(!grant||!entry||localEndpoint(p.localService).kind!=='ollama')return view
+    const scan=this.scans.get(grant)
+    const ready=scan&&!scan.signal.aborted&&scan.stamp===this.localStamp(p,entry)
+    const items=entry.items.map(m=>m.id===p.models.local?m:ready&&scan.models.get(m.id)).filter(Boolean)
+    return {...view,catalog:{...view.catalog,local:{...entry,items}}}
+  }
   menu(grants,chat,active,device){
-    const p=this.store.prefs,view=this.catalog.view(),s={...p,...view}
+    const p=this.store.prefs,view=this.sessionView(grants),s={...p,...view}
     const last=chat.turns.at(-1),options=active?last:chat.options||last
     const list=[],bindings=[]
     let selection=null
@@ -96,7 +143,7 @@ export class MobileModels{
     if(!permitted(this.menu(grants,chat,false),choice))reject()
     if(provider!=='local'&&(!unlocked?.key||unlocked.provider!==provider))reject()
     const p=this.store.prefs
-    const {meta}=effortFor({...p,...this.catalog.view()},provider,model)
+    const {meta}=effortFor({...p,...this.sessionView(grants)},provider,model)
     return {model,effort,modelName:meta?.name,window:windowFor(provider,model,meta),
       ...(provider==='local'?{localService:savedLocalProfile(p.localService,model,p.localContexts)}:{}),
       ...(provider==='relay'?{relay:p.relay}:{})}

@@ -35,6 +35,7 @@ export class CompanionHost{
     const s=this.session
     if(!s)return
     this.session=null
+    s.localProbe?.abort()
     clearTimeout(s.expiry);clearTimeout(s.retry);clearInterval(s.pulse)
     s.socket?.terminate()
     if(!s.confirmed||!s.device)return
@@ -66,10 +67,18 @@ export class CompanionHost{
     const phone=signer.ticket(origin,room,'phone',end)
     const qr=await QRCode.toString(origin+'/#'+phone+'.'+key.pub,{type:'svg',margin:2,errorCorrectionLevel:'M'})
     const s=this.session={origin,root,dev,ino,key,room,host,grants,control:grants.length>0,qr,state:'connecting',end:Date.now()+120000}
+    const prepare=()=>{
+      if(s.localProbe)this.models.prepareLocal(s.grants,s.localProbe.signal).catch(()=>{})
+    }
+    if(grants.some(g=>g.id==='local')){
+      s.localProbe=new AbortController()
+      prepare()
+    }
     s.expiry=setTimeout(()=>this.stop(),120000)
     this.connect(s)
     s.pulse=setInterval(()=>{
       if(!this.active(s)){if(this.session===s)this.stop();return}
+      prepare()
       if(s.confirmed&&Date.now()-s.seen>15000)s.state='offline'
       if(s.socket?.readyState===1){
         if(Date.now()-s.pong>35000)return s.socket.terminate()

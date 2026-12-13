@@ -1,10 +1,16 @@
 # TechCode
 
-[简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md)
+[简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md) · [Phone link guide](docs/companion-2.9.md#english-quick-start)
 
 TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit project files in Monaco, let a lead agent delegate work and check its outputs, and browse reference material inside the app. Connect local Ollama, cloud models or a compatible relay. Tool use and vision depend on the model you choose, and skills do not grant extra permissions over files or browser actions. See the [model and speech guide](docs/models.md) and [browser privacy guide](docs/browser.md#english).
 
 ![Editor and project chat](docs/code.png)
+
+## Phone link beta
+
+Starting with 2.9.0, use an iPhone or Android phone to check a project’s chats, steer a task and review ordinary document edits. Keep the desktop app running. [Deploy your own Cloudflare relay](docs/companion-2.9.md#english-quick-start), open a project chat and pair under Settings → Linked accounts → Phone link. This optional feature is off by default and requires no TechCode account.
+
+Each pairing shares one project and starts read-only. Allow local inference or individual verified API connections on the computer before sending tasks. Choose the provider, model and reasoning level on the phone. Switching providers starts a separate chat. API keys stay on the computer. Cloud tasks send relevant history and project material to the selected provider and may incur charges.
 
 ## Quick start
 

@@ -1,12 +1,18 @@
 # TechCode
 
-[English](README.en.md) · [下载最新稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [版本记录](CHANGELOG.md)
+[English](README.en.md) · [下载最新稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [版本记录](CHANGELOG.md) · [手机接力指南](docs/companion-2.9.md)
 
 TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 Monaco 编辑项目文件，在对话里让主 Agent 分派任务并核对产物，或通过内置浏览器查资料。支持接入本机 Ollama、云端模型和兼容中转接口；工具调用和视觉能力取决于所选模型。复用技能不等于放开权限，实际文件和浏览器操作仍按应用设置确认。[配置模型与语音](docs/models.md) · [浏览器与隐私](docs/browser.md)
 
 ![代码编辑与项目对话](docs/code.png)
 
 [版本规则与发布验证](docs/versioning.md)
+
+## 手机接力 Beta
+
+从 2.9.0 起，可用 iPhone 或安卓手机查看一个项目的对话、追加要求并核对普通文档修改。电脑需保持运行。先[部署自己的 Cloudflare 中继](docs/companion-2.9.md)，再打开项目中的一条对话，进入「设置 → 关联账号 → 手机接力」扫码配对。此功能默认关闭，无需注册账号。
+
+每次只授权一个项目，默认只读。要发送任务，先在电脑勾选本地模型或已验证的 API，再在手机选择服务商、模型和思考强度。切换服务商会新建对话。模型密钥留在电脑，云端任务会向所选服务商发送必要的历史和项目资料，可能按量收费。
 
 ## 快速上手
 

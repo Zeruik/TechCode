@@ -5,6 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 import {randomUUID} from 'node:crypto'
 import {MobileModels} from '../src/mobile-models.mjs'
+import {localContextKey} from '../src/local-profile.mjs'
 import {Store} from '../src/store.mjs'
 import {Scheduler} from '../src/jobs.mjs'
 import {CompanionHost} from '../src/companion-host.mjs'
@@ -163,6 +164,78 @@ test('A local-only grant rejects pending cloud and never resolves an API key',as
   await assert.rejects(port.submit(start(cloud)))
   assert.equal(opened,false)
   assert.deepEqual(history().providers.map(x=>x.id),['local'])
+})
+
+function multiLocal(t){
+  const f=fixture(t),{store,catalog,models,host}=f
+  const other='qwen3.5:9b',primary=store.prefs.models.local
+  store.change({localContexts:{[localContextKey(store.prefs.localService,other)]:4096},
+    effort:{...store.prefs.effort,['local/'+other]:'enabled'}})
+  const view=catalog.view()
+  view.catalog.local.items.push({id:other,levels:['none'],localContext:16384})
+  catalog.view=()=>view
+  const abort=host.session.localProbe=new AbortController()
+  const probes=[]
+  models.inspect=async(id,profile,signal,items)=>{
+    probes.push({id,profile,signal,items})
+    return {id,levels:['none','enabled'],localContext:profile.context}
+  }
+  return {...f,primary,other,view,probes,abort}
+}
+
+test('Secondary Ollama models get their own verified reasoning levels and saved context without blocking polling',async t=>{
+  const {primary,other,models,grants,history,start,port,store,done,calls,probes,abort,view,c}=multiLocal(t)
+  const list=()=>history().providers.find(p=>p.id==='local').models
+  assert.deepEqual(list().map(m=>m.id),[primary])
+  await models.prepareLocal(models.authorize(false),abort.signal)
+  assert.equal(probes.length,0)
+  const pending=models.prepareLocal(grants,abort.signal)
+  assert.deepEqual(list().map(m=>m.id),[primary])
+  await pending
+  assert.deepEqual(list()[1].levels,['none','enabled'])
+  assert.equal(list()[1].effort,'enabled')
+  await models.prepareLocal(grants,abort.signal)
+  assert.equal(probes.length,1)
+  assert.equal(probes[0].profile.context,4096)
+  assert.equal(probes[0].profile.model,other)
+  assert.equal(probes[0].items,view.catalog.local.items)
+  assert.deepEqual(view.catalog.local.items[1].levels,['none'])
+  const choice={provider:'local',model:other,effort:'enabled'}
+  await port.submit(start(choice))
+  await done()
+  const turn=store.get(c.id).turns.at(-1)
+  assert.equal(turn.window.size,4096)
+  assert.equal(calls[0].context,turn.window.size)
+  assert.equal(calls[0].effort,'enabled')
+  assert.equal(store.prefs.models.local,primary)
+  assert.deepEqual(history().selection,choice)
+  assert.throws(()=>models.target(models.authorize(true),c,choice))
+})
+
+test('Failed model probes, changed catalog, changed endpoint and late results after revoke fail closed',async t=>{
+  const {primary,other,models,grants,history,store,abort,catalog,host,c}=multiLocal(t)
+  const list=()=>history().providers.find(p=>p.id==='local')?.models.map(m=>m.id)
+  const probe=models.inspect
+  models.inspect=async()=>{throw Error('unavailable')}
+  await models.prepareLocal(grants,abort.signal)
+  assert.deepEqual(list(),[primary])
+  assert.throws(()=>models.target(grants,c,{provider:'local',model:other,effort:'none'}))
+  models.inspect=probe
+  catalog.epochs.local=1
+  await models.prepareLocal(grants,abort.signal)
+  assert.deepEqual(list(),[primary,other])
+  catalog.epochs.local=2
+  assert.deepEqual(list(),[primary])
+  const original=store.prefs.localService
+  store.change({localService:{...original,url:'http://127.0.0.1:51178'}})
+  await models.prepareLocal(grants,abort.signal)
+  assert.equal(list(),undefined)
+  store.change({localService:original})
+  const pending=models.prepareLocal(grants,abort.signal)
+  host.stop()
+  await pending
+  assert(abort.signal.aborted)
+  assert.deepEqual(models.menu(grants,c,false).providers.find(p=>p.id==='local').models.map(m=>m.id),[primary])
 })
 
 test('Closing a QR before scan leaves desktop jobs running, revocation stops only this phone',()=>{
