@@ -215,3 +215,22 @@ test('Full access distinguishes the requested development server from a model-su
     }).then(()=>assert.fail(),error=>assert.match(error.message,/explicit confirmation needed/))
   }
 })
+
+test('A local read of one named public URL gets a stable page for the next Read, not the user’s foreground tab',async()=>{
+  const web=await testPanel(),c={...singlePage(),provider:'local'}
+  const original=web.create(false)
+  original.url='https://example.org/notes'
+  const approvals=[]
+  const ask=summary=>approvals.push(summary)
+  const opened=await web.control(c,{op:'open'},ask)
+  assert.equal(web.tab,original)
+  assert.equal(original.url,'https://example.org/notes')
+  const {tabId}=JSON.parse(opened)
+  assert.notEqual(tabId,original.id)
+  assert.equal(web.tabs.find(t=>t.id===tabId)?.owner,c.chatId)
+  await assert.rejects(web.control(c,{op:'read',tabId:'1'},ask),/tabId/)
+  assert.equal(approvals.length,1)
+  assert.match(await web.control(c,{op:'read',tabId},ask),/example.org/)
+  assert.equal(approvals.length,2)
+  assert.equal(web.tab,original)
+})

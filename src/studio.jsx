@@ -225,7 +225,7 @@ export function Studio(props){
   return <Dialog title={single?tr(tabs.find(t=>t[0]===tab)[1]):tr('设置')} close={props.close} styleName={single?'studio pref single':'studio pref'}>
     <div className="studioLayout">
       {!single&&<div className="studioNav">{tabs.map(([k,n,Icon])=><button key={k} className={tab===k?'sel':''} onClick={()=>T(k)}><I icon={Icon}/>{n}</button>)}</div>}
-      <div className="studioPane" key={tab+props.s.project+teamKey(props.s)}><Body {...props} tabTo={T}/></div>
+      <div className="studioPane" key={tab+props.s.project+(tab==='accounts'?'':teamKey(props.s))}><Body {...props} tabTo={T}/></div>
     </div>
   </Dialog>
 }

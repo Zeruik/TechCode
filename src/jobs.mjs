@@ -1,6 +1,7 @@
 import {updateNotes,effectiveNotes} from './rolling-memory.mjs'
 import {digest} from './task-ledger.mjs'
 import {finishGoal} from './goals.mjs'
+import {recordGoalFiles} from './goal-receipts.mjs'
 import path from 'node:path'
 import fs from 'node:fs'
 import {runAgent} from './framework.mjs'
@@ -70,6 +71,7 @@ export class Jobs{
     const emit=e=>{
       if(controller.signal.aborted)return
       if(e.type==='session'){chat.session=e.session;this.store.save(chat)}
+      else if(e.type==='goalCheckpoint'&&t.goal){this.store.save(chat)}
       else if(e.type==='text'){
         let item=t.items.at(-1)
         if(item?.kind!=='text'||item?.id!==e.part){
@@ -155,10 +157,12 @@ export class Jobs{
       else if(e.type==='tool'){
         t.items.push({kind:'tool',id:e.callId,worker:e.worker,round:e.round,start:Date.now(),tool:e.tool,summary:e.summary})
         if(e.round)child(e)?.trace.push({kind:'tool',id:e.callId})
+        if(t.goal&&!['Read','Glob','Grep','GoalStatus'].includes(e.tool))this.store.save(chat)
       }
       else if(e.type==='toolResult'){
         const item=find(e.callId)
         if(item){
+          if(e.office&&t.goal)item.office=e.office
           if(!e.failed&&e.verifiedParagraphs)item.verifiedParagraphs=e.verifiedParagraphs
           item.failed=e.failed;item.done=true;item.end=Date.now()
           item.text=!e.failed&&item.tool==='Write'?'文件已写入。':
@@ -266,7 +270,8 @@ export class Jobs{
           }
         }
         t.delegating=false
-        t.end=Date.now();finishGoal(t)
+        t.end=Date.now();recordGoalFiles(chat.project,t);finishGoal(t)
+        if(t.goal?.state==='paused'&&chat.followups?.length)chat.paused=true
         for(const w of t.workers||[])if(['running','queued','approval'].includes(w.status)){w.status='stopped';w.end=t.end}
         for(const item of t.items)if(item.kind==='tool')item.end??=t.end
         try{updateNotes(chat,t,this.store.prefs);this.store.save(chat)}catch{t.status='error';t.error='对话未保存，请检查磁盘空间。'}
@@ -454,7 +459,7 @@ export class Scheduler{
     e.chat.paused=true
     if(e.job){e.job.stop();this.announce();return}
     const t=e.chat.turns.at(-1)
-    t.status='stopped';t.end=Date.now();finishGoal(t)
+    t.status='stopped';t.end=Date.now();recordGoalFiles(e.chat.project,t);finishGoal(t)
     this.store.save(e.chat);this.entries.delete(id)
     this.send({type:'turn',chatId:id,turn:t,pending:[]})
     this.send({type:'finished',id,title:e.chat.title,status:'stopped'})

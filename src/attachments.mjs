@@ -46,10 +46,21 @@ export function checkMedia(list,n=0){
     return pdfHash?{name,text,pdfHash}:{name,text}
   })
 }
+function pageNumber(raw){
+  if(/^[0-9]+$/u.test(raw))return Number(raw)
+  const digits='零一二三四五六七八九'
+  let total=0,value=0
+  if(!/^(?:[一二三]百零?)?(?:[一二三四五六七八九]?十)?[一二三四五六七八九]?$/u.test(raw))return null
+  for(const word of raw){
+    if(word==='百'||word==='十'){total+=(value||1)*(word==='百'?100:10);value=0}
+    else value=digits.indexOf(word)
+  }
+  return total+value
+}
 function requestedPage(prompt){
-  const requested=[...prompt.matchAll(/第\s*([1-9]\d{0,2})\s*页/gu)]
-  return requested.length===1&&/(?:只(?:要|读|看|输出|核对)|不要.{0,8}(?:其他|其它)页)/u.test(prompt)
-    ?Number(requested[0][1]):null
+  const requested=[...prompt.matchAll(/第\s*([1-9]\d{0,2}|[零一二三四五六七八九十百]{1,6})\s*页/gu)]
+  return requested.length===1&&/(?:只(?:要|读|看|输出|核对|提取|读取)|仅(?:读|看|核对|提取)|不要.{0,8}(?:其他|其它)页)/u.test(prompt)
+    ?pageNumber(requested[0][1]):null
 }
 function pageExcerpt(text,single){
   const pages=[...text.matchAll(/^\[PDF (\d+) \/ (\d+)\]\n/gmu)]
@@ -59,11 +70,15 @@ function pageExcerpt(text,single){
 }
 // A PDF text preview belongs to this attachment and turn, never to a
 // similarly named file, a worker with another provider or a later prompt.
-export function pdfPreview(m,prompt='',page){
+export function pdfPage(prompt='',page){
   const only=requestedPage(prompt)
   if(page!=null&&(!Number.isSafeInteger(page)||page<1||page>300))throw Error('请提供 1 至 300 的整数页码。')
   if(only&&page!=null&&only!==page)throw Error('本轮仅核对 PDF 第 '+only+' 页。')
-  const target=only||page
+  if(only>300)throw Error('请提供 1 至 300 的整数页码。')
+  return only||page
+}
+export function pdfPreview(m,prompt='',page){
+  const target=pdfPage(prompt,page)
   const excerpt=target?pageExcerpt(m.text,target):m.text
   if(!excerpt)throw Error('该页没有提取到文字，请核对页码或扫描件。')
   checkSecrets(excerpt)

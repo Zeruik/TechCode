@@ -2,6 +2,20 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.9.2
+
+- 手机接力默认自动连接，每次配对独立加密。可直接新建共享项目，刷新或全选电脑已配置的模型。保留原有专属中继。
+- Android 配套预览版新增标题搜索、任务筛选和断线回执核对。退出电脑端后旧连接失效。iOS 暂无公开安装包。
+- 目标支持持续推进。遇到重复写入、状态不明或缺少进展会暂停，验收前复核文件。新增按页读取项目 PDF，改善网页与 PDF 合写 Word 时的来源核对。
+- Windows 共享窗口期间可通过状态条停止，支持 Esc 快捷键及冲突提示，修复迟到状态覆盖审批。升级后可查看本版功能介绍。
+
+**English**
+
+- Pair the native Android preview without typing a relay address. Each connection has an independent encrypted channel. Create a project, refresh the model list or select all available connections. Existing private relays remain optional.
+- Search conversations, filter tasks and check receipts after reconnecting. Quitting on the desktop ends the link. The iOS app is not publicly distributed.
+- Continuous goals pause on duplicate writes, uncertain results or repeated lack of progress. Files are rechecked before acceptance. Read project PDFs by page and verify sources in two-source Word briefs.
+- The Windows sharing indicator offers Stop and shows Esc when available. Late status events no longer override pending approvals. Upgrade highlights guide users to new features.
+
 ## 2.9.1
 
 - 手机接力预览支持空项目首条任务、按电脑授权选择服务商与思考强度、手机确认普通文本写入、执行凭证与 SHA-256 核验。连接期间自动续期，退出后重新配对。Android 独立更新，iOS 尚未提供公开安装包。

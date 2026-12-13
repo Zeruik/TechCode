@@ -72,6 +72,28 @@ public class WindowLink : Form {
   int process;
   bool frame;
   Bitmap badge;
+  bool escape;
+  static void stopBadge(Graphics g,int width,string scope,bool escape){
+    // Draw the current emergency key only. An unregistered key must never
+    // be advertised as a way to revoke access to a selected window.
+    string key=escape?"Esc":"Ctrl+Alt+F8";
+    using(Font font=new Font("Microsoft YaHei UI",12,FontStyle.Bold,GraphicsUnit.Pixel))
+    using(Brush fill=new SolidBrush(Color.FromArgb(155,20,46)))
+    using(var path=new System.Drawing.Drawing2D.GraphicsPath()){
+      string s="TechCode   ·   "+scope+"   ·   "+key+" 停止";
+      if(g.MeasureString(s,font).Width+30>width)s="TechCode  ·  "+key+" 停止";
+      if(g.MeasureString(s,font).Width+20>width)s=key+" 停止";
+      if(g.MeasureString(s,font).Width+12>width)s=key;
+      int w=Math.Min(width-6,(int)Math.Ceiling(g.MeasureString(s,font).Width)+22),x=(width-w)/2;
+      path.AddArc(x,1,22,22,90,180);
+      path.AddArc(x+w-22,1,22,22,270,180);path.CloseFigure();
+      g.FillPath(fill,path);
+      using(StringFormat f=new StringFormat()){
+        f.Alignment=StringAlignment.Center;f.LineAlignment=StringAlignment.Center;f.FormatFlags=StringFormatFlags.NoWrap;
+        g.DrawString(s,font,Brushes.White,new Rectangle(x,1,w,22),f);
+      }
+    }
+  }
   Point pointer=new Point(-1,-1);
   Size captured;
   Size display;
@@ -85,10 +107,10 @@ public class WindowLink : Form {
   }
   protected override void OnPaint(PaintEventArgs e){
     Graphics g=e.Graphics;
-    using(Pen border=new Pen(Color.Crimson,6)) g.DrawRectangle(border,2,2,Width-4,Height-4);
-    g.FillRectangle(Brushes.Crimson,0,0,200,23);
+    using(Pen border=new Pen(Color.Crimson,3)) g.DrawRectangle(border,1,1,Width-3,Height-3);
+    int index=granted.FindIndex(w=>w.handle==h);
+    if(sharedScreen==null)stopBadge(g,Width,granted.Count>1&&index>=0?"共享窗口 "+(index+1)+"/"+granted.Count:"共享窗口",escape);
     using(Font f=new Font("Segoe UI",13,FontStyle.Bold,GraphicsUnit.Pixel)){
-      g.DrawString("TechCode   |   Ctrl + Alt + F8",f,Brushes.White,9,3);
       if(pointer.X>=0){
         int x=pointer.X,y=pointer.Y;
         Point[] arrow={new Point(x,y),new Point(x+5,y+20),new Point(x+19,y+10)};
@@ -242,6 +264,7 @@ public class WindowLink : Form {
     }
     if(op=="arm"){
       require(h==IntPtr.Zero);
+      escape=a.ContainsKey("escape")&&a["escape"] is bool&&(bool)a["escape"];
       var w=entries[(string)a["id"]];
       require(pid(w.handle)==w.process&&title(w.handle)==w.label&&SetProp(w.handle,prop,nonce));
       granted.Add(w);
@@ -261,6 +284,7 @@ public class WindowLink : Form {
       return true;
     }
     require(h!=IntPtr.Zero);
+    if(op=="key")require((int)a["code"]!=27);
     if(sharedScreen!=null){
       verifyDisplayWindows();
       if(op=="moveWindow"||op=="resizeWindow"||op=="restore"||op=="maximize")
@@ -338,7 +362,12 @@ public class WindowLink : Form {
   }
   public static void Run(){
     var principal=new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent());
-    require(!principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator));
+    if(principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)){
+      // Decline before enumeration. Return a typed diagnosis instead of a
+      // dropped pipe. The caller closes the bridge after the response.
+      if(Console.ReadLine()!=null){Console.WriteLine(json.Serialize(new {blocked="elevated"}));Console.ReadLine();}
+      return;
+    }
     try{if(!SetProcessDpiAwarenessContext((IntPtr)(-4)))SetProcessDPIAware();}catch(EntryPointNotFoundException){SetProcessDPIAware();}
     using(WindowLink w=new WindowLink()){
       try{

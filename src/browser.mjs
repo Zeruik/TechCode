@@ -431,6 +431,7 @@ export class WebPanel{
       try{
         await this.navigateTab(tab,url,c.signal)
         if(single&&tab.wc.getURL()===url)tab.source={turn:c.id,generation:tab.generation}
+        c.wordRequest?.observe(tab.wc.getURL(),tab.wc.getTitle())
         return JSON.stringify({tabId:tab.id,role:tab.role,title:redact(tab.wc.getTitle()).slice(0,120)})
       }catch(e){this.close(tab.id);throw e}
     }
@@ -439,11 +440,19 @@ export class WebPanel{
     if(!explicit&&op==='open'){
       const background=this.tabs.find(t=>t!==this.tab&&sameSource(t))
       if(background)throw Error('该网页已在后台打开，未更改当前页。请用 read 读取 tabId '+background.id+'。')
+      // A single named source needs its own task-bound ID, even if a small
+      // model chose open rather than new. Never repurpose a user-owned page.
+      const active=this.tab
+      if(c.provider==='local'&&owner&&c.id&&singleBrowserSource(c.prompt,url)&&
+        /读取|查阅|核对|提取|查资料|阅读|\bread\b/iu.test(c.prompt)&&
+        (!active||!active.owner&&!active.personal&&!active.manual&&!active.pending&&!active.busy&&
+          !active.wc.isDestroyed()&&!privatePage(active.wc.getURL())))
+        return this.control(c,{op:'new',url},ask)
     }
     if(!explicit&&!this.tab&&op==='open')this.show(true)
     const tab=explicit?this.tabs.find(t=>t.id===tabId&&t.owner===owner&&!t.personal):this.tab
     if(tab?.personal)throw Error('个人标签页不能交给 AI。请手动切换到临时标签页。')
-    if(!tab||tab.owner&&tab.owner!==owner)throw Error('请使用当前对话的临时标签页。')
+    if(!tab||tab.owner&&tab.owner!==owner)throw Error(explicit?'请使用当前对话的临时标签页。调用 tabs 获取有效的 tabId，不要使用页序号、网址或其他对话的编号。':'请使用当前对话的临时标签页。')
     const referencePage=tab.role==='资料页'||tab.role==='核对页'
     if(referencePage&&['fill','click'].includes(op))throw Error(tab.role+'仅供读取。请使用排版页的 tabId 写入。')
     const selected=()=>this.tabs.includes(tab)&&!tab.wc.isDestroyed()&&(explicit||this.tab===tab)
@@ -537,6 +546,7 @@ export class WebPanel{
           }
           limit.throwIfAborted()
           if(!selected()||full&&!c.allowFull())throw Error('标签页或授权已改变。')
+          c.wordRequest?.observe(at,result.title)
           if(referencePage)result.controls=[]
           if(tab.role)result.role=tab.role
           if(explicit)for(const t of result.controls)t.ref=this.nextControlRef++

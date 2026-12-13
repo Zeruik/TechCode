@@ -22,3 +22,27 @@
 .pairQr svg{display:block;width:100%;height:auto}
 .accountBox[data-service=companion] h3{display:inline-flex;align-items:center;gap:7px}
 .accountBox[data-service=companion] .split{gap:8px;flex-wrap:wrap}
+
+/* Phone pairing stays inside the account sheet. The checked state and API
+   availability are separate so failed refreshes don't hide saved accounts. */
+[data-service="companion"] .relayChoice,.relayActions,.relayActions button,.relaySummary,.relayMode button{display:inline-flex;align-items:center;gap:6px}
+[data-service="companion"] .relayChoice,.relayActions button{font-size:12px;min-height:26px}
+.relayActions{gap:14px}
+.relayActions button:disabled{opacity:.55}
+.relaySummary{font-size:13px;color:var(--green);line-height:1.5}
+.relaySummary small{font-size:12px}
+.relaySummary svg{flex-shrink:0}
+.relayAdvanced{padding:12px;background:var(--hover);border:1px solid var(--line);border-radius:12px;display:grid;gap:10px}
+.relayMode,.goalModes{display:grid;grid-template-columns:1fr 1fr;border-radius:11px;padding:3px;gap:2px;background:var(--hover);border:1px solid var(--line)}
+.relayMode button,.goalModes button{padding:7px 9px;justify-content:center;color:var(--sub);border:1px solid transparent;border-radius:9px}
+.relayMode button[aria-pressed=true],.goalModes button[aria-pressed=true]{color:var(--warm);background:color-mix(in srgb,var(--card) 82%,transparent);box-shadow:var(--shadow);border-color:var(--line);font-weight:600}
+[data-service="companion"] .relayAddress,[data-service="companion"] .relayProject{min-height:38px;max-height:46px;max-width:100%;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis}
+[data-service="companion"] .mobileProviders{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px}
+[data-service="companion"] .mobileProviders label{display:flex;align-items:center;gap:9px;line-height:1.4;min-width:0;border-radius:11px;cursor:pointer;padding:10px}
+.mobileProviders label:hover{background:var(--hover)}
+.mobileProviders label span{display:grid;min-width:0;gap:2px}
+.mobileProviders b{font-weight:600;font-size:13px;overflow-wrap:anywhere}
+.mobileProviders label small{font-size:11px;color:var(--sub)}
+.mobileProviders label:has(:disabled){cursor:default;opacity:.62}
+[data-service="companion"] [role=alert]{color:var(--red);font-size:12px}
+[data-service="companion"] .btn.primary{min-height:39px;display:inline-flex;align-items:center;gap:8px}

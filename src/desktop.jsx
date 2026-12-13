@@ -71,7 +71,7 @@ export function ComputerPanel({s,act,close}){
           <option value="">仅所选窗口</option>
           {catalog.screens.map((m,i)=><option key={m.id} value={m.id}>整屏 · {m.id.split('\\').at(-1)}{m.primary?'（主屏）':''} · {m.width}×{m.height}</option>)}
         </select></label>
-        <select value="" aria-label="新开应用窗口" disabled={!rows||busy||!!ids.length} title={ids.length?'请先取消勾选，再打开新应用':'新开窗口后手动选择'} onChange={e=>{const app=catalog.apps.find(item=>item.id===e.target.value);if(app)refresh(app)}}>
+        <select value="" aria-label="新开应用窗口" disabled={!rows||busy||!!ids.length||!catalog.apps.length} title={ids.length?'请先取消勾选，再打开新应用':'新开窗口后手动选择'} onChange={e=>{const app=catalog.apps.find(item=>item.id===e.target.value);if(app)refresh(app)}}>
           <option value="" disabled>＋ 新开应用窗口</option>
           {catalog.apps.map(item=><option key={item.id} value={item.id}>{tr(item.name)}</option>)}
         </select>
@@ -88,7 +88,7 @@ export function ComputerPanel({s,act,close}){
         <output aria-live="polite" title={tr('可多选窗口（最多 8 个）。')}>{tr('已选')} {ids.length} / 8</output>
       </div>
       <div className="appList" ref={list} onKeyDown={navigate} aria-busy={!rows}>
-        {!rows?<progress/>:!rows.length?<p>请还原目标窗口，以普通用户权限运行两个程序。部分应用不支持窗口控制。</p>:!matches&&<p>{tr('没有匹配的结果')}</p>}
+        {!rows?<progress/>:catalog.status==='elevated'?<p role="alert">{tr('TechCode 正以管理员权限运行，已禁止连接窗口。请用普通用户权限重新打开 TechCode 和目标应用。')}</p>:!rows.length?<p>请还原目标窗口，以普通用户权限运行两个程序。部分应用不支持窗口控制。</p>:!matches&&<p>{tr('没有匹配的结果')}</p>}
         {[...groups].map(([app,windows])=><div key={app} role="group" aria-label={app} translate="no">
           {windows.map(row=>{
             const order=ids.indexOf(row.id)+1
@@ -118,4 +118,19 @@ export function ComputerPanel({s,act,close}){
       }}>{display?'确认共享整屏':'连接应用窗口'}</button>
     </div>
   </Dialog>
+}
+
+export function WindowSession({session,stop}){
+  const {phase,app,count,target,screen,stopKey}=session
+  const text=phase==='ready'?tr('已连接'):phase==='waiting'?tr('等待确认'):
+    phase==='reading'?tr('正在读取窗口'):phase==='controlling'?tr('正在操作窗口'):tr('共享中')
+  return <div className="windowSession" data-phase={phase}>
+    <Monitor size={15} aria-hidden="true"/>
+    <span>{text}</span>
+    <span className="raw truncate" title={app}>{target>0&&count>1?target+'/'+count+' · ':''}{app}</span>
+    {screen&&<span>{tr('整屏共享')}</span>}
+    <button type="button" aria-label={tr('停止共享窗口')} title={tr('停止共享窗口')+' · '+stopKey} onClick={stop}>
+      <kbd>{stopKey}</kbd>{tr('停止')}
+    </button>
+  </div>
 }

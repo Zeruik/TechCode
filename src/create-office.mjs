@@ -188,7 +188,8 @@ export async function createOffice(c,args,ask){
     throw error
   }
   const {bytes,after}=document
-  if(!merge&&/\.docx$/iu.test(name))checkPageSerial(c.mediaInput,c.prompt,after)
+  if(!merge&&/\.docx$/iu.test(name))c.wordRequest?.check(args.paragraphs)
+  if(!merge&&/\.docx$/iu.test(name))checkPageSerial([...(c.mediaInput||[]),...(c.pageReads?.values()||[])],c.prompt,after)
   const hash=createHash('sha256').update(JSON.stringify(merge?[name,staged.parts]:args))
   if(/\.docx$/iu.test(name))hash.update(after)
   const digest=hash.digest('hex')
@@ -201,6 +202,7 @@ export async function createOffice(c,args,ask){
   if(merge&&JSON.stringify(readWordDrafts(c,args.sections).parts)!==JSON.stringify(staged.parts))throw Error('分章草稿在确认期间有变动，请重新预览并确认。')
   fs.mkdirSync(path.dirname(file),{recursive:true})
   fs.writeFileSync(check(),bytes,{flag:'wx'})
+  c.officeWritten?.({bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')})
   if(/\.docx$/iu.test(name)){
     try{
       const lines=wordParagraphs(inside(c.project,name))

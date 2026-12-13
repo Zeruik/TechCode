@@ -18,3 +18,27 @@
 .slashList button:hover{background:var(--hover)}.slashList small{margin-left:auto;color:var(--mute)}
 
 .goalBody progress{accent-color:var(--accent);width:100%;height:6px}
+
+.goalDialog .goalBody{gap:12px}
+.goalModes button,.goalStats,.goalReason,.goalPolicy,.goalReceipts>div{display:flex;align-items:center;gap:7px}
+.goalDialog .goalRecord{padding:12px;border-radius:15px;border:1px solid var(--line);background:var(--hover);display:grid;gap:10px;min-width:0}
+.goalRecord>*{min-width:0}
+.goalRecord .goalBadge{padding:0;background:none;margin:0}
+.goalStats{flex-wrap:wrap;font-size:12px;color:var(--sub);gap:7px 14px}
+.goalRecord summary{cursor:pointer;color:var(--sub);font-size:12px}
+.goalRecord details[open] summary{margin-bottom:6px}
+.goalLatest{padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--card) 69%,transparent);user-select:text}
+.goalLatest p,.goalBody p{margin:0;line-height:1.65}
+.goalLatest p{white-space:pre-wrap;max-height:min(16vh,170px);overflow:auto}
+.goalReason{font-size:13px;color:var(--warm);font-weight:600}
+.goalPolicy svg,.goalBadge svg,.goalReceipts svg{flex-shrink:0}
+.goalReceipts{max-height:132px;overflow:auto}
+.goalReceipts>div{padding:7px 0;font-size:12px;user-select:text;border-bottom:1px solid var(--line)}
+.goalReceipts svg{color:var(--green)}
+.goalReceipts span{flex:1;min-width:0}
+.goalReceipts code{color:var(--sub);font-size:11px}
+.goalDialog .btn.endGoal{margin-right:auto}
+@media (prefers-reduced-motion:no-preference){
+ .goalBadge.advancing svg:first-child{animation:goalPulse 2.6s ease-in-out infinite}
+ @keyframes goalPulse{50%{opacity:.6;transform:scale(.92)}}
+}

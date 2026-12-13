@@ -258,7 +258,7 @@ async function run(directory,fixtureOnly){
     assert(pending?.enabled)
     let asked=false
     await assert.rejects(computer.control(ctx,{op:'activate',ref:pending.ref},async()=>{
-      asked=true;keys.get(stopKey)();return true
+      asked=true;keys.get(process.argv.includes('--escape')?'Escape':stopKey)();return true
     }))
     assert(asked);assert.equal(keys.size,0);assert.deepEqual(cancelled,['probe'])
     await assert.rejects(helper.run({op:'activate',ref:pending.ref}))

@@ -23,7 +23,7 @@ export function Help({s,close,act,go,initial=false}){
         {link('website','官网 · zeruik.top')}
       </div>
       <section className="aboutUpdate">
-        <div className="split"><b>软件更新</b>{link('releases','发布记录')}</div>
+        <div className="split"><b>软件更新</b><button className="link" onClick={()=>go({type:'whatsNew'})}>本次更新</button>{link('releases','发布记录')}</div>
         <p>{u.restart?tr('更新已安装，请保存工作后重新打开 TechCode。'):u.installing?tr('正在安装…'):u.busy?tr('正在连接或下载，请稍候…'):u.error?tr(errorText):u.cached?tr('当前安装 v')+s.version:u.available?tr('可升级至 v')+u.v:u.time?tr('无需升级 · 最新发布 v')+u.v:tr('当前安装 v')+s.version}</p>
         {u.cached&&<p className="fine">{tr('上次成功检查')} · v{u.v} · {new Date(u.verifiedAt).toLocaleString()}</p>}
         <div className="releaseOptions"><label className="toggle"><input type="checkbox" checked={!!u.auto} onChange={e=>act('updateAuto',{value:e.target.checked})}/>每天首次启动时检查更新</label>

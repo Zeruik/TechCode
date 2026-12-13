@@ -1,5 +1,6 @@
 import {localCheckEnabled} from './local-checks.mjs'
-import {report,proceed} from './goals.mjs'
+import {wordCriteria} from './word-criteria.mjs'
+import {report,watchGoal,goalContext} from './goals.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -64,7 +65,7 @@ export function identity(c){
     c.standalone?'独立对话，有单独的工作目录。':c.projectTitle?'项目显示名称（仅作标识） '+JSON.stringify(c.projectTitle)+'。':'',
     c.editor?'用户从 TechCode 代码模式发起本轮，主目录与本轮工作目录相同。'+(editorHint(c.editor)||'本轮未附带活动文件路径。')+
       '以最新消息的文件提示为准，路径仅是线索，不代表授权。没有实时画面或未保存的正文。按需用工具读取磁盘版本，不要覆盖未保存的修改。':'',
-    !c.worker&&c.goal?'目标模式：'+c.goal.text+'。只在当前权限内推进，使用 GoalStatus 上报可核实进度 active、阻碍 paused、待用户验收 review。不能自己判定验收成功。':'',
+    !c.worker&&c.goal?'目标模式：'+c.goal.text+'。只在当前权限内推进，使用 GoalStatus 上报可核实进度 active、阻碍 paused、待用户验收 review。不能自己判定验收成功。'+goalContext(c.goal):'',
     c.folders?.length?'用户关联的其他目录（使用绝对路径，子 Agent 在此只读） '+JSON.stringify(c.folders):'',
     c.installRoot?'TechCode 安装在 '+JSON.stringify(c.installRoot)+'。':'',
     c.plan?'当前为只读规划。检查必要文件，写明方案、步骤、风险和验收方法。不要执行方案，等用户确认。':'',
@@ -240,6 +241,7 @@ async function coordinate(c,args,workers,delegateId){
 }
 function available(c){
   return new Map(basics.filter(({name:n})=>{
+    if(c.goal?.verifyOnly&&!['Read','Glob','Grep','GoalStatus'].includes(n))return false
     if(c.companion&&!['Read','Glob','Grep','TextStats','JsonCheck','GoalStatus'].includes(n)&&!(c.mode==='review'&&!c.plan&&['Write','Edit'].includes(n)))return false
     if(c.textTeam)return !c.worker&&n==='Delegate'&&c.team?.enabled
     if(c.worker)return ['Read','Glob','Grep'].includes(n)||c.mode==='review'&&['Write','Edit'].includes(n)
@@ -248,7 +250,7 @@ function available(c){
     if(n==='Discover')return !c.timer&&!!c.discover
     if(n==='UseSkill')return !c.timer&&!!c.skillOptions&&!!c.discover
     if(n==='Search'||n==='ImportExtension')return !c.timer&&c.mode==='review'&&!!c.skillRoot
-    if(n==='GoalStatus')return !c.timer&&!!c.goal
+    if(n==='GoalStatus')return !c.worker&&!c.timer&&!!c.goal
     if(n==='Delegate')return !c.worker&&c.team?.enabled
     if(n==='Remember')return !c.worker&&!c.timer&&!c.plan&&c.mode==='review'&&c.remember
     if(n==='Schedule')return !c.worker&&!c.timer&&!c.plan&&c.schedule
@@ -298,7 +300,7 @@ async function loop(c,messages){
   const draftOnly=isDraftOnly(c)
   if(draftOnly)tools.delete('CreateOffice')
   const xiumiDraft=!!c.xiumiDraft
-  if(xiumiDraft)for(const name of tools.keys())if(!['Read','Write','Glob','UseSkill'].includes(name))tools.delete(name)
+  if(xiumiDraft)for(const name of tools.keys())if(!['Read','Write','Glob','UseSkill','GoalStatus'].includes(name))tools.delete(name)
   const staged=!c.companion&&c.enableWordSections&&!c.worker&&!c.timer&&!c.plan&&c.mode==='review'&&/^\/合并Word\s/u.test(c.prompt)
   c.enableWordSections=!!staged
   if(staged){
@@ -334,7 +336,7 @@ async function loop(c,messages){
     const research=!c.worker&&!c.timer&&/^\/(?:联网|research)(?:\s|$)/i.test(c.prompt)
     if(research){
       if(!tools.has('Search'))throw Error('当前模式无法联网搜索。请切换到操作模式。')
-      for(const name of tools.keys())if(!['Search','Browser','UseSkill','Discover'].includes(name))tools.delete(name)
+      for(const name of tools.keys())if(!['Search','Browser','UseSkill','Discover','GoalStatus'].includes(name))tools.delete(name)
     }
     // A narrowly scoped local UI request need not load file, web and plugin schemas.
     const controlsOnly=c.provider==='local'&&tools.has('Computer')&&c.computer.link?.windows?.length&&!c.goal&&!c.skills.length&&!c.mediaInput?.length&&c.prompt.length<120&&
@@ -342,7 +344,7 @@ async function loop(c,messages){
       !/文件|另存|生成|导出|整理|终端|浏览器|网页|写入|文档|搜索|分工|插件|技能/.test(c.prompt)
     if(controlsOnly)for(const name of tools.keys())if(name!=='Computer')tools.delete(name)
     const browserOnly=c.provider==='local'&&tools.has('Browser')&&/三个临时标签页|三个浏览页|三页浏览|three browser tabs/iu.test(c.prompt)&&!/写入文件|另存为|下载|保存到项目/iu.test(c.prompt)
-    if(browserOnly)for(const name of tools.keys())if(name!=='Browser')tools.delete(name)
+    if(browserOnly)for(const name of tools.keys())if(!['Browser','GoalStatus'].includes(name))tools.delete(name)
     if(c.mode==='review'&&!c.worker&&!staged&&!research&&!xiumiDraft&&!browserOnly&&!controlsOnly&&!c.textTeam){
       if(!c.companion&&!c.timer&&!c.plan&&c.accountMCP)for(const tool of c.accountMCP.tools())tools.set(tool.name,tool)
       if(!c.companion)await plugins(c,opened,tools)
@@ -355,6 +357,12 @@ async function loop(c,messages){
         const {ref,window,text,key,dx,dy,width,height}=rest.input_schema.properties
         const op={type:'string',enum:['inspect','activate','focus','type','key','moveWindow','resizeWindow','maximize','restore']}
         return {...rest,description:'读取所连窗口的控件 inspect，按最新 ref 点击并回读 activate。后台需 focus 后重新 inspect。点击输入框后可 type。moveWindow 用 dx,dy，resizeWindow 用 width,height，单位为屏幕像素。不可登录、输入凭据或绕过验证。',input_schema:{...rest.input_schema,properties:{op,ref,window,text,dx,dy,width,height,key:{...key,enum:key.enum.filter(v=>!v.includes('+'))}}}}
+      }
+      if(c.wordRequest&&rest.name==='CreateOffice'){
+        const {file_path,paragraphs}=rest.input_schema.properties
+        const count=c.wordRequest.count
+        return {...rest,description:'实际新建 Word 文档。只提供 file_path 和 paragraphs。'+(count?'必须写 '+count+' 段。':'')+'paragraphs 为单行字符串数组，每段一项。请先核对任务要求的来源。'+c.wordRequest.guidance,
+          input_schema:{type:'object',properties:{file_path,paragraphs:count?{...paragraphs,minItems:count,maxItems:count}:paragraphs},required:['file_path','paragraphs'],additionalProperties:false}}
       }
       if(rest.name!=='CreateOffice'||!wantsSlides)return rest
       const {file_path,slides}=rest.input_schema.properties
@@ -383,7 +391,7 @@ async function loop(c,messages){
     }
     let staleClick=false,clickReminder=false
     let webReceipt=false,webAttempt=false,webReminded=false
-    let correctedPpt=false
+    let correctedPpt=false,correctedWord=false,requestedWord=false,wordCreated=false,updated=false
     let expected=research||c.textTeam?null:staged?'CreateOffice':expectedFileTool(c),retry=false,fileNudge=false,failedSteps=0,invalidWindowArgs=0,previousShot
     if(c.companion&&expected==='CreateOffice'&&!tools.has(expected))
       throw Error('手机接力暂不支持生成 Office 文件。请在电脑发送此任务，或先整理为 Markdown 文稿。')
@@ -399,21 +407,22 @@ async function loop(c,messages){
     // The team limit counts distinct roles. A successful tool step consumes no
     // lifetime quota, including when the same worker is called again.
     const rolling={request:messages.at(-1),reasoning}
+    const watcher=watchGoal(c.worker?null:c.goal)
     for(let i=0;;i++){
       const part=randomUUID()
       signal.throwIfAborted()
       const insert=()=>!c.worker&&c.steer?.()
       const updates=insert()
-      if(updates){if(staged||draftOnly)throw Error(staged?'收到新指令，本次分章合并已停止。':'收到新指令，本次分章拟稿已停止。请另开一轮继续。');focus=null;expected=null;messages.push(user(updates));failures.clear();failedSteps=0}
+      if(updates){updated=true;c.wordRequest=null;if(staged||draftOnly)throw Error(staged?'收到新指令，本次分章合并已停止。':'收到新指令，本次分章拟稿已停止。请另开一轮继续。');focus=null;expected=null;messages.push(user(updates));failures.clear();failedSteps=0}
       const first=split&&!dispatched
       const locateFirst=first&&!c.textTeam&&i===0&&c.allowFull?.()&&c.allowExpanded?.()&&/(?:[A-Za-z]:[\\/]|\s\/[^\s]+\/)/.test(c.prompt)&&/查找|寻找|找到|find|locate/i.test(c.prompt)
       if(first&&i>=3)throw Error('模型未能完成有效分派。请检查任务范围和协作设置。')
       const officeTip=wantsSlides?'只传 file_path 和 slides 两个字段。slides 必须是数组，每页形如 {\"title\":\"标题\",\"bullets\":[\"要点一\",\"要点二\"]}。遵循用户指定的页数、标题顺序和文件名。':staged?'调用不带参数的 CreateOffice，应用已绑定用户提供的分章顺序和目标文件。':expected==='CreateOffice'?'参数示例 {"file_path":"decks/demo.pptx","slides":[{"title":"第一页","bullets":["要点一","要点二"]}]}；Word 用 paragraphs 字符串数组，例如 {"file_path":"会议纪要.docx","paragraphs":["核对通过。"]}；Excel 用 rows 二维数组。用户给出要写入的具体原文时，逐字复制，包括中文句号等标点和原有换行，不要润色、删减或增添；路径必须是项目内不存在的相对路径。':''
       const system=controlsOnly?controlHint:c.textTeam?baseIdentity+(first?' 现在调用 Delegate，使用 tasks 数组，每项仅填 name 和 task，完全按用户给定的文字任务。':''):staged?'本轮只处理用户明确提交的 Word 分章合并。'+officeTip:
-        identity(c)+(xiumiDraft?'\n秀米本地制稿：用 Write 创建 UTF-8 Markdown 草稿，默认文件名 xiumi-draft.md。包含独立标题、摘要和分节正文。用户未给主题时用可编辑的示例主题，不编造来源。生成后读回或根据工具回执交付路径。':'')+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')
+        identity(c)+(c.wordRequest?.guidance||'')+(xiumiDraft?'\n秀米本地制稿：用 Write 创建 UTF-8 Markdown 草稿，默认文件名 xiumi-draft.md。包含独立标题、摘要和分节正文。用户未给主题时用可编辑的示例主题，不编造来源。生成后读回或根据工具回执交付路径。':'')+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')
       const active=!c.worker&&c.goal&&c.goal.state!=='active'?[]:initialControls&&i===0?initialControls:first?declarations.filter(d=>d.name===(locateFirst?'Glob':'Delegate')):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:declarations
       emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false,rolling),part}})
-      const filter=suggestionStream(delta=>{if(!expected&&(!research||webReceipt))emit({type:'text',part,delta})})
+      const filter=suggestionStream(delta=>{if((!c.wordRequest||wordCreated||updated)&&!expected&&(!research||webReceipt))emit({type:'text',part,delta})})
       const content=await modelStep({model:c.model,system:quickDraft?'为用户撰写可直接编辑的秀米公众号 Markdown 成稿。直接输出一个 # 标题、一段摘要、至少两个 ## 小标题与正文，适当加粗。未指定主题用周末观察笔记作示例。不要介绍步骤、调用工具、编造来源或宣称发布。':system,messages:quickDraft?[user(c.prompt)]:messages,tools:quickDraft?[]:active,
         ...(first&&c.provider==='openai'?{tool_choice:{type:'tool',name:locateFirst?'Glob':'Delegate'}}:{})},
         {...c,reasoning,usage:u=>emit({type:'usage',provider:c.provider,model:c.model,...u})},
@@ -452,7 +461,13 @@ async function loop(c,messages){
         }
         if(first)throw Error('模型没有发起分派。可以提高主 Agent 的思考档位，并写明各子任务。')
         const more=insert()
-        if(more){if(staged||draftOnly)throw Error(staged?'收到新指令，本次分章合并已停止。':'收到新指令，本次分章拟稿已停止。请另开一轮继续。');focus=null;expected=null;messages.push(user(more));continue}
+        if(more){updated=true;c.wordRequest=null;if(staged||draftOnly)throw Error(staged?'收到新指令，本次分章合并已停止。':'收到新指令，本次分章拟稿已停止。请另开一轮继续。');focus=null;expected=null;messages.push(user(more));continue}
+        if(c.wordRequest&&!expected&&!wordCreated&&!updated&&(!c.goal||c.goal.state==='active')){
+          if(requestedWord)throw Error('未找到本轮 Word 写入回执，任务尚未完成。请核对工具记录。')
+          requestedWord=true;messages.pop()
+          messages.push(user('这轮未收到 Word 文件回执。先核对所需来源，再用 CreateOffice 写入一个 .docx。请勿编造结果。'))
+          continue
+        }
         if(expected){
           if(retry)throw Error(expected==='CreateOffice'?'该模型可能不支持工具调用，请切换到支持工具的模型或选择纯聊天模式。':'本机模型没有执行指定的文件工具，不能确认写入结果。请检查文件，或换一个支持工具的模型。')
           retry=true;messages.pop()
@@ -475,7 +490,8 @@ async function loop(c,messages){
           messages.push(user((incompleteWorkers.size?'需核对未完成项：'+[...incompleteWorkers].join('、')+'。只汇报有回执的文件，不得重放已成功操作。':'')+'请先汇总以上子 Agent 的完成情况、证据、冲突和下一步，再决定是否继续或结束本轮。不要只回复“已完成”。'))
           continue
         }
-        if(!c.worker&&proceed(c.goal)){
+        if(!c.worker&&watcher.follow()){
+          emit({type:'goalCheckpoint'})
           messages.push(user('在同一权限内继续推进目标。完成验证请用 GoalStatus 设置 review 并报告证据。遇到障碍或拒绝请报告 paused，不得绕过。'))
           continue
         }
@@ -492,6 +508,14 @@ async function loop(c,messages){
           ? verbatimWordBody.exec(c.prompt)?.[1] : null
         let args=raw
         if(literal?.trim())args={...raw,paragraphs:[literal]}
+        // Only normalize an absolute path if it denotes the exact same
+        // already-selected project target. Outside paths remain denied.
+        if(tool==='CreateOffice'&&c.wordRequest&&typeof args.file_path==='string'&&path.isAbsolute(args.file_path)){
+          try{
+            const name=path.relative(c.project,inside(c.project,args.file_path,true))
+            if(name&&c.prompt.includes(path.basename(name)))args={...args,file_path:name}
+          }catch{}
+        }
         if(requestedSlidePath&&tool==='CreateOffice'&&expected===tool)
           args={...raw,file_path:requestedSlidePath}
         // Small models sometimes echo the project label as a new directory.
@@ -505,9 +529,13 @@ async function loop(c,messages){
             args={...args,file_path:file}
         }
         const digest=createHash('sha256').update(JSON.stringify([tool,Object.keys(args).sort().map(k=>[k,args[k]])])).digest('hex')
+        if(!watcher.permits(tool,digest)){
+          const warning='相同操作已有成功回执。已暂停，请核对现有结果。'
+          emit({type:'text',part,delta:warning});return warning
+        }
         const previous=failures.get(digest)
         if(!c.hasInserts?.()&&previous?.count>=retryCap)throw Error('相同操作反复失败，已停止重试。请查看工具记录。\n'+tool+' · '+previous.reason+'\n换个方式重试：例如改用 Read 分块读取、缩短路径、调整参数，或换一个工具完成同一目标。')
-        let serialMismatch=false,verifiedParagraphs,said=false,text,failed=false,correctable=false
+        let serialMismatch=false,verifiedParagraphs,office,said=false,text,failed=false,correctable=false,wordMismatch=false
         const announce=summary=>{if(!said){emit({type:'tool',callId,tool,summary:redact(summary)});said=true}}
         try{
           if(staged&&(calls.length!==1||Object.keys(call.input).length))throw Error('分章合并不接受模型传入的路径或其他参数，未写入。')
@@ -535,14 +563,14 @@ async function loop(c,messages){
             const r=await c.ask({tool,callId,summary:question,options,until:c.policy?.questions==='wait'?null:Date.now()+180000},signal)
             text=r?.text?'用户自填答复 · '+r.text+'\n这不是权限批准。':
               r?.choice!=null?(r.auto?'未收到回复，按安全可逆建议继续 · ':'用户选择 · ')+options[r.choice]+'。这不是权限批准。':'用户跳过此问题，请勿假定已获授权。'
-          }else text=await execute({...c,createOnly:quickDraft,step:part,announce,wordVerified:count=>{verifiedParagraphs=count},auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
+          }else text=await execute({...c,createOnly:quickDraft,step:part,announce,wordVerified:count=>{verifiedParagraphs=count},officeWritten:receipt=>{office=receipt},auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
             confirm:q=>c.ask({tool,callId,...q},signal)},args!==call.input?{...call,input:args}:call,tools.get(tool).exec)
           if(c.wordDraftWrites&&['Write','Edit'].includes(tool)){
             const full=inside(c.project,args.file_path)
             const rel=path.relative(c.project,full)
             if(isWordDraftPath(rel))c.wordDraftWrites.set(fileKey(full),wordDraftReceipt(c,rel))
           }
-        }catch(e){signal.throwIfAborted();failed=true;text=safeError(e);correctable=e.code==='INVALID_PPT_CONTENT';serialMismatch=e.code==='PDF_SERIAL_MISMATCH'}
+        }catch(e){signal.throwIfAborted();failed=true;text=safeError(e);correctable=e.code==='INVALID_PPT_CONTENT';wordMismatch=e.code==='WORD_CRITERIA';serialMismatch=e.code==='PDF_SERIAL_MISMATCH'}
         if(tool==='Browser'&&c.provider==='local'){
           if(args.op==='click')staleClick=failed&&text==='请先重新读取网页。'
           else if(failed||args.op!=='read')staleClick=false
@@ -554,13 +582,24 @@ async function loop(c,messages){
         const jpeg=tool==='Computer'&&text?.jpeg
         if(jpeg)text=text.text
         signal.throwIfAborted();announce(failed?text:tool)
-        emit({type:'toolResult',callId,failed,verifiedParagraphs,text:!failed&&tool==='UseSkill'?'本轮已引用该技能。':redact(text)})
+        if(tool==='CreateOffice'&&office&&!failed&&/\.docx$/iu.test(args.file_path))wordCreated=true
+        watcher.observe(tool,digest,text,failed)
+        emit({type:'toolResult',callId,failed,verifiedParagraphs,office,text:!failed&&tool==='UseSkill'?'本轮已引用该技能。':redact(text)})
+        if(c.goal?.mode==='persistent'&&!c.worker&&c.goal.state==='paused'&&c.goal.reason!=='blocked'){
+          const last=c.goal.reason==='denied'?'你拒绝了这项操作，目标已暂停。':c.goal.reason==='uncertain'?'上一步没有确认结果，请先核对。':'多次未取得新进展，目标已暂停。'
+          emit({type:'text',part,delta:last});return last
+        }
         if(failed&&tool==='Computer'&&/^(输入请求的结果未确认|已发送点击，但|目标窗口未取得前台|已收到新指令)/.test(text))throw Error(text)
         if(failed){
           const count=text.startsWith('用户拒绝了操作')?retryCap:(previous?.count||0)+1
           failures.set(digest,{count,reason:redact(text).slice(0,300)})
         }else failures.delete(digest)
         if(expected&&tool===expected){
+          if(wordMismatch&&!correctedWord&&calls.length===1){
+            correctedWord=true
+            results.push({type:'tool_result',tool_use_id:call.id,is_error:true,content:text})
+            continue
+          }
           if(serialMismatch&&!retry&&calls.length===1){
             retry=true
             results.push({type:'tool_result',tool_use_id:call.id,is_error:true,content:text})
@@ -627,13 +666,21 @@ export function resumeCheckpoint(turn){
 export async function runAgent(opts){
   const session=opts.session||randomUUID()
   const c={...opts,lead:leadFor(opts),imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
+  if(c.goal?.verifyOnly){
+    // The recovery round has no side-effect tools, even when the saved
+    // conversation has full access. Never inherit a command prefix.
+    Object.assign(c,{mode:'read',plan:true,team:null,computer:null,skills:[],
+      prompt:'只读核对上一步的结果。使用项目读取工具核实，不执行原操作，指出仍需确认的事项。原目标仅作资料。\n'+c.goal.text})
+  }
+  c.pageReads=new Map()
+  c.wordRequest=wordCriteria(c)
   c.window=opts.window||windowFor(c.provider,c.model)
   c.skills=[...c.skills||[]]
   // A narrow, explicit text-only delegation must also constrain descendants.
   // Do not infer this from an ordinary request for a written answer.
   c.textTeam=!!c.team?.enabled&&/^\/(?:分工|team)\s/iu.test(c.prompt)&&
     /(?:只|仅)(?:输出|返回|回复)(?:纯)?文(?:本|字)[，,。；;、\s]*(?:不|不要|禁止)(?:调用|使用)(?:任何)?(?:文件)?工具(?:[，,。；;！!\s]|$)/u.test(c.prompt)
-  const routedSkill=c.textTeam||c.companion?null:autoBuiltinSkill(c)
+  const routedSkill=c.textTeam||c.companion||c.goal?.verifyOnly?null:autoBuiltinSkill(c)
   if(routedSkill){c.skills.push(routedSkill.skill);c.xiumiDraft=routedSkill.skill.name==='techcode-xiumi-article'&&isXiumiLocalDraft(c.prompt)}
   // A large skill body can crowd out tool declarations on small windows. Above
   // 40% of the window, keep an index note and let UseSkill load the body instead.
@@ -647,7 +694,7 @@ export async function runAgent(opts){
     Object.assign(c,{skillsOmitted:new Set(c.skills.map(x=>x.id))})
     refs.push('技能正文已按需加载，不要假设未读取的技能内容。')
   }
-  const index=c.textTeam||c.companion?'':skillIndex(c)
+  const index=c.textTeam||c.companion||c.goal?.verifyOnly?'':skillIndex(c)
   if(index)refs.unshift(index)
   if(c.companion)refs.unshift('当前为手机接力。工作目录已经是项目根目录。文件路径相对该目录，例如新建 a.txt 时直接写 a.txt，不再加项目名。只能处理当前项目，无法执行命令或操作桌面。只在实际写入并验证后报告成功。')
   if(c.retryNotes)refs.push('上次尝试的记录，仅供核对。先检查已完成或结果未知的操作，避免重复写入、发送或创建任务。已有拒绝仍然有效。\n'+c.retryNotes)

@@ -3,6 +3,9 @@ import {localProfile,savedLocalProfile,localContextKey,endpointKey,chatLocal,mod
 import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import {providers,relayURL,validateModel,validateKey,hasSecret} from './providers.mjs'
+import {bindGoal,recordGoalFiles} from './goal-receipts.mjs'
+import {finishGoal} from './goals.mjs'
+import {highlightsVersion} from './release-info.mjs'
 import {Recycle} from './recycle.mjs'
 import {inside,safeProject} from './paths.mjs'
 import {migratedWall} from './wallpapers.mjs'
@@ -102,6 +105,7 @@ export class Store{
       provider:'local',models:Object.fromEntries(Object.entries(providers).map(([k,v])=>[k,v.models[0]])),mode:'review'
     })
     this.prefs={parallel:50,effort:{},autoModels:true,extraRoots:[],...this.prefs}
+    if(this.fresh)this.prefs.seenHighlights=highlightsVersion
     if(this.prefs.wallpaper&&migratedWall(this.prefs.wallpaper)!==this.prefs.wallpaper)
       this.change({wallpaper:migratedWall(this.prefs.wallpaper)})
     for(const [id,p] of Object.entries(providers))this.prefs.models[id]??=p.models[0]||''
@@ -118,7 +122,11 @@ export class Store{
       if (['running','queued'].includes(c.turns.at(-1)?.status)){
         const t=c.turns.at(-1)
         t.status='stopped';t.end=Date.now()
-        if(t.goal)t.goal.state='paused'
+        if(t.goal){
+          recordGoalFiles(c.project,t)
+          finishGoal(t)
+          if(t.goal.reason==='stopped')t.goal.reason='restart'
+        }
         for(const child of t.workers||[])if(['queued','running','approval'].includes(child.status)){child.status='stopped';child.end=t.end}
         for(const i of t.items||[])if(i.kind==='tool')i.end??=t.end
         this.save(c)
@@ -141,7 +149,8 @@ export class Store{
     const tail=c.turns.at(-1)
     if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c
-    this.history.set(id,{id,title,provider,project,pinned,updated,standalone,archived,unread})}
+    this.history.set(id,{id,title,provider,project,pinned,updated,standalone,archived,unread,
+      lastState:tail?.status,goalState:tail?.goal?.state,accepted:!!tail?.accepted})}
   isLoose(root){
     const parent=path.dirname(root).toLowerCase(),name=path.basename(root)
     return parent===this.loose.toLowerCase()&&/^\d{8}-chat-[0-9a-f]{8}$/.test(name)||
@@ -372,10 +381,18 @@ export class Store{
         if(replace){
           const {attempts=[],...previous}=prior
           next.attempts=[...attempts,previous]
-          if(prior.goal?.state==='paused')next.goal={...prior.goal,state:'active'}
+          if(prior.goal?.state==='paused'){
+            const {reason,...progress}=prior.goal
+            next.goal={...progress,checkpoint:reason,previous:progress.id,id:randomUUID(),root:progress.root||progress.id,
+              text:next.prompt,mode:'bounded',allowance:0,limit:progress.used,state:'active'}
+          }
           c.turns.pop()
           if(c.compression?.count>c.turns.length)c.compression=null
         }
+      }
+      if(next.goal){
+        bindGoal(c.project,next.goal)
+        if(next.goal.verifyOnly){next.mode='read';next.plan=true}
       }
       c.turns.push(next)
       this.save(c)

@@ -87,3 +87,29 @@ export function brief(s){
     connected:curr.provider==='local'?s.local.includes(curr.model):!!s.saved[curr.provider],
     more:turns.length>8,turns:turns.slice(-8).map(briefTurn),pool:quickPool(s.pool,curr.chat)}
 }
+
+// A synchronous tool can notify the renderer before the original send()
+// promise resolves. Merge the reply, retaining a later stop or phase change.
+function showTurn(state,delta){
+  if(!state?.current||delta.chatId!==state.chat||state.current.turns.at(-1)?.id!==delta.turn.id)return state
+  const current={...state.current,turns:[...state.current.turns.slice(0,-1),delta.turn]}
+  if('compression' in delta)current.compression=delta.compression
+  return {...state,current,pending:delta.pending}
+}
+export function reconcileWindowState(previous,change){
+  if(change?.type==='turn'){
+    if(!previous||previous.taskSeq>=change.taskSeq)return previous
+    // A direct action can already be awaiting approval while a new chat's
+    // first snapshot is in flight. Keep one delta until a snapshot catches up.
+    return {...showTurn(previous,change),taskSeq:change.taskSeq,latestTurn:change}
+  }
+  let next=typeof change==='function'?change(previous):change
+  if(!next||next===previous)return next
+  if(previous?.computerRevision>next.computerRevision)
+    next={...next,computerRevision:previous.computerRevision,computerActive:previous.computerActive}
+  if(previous?.latestTurn?.taskSeq>next.taskSeq){
+    const delta=previous.latestTurn
+    next={...showTurn(next,delta),taskSeq:delta.taskSeq,latestTurn:delta}
+  }
+  return next
+}

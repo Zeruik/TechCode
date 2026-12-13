@@ -1,3 +1,4 @@
+import {highlightsVersion} from '../src/release-info.mjs'
 import {localizePlugin} from './localize.mjs'
 import * as esbuild from 'esbuild'
 import * as fs from 'node:fs'
@@ -12,10 +13,11 @@ import {editorPacks,editorAssets} from '../src/editor-locales.mjs'
 
 const meta=JSON.parse(fs.readFileSync('package.json'))
 const {name,productName,version}=meta
+if(version!==highlightsVersion)throw Error('Update the in-app release highlights before building this version.')
 const root='build/app'
 fs.mkdirSync(root,{recursive:true})
 fs.writeFileSync(root+'/package.json',JSON.stringify({name,productName,version,main:'main.mjs',type:'module'}))
-for(const f of ['index.html','preload.cjs'])fs.copyFileSync('src/'+f,root+'/'+f)
+for(const f of ['index.html','preload.cjs','pdf-task.html','pdf-task-preload.cjs','pdf-task.js'])fs.copyFileSync('src/'+f,root+'/'+f)
 await (await import('sharp')).default('assets/xiaohong.webp').resize(512,512,{fit:'contain',background:'#00000000'}).png().toFile(root+'/techcode.png')
 for(const [id] of illustrated){
   const src='wall-'+id+'.webp'
@@ -65,7 +67,7 @@ legal+='\nBrazilian Portuguese editor strings adapted from https://github.com/mi
 fs.writeFileSync(root+'/NOTICE.txt',legal)
 if(process.argv.includes('--package')){
   const allowed=[...wallAssets,'techcode.png','NOTICE.txt','index.html','main.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
-    'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','pdf.js','worker-pdf.js','monaco.js','monaco.css',...editorAssets,...Object.keys(workers).map(x=>x+'.js')]
+    'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','pdf.js','worker-pdf.js','pdf-task.html','pdf-task-preload.cjs','pdf-task.js','monaco.js','monaco.css',...editorAssets,...Object.keys(workers).map(x=>x+'.js')]
   for(const f of fs.readdirSync(root)){
     if(!allowed.includes(f))throw Error('Unexpected packaged file')
     if(/sk-(?:proj-)?[a-zA-Z0-9_-]{24,}/.test(fs.readFileSync(path.join(root,f),'utf8')))throw Error('Potential credential in build')

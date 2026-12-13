@@ -6,6 +6,11 @@ import {digest} from './task-ledger.mjs'
 
 const reject=()=>{throw Error('电脑上的模型或配对授权已改变，请重新核对。')}
 const defaultStamp=chat=>digest([chat.options?.model,chat.options?.effort,chat.options?.localService,chat.options?.relay])
+const mobileId=(id,value)=>{
+  const model=validateModel(id,value)
+  if(model.includes('//')||model.split('/').includes('..'))reject()
+  return model
+}
 const allowedLevels=new Set(['none','enabled','auto','minimal','low','medium','high','xhigh','max','ultra'])
 
 // The desktop owns all endpoints, secrets and model capabilities. A pairing
@@ -15,20 +20,42 @@ export class MobileModels{
     Object.assign(this,{store,catalog,vault,inspect})
     this.scans=new WeakMap()
   }
+  // The last catalog request can fail even though a key and a manually
+  // chosen model work (for example on a proxy without a /models route).
+  // Show these choices, but never turn an empty local install into a model.
+  options(id,view){
+    const p=this.store.prefs
+    if(id==='local')return view.verified.local?view.catalog.local?.items||[]:[]
+    if(!view.saved[id]||id==='relay'&&!p.relay)return []
+    const items=new Map()
+    for(const m of view.catalog[id]?.items||[]){
+      try{items.set(mobileId(id,m.id),m)}catch{}
+    }
+    if(!items.size){
+      try{
+        const model=mobileId(id,p.models[id])
+        if(!items.has(model))items.set(model,{id:model})
+      }catch{}
+    }
+    return [...items.values()]
+  }
   connections(view=this.catalog.view()){
     const p=this.store.prefs
     const rows=[]
     for(const [id,provider] of Object.entries(providers)){
       const local=id==='local'
-      if(!view.verified[id]||!view.catalog[id]?.items?.length||(!local&&!view.saved[id]))continue
+      const items=this.options(id,view)
+      if(local?!items.length:!view.saved[id])continue
       const target=local?endpointKey(p.localService):id==='relay'?p.relay:id
       const token=digest([id,target,local?0:this.catalog.epochs[id]||0])
-      rows.push({id,name:local?(p.localService?.kind==='compatible'?'本机兼容接口':'本地 · Ollama'):provider.title,token})
+      rows.push({id,name:local?(p.localService?.kind==='compatible'?'本机兼容接口':'本地 · Ollama'):provider.title,token,count:items.length,selectable:items.length>0,
+        verified:!!(view.verified[id]&&view.catalog[id]?.items?.length),cached:!!view.catalog[id]?.items?.length})
     }
     return rows
   }
-  authorize(control,tokens=[]){
-    const rows=this.connections()
+  authorize(control,tokens=[],localToken){
+    const rows=this.connections().filter(r=>r.selectable)
+    if(control&&localToken!==undefined&&!rows.some(r=>r.id==='local'&&r.token===localToken))reject()
     if(!Array.isArray(tokens)||tokens.some(t=>!rows.some(r=>r.id!=='local'&&r.token===t)))reject()
     const grants=rows.filter(r=>r.id==='local'?control===true:tokens.includes(r.token))
     if(control===true&&!grants.some(r=>r.id==='local'))reject()
@@ -82,26 +109,28 @@ export class MobileModels{
     const last=chat.turns.at(-1)||{},options=active?last:chat.options||last
     const list=[],bindings=[]
     let selection=null
-    for(const {id,name,token} of this.connections(view)){
+    for(const {id,name,token,verified,selectable} of this.connections(view)){
+      if(!selectable)continue
       if(!grants.some(g=>g.token===token))continue
       const current=chat.provider===id
       // Never route an old relay/local conversation to a different endpoint.
       if(current&&(id==='relay'&&last.relay!==p.relay||
         id==='local'&&endpointKey(chatLocal(chat))!==endpointKey(p.localService)))continue
       const chosen=current?options.model:p.models[id]
-      const ids=new Set(view.catalog[id].items.map(m=>m.id))
+      const items=this.options(id,view)
+      const ids=new Set(items.map(m=>m.id))
       const models=[]
       // Bound the encrypted frame, retaining the configured model even on long catalogs.
       for(const model of new Set([chosen,p.models[id],...ids])){
         if(!ids.has(model))continue
-        try{validateModel(id,model)}catch{continue}
+        try{mobileId(id,model)}catch{continue}
         const {list:levels,value}=effortFor(s,id,model)
         const valid=[...new Set(levels.filter(l=>allowedLevels.has(l)))]
         if(!valid.length)continue
         const effort=chosen===model&&current&&valid.includes(options.effort)?options.effort:
           valid.includes(value)?value:valid[0]
         if(chosen===model&&(current||(!chat.id&&id===p.provider)))selection={provider:id,model,effort}
-        const info=view.catalog[id].items.find(m=>m.id===model)
+        const info=items.find(m=>m.id===model)
         const limit=windowFor(id,model,info)
         const capabilities=id==='local'?{
           ...(info.vision?{vision:true}:{}),...(info.textOnly?{textOnly:true}:{}),
@@ -110,7 +139,7 @@ export class MobileModels{
         models.push({id:model,name:displayModel(model),levels:valid,effort,context:limit.size,source:limit.source,...capabilities})
         if(models.length>=36)break
       }
-      if(models.length){bindings.push(token);list.push({id,name,models})}
+      if(models.length){bindings.push(token);list.push({id,name,models,...(!verified?{unverified:true}:{})})}
     }
     const menu={providers:list,selection,binding:digest(bindings)}
     if(!active&&device&&device===last.companion&&last.mobileDefault===defaultStamp(chat)){
@@ -124,7 +153,7 @@ export class MobileModels{
   }
   async unlock(grants,id){
     if(id==='local')return
-    if(!this.connections().some(r=>r.id===id&&grants.some(g=>g.token===r.token)))reject()
+    if(!this.connections().some(r=>r.selectable&&r.id===id&&grants.some(g=>g.token===r.token)))reject()
     const key=await this.vault.key(id,this.store.prefs.relay)
     return {provider:id,key}
   }

@@ -41,12 +41,22 @@ jobs:
             fi
             sudo apt-get "${sources[@]}" update -qq
             sudo apt-get "${sources[@]}" install -y packagekit-tools pkexec
+            sudo apt-get "${sources[@]}" install -y --no-install-recommends libreoffice-writer libreoffice-impress libreoffice-calc fonts-noto-cjk poppler-utils
+            node tests/office-interoperability.mjs
             node tests/native-update-install.mjs
             xvfb-run -a node tests/native-desktop.mjs
           else
             node tests/native-update-install.mjs
             node tests/native-desktop.mjs
           fi
+      - name: Save generated document previews for release review
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: office-verification
+          path: office-verification/
+          retention-days: 5
+          if-no-files-found: warn
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ${{ matrix.runner }}

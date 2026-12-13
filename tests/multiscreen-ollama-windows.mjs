@@ -51,7 +51,8 @@ async function post(route,body) {
 const meta=await post('show',{model})
 assert(meta.capabilities?.includes('vision')&&!meta.remote_model&&!meta.remote_host)
 const script=bootstrap.replace('[WindowLink]::Run()','try { [WindowLink]::TestVision() } catch { [Console]::Error.WriteLine($_.Exception.InnerException.ToString()); exit 1 }')
-const helper=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,stdio:['pipe','pipe','inherit']})
+const helper=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-OutputFormat','Text','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,stdio:['pipe','pipe','inherit']})
+const exited=new Promise(resolve=>helper.once('close',(code,signal)=>resolve({code,signal})))
 const lines=createInterface({input:helper.stdout})[Symbol.asyncIterator]()
 const timer=setTimeout(()=>helper.kill(),120000)
 try {
@@ -69,5 +70,6 @@ try {
   assert.ok(['left','right'].includes(side),'unrecognized selection')
   helper.stdin.end(JSON.stringify(command({op:'click',x:side==='left'?80:240,y:80}))+'\n')
   assert.equal((await lines.next()).value,'confirmed')
+  assert.deepEqual(await exited,{code:0,signal:null},'the Windows helper must finish cleanly')
   console.log(model+' identified the target window in the overview and clicked the correct blue control.')
-} finally {clearTimeout(timer);helper.kill()}
+} finally {clearTimeout(timer);if(helper.exitCode===null)helper.kill()}

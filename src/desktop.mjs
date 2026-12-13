@@ -8,7 +8,7 @@ import {matches} from './companion-state.mjs'
 export const stopKey='Ctrl+Alt+F8'
 const lost='窗口不可用，已停止共享。'
 const denied='仅能操作本轮由你连接的窗口。'
-export const keys={Enter:13,Escape:27,Tab:9,Space:32,Backspace:8,Left:37,Up:38,Right:39,Down:40,PageUp:33,PageDown:34,Home:36,End:35}
+export const keys={Enter:13,Tab:9,Space:32,Backspace:8,Left:37,Up:38,Right:39,Down:40,PageUp:33,PageDown:34,Home:36,End:35}
 const layouts=new Set(['moveWindow','resizeWindow','maximize','restore'])
 const shortcutCodes={'ctrl+a':65,'ctrl+c':67,'ctrl+f':70,'ctrl+s':83,'ctrl+z':90,'ctrl+y':89,'ctrl+shift+z':90,'shift+tab':9}
 function layoutSnapshot(value){
@@ -99,21 +99,40 @@ function visibleControls(items){
 const names={rightClick:'右键单击',doubleClick:'双击',drag:'拖动',shortcut:'快捷键',moveWindow:'移动窗口',resizeWindow:'调整窗口大小',maximize:'最大化窗口',restore:'还原窗口',inspect:'读取所选窗口控件',activate:'点击控件并回读',focus:'切到前台',move:'显示鼠标位置',see:'发送所选窗口截图给当前模型',click:'点击',wheel:'滚动',key:'按键',type:'输入文字'}
 export class Computer {
   constructor(hotkeys,notify,abort,make=bridge){
-    Object.assign(this,{hotkeys,notify,abort,make})
+    Object.assign(this,{hotkeys,abort,make,revision:0})
+    this.notify=message=>{this.revision++;notify(message)}
   }
   state(){
     const d=this.link
-    return {computerEnabled:process.platform==='win32',computerActive:d?.app&&{app:d.app,token:d.turn?null:d.token}}
+    return {computerRevision:this.revision,computerEnabled:process.platform==='win32',computerActive:d?.app&&{
+      app:d.target===0?d.app:d.windows?.[(d.target||1)-1]?.app||d.app,token:d.turn?null:d.token,
+      phase:d.phase||'ready',target:d.target??1,count:d.windows?.length||1,screen:!!d.monitor,
+      stopKey:d.escape?'Esc':stopKey
+    }}
   }
   stop(cancel=false,message){
     const d=this.link
     if(!d)return
     this.link=null
     clearTimeout(d.timer)
-    d.helper.stop()
-    if(d.registered)this.hotkeys.unregister(stopKey)
-    if(d.chat&&cancel)this.abort(d.chat)
-    this.notify(message)
+    // Detach the grant synchronously. The bridge may already have exited.
+    try{d.helper.stop()}catch{}
+    for(const key of [d.escape&&'Escape',d.registered&&stopKey])if(key){
+      try{this.hotkeys.unregister(key)}catch{}
+    }
+    try{if(d.chat&&cancel)this.abort(d.chat)}finally{this.notify(message)}
+  }
+  expiry(d,active=true){
+    clearTimeout(d.timer)
+    const timer=setTimeout(()=>{
+      if(this.link===d&&d.timer===timer)this.stop(active,active?'已连续 15 分钟没有窗口操作，共享已停止。':undefined)
+    },active?15*60000:300000)
+    d.timer=timer
+  }
+  progress(d,phase,target=d.target){
+    if(this.link!==d||d.phase===phase&&d.target===target)return
+    d.phase=phase;d.target=target
+    this.notify()
   }
   async list(includeKeys=false,waiting=false){
     if(this.link?.app)throw Error(denied)
@@ -128,6 +147,11 @@ export class Computer {
     let rows
     try{rows=await d.helper.run({op:'list',...(waiting?{waiting:true}:{})})}finally{d.listing=false}
     if(this.link!==d)throw Error(lost)
+    if(!Array.isArray(rows)){
+      this.stop()
+      if(rows?.blocked==='elevated')throw Object.assign(Error('请使用普通用户权限启动 TechCode。'),{code:'ELEVATED_DESKTOP'})
+      throw Error(lost)
+    }
     d.rows=rows.filter(r=>!r.id.startsWith('waiting:')&&r.process!==process.pid&&!hasSecret(r.label)).map(({id,label,app,monitor})=>({id,app,monitor,label:redact(label)}))
     if(!includeKeys)return d.rows
     const byId=new Map(rows.map(r=>[r.id,r.windowKey]))
@@ -150,13 +174,15 @@ export class Computer {
     if(!Array.isArray(selected)||selected[0]!==id||selected.length>8||new Set(selected).size!==selected.length||selected.some(key=>!d?.rows?.some(row=>row.id===key)))throw Error(denied)
     if(!item||d.registered||!check()||scope.mode!=='review')throw Error(denied)
     if(monitor&&(!vision||!d.monitors?.some(m=>m.id===monitor)||selected.some(key=>d.rows.find(row=>row.id===key).monitor!==monitor)))throw Error('请选择同一显示器上的可见窗口，使用支持截图的模型。')
-    d.registered=this.hotkeys.register(stopKey,()=>this.stop(true))
+    const halt=()=>{if(this.link===d)this.stop(true)}
+    try{d.registered=!!this.hotkeys.register(stopKey,halt)}catch{d.registered=false}
     if(!d.registered){this.stop();throw Error('请先释放快捷键 Ctrl+Alt+F8。')}
     try{
-      if(!await d.helper.run({op:'arm',id,...(monitor?{monitor}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
+      try{d.escape=!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
+      if(!await d.helper.run({op:'arm',id,escape:d.escape,...(monitor?{monitor}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
       Object.assign(d,{scope,vision,auto:auto!==false,monitor,app:monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
       delete d.rows
-      clearTimeout(d.timer);d.timer=setTimeout(()=>this.stop(),300000)
+      this.expiry(d,false)
       this.notify()
     }catch(e){if(this.link===d)this.stop();throw e}
   }
@@ -168,7 +194,8 @@ export class Computer {
   attach(d,chat){
     if(!d)return
     d.chat=chat.id;d.turn=chat.turns.at(-1).id
-    clearTimeout(d.timer);d.timer=setTimeout(()=>this.stop(true,lost),15*60000)
+    this.expiry(d)
+    this.progress(d,'connected',1)
   }
   matches(c){
     const d=this.link
@@ -185,7 +212,10 @@ export class Computer {
     if(d.busy)throw Error('上一个窗口操作尚未结束。')
     d.busy=true
     try{return await this.dispatch(c,args,ask,d,check)}
-    finally{d.busy=false}
+    finally{
+      d.busy=false
+      this.progress(d,'connected',d.window??1)
+    }
   }
   async dispatch(c,args,ask,d,check){
     const cmd=command(args,d.frame)
@@ -211,18 +241,22 @@ export class Computer {
       cmd.op==='moveWindow'?'Δ '+cmd.dx+', '+cmd.dy:cmd.op==='resizeWindow'?cmd.width+' × '+cmd.height:
       cmd.op==='drag'?'终点 '+cmd.toX+', '+cmd.toY:cmd.text
     try{
+      if(!auto)this.progress(d,'waiting',target)
       await ask([target?(d.windows.length>1?'窗口 '+target+' · ':'')+d.windows[target-1].app:d.windows.map(w=>w.app).join('、'),!target&&d.monitor?'发送整屏（包括其他可见内容）给当前模型 · '+d.monitor:names[cmd.op],detail,cmd.x!=null?cmd.x+', '+cmd.y:'',cmd.op==='wheel'?args.direction+' × '+(args.steps??1):''].filter(Boolean).join(' · '),undefined,auto,{computerAuto:!hasSideEffect&&d.auto,computerTurn:d.turn})
     }catch(e){if(this.link===d)this.stop();throw e}
     check()
     if(auto&&!c.allowFull())throw Error(denied)
     // An input consumes its observation even if the target becomes unavailable.
     d.frame=null;d.controls=null;d.layout=null;d.edit=false
+    this.progress(d,reading?'reading':'controlling',target)
+    check()
     const result=await d.helper.run(cmd)
     check()
     if(result?.blocked){
       if(cmd.op==='focus'&&result.blocked.startsWith('已切到目标窗口'))return result.blocked
       throw Error(result.blocked)
     }
+    this.expiry(d)
     if(layout){
       const actual=layoutSnapshot(result)
       if(!actual)throw Error('未确认窗口位置，请重新读取。')

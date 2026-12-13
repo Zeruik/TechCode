@@ -63,3 +63,6 @@ design-qa.md
 *.aab
 *.ipa
 *.bundle
+
+# Windows PowerShell may cache module metadata in the isolated test profile.
+/Microsoft/Windows/PowerShell/ModuleAnalysisCache

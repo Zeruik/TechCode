@@ -42,7 +42,13 @@
   .appPicker aside{padding:8px 10px}
   .appPicker .windowStop{padding-top:6px}
 }
-.windowShare{color:var(--red);border:1px solid currentColor;border-radius:50%}
+.windowSession{display:flex;gap:8px;align-items:center;min-width:0;flex-shrink:0;margin:0 auto 6px;padding:4px 5px 4px 12px;max-width:100%;width:fit-content;border-radius:18px;font-size:12px;background:color-mix(in srgb,var(--card) 92%,var(--red));border:1px solid color-mix(in srgb,var(--red) 26%,transparent);backdrop-filter:blur(18px);box-shadow:0 1px 4px #26050810}
+.windowSession>svg,.windowSession>span:first-of-type{color:var(--red);flex-shrink:0}
+.windowSession>span.raw{max-width:190px;min-width:0}
+.windowSession button{display:flex;align-items:center;flex-shrink:0;gap:5px;border:1px solid color-mix(in srgb,currentColor 24%,transparent);border-radius:13px;color:var(--red);padding:3px 9px;font-size:12px;background:var(--card)}
+.windowSession kbd{font-size:11px;font-family:inherit;opacity:.85}
+.windowSession[data-phase="controlling"] button,.windowSession button:hover{color:#fff;background:#bc1736}
+@media(forced-colors:active){.windowSession,.windowSession button{border:1px solid ButtonText}}
 
 .appPicker .launchLine,.appPicker .launchLine label,.appPicker .windowAuto{display:flex;align-items:center;gap:7px;min-width:0}
 .appPicker .launchLine{flex-wrap:wrap}

@@ -20,3 +20,20 @@ export function hostIdentity(dir,storage){
     return label+'.'+Buffer.from(nacl.sign.detached(Buffer.from(origin+'/'+label),pair.secretKey)).toString('base64url')
   }}
 }
+
+// Temporary public-key identity only for this pairing. The signed room ID
+// doubles as its verifier. Named relays still use the registered desktop key.
+export function roomIdentity(){
+  const pair=nacl.sign.keyPair()
+  const publicId=hex(pair.publicKey)
+  let released=false
+  return {publicId,ticket(origin,room,role,until){
+    if(released||room!==publicId||!['host','phone'].includes(role))throw Error('配对已失效。')
+    const label=role+'.'+room+'.'+until
+    const signature=nacl.sign.detached(Buffer.from(origin+'/'+label),pair.secretKey)
+    return label+'.'+Buffer.from(signature).toString('base64url')
+  },release(){
+    released=true
+    pair.secretKey.fill(0)
+  }}
+}

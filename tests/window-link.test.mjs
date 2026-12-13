@@ -227,3 +227,86 @@ test('one explicitly selected monitor is overview-only, refreshed picker IDs exp
     await assert.rejects(control.control(c,{op:'click',x:4,y:8},allowed),/先获取/)
   }finally{control.stop()}
 })
+
+test('Esc revokes the lease before late approval, past callbacks cannot stop a new grant',async t=>{
+  const {control,ops,c,shortcuts,cancel}=await prepare(false)
+  t.after(()=>control.stop())
+  const cancelLease=shortcuts.get('Escape')
+  assert.equal(typeof cancelLease,'function')
+  assert.equal(control.state().computerActive.stopKey,'Esc')
+  assert.equal(ops[1].escape,true)
+  await control.control(c,{op:'see'},async()=>{})
+  let allow
+  const hanging=control.control(c,{op:'click',x:1,y:3},()=>new Promise(r=>{allow=r}))
+  assert.equal(control.state().computerActive.phase,'waiting')
+  cancelLease()
+  allow()
+  await assert.rejects(hanging,/仅能操作/)
+  assert.equal(ops.some(op=>op.op==='click'),false)
+  assert.deepEqual(cancel,['chat'])
+  assert.equal(shortcuts.size,0)
+  await control.list()
+  cancelLease()
+  assert(control.link?.rows)
+  assert.equal(cancel.length,1)
+  assert.throws(()=>command({op:'key',key:'Escape'}))
+})
+test('Escape collision leaves it with its owner and labels only the available emergency stop',async t=>{
+  const owned=new Set(),seen=[]
+  const control=new Computer({
+    register(key){if(key==='Escape')return false;owned.add(key);return true},
+    unregister(key){assert.equal(owned.delete(key),true)}
+  },()=>{},()=>{},()=>({run:async q=>{seen.push(q);return q.op==='list'?[{id:'demo',app:'Fixture',label:'One'}]:true},stop(){throw Error('already closed')}}))
+  t.after(()=>control.stop())
+  await control.list()
+  await control.select({id:'demo'},scope,()=>true)
+  assert.equal(seen[1].escape,false)
+  assert.equal(control.state().computerActive.stopKey,stopKey)
+  assert.deepEqual([...owned],[stopKey])
+  control.stop(true)
+  assert.equal(owned.size,0)
+})
+test('Time is refreshed on confirmed user-window actions, never by a stale timer or a denied call',async t=>{
+  const {control,c}=await prepare(true,true)
+  t.after(()=>control.stop())
+  const lease=control.link.timer
+  await assert.rejects(control.control(c,{op:'see',window:3},()=>{}))
+  assert.equal(control.link.timer,lease)
+  await control.control(c,{op:'see',window:2},()=>{})
+  assert.notEqual(control.link.timer,lease)
+  assert.equal(control.state().computerActive.target,2)
+  assert.equal(control.state().computerActive.phase,'connected')
+})
+
+test('A delayed send result cannot hide an approval or resurrect a revoked Computer token',async t=>{
+  const {reconcileWindowState:merge}=await import('../src/companion-state.mjs')
+  const {control,c,shortcuts}=await prepare(false)
+  t.after(()=>control.stop())
+  const first=control.state()
+  let stamp
+  await assert.rejects(control.control(c,{op:'see'},async()=>{
+    stamp=control.state()
+    shortcuts.get('Escape')()
+  }))
+  const last=control.state()
+  assert.equal(merge(stamp,{...first,name:'New chat'}).computerActive.phase,'waiting')
+  assert.equal(merge(last,{...first,name:'New chat'}).name,'New chat')
+  assert(!merge(last,prev=>({...prev,...stamp})).computerActive)
+  assert(last.computerRevision>stamp.computerRevision&&stamp.computerRevision>first.computerRevision)
+})
+
+test('Fast approval and answer events can overtake send or permission without leaking across conversations',async()=>{
+  const {reconcileWindowState:reduce}=await import('../src/companion-state.mjs')
+  const snapshot={taskSeq:3,chat:'alpha',current:{turns:[{id:'fast',status:'running'}]},pending:[]}
+  const pending={type:'turn',taskSeq:4,chatId:'alpha',turn:{id:'fast',status:'running'},pending:[{callId:'inspect'}]}
+  let current=reduce({chat:null,taskSeq:2},pending)
+  assert(!current.pending?.length)
+  current=reduce(current,snapshot)
+  assert.equal(current.pending?.[0]?.callId,'inspect')
+  current=reduce(current,{...pending,taskSeq:5,pending:[],turn:{id:'fast',status:'stopped'}})
+  assert.equal(reduce(current,{...snapshot,taskSeq:4,pending:pending.pending}).pending.length,0)
+  assert.equal(reduce(current,pending).current.turns[0].status,'stopped')
+  const other={chat:'beta',taskSeq:6,current:{turns:[{id:'fast',status:'running'}]},pending:[]}
+  assert.equal(reduce(reduce(current,other),pending).pending.length,0)
+  assert.equal(reduce(reduce({chat:null,taskSeq:2},pending),{...snapshot,current:{turns:[{id:'different'}]}}).pending.length,0)
+})

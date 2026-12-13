@@ -70,7 +70,9 @@ export const monitorSource=String.raw`
     protected override CreateParams CreateParams {
       get {var p=base.CreateParams;p.ExStyle|=0x08000000|0x20|0x80;return p;}
     }
-    public ScreenBorder(Rectangle area){
+    readonly bool escape;
+    public ScreenBorder(Rectangle area,bool escape){
+      this.escape=escape;
       ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;AutoScaleMode=AutoScaleMode.None;
       TopMost=true;StartPosition=FormStartPosition.Manual;Bounds=area;
       BackColor=Color.Lime;TransparencyKey=Color.Lime;Opacity=.84;
@@ -80,10 +82,7 @@ export const monitorSource=String.raw`
     }
     protected override void OnPaint(PaintEventArgs e){
       using(var edge=new Pen(Color.Crimson,4))e.Graphics.DrawRectangle(edge,1,1,Width-3,Height-3);
-      int x=(Width-330)/2;
-      e.Graphics.FillRectangle(Brushes.Crimson,x,0,330,25);
-      using(var font=new Font("Segoe UI",13,FontStyle.Bold,GraphicsUnit.Pixel))
-        e.Graphics.DrawString("TechCode   正在共享此屏幕   ·   Ctrl + Alt + F8 停止",font,Brushes.White,x+12,3);
+      stopBadge(e.Graphics,Width,"正在共享此屏幕",escape);
     }
   }
   void armDisplay(string id){
@@ -92,7 +91,7 @@ export const monitorSource=String.raw`
     require(area.work.Width>=340&&area.work.Height>=100&&area.box.Width<=8192&&area.box.Height<=8192&&
       (long)area.box.Width*area.box.Height<=35000000);
     foreach(var w in granted)require(area.box.Contains(bounds(w.handle)));
-    screenBorder=new ScreenBorder(area.work);
+    screenBorder=new ScreenBorder(area.work,escape);
     screenBorder.Show();ShowWindow(screenBorder.Handle,4);screenBorder.Refresh();
     sharedScreen=area;
     verifyDisplayWindows();

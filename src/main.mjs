@@ -1,6 +1,8 @@
 import {importPickedFiles} from './picked-files.mjs'
 import {proposeApi} from './logic-api.mjs'
 import {startGoal} from './goals.mjs'
+import {needsHighlights} from './release-info.mjs'
+import {acceptGoal} from './goal-receipts.mjs'
 import {LogicRepairs} from './logic-repairs.mjs'
 import {logicModels,offline as logicOffline} from './logic-local.mjs'
 import {RepairDesk} from './repair.mjs'
@@ -12,8 +14,10 @@ import path from 'node:path'
 import fs from 'node:fs'
 import {Store,Vault} from './store.mjs'
 import {profileDirectory,defaultProject,prepareProject,installData} from './profile.mjs'
+import {readPdf} from './pdf-reader.mjs'
 import {MobileModels} from './mobile-models.mjs'
 import {CompanionHost} from './companion-host.mjs'
+import {confirmedRelay} from './mobile-preference.mjs'
 let companion
 import {Scheduler} from './jobs.mjs'
 import {Catalog} from './catalog.mjs'
@@ -148,7 +152,9 @@ const updates=new Updates(dir,app.getVersion(),event=>emit(event),net,{target:in
 const timeline=new Timeline(dir,e=>emit(e))
 const shells=new Shells(app.isPackaged,e=>{if(win&&!win.isDestroyed())win.webContents.send('change',e)})
 const request=(url,opts)=>net.fetch(url,{...opts,bypassCustomProtocolHandlers:true})
+let taskSeq=0
 const emit=obj=>{
+  if(obj.type==='turn')obj={...obj,taskSeq:++taskSeq}
   if(obj.type==='finished')web.revoke(obj.id)
   if(obj.type==='finished'&&computer.link?.chat===obj.id)computer.stop()
   if(obj.type==='finished')timers?.done(obj.id,obj.status)
@@ -169,7 +175,7 @@ function state(){
   const rows=[...store.history.values()]
   const connection=computer.state()
   const currentView=view()
-  return {...currentView,notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
+  return {...currentView,taskSeq,notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
     ...connection,archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
     pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }
@@ -351,15 +357,29 @@ async function action(op,a={}){
   switch(op){
     case 'mobileIdentity':return companion.identity().publicId
     case 'mobileStatus':return companion.status()
-    case 'mobileForget':return guard(()=>{store.change({mobileRelay:''});return true})
+    case 'mobileRefresh':{
+      if(companion.status().state!=='off')throw Error('请先断开连接，再刷新模型列表。')
+      const services=['local',...Object.entries(catalog.view().saved).filter(([,saved])=>saved).map(([id])=>id)]
+      await Promise.allSettled(services.map(id=>catalog.refresh(id)))
+      return companion.status()
+    }
+    case 'mobileNewProject':return guard(()=>{
+      if(companion.status().state!=='off')throw Error('请先断开手机接力。')
+      const created=newProject(prepareProject(first),'手机接力-'+randomUUID().slice(0,6))
+      store.change({projects:[...store.prefs.projects,created]})
+      emit({type:'reload'})
+      return created
+    })
+    case 'mobileForget':return guard(()=>{store.change({mobileRelay:'',mobileAutomatic:true});return true})
     case 'mobileRevoke':companion.stop();return companion.status()
     case 'mobilePair':case 'mobileConfirm':{
       if(!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
       return guard(async()=>{
         if(op==='mobilePair')return companion.pair(a)
         const result=companion.confirm(a.code)
-        if(!isolated&&result.state==='online'&&a.remember){
-          try{store.change({mobileRelay:result.origin})}catch{/* A saved address is optional. */}
+        const preference=confirmedRelay(result,a.remember)
+        if(!isolated&&preference){
+          try{store.change(preference)}catch{/* An active connection does not need saved preferences. */}
         }
         return result
       })
@@ -416,6 +436,10 @@ async function action(op,a={}){
     case 'issueSubmit':if(!win.isVisible()||!win.isFocused())throw Error('请重新预览并确认。');return repairs.submit(a)
     case 'updateConfigure':updates.configure(a);deferredVersion='';return true
     case 'updateDefer':deferredVersion=updates.info.v;return true
+    case 'highlightsRead':
+      if(a.version!==app.getVersion()||a.version!==version)throw Error('请重新打开应用后再试。')
+      if(needsHighlights(store.prefs.seenHighlights,version))store.change({seenHighlights:version})
+      return true
     case 'updateAuto':updates.setting(a.value);return true
     // Both channels are user-initiated; background checks go through auto().
     case 'updateCheck':case 'updateDownload':return updates.check(op==='updateDownload',{manual:true})
@@ -452,6 +476,9 @@ async function action(op,a={}){
           const screens=result.rows.length?await computer.monitors():[]
           check()
           return {...result,rows:result.rows.map(({windowKey,...row})=>row),screens,apps:desktopLaunchApps}
+        }catch(error){
+          if(error?.code==='ELEVATED_DESKTOP')return {status:'elevated',ids:[],rows:[],apps:[],screens:[]}
+          throw error
         }finally{if(openingWindow===controller)openingWindow=null}
       }
       if(a.kind!=='select'||jobs.get(p.chat)||!win.isVisible())throw Error()
@@ -1101,7 +1128,9 @@ async function action(op,a={}){
         const chat=store.get(p.chat),g=chat?.turns.findLast(t=>t.goal)?.goal
         if(!g||a.chat!==p.chat||g.id!==a.id||jobs.get(p.chat)||!['done','cancelled'].includes(a.state)||
            a.state==='done'&&!['paused','review'].includes(g.state))throw Error()
-        g.state=a.state;store.save(chat);break
+        if(a.state==='done')acceptGoal(chat.project,g)
+        else g.state=a.state
+        store.save(chat);break
       }
       case 'retryTurn':case 'send':{
         if(!matches(scope(view()),a))throw Error('项目、模型、权限或对话已改变，请核对后重发。')
@@ -1173,7 +1202,7 @@ async function start(){
   const mobileModels=new MobileModels(store,catalog,vault)
   companion=new CompanionHost({store,jobs,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
     start:(grants,c,prompt,device,prior,choice,unlocked)=>{
-      const goal=prior?startGoal({text:prior.text,previous:prior.id,limit:prior.used},c):undefined
+      const goal=prior?startGoal({text:prior.text,previous:prior.id,limit:0,mode:'bounded'},c):undefined
       const receipt=mobileModels.start(jobs,grants,c,prompt,device,goal,choice,unlocked)
       emit({type:'reload'})
       return receipt
@@ -1187,7 +1216,7 @@ async function start(){
   // Warm the open-window list so the first turn already knows what is running.
   refreshApps().catch(()=>{})
 
-  jobs.runtime={discover:scan,
+  jobs.runtime={discover:scan,readPdf,
     accountMCP:{tools:()=>accounts.tools(),run:(...args)=>accounts.run(...args)},
     skillOptions:(c,row)=>({permitted:reviews.permitted(extensionScope(c),row),enabled:onDemand(store.prefs,row)}),
     skillCatalog:c=>store.prefs.enabledSkills?.length?scan(c.project):bundledSkills(),

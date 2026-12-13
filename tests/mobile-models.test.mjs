@@ -316,3 +316,63 @@ test('Revoking the phone while unlocking a cloud credential cannot create a thre
   assert.equal(calls.length,0)
   assert.equal(store.history.size,1)
 })
+
+test('A saved GPT key is visible after a failed catalog check. No test requests, hidden keys or implicit grants',async t=>{
+  const {models,catalog,store,grants,vault}=fixture(t)
+  const view=catalog.view()
+  view.saved.openai='stored'
+  view.verified.openai=false
+  view.catalog.openai={items:[],error:'offline',failedAt:1}
+  catalog.view=()=>view
+  store.prefs.models.openai='gpt-6.3-astra'
+  let unlocked=0
+  vault.key=async id=>{unlocked++;assert.equal(id,'openai');return 'fixture'}
+  const gpt=models.connections().find(x=>x.id==='openai')
+  assert(gpt?.selectable);assert(!gpt.verified)
+  assert(!models.menu(grants,{turns:[]},false).providers.some(p=>p.id==='openai'))
+  const all=models.authorize(true,models.connections().filter(x=>x.id!=='local'&&x.selectable).map(x=>x.token))
+  const menu=models.menu(all,{turns:[]},false)
+  const api=menu.providers.find(p=>p.id==='openai')
+  assert.equal(api.models[0].id,'gpt-6.3-astra')
+  assert.equal(api.unverified,true)
+  assert.equal(unlocked,0)
+  assert(!JSON.stringify(menu).includes('offline'))
+  await models.unlock(all,'openai');assert.equal(unlocked,1)
+  catalog.epochs.openai=1
+  assert(!models.menu(all,{turns:[]},false).providers.some(p=>p.id==='openai'))
+  await assert.rejects(models.unlock(all,'openai'))
+  assert.equal(unlocked,1)
+  view.saved.openai=false
+  assert(!models.connections().some(p=>p.id==='openai'))
+})
+test('Phone connection picker tolerates cached lists, skips invalid model IDs and never invents an Ollama model',t=>{
+  const {models,catalog,store}=fixture(t)
+  const view=catalog.view()
+  view.verified.local=false
+  view.verified.relay=false
+  view.verified.deepseek=false
+  view.catalog.relay={items:[{id:'https://not-a-model.invalid'},{id:'not a model'}]}
+  store.prefs.models.relay=''
+  catalog.view=()=>view
+  assert(!models.connections().some(r=>r.id==='local'))
+  const relay=models.connections().find(r=>r.id==='relay')
+  assert(relay&&!relay.selectable)
+  assert.throws(()=>models.authorize(false,[relay.token]))
+  const cached=models.connections().find(r=>r.id==='deepseek')
+  assert(cached.selectable&&!cached.verified)
+  const grant=models.authorize(false,[cached.token])
+  assert.equal(models.menu(grant,{turns:[]},false).providers[0].models[0].id,'deepseek-v4-pro')
+})
+
+test('relay preference migrates an enrolled endpoint but never restores it over a confirmed automatic pairing',async()=>{
+  const {preferredRelay,confirmedRelay}=await import('../src/mobile-preference.mjs')
+  const old={mobileRelay:'https://private.example'}
+  assert.equal(preferredRelay().custom,false)
+  assert.equal(preferredRelay(old).custom,true)
+  assert.equal(confirmedRelay({state:'pending',automatic:true},true),null)
+  const after={...old,...confirmedRelay({state:'online',automatic:true,origin:'https://service.example'},true)}
+  assert.deepEqual(preferredRelay(after),{address:old.mobileRelay,custom:false})
+  const custom={state:'online',origin:old.mobileRelay,automatic:false}
+  assert.deepEqual(preferredRelay(confirmedRelay(custom,true)),{address:old.mobileRelay,custom:true})
+  assert.deepEqual(preferredRelay(confirmedRelay(custom,false)),{address:'',custom:false})
+})

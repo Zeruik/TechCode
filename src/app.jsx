@@ -1,5 +1,5 @@
 import {activateLogic,logic} from './logic-runtime.mjs'
-import {useEffect,useState,useRef,useLayoutEffect} from 'react'
+import {useEffect,useState,useRef,useLayoutEffect,useReducer} from 'react'
 import {useWallpaper} from './wallpapers.jsx'
 import {Commands} from './commands.jsx'
 import {newShell,terminalPool,TerminalPane} from './tty.jsx'
@@ -15,7 +15,7 @@ import {PanelLeft,PanelRight,PanelLeftClose,SquarePen,Search,Settings,Plus,Folde
   Unplug,Pencil,Trash2,SlidersHorizontal,Shield,CodeXml,ScanSearch,Blocks,Layers3,ArrowUpRight,Clock,MessageCircle,LoaderCircle,
   Terminal,Sun,Moon,FolderMinus,Command,RefreshCw,Square,CornerDownLeft,Minus} from 'lucide-react'
 import {Puzzle,ListChecks,Brain,Hourglass,PawPrint,Globe,Users,CalendarClock,ChartColumn,ListPlus,CornerUpRight,CircleGauge} from 'lucide-react'
-import {scope} from './companion-state.mjs'
+import {scope,reconcileWindowState} from './companion-state.mjs'
 import {providers,modes,displayModel,effortFor,effortLabels} from './providers.mjs'
 import {EffortSlider} from './effort.jsx'
 import {Queue,Extensions,ModelList,jobName} from './workspace.jsx'
@@ -35,13 +35,15 @@ import {Workshop} from './workshop.jsx'
 import {suggestSkills} from './recommend.mjs'
 import {tr,setLocale} from './i18n.mjs'
 import {Group,Share,Learn} from './learn.jsx'
+import {WhatsNew} from './whats-new.jsx'
+import {needsHighlights} from './release-info.mjs'
 import {Help,Upgrade} from './help.jsx'
 import {repairLabels} from './repair-options.mjs'
 import {UserRound,CircleHelp,MessagesSquare,FolderInput,Archive,ArchiveRestore,Mail,GitBranch,Copy,ArrowDownUp,ChevronsLeft,ChevronsRight} from 'lucide-react'
 import {sidebarLists,pathGroup} from './sidebar-state.mjs'
 import './sidebar.css'
 import {Web,Split} from './browser.jsx'
-import {ComputerPanel} from './desktop.jsx'
+import {ComputerPanel,WindowSession} from './desktop.jsx'
 import {Editor} from './ide.jsx'
 import './style.css'
 import './studio.css'
@@ -248,7 +250,7 @@ function SearchDialog({s,close,act,workspace}){
 }
 
 function App(){
-  const [s,S]=useState(),[draft,D]=useState(''),[files,F]=useState([])
+  const [s,S]=useReducer(reconcileWindowState,undefined),[draft,D]=useState(''),[files,F]=useState([])
   const patchRevision=useRef()
   if(patchRevision.current!==s?.logicView?.revision){
     patchRevision.current=s?.logicView?.revision
@@ -347,8 +349,14 @@ function App(){
     if(await act('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,editor:code?activeTab.current:undefined}))D('')
   }
   async function send(goal){
+    const command=!goal?.text&&!locked&&/^\/(persistent|持续(?:模式)?|goal|目标)(?:\s+([\s\S]*))?$/i.exec(draft.trim())
+    if(command){
+      M({type:'goal',preferred:/^(?:goal|目标)$/i.test(command[1])?'bounded':'persistent',instruction:command[2]||''})
+      return
+    }
     const resume=!!goal?.previous
-    const prompt=resume?goal.text:goal?.text?goal.text+(draft.trim()&&draft.trim()!==goal.text?'\n\n'+draft.trim():''):draft.trim()
+    // Only send the text visible in the goal editor. Never append the old draft.
+    const prompt=goal?.text||draft.trim()
     if(!prompt||sending.current||uploads.busy)return
     if(locked)return resume?undefined:follow('queue')
     if(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider]){connect(s.provider);return}
@@ -375,6 +383,7 @@ function App(){
       if(e.type==='sync'){P(null);M(null);S(e.info);return}
       if(e.type==='queue-error')notify('排队消息或定时任务未启动，请检查任务状态。')
       if(e.type==='resync'){S(e.info);return}
+      if(e.type==='turn'){S(e);return}
       S(prev=>{
         if(!prev)return prev
         if(e.type==='pet-options')return {...prev,pet:e.pet}
@@ -384,8 +393,6 @@ function App(){
         if(e.type==='updater')return {...prev,update:e.update}
         if(e.type==='catalog')return {...prev,...e.info}
         if(e.type==='pool')return {...prev,pool:e.pool}
-        if(e.type==='turn'&&e.chatId===prev.chat)
-          return {...prev,current:{...prev.current,...('compression' in e?{compression:e.compression}:{}),turns:[...prev.current.turns.slice(0,-1),e.turn]},pending:e.pending}
         return prev
       })
     })
@@ -426,10 +433,29 @@ function App(){
     call('skillList').then(r=>live&&SK(r.map(v=>({...v,id:v.digest,kind:'skill'})))).catch(()=>{})
     return ()=>{live=false}
   },[pausedSkills,s?.skillTips,!!s,s?.chat])
+  const announced=useRef(false)
+  const newFeatures=s&&!announced.current&&needsHighlights(s.seenHighlights,s.version)
+  useEffect(()=>{
+    if(!newFeatures||modal||pop||unsaved||uploads.busy||uploads.hasDraft||draft||files.length||chosen.length||
+      s.pool.length||s.pending.length||s.computerActive||s.update?.installing)return
+    const present=()=>{
+      if(document.visibilityState!=='visible'||announced.current)return
+      announced.current=true
+      M({type:'whatsNew'})
+    }
+    present()
+    document.addEventListener('visibilitychange',present)
+    return ()=>document.removeEventListener('visibilitychange',present)
+  },[newFeatures,modal,pop,unsaved,uploads.busy,uploads.hasDraft,draft,files,chosen,s?.pool.length,s?.pending.length,s?.computerActive,s?.update?.installing])
+  useEffect(()=>{
+    if(modal?.type==='whatsNew'&&s&&needsHighlights(s.seenHighlights,s.version)){
+      call('highlightsRead',{version:s.version}).catch(()=>{notify('无法记住本次更新记录。')})
+    }
+  },[modal?.type,s?.version])
   const seenVersion=useRef('')
   useEffect(()=>{
     const u=s?.update
-    if(!u?.auto||!u.available||seenVersion.current===u.v)return
+    if(newFeatures||!u?.auto||!u.available||seenVersion.current===u.v)return
     if(u.cached)return
     if(modal?.type==='help'){seenVersion.current=u.v;return}
     if(u.busy||modal||pop||code||unsaved||uploads.busy||uploads.hasDraft||draft||files.length||chosen.length||s.pool.length)return
@@ -478,6 +504,7 @@ function App(){
   const turnGoal=current?.turns.findLast(t=>t.goal)
   const openGoal=()=>M({type:'goal'})
   const compose=<div className={'composerWrap width '+(!current?'welcomeBox':'')}>
+    {s.computerActive&&<WindowSession session={s.computerActive} stop={()=>act('computer',{kind:'stop'})}/>}
     {!s.pending.length&&<GoalBadge turn={turnGoal} open={openGoal}/>}
     {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands {...{area,draft,D,focus,act,skills,modal:M}}/>}
     {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary title={current.followups.map(q=>q.text).join(' · ').slice(0,4000)}>{locked?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}<span className="followPreview queuedPeek truncate" dir="auto">{'· '+current.followups[0].text}</span></summary>
@@ -520,7 +547,6 @@ function App(){
           <button className="control model" title={'切换模型 · '+model} aria-label="切换模型" disabled={locked} onClick={menu('model')}>
             <Logo id={provider}/><span className="truncate">{local&&!connected?tr('选择模型'):displayModel(model,effort.meta)}</span><I icon={ChevronDown} size={14}/></button>
           </>}
-          {s.computerActive&&<IconBtn icon={Monitor} size={16} className="windowShare" label={tr('停止共享窗口')+' · '+s.computerActive.app+' · Ctrl+Alt+F8'} onClick={()=>act('computer',{kind:'stop'})}/>}
           <MicButton key={draftKey+model} s={s} append={text=>D(d=>d+text)} configure={()=>settings('voice')} notify={notify}/>
           {locked?<button className="send" aria-label={s.pending.length?'终止本轮':'停止任务'} title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:s.chat})}><Square size={12} fill="currentColor"/></button>:
             <button className="send" aria-label="发送" title="发送 · Enter" disabled={!draft.trim()||uploads.busy} onClick={send}><ArrowUp size={20} strokeWidth={2.4}/></button>}
@@ -676,6 +702,8 @@ function App(){
     {modal?.type==='recycle'&&<RecycleDialog s={s} close={closeModal} act={act}/>}
     {modal?.type==='archive'&&<Archived s={s} close={closeModal} act={act}/>}
     {modal?.type==='computer'&&<ComputerPanel s={s} close={closeModal} act={act}/>}
+    {modal?.type==='whatsNew'&&<WhatsNew close={closeModal} go={M} computer={s.computerEnabled}
+      openGoal={()=>M({type:'goal',preferred:'persistent'})}/>}
     {modal?.type==='upgrade'&&<Upgrade s={s} confirm={modal.confirm} close={closeModal} act={act}/>}
     {modal?.type==='detach'&&<Dialog title="移出项目" close={closeModal} styleName="choice">
       <b className="wrap">{modal.c.title}</b><p>对话将出现在「最近对话」，使用新的独立工作目录。保留历史和对话记忆，不再加载项目记忆。原文件留在原处。</p>
@@ -722,7 +750,7 @@ function App(){
     {modal?.type==='learn'&&<Learn key={s.chat+modal.t.id} {...{s,act,append,notify,close:closeModal,t:modal.t}}/>}
     {modal?.type==='media'&&modal.key===draftKey&&<MediaPreview {...{modal,uploads,locked,close:closeModal}}/>}
     {modal?.type==='share'&&<Share {...{s,act,append,notify,close:closeModal,c:modal.c}}/>}
-    {modal?.type==='goal'&&<GoalDialog key={s.chat} {...{s,act,locked,draft,turn:turnGoal,start:async goal=>{if(await send(goal))closeModal()},close:closeModal}}/>}
+    {modal?.type==='goal'&&<GoalDialog key={s.chat} {...{s,act,locked,draft:modal.instruction??draft,preferred:modal.preferred,turn:turnGoal,start:async goal=>{if(await send(goal))closeModal()},close:closeModal}}/>}
     {modal?.type==='projectSettings'&&<FolderDialog s={s} project={modal.project} act={act} close={closeModal}/>}
     {modal?.type==='group'&&<Group {...{s,act,close:closeModal,c:modal.c}}/>}
     {modal?.type==='timed'&&<Timetable initial={modal.initial} s={s} act={act} close={closeModal}/>}

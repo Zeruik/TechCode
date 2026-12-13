@@ -28,6 +28,35 @@ function receipt(t,provider){
     input:n(t.tokens?.input),output:n(t.tokens?.output),requests:n(t.requests),duration,
     completed:tools.filter(i=>i.done&&!i.failed&&!i.denied).length,failed:tools.filter(i=>i.failed||i.denied).length}
 }
+const outcome=(state,goal,accepted=false)=>{
+  if(state==='running'||state==='queued')return state
+  if(goal==='cancelled')return 'cancelled'
+  if(goal==='paused')return 'paused'
+  if(state==='error'||state==='stopped')return state
+  if(goal==='review')return 'review'
+  if(state==='done'&&(accepted||goal==='done'))return 'accepted'
+  return state==='done'?'done':undefined
+}
+const amount=value=>Number.isSafeInteger(value)&&value>=0?value:undefined
+function goalCard(goal){
+  if(!goal||!['paused','review','active','done','cancelled'].includes(goal.state))return
+  const last=goal.steps?.at(-1)
+  const reason=['budget','limit','denied','blocked','uncertain','stopped','restart','stalled','changed','incomplete','error','duplicate','checked'].includes(goal.reason)?goal.reason:undefined
+  return {text:safe(goal.text,320),state:goal.state,reason,step:safe(last?.evidence,300),
+    count:amount(goal.used),persistent:goal.mode==='persistent',at:amount(last?.at)}
+}
+// Send a bounded slice. Redact the entire response first so the next page
+// cannot reveal a continuation of a secret or split a Unicode surrogate.
+function answerSlice(t,page=0,expected){
+  const answer=safe((t.items||[]).filter(i=>i.kind==='text').map(i=>i.content).join('\n'),Number.MAX_SAFE_INTEGER)
+  const size=4200,pages=Math.max(1,Math.ceil(answer.length/size))
+  check(Number.isSafeInteger(page)&&page>=0&&page<pages)
+  const marker=pages>1?digest([t.id,answer]):null
+  if(expected!==undefined)check(marker&&expected===marker)
+  const at=i=>i>0&&/[\uDC00-\uDFFF]/.test(answer.charAt(i))?i-1:i
+  return {answer:answer.slice(at(page*size),at((page+1)*size)),
+    ...(marker?{moreText:{marker,page,pages}}:{})}
+}
 const ticket=(q,t)=>digest([t.id,q.callId,q.tool,q.summary,q.patch,t.access,t.model])
 export class TaskPort{
   constructor({store,jobs,ledger,root,device,control,start,valid,menu,unlock,mode=store.prefs.mode}){
@@ -66,17 +95,37 @@ export class TaskPort{
     const project={id:this.project,name:safe(store.prefs.projectTitles?.[root]?.title||path.basename(root),80)}
     if(a.op==='device.status')return {id:ledger.id,control:this.control,project}
     if(a.op==='project.list')return [project]
+    if(a.op==='operation.status'){
+      check(this.control&&a.project===this.project&&(a.thread==null||this.allowed(a.thread)))
+      const result=ledger.status(this.device,a.id,this.project,a.thread)
+      check(!result.thread||this.allowed(result.thread))
+      return result
+    }
     if(a.op==='events.subscribe'){
       check(Number.isSafeInteger(a.cursor)&&a.cursor>=0)
       return ledger.list(a.cursor,id=>this.allowed(id))
     }
     const page=Number.isSafeInteger(a.page)&&a.page>=0?a.page:0
     if(a.op==='thread.list'){
-      const rows=[...store.history.values()].filter(c=>this.allowed(c.id)).sort((a,b)=>b.updated-a.updated)
-      return {project,control:this.control,canCreate:!!(this.control&&this.menu),total:rows.length,rows:rows.slice(page*30,page*30+30).map(c=>{
-        const e=jobs.get(c.id)
-        return {id:c.id,title:safe(c.title,100),archived:!!c.archived,active:!!e,waiting:!!e?.job?.requests?.length,provider:c.provider}
-      })}
+      const {filter='all',query=''}=a
+      check(['all','active','waiting','archive'].includes(filter)&&typeof query==='string'&&query.length<=80)
+      const needle=query.trim().normalize('NFKC').toLowerCase()
+      const counts={all:0,active:0,waiting:0,archive:0},rows=[]
+      for(const c of store.history.values()){
+        if(!this.allowed(c.id))continue
+        const e=jobs.get(c.id),last=e?.chat?.turns?.at(-1),title=safe(c.title,100)
+        if(needle&&!title.normalize('NFKC').toLowerCase().includes(needle))continue
+        const active=!!e,archived=!!c.archived
+        const state=outcome(last?.status||c.lastState,last?.goal?.state||c.goalState,c.accepted)
+        const waiting=!!e?.job?.requests?.length
+        const tags={all:true,active,waiting:waiting||!archived&&state==='review',archive:archived}
+        for(const key of Object.keys(tags))if(tags[key])counts[key]++
+        if(tags[filter])rows.push({id:c.id,title,archived,active,waiting,provider:safe(c.provider,40),
+          updated:amount(c.updated),outcome:state,pinned:!!c.pinned})
+      }
+      rows.sort((a,b)=>(b.updated||0)-(a.updated||0))
+      return {project,control:this.control,canCreate:!!(this.control&&this.menu),counts,
+        total:rows.length,rows:rows.slice(page*30,page*30+30)}
     }
     if(a.op==='thread.draft'||a.op==='thread.start'){
       check(a.project===this.project&&this.control&&this.menu&&a.thread==null&&a.turn==null)
@@ -113,8 +162,9 @@ export class TaskPort{
       const end=Math.max(0,chat.turns.length-page*4)
       const items=chat.turns.slice(Math.max(end-4,0),end).map(t=>({
         id:t.id,state:t.status,model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,1600),
-        receipt:receipt(t,chat.provider),
-        answer:safe((t.items||[]).filter(i=>i.kind==='text').map(i=>i.content).join('\n'),4200),
+        receipt:receipt(t,chat.provider),outcome:outcome(t.status,t.goal?.state,t.accepted),
+        goal:goalCard(t.goal),at:amount(t.at),
+        ...answerSlice(t),
         error:safe(t.error,250),workers:(t.workers||[]).slice(-10).map(w=>[safe(w.name,30),w.status]),
         tools:(t.items||[]).filter(i=>i.kind==='tool').slice(-12).map(i=>[safe(i.tool,40),i.denied?'拒绝':i.failed?'失败':i.done?'完成':t.end?'已中断':'进行中']),
         files:(t.artifacts||[]).slice(-8).map((x,i)=>({i:t.artifacts.length-Math.min(8,t.artifacts.length)+i,name:safe(path.basename(x.file),80),verified:x.verified,
@@ -126,6 +176,11 @@ export class TaskPort{
         !e&&chat.followups?.length?'请先在电脑处理排队消息。':!e&&!canStart?'没有可用的授权连接，请在电脑上验证模型或重新配对。':undefined
       return {items,revision,resume,provider:chat.provider,...(menu?{providers:menu.providers,selection:menu.selection,desktopSelection:menu.desktopSelection,reason}:{}),more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
         queue:(chat.followups||[]).slice(0,6).map(x=>safe(x.text,120))}
+    }
+    if(a.op==='turn.answer'){
+      const target=chat.turns.find(t=>t.id===a.turn)
+      check(target&&typeof a.marker==='string')
+      return answerSlice(target,a.page,a.marker)
     }
     if(a.op==='artifact.preview'){
       const entry=chat.turns.find(t=>t.id===a.turn)?.artifacts?.[a.index]

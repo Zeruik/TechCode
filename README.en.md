@@ -8,9 +8,9 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 ## Phone link · Android preview
 
-[Get the Android app](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.1) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
+[Get the Android app](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.2) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
 
-This personal preview requires an enrolled relay. Open a project, click the phone icon in the desktop sidebar and choose local Ollama or verified API connections. Scan with the native app and confirm the matching digits on your computer. You can start the first chat in an empty project. There is no public iPhone package or browser client.
+Click the phone icon in the desktop sidebar, choose **Automatic** and select or create a project. You do not need to enter an address or expose a port. The shared relay gives each pair a separate encrypted channel. Scan in the Android app, compare both codes and confirm on the desktop. The iOS build is simulator-only. There is no web client.
 
 Access starts read-only. Choose an allowed provider, model and reasoning level on the phone. Credentials stay on the computer. Cloud requests send relevant context to your chosen provider and may incur charges. Review each ordinary text change before approving. Check receipts after reconnecting. Pair again after locking, quitting or revoking access.
 
@@ -85,7 +85,7 @@ Choose light, dark or system appearance and red or gold accents. Agents can use 
 
 ![Agent collaboration settings](docs/team.png)
 
-Use `/plan` for a read-only planning turn. The follow-up action prepares a draft for you to send. In goal mode, set acceptance criteria and a limit of 0–10 automatic continuations. The lead records progress, blockers and evidence. It pauses when interrupted or when the limit is reached. **You decide whether to accept the result.** Tool calls are counted separately, and repeated requests may incur charges.
+Use `/plan` for a read-only planning turn. The follow-up action prepares a draft for you to send. In goal mode, set acceptance criteria and choose 0–10 automatic continuations or continuous work. Continuous work pauses on uncertainty, blockers, repeated actions, stalls or review. It can keep using paid API credit. Resume manually after quitting. Changed files need a fresh review. The lead records progress, blockers and evidence. It pauses when interrupted or when the limit is reached. **You decide whether to accept the result.** Tool calls are counted separately, and repeated requests may incur charges.
 
 - Choose a name and avatar for the lead. Each turn can have up to 10 distinct sub-agents with unique avatars. The lead can delegate repeatedly and cannot assign the same file to two writers in one batch.
 - When an eligible model is available, the lead can delegate on the same platform by default. To use a different platform for workers, select and save it in Agent settings. It will receive the task, project path and relevant data and may charge separately. The lead cannot change your selection.
@@ -123,7 +123,7 @@ Suggestions use local keywords and usage history. You must explicitly attach a r
 
 - **Temporary tabs** clear session data at exit. Each lead-agent action needs confirmation by default. In full access, **Allow this site for this turn** permits reading, clicking, filling and submitting on the current tab's HTTPS origin, even with the panel hidden. Switching tabs, leaving the origin or finishing the turn revokes access. You can also revoke it manually. Page scripts can still send requests to other sites.
 - **Personal tabs** keep site data locally and block the AI browser tool. Open one in browser settings. You can save one encrypted login per HTTPS origin. Click to fill it only on the matching host and port in a supported form. Complete login and verification yourself. Clearing the personal session and deleting passwords are separate actions.
-- **Windows app control** starts with **＋ → Connect app window** before sending. Run both apps without administrator privileges and select a vision model. Hide private information first. The lead model receives screenshots of the outlined window on request for this turn. Confirm each screenshot, click or keystroke, or explicitly opt in to skip confirmations in full access. Press **Ctrl + Alt + F8** to stop sharing and cancel the task. Some apps ignore input. Third-party desktop plugins are outside this window restriction.
+- **Windows app control** starts with **＋ → Connect app window** before sending. Run both apps without administrator privileges and choose one or more windows. A text model can use supported controls. A vision model can also use screenshots and coordinates. Hide private information first. The lead model receives screenshots of the outlined window on request for this turn. Confirm each screenshot, click or keystroke, or explicitly opt in to skip confirmations in full access. Use the stop control or **Ctrl + Alt + F8**. **Esc** is available during sharing only when it appears in the indicator. Some apps ignore input. Third-party desktop plugins are outside this window restriction.
 
 ### Task permissions
 

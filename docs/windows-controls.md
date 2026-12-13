@@ -10,7 +10,7 @@
 
 可以连接 1 到 8 个窗口，按选择顺序告诉助手在哪个窗口操作。比如“先查看窗口 1 的勾选状态，再到窗口 2 点击‘刷新’，最后回窗口 1 重新核对。”不要把列表里的窗口编号当成屏幕编号。一个窗口里的控件编号只能用于当次观察，切换目标后要重新读取。
 
-- 快捷键 **Ctrl + Alt + F8** 或输入栏的停止共享按钮可撤销本轮连接。已经送达应用的操作不会被撤销。
+- 共享期间看状态条。显示 **Esc** 时按 Esc 就能撤销。若 Esc 被占用，请按 **Ctrl + Alt + F8** 或点输入栏的停止共享按钮。撤销会使等待中的操作和旧批准失效。已送达应用的操作无法撤回。
 - 保持目标可见，尽量并排放置。确认卡在前台时，仅部分独立的可见原生按钮支持直接点击。其他控件可能需要切回目标应用。界面变化后不要沿用旧位置，先查看最新状态。
 - 按钮收到点击和文件真正保存是两件事。重要操作请核对页面状态或打开产物。没有确认结果时请先检查，不要连续重试。
 - 这项能力适用于 Windows 普通权限的桌面应用。第三方自绘组件可能不提供控件信息。纯文本模型不能按像素操作；视觉模型可请求查看截图。请自己完成登录、验证和敏感确认。
@@ -25,7 +25,7 @@
 
 On Windows, open **+ → Connect app window**. Select only the windows you want to share with the lead assistant for the next turn. Selection order assigns window numbers. Control labels and states may be sent to the selected model. Vision models can also request screenshots.
 
-For a single selected window, send one exact command such as **click "Refresh"**, **check "Wrap text"** or **uncheck "Wrap text"**. Matching happens locally and keeps the existing approvals. For multi-step work, name each window by number. Keep targets visible and verify the result in the application. **Ctrl + Alt + F8** revokes the connection and stops further input. It cannot undo actions already delivered.
+For a single selected window, send one exact command such as **click "Refresh"**, **check "Wrap text"** or **uncheck "Wrap text"**. Matching happens locally and keeps the existing approvals. For multi-step work, name each window by number. Keep targets visible and verify the result in the application. **Esc** (when shown), the Stop button or **Ctrl + Alt + F8** revokes the connection and stops further input. It cannot undo actions already delivered.
 
 ## 整屏定位与打开新窗口
 

@@ -1,4 +1,4 @@
-import {hostIdentity} from './companion-identity.mjs'
+import {hostIdentity,roomIdentity} from './companion-identity.mjs'
 import WebSocket from 'ws'
 import QRCode from 'qrcode'
 import {endpoint,hex,random} from '../companion/channel.mjs'
@@ -8,8 +8,9 @@ import path from 'node:path'
 import fs from 'node:fs'
 import {inside} from './paths.mjs'
 
-const reads=new Set(['device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview'])
+const reads=new Set(['device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview','operation.status','turn.answer'])
 const pairWindow=120000, ticketLifetime=3600000
+export const sharedRelay='https://techcode-connect.baiyuhx04.workers.dev'
 
 export function relayOrigin(value,testing){
   const url=new URL(value)
@@ -30,8 +31,12 @@ export class CompanionHost{
   }
   status(){
     const s=this.session
-    if(!this.active(s)){this.stop();return {state:'off',blocked:this.blocked,connections:this.models.connections()}}
-    return {state:s.state,origin:s.origin,root:s.root,code:s.confirmed?null:s.channel?.code,
+    if(!this.active(s)){
+      if(s&&!s.confirmed&&s.end<=Date.now())this.issue='expired'
+      this.stop()
+      return {state:'off',blocked:this.blocked,issue:this.issue,connections:this.models.connections()}
+    }
+    return {state:s.state,automatic:s.automatic,origin:s.origin,root:s.root,code:s.confirmed?null:s.channel?.code,
       qr:s.channel?null:s.qr,expires:s.end,control:s.control,allowed:s.grants.map(g=>g.name),connected:s.socket?.readyState===1}
   }
   stop(){
@@ -39,6 +44,7 @@ export class CompanionHost{
     if(!s)return
     this.session=null
     s.localProbe?.abort()
+    s.signer?.release()
     clearTimeout(s.expiry);clearTimeout(s.retry);clearInterval(s.pulse)
     // Tear down authorization first. Only send a terminal, authenticated
     // status to the old peer. Reconnection must never reopen this session.
@@ -56,24 +62,26 @@ export class CompanionHost{
     return choice?.provider===chat.provider&&choice.model===t.model&&choice.effort===t.effort
   }
   close(){this.stop();this.store.ledger?.close();this.store.ledger=null}
-  async pair({origin,project,control,cloud}){
-    const grants=this.models.authorize(control,cloud)
+  async pair({origin,project,control,cloud,localToken,automatic=false}){
+    const grants=this.models.authorize(control,cloud,localToken)
+    if(automatic===true)origin=sharedRelay
+    else if(origin===sharedRelay)throw Error('请使用自动连接。')
     const p=this.store.prefs
-    if(!p.projects.includes(project)||p.standalone||p.project!==project)throw Error('请先打开要授权的项目。')
+    if(!p.projects.includes(project)||this.store.isLoose?.(project)||project===path.parse(project).root||project.startsWith('\\\\'))throw Error('请先选择一个独立的项目文件夹。')
     const root=inside(project,'.')
     if(root!==project||root===this.store.loose)throw Error('请使用单独的项目文件夹，不能共享独立对话的存放目录。')
     const {dev,ino}=fs.statSync(root,{bigint:true})
     if(!ino)throw Error('无法确认项目目录。')
     relayOrigin(origin,this.testing)
     this.stop()
-    this.blocked=false
+    this.blocked=false;this.issue=undefined
     if(this.store.ledgerFailed)throw Error('任务索引不可用，请检查磁盘并重启。')
     this.store.ledger??=new TaskLedger(path.join(this.data,'task-index.sqlite'))
-    const key=endpoint(),room=random()
-    const signer=this.identity(),end=Date.now()+pairWindow
+    const key=endpoint(),transient=automatic===true?roomIdentity():null,room=transient?.publicId||random()
+    const signer=transient||this.identity(),end=Date.now()+pairWindow
     const phone=signer.ticket(origin,room,'phone',end)
-    const s=this.session={origin,root,dev,ino,key,room,grants,mode:p.mode,control:grants.length>0,state:'connecting',end}
-    s.expiry=setTimeout(()=>{if(this.session===s&&!s.confirmed)this.stop()},pairWindow)
+    const s=this.session={origin,root,dev,ino,key,room,signer:transient,automatic:!!transient,grants,mode:p.mode,control:grants.length>0,state:'connecting',end}
+    s.expiry=setTimeout(()=>{if(this.session===s&&!s.confirmed){this.issue='expired';this.stop()}},pairWindow)
     // A lock or revocation during QR generation must not resurrect this session.
     const link='techcode://pair/'+new URL(origin).host+'/#'+phone+'.'+key.pub
     try{s.qr=await QRCode.toString(link,{type:'svg',margin:2,errorCorrectionLevel:'M'})}
@@ -115,13 +123,14 @@ export class CompanionHost{
   }
   // Admission tickets are short lived. Only an authenticated, already paired
   // device can obtain its next ticket, inside an encrypted hello response.
-  handshake(s){
+  handshake(s,rejoined=false){
     if(!this.active(s))return
     if(!s.confirmed)return this.send(s,{paired:false})
-    if(!s.ticket||s.renewAt<=Date.now()){
+    if(!s.ticket||s.renewAt<=Date.now()||rejoined&&s.lastIssue+1000<=Date.now()){
       const end=Date.now()+ticketLifetime
-      try{s.ticket=this.identity().ticket(s.origin,s.room,'phone',end)}
+      try{s.ticket=(s.signer||this.identity()).ticket(s.origin,s.room,'phone',end)}
       catch{this.stop();this.blocked=true;return}
+      s.lastIssue=Date.now()
       s.renewAt=end-ticketLifetime/2
     }
     this.send(s,{paired:true,ticket:s.ticket})
@@ -135,7 +144,7 @@ export class CompanionHost{
   connect(s){
     if(!this.active(s))return
     let ticket
-    try{ticket=this.identity().ticket(s.origin,s.room,'host',Date.now()+ticketLifetime)}
+    try{ticket=(s.signer||this.identity()).ticket(s.origin,s.room,'host',Date.now()+ticketLifetime)}
     catch{this.stop();this.blocked=true;return}
     const ws=s.socket=new WebSocket(s.origin.replace(/^http/,'ws')+'/link',ticket,
       {maxPayload:262144,handshakeTimeout:7000,perMessageDeflate:false})
@@ -143,13 +152,15 @@ export class CompanionHost{
     ws.on('pong',()=>{s.pong=Date.now()})
     ws.on('unexpected-response',(_,res)=>{
       res.resume()
-      if([400,401,403,404].includes(res.statusCode))s.blocked=true
+      if([400,401,403,404,429].includes(res.statusCode)){
+        s.blocked=true;s.issue=res.statusCode===429?'busy':'blocked'
+      }
       ws.terminate()
     })
     ws.on('error',()=>{})
     ws.on('close',()=>{
       if(!this.active(s))return
-      if(s.blocked){this.stop();this.blocked=true;return}
+      if(s.blocked){this.stop();this.blocked=true;this.issue=s.issue;return}
       s.state='offline'
       s.retry=setTimeout(()=>this.connect(s),2000)
     })
@@ -164,7 +175,7 @@ export class CompanionHost{
         if(a.op==='hello'){
           if(!s.channel){s.channel=channel;s.device=digest(pub);s.qr=null}
           s.state=s.confirmed?'online':'pending'
-          this.handshake(s);return
+          this.handshake(s,a.opening===true);return
         }
         if(!s.confirmed||typeof a.request!=='string')return
         s.state='online'

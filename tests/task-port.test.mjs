@@ -145,3 +145,62 @@ test('Only a clean paused goal is eligible for a read-only check',t=>{
   call('goal.resume',{...req(),goal:'g'})
   assert.equal(resumed,'g')
 })
+
+test('Lost receipts can be read after rejoining without resubmitting the operation or exposing a different project',t=>{
+  const {call,port,req,c,store}=fixture(t)
+  let n=0
+  port.start=()=>{n++;c.turns.push({id:'t2',items:[],status:'done'});return {thread:c.id}}
+  const a={...req(),text:'write once'}
+  assert(call('turn.start',a).accepted)
+  assert.deepEqual(call('operation.status',{id:a.id}),{accepted:true,thread:c.id})
+  assert.deepEqual(call('operation.status',{id:randomUUID()}),{accepted:false})
+  assert.deepEqual(call('operation.status',{id:a.id,thread:null}),{accepted:false})
+  assert.throws(()=>call('operation.status',{id:a.id,device:'unknown'}))
+  assert.throws(()=>call('operation.status',{id:a.id,project:'other'}))
+  assert.throws(()=>call('operation.status',{id:a.id,thread:'b'}))
+  assert.throws(()=>call('operation.status',{id:2}))
+  assert.equal(n,1)
+  store.history.delete(c.id)
+  assert.throws(()=>call('operation.status',{id:a.id}))
+})
+
+test('Phone list filters only approved, redacted titles before pagination and distinguishes review from acceptance',t=>{
+  const {turn,store,call,c,root}=fixture(t)
+  Object.assign(c,{title:'课题 A',lastState:'done',goalState:'review',updated:44})
+  turn.goal={state:'review',text:'生成项目报告',mode:'persistent',used:4,steps:[{evidence:'已写。password=do-not-share'}]}
+  store.history.get('b').title='课题 A'
+  for(let i=0;i<32;i++)store.history.set('old'+i,{id:'old'+i,title:'历史 '+i,project:root,archived:true,updated:i+1})
+  assert.equal(call('thread.list').total,33)
+  assert.equal(call('thread.list',{query:'课题 ａ'}).total,1)
+  assert.equal(call('thread.list',{filter:'archive',page:1}).rows.length,2)
+  assert.equal(call('thread.list',{filter:'waiting'}).rows[0].outcome,'review')
+  assert.throws(()=>call('thread.list',{filter:'devices'}))
+  assert.throws(()=>call('thread.list',{query:'x'.repeat(81)}))
+  const item=call('thread.history').items[0]
+  assert.equal(item.outcome,'review')
+  assert(!JSON.stringify(item).includes('do-not-share'))
+  assert.equal(item.goal.persistent,true)
+  assert.equal(item.goal.count,4)
+  turn.goal.state='done'
+  assert.equal(call('thread.history').items[0].outcome,'accepted')
+  turn.goal.state='paused';turn.goal.reason='uncertain'
+  assert.equal(call('thread.history').items[0].goal.reason,'uncertain')
+  for(const reason of ['duplicate','checked','private-detail']){
+    turn.goal.reason=reason
+    assert.equal(call('thread.history').items[0].goal.reason,reason==='private-detail'?undefined:reason)
+  }
+})
+test('Long replies paginate native text only, with redaction before slicing, no surrogate loss and no stale mix',t=>{
+  const {turn,call}=fixture(t)
+  const source='甲'.repeat(4199)+'🎈'+'乙'.repeat(4600)
+  turn.items=[{kind:'text',content:source+'password=hidden-value'},{kind:'tool',content:'not part of reply'}]
+  const first=call('thread.history').items[0]
+  const read=(page,extra)=>call('turn.answer',{page,turn:turn.id,marker:first.moreText.marker,...extra})
+  assert.equal(first.moreText.pages,3)
+  assert.equal(first.answer.length,4199)
+  assert.equal(first.answer+read(1).answer+read(2).answer,source+'[隐藏]')
+  for(const page of [-1,'1',3,NaN])assert.throws(()=>read(page))
+  assert.throws(()=>read(1,{thread:'b'}))
+  turn.items[0].content='丙'+source
+  assert.throws(()=>read(1))
+})
