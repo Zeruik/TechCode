@@ -8,7 +8,7 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 ## 2.10.0 · Pick up a task on your phone
 
-[Desktop 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) · [Android preview 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.0) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
+[Desktop 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) · [Android preview 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
 
 1. Click the phone icon in the desktop sidebar and keep **Automatic**. Review the scope before pairing. It includes existing projects, independent chats and archives by default. You can narrow it to one project. New projects stay out of scope. Access starts read-only. Select a model connection to allow tasks.
 2. Choose this connection only, three days or seven days. Generate an invitation. Within two minutes, scan it in the Android app or enter the pairing name. For name pairing, approve the request on the computer and enter the eight digits it displays on your phone. For both methods, compare the six digits on both screens before confirming on the computer. No website login is required. There is no public iPhone download yet.

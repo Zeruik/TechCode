@@ -14,7 +14,7 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 ## 2.10.0 · 从手机接着做
 
-[桌面版 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) · [Android 预览版 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.0) · [配对与权限指南](docs/companion-2.9.md) · [桌面核心许可范围](LICENSE.scope.md)
+[桌面版 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) · [Android 预览版 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) · [配对与权限指南](docs/companion-2.9.md) · [桌面核心许可范围](LICENSE.scope.md)
 
 1. 在电脑左下角点手机图标，保留「自动连接」。先核对共享范围。默认包括配对时已有的项目、独立对话和归档，可缩小到单个项目。以后新建的项目不会自动加入。默认只读，勾选模型连接后才可发任务。
 2. 选「本次连接」、3 天或 7 天，点「生成配对码」。两分钟内用 Android App 扫码，或在手机输入配对名，在电脑点「显示配对码」，再把 8 位数字填到手机。两种方式都要核对两端的 6 位数字，一致才在电脑确认。无需登录官网。iPhone 版暂未开放下载。

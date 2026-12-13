@@ -1,12 +1,12 @@
 # TechCode 手机接力 · 原生 App 预览版
 
-[官网](https://zeruik.top/) · [桌面 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) · [Android 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.0) · [English quick start](#english-quick-start)
+[官网](https://zeruik.top/) · [桌面 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) · [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) · [English quick start](#english-quick-start)
 
 **先更新电脑和手机，再配对。** 电脑负责运行模型和处理文件，手机用来查看进度、发送任务和核对结果。连接手机无需注册账号、向公网开放端口或登录网站。手机与电脑主动连接同一中继，每次配对使用独立的加密通道。
 
 ## 安装与首次使用
 
-- **Android**　从上面的手机发布页下载 `TechCode-Mobile-2.10.0-android.apk` 和同名 `.sha256` 校验文件。核对 SHA-256 一致后再安装。支持 arm64-v8a 和 x86_64。已有官方签名版本时按系统提示覆盖安装。
+- **Android**　从上面的手机发布页下载 `TechCode-Mobile-2.10.1-android.apk` 和同名 `.sha256` 校验文件。核对 SHA-256 一致后再安装。支持 arm64-v8a 和 x86_64。已有官方签名版本时按系统提示覆盖安装。
 - **iPhone**　目前没有公开安装包。官网提供介绍和下载指引，不提供网页登录或远程控制。
 - **旧版用户**　早期版本可能需要专属中继，或仅能扫码并保持本次连接。电脑从「帮助与版权 → 检查更新」升级。手机单独点「检查更新」，确认版本后前往 GitHub 手机发布页安装。[官网版本索引](https://zeruik.top/mobile.json) 只提供版本资料。
 - **新用户**　先在电脑「模型连接」配置服务。若只想查看进度，可以不勾选任何模型。首次试用可建一个空的「接力项目」，配对时只共享该项目。
@@ -42,7 +42,7 @@
 
 只有文字随草稿同步。附件、模型选择、工具和权限设置不随草稿同步。电脑有可用系统安全存储时会加密保存同步草稿，否则仅在内存保留。手机端断开不会删除已经同步到电脑的文字。清理时请在电脑检查「草稿」，清空对应内容并核对状态。
 
-**手机发附件**　在空闲的对话中添加文件，并写下希望模型做什么。每次限一份，发送大小不超过 1 MiB（1,048,576 字节）。切换对话或断线后需重选。文件名最多 128 个字符，提取后的文字最多 400,000 个字符。PDF 解析、文档结构和模型上下文可能更早达到限制，过长请拆分。
+**手机发附件**　在空闲的对话中添加文件，并写下希望模型做什么。每次限一份，发送大小不超过 1 MiB（1,048,576 字节）。Android 2.10.1 在运行中的同一配对里暂存一份待发附件。断线后恢复到原对话、授权和任务状态未变时，先核对文件和页码，再点发送。切换对话、退出应用、撤销授权或原任务变化后需重选。若发送结果不明，先点「查回执」或到电脑核对，避免重复执行。文件名最多 128 个字符，提取后的文字最多 400,000 个字符。PDF 解析、文档结构和模型上下文可能更早达到限制，过长请拆分。
 
 | 内容 | 发送前确认 |
 | --- | --- |
@@ -83,7 +83,7 @@
 
 ## English quick start
 
-1. Update both [desktop 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) and the [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.0). Match the APK to its SHA-256 file before installing. Android supports arm64-v8a and x86_64. There is no public iPhone package or web control panel. Pairing needs no account or inbound port.
+1. Update both [desktop 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) and the [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1). Match the APK to its SHA-256 file before installing. Android supports arm64-v8a and x86_64. There is no public iPhone package or web control panel. Pairing needs no account or inbound port.
 2. Click the phone icon in the desktop sidebar and keep **Automatic**. The default scope includes projects available at pairing time, independent chats and archives. New projects stay out of scope. Choose **Single project** to limit the phone to one project. Opening the panel alone shares nothing.
 3. Leave model connections unchecked for read-only access. Check a local model or configured API to allow tasks and two-way text draft sync. **Select all** includes all available paid connections. Check your provider, quota and scope first.
 4. Choose this connection only, three days or seven days. Leave the pairing name blank to generate one or enter 6–24 letters, digits or hyphens, without a leading hyphen. Avoid real names or account identifiers. Generate an invitation and use it within two minutes.
@@ -102,7 +102,7 @@
 
 **Your text may appear on the other device before you press Send.** When task submission is enabled, shared text drafts sync both ways by default, up to 4,000 characters each. Use **Drafts** in the desktop sidebar, including for a new conversation. Resolve concurrent edits by selecting which draft to keep. Wait for the synced indicator before switching. Do not enter secrets. The desktop encrypts saved synchronized drafts when secure system storage is available. Otherwise, it keeps them in memory only. Disconnecting the phone does not delete text already synced to the computer. Clear it there and check the status.
 
-Draft sync excludes attachments, model settings, permissions and tools. Send one attachment up to 1 MiB with a new message. Reselect after a disconnect or conversation switch. Steer and queue take text only. File names have a 128-character limit. Extracted text has a 400,000-character ceiling. PDF extraction, document structure and model context can impose smaller limits.
+Draft sync excludes attachments, model settings, permissions and tools. Send one attachment up to 1 MiB with a new message. Android 2.10.1 can retain an unsent attachment in memory after reconnecting to the same unchanged conversation. Review the file and PDF pages before sending. Changing conversations, quitting the app, revocation or a changed task discards it. Check the receipt before retrying if delivery is uncertain. Steer and queue take text only. File names have a 128-character limit. Extracted text has a 400,000-character ceiling. PDF extraction, document structure and model context can impose smaller limits.
 
 - Photos are resized to a maximum long edge of 1,536 pixels and converted to JPEG. Select a model with image support.
 - Use DOCX body text or UTF-8 TXT, MD, MARKDOWN, CSV, TSV, JSON, LOG and RST.
