@@ -2,6 +2,18 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.9.3
+
+- 修复手机只读核对后误报「自动继续次数已用完」。保留原目标的模式和累计次数，部分读取失败或受阻时提示继续核实。
+- 配套 Android 版显示核对所用的本地模型。切换对话和短暂断网后保留各自的草稿、模型与思考档位。多条网络切换时复查连接状态。
+- 手机核对不会自动推进电脑上的目标。断开配对会清除手机内存中的草稿。请同时更新电脑端和手机端。
+
+**English**
+
+- Read-only phone checks now retain the desktop goal mode and continuation count. Failed reads and blocked checks stay unresolved.
+- The Android preview identifies the local verification model, preserves draft choices per conversation during reconnection and checks the active network during handovers.
+- Continue execution on the computer. Disconnecting clears in-memory phone drafts. Update both apps for the full fix.
+
 ## 2.9.2
 
 - 手机接力默认自动连接，每次配对独立加密。可直接新建共享项目，刷新或全选电脑已配置的模型。保留原有专属中继。

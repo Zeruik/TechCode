@@ -1202,8 +1202,7 @@ async function start(){
   const mobileModels=new MobileModels(store,catalog,vault)
   companion=new CompanionHost({store,jobs,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
     start:(grants,c,prompt,device,prior,choice,unlocked)=>{
-      const goal=prior?startGoal({text:prior.text,previous:prior.id,limit:0,mode:'bounded'},c):undefined
-      const receipt=mobileModels.start(jobs,grants,c,prompt,device,goal,choice,unlocked)
+      const receipt=mobileModels.start(jobs,grants,c,prompt,device,prior,choice,unlocked)
       emit({type:'reload'})
       return receipt
     }})

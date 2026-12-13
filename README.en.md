@@ -8,7 +8,7 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 ## Phone link · Android preview
 
-[Get the Android app](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.2) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
+[Get the Android app](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.3) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
 
 Click the phone icon in the desktop sidebar, choose **Automatic** and select or create a project. You do not need to enter an address or expose a port. The shared relay gives each pair a separate encrypted channel. Scan in the Android app, compare both codes and confirm on the desktop. The iOS build is simulator-only. There is no web client.
 

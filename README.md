@@ -14,7 +14,7 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 ## 手机接力 · Android 预览版
 
-[下载 Android App](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.2) · [配对与权限指南](docs/companion-2.9.md) · [桌面核心许可范围](LICENSE.scope.md)
+[下载 Android App](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.3) · [配对与权限指南](docs/companion-2.9.md) · [桌面核心许可范围](LICENSE.scope.md)
 
 电脑点左下角的手机图标，选「自动连接」和共享项目，就能生成 App 配对码。无需填写中继地址。每次配对独立加密。用 Android App 扫码并核对六位数字后，在电脑上确认。空项目也能发任务。iOS 目前只有模拟器构建，官网仅提供介绍与下载。
 

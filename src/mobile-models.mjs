@@ -3,6 +3,7 @@ import {chatLocal,endpointKey,localEndpoint,savedLocalProfile} from './local-pro
 import {inspectModel} from './local-transport.mjs'
 import {windowFor} from './context.mjs'
 import {digest} from './task-ledger.mjs'
+import {startGoal} from './goals.mjs'
 
 const reject=()=>{throw Error('电脑上的模型或配对授权已改变，请重新核对。')}
 const defaultStamp=chat=>digest([chat.options?.model,chat.options?.effort,chat.options?.localService,chat.options?.relay])
@@ -157,10 +158,18 @@ export class MobileModels{
     const key=await this.vault.key(id,this.store.prefs.relay)
     return {provider:id,key}
   }
-  start(jobs,grants,c,prompt,device,goal,choice,unlocked){
+  start(jobs,grants,c,prompt,device,prior,choice,unlocked){
     const {provider,model}=choice,previous=c.turns.at(-1)||{}
     const destination=provider===c.provider?c.id:null
-    if(goal&&(!destination||provider!=='local'))reject()
+    let goal
+    if(prior){
+      if(!destination||provider!=='local'||prior!==previous.goal||prior.state!=='paused'||
+        typeof prior.id!=='string'||!prior.id.trim())reject()
+      // Retain the desktop goal's mode for presentation and the next explicit
+      // confirmation. This phone request only buys a single read-only check.
+      goal=startGoal({text:prior.text,previous:prior.id,limit:0,mode:prior.mode},c)
+      goal.verifyOnly=true
+    }
     jobs.capacity(destination)
     const target=this.target(grants,c,choice,unlocked)
     const mode=!goal&&(c.options||previous).mode==='review'?'review':'read'

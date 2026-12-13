@@ -101,8 +101,13 @@ export function finishGoal(t){
   }
   if(g.reason==='changed')return pause(g,'changed')
   if(g.verifyOnly){
-    const checked=t.status==='done'&&t.items?.some(i=>i.kind==='tool'&&i.done&&!i.failed&&['Read','Glob','Grep'].includes(i.tool))
-    return pause(g,checked?'checked':g.checkpoint==='denied'?'denied':'uncertain')
+    const tools=(t.items||[]).filter(i=>i.kind==='tool')
+    const denied=tools.some(i=>i.denied)
+    const complete=t.status==='done'&&!denied&&g.reason!=='blocked'&&
+      tools.some(i=>['Read','Glob','Grep'].includes(i.tool))&&
+      tools.every(i=>i.done&&!i.failed&&['Read','Glob','Grep','GoalStatus'].includes(i.tool))
+    if(complete)return pause(g,'checked')
+    return pause(g,denied||g.checkpoint==='denied'?'denied':'uncertain')
   }
   if(t.items?.some(i=>i.kind==='tool'&&!i.done&&!i.denied&&!['Read','Glob','Grep','GoalStatus','Discover','Environment'].includes(i.tool)))pause(g,'uncertain')
   else if(t.status==='stopped')pause(g,'stopped')

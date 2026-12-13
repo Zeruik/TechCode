@@ -12,7 +12,7 @@ import {CompanionHost} from '../src/companion-host.mjs'
 import {TaskLedger} from '../src/task-ledger.mjs'
 import {TaskPort} from '../src/task-port.mjs'
 
-function fixture(t){
+function fixture(t,onRun){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'model-port-'))
   const root=path.join(dir,'work'),loose=path.join(dir,'sandbox')
   fs.mkdirSync(root);fs.mkdirSync(loose)
@@ -41,6 +41,7 @@ function fixture(t){
   const jobs=new Scheduler(store,()=>{},null,async ctx=>{
     calls.push({provider:ctx.provider,effort:ctx.effort,model:ctx.model,relay:ctx.relay,key:ctx.key,
       memory:ctx.memory,team:ctx.team,access:ctx.access,context:ctx.localService?.context})
+    if(onRun)await onRun(ctx)
     return {}
   })
   const host=new CompanionHost({store,jobs,models})
@@ -375,4 +376,63 @@ test('relay preference migrates an enrolled endpoint but never restores it over 
   const custom={state:'online',origin:old.mobileRelay,automatic:false}
   assert.deepEqual(preferredRelay(confirmedRelay(custom,true)),{address:old.mobileRelay,custom:true})
   assert.deepEqual(preferredRelay(confirmedRelay(custom,false)),{address:'',custom:false})
+})
+
+test('A phone check is a fresh read-only turn, never an exhausted desktop allowance',async t=>{
+  const {startGoal,proceed,report}=await import('../src/goals.mjs')
+  const checks=[]
+  const {store,c,port,history,done,start}=fixture(t,ctx=>{
+    checks.push({mode:ctx.mode,plan:ctx.plan,verify:ctx.goal?.verifyOnly,continuing:proceed(ctx.goal)})
+    ctx.emit({type:'tool',tool:'Read',summary:'report.txt',callId:'read-report'})
+    ctx.emit({type:'toolResult',callId:'read-report',text:'ok'})
+  })
+  const first=startGoal({text:'核对 report.txt',mode:'persistent',limit:0})
+  for(let i=0;i<12;i++)assert(proceed(first))
+  report(first,{state:'paused',evidence:'请检查报告。'})
+  c.turns.at(-1).goal=first
+  store.save(c)
+  const before=structuredClone(first)
+  const request=()=>{
+    const menu=history()
+    assert(menu.resume)
+    const {device,v,project,thread,revision,turn,id}=start(menu.selection)
+    return {op:'goal.resume',device,v,project,thread,revision,turn,id,goal:menu.resume.id}
+  }
+  const a=request()
+  assert(port.handle(a).accepted)
+  await done()
+  assert(port.handle(a).accepted)
+  const check=store.get(c.id).turns.at(-1)
+  assert.notEqual(check.goal.id,first.id)
+  assert.equal(check.goal.previous,first.id)
+  assert.equal(check.goal.root,first.root)
+  assert.deepEqual(first,before)
+  assert.deepEqual(checks,[{mode:'read',plan:true,verify:true,continuing:false}])
+  assert.equal(check.goal.state,'paused')
+  assert.equal(check.goal.reason,'checked')
+  assert.equal(check.goal.used,12)
+  assert.equal(check.goal.allowance,0)
+  const shown=history().items.at(-1).goal
+  assert.equal(shown.reason,'checked')
+  assert.equal(shown.count,12)
+  assert.equal(shown.persistent,true)
+  assert.equal(shown.verifyOnly,true)
+  const second=request()
+  assert(port.handle(second).accepted)
+  await done()
+  const tail=store.get(c.id).turns.at(-1)
+  assert.equal(tail.goal.used,12)
+  assert.equal(tail.goal.reason,'checked')
+  assert.equal(tail.goal.previous,check.goal.id)
+  assert.equal(checks.length,2)
+})
+test('A damaged legacy goal cannot silently start a new phone goal',t=>{
+  const {c,store,history}=fixture(t)
+  c.turns.at(-1).goal={text:'review',state:'paused',used:12,steps:[{evidence:'pending'}]}
+  store.save(c)
+  assert.equal(history().resume,null)
+  c.turns.at(-1).goal.id='old-id'
+  c.turns.at(-1).goal.used=-1
+  store.save(c)
+  assert.equal(history().resume,null)
 })

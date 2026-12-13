@@ -1,16 +1,16 @@
 # TechCode 手机接力 · 原生 App 预览版
 
-[官网](https://zeruik.top/) · [桌面 2.9.2](https://github.com/Zeruik/TechCode/releases/tag/v2.9.2) · [Android 2.9.2](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.2)
+[官网](https://zeruik.top/) · [桌面 2.9.3](https://github.com/Zeruik/TechCode/releases/tag/v2.9.3) · [Android 2.9.3](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.3)
 
-**使用桌面 2.9.2 的「自动连接」，首次配对不用填网址。** 大家共用中继入口，每次配对临时开一条独立通道。电脑和手机主动连接，不需要公网 IP、路由器端口或对外展示电脑桌面。打开面板不会自动共享项目。
+**使用桌面 2.9.3 的「自动连接」，首次配对不用填网址。** 大家共用中继入口，每次配对临时开一条独立通道。电脑和手机主动连接，不需要公网 IP、路由器端口或对外展示电脑桌面。打开面板不会自动共享项目。
 
 ## 版本与安装
 
 | 客户端 | 使用方式 |
 | --- | --- |
-| Android | 下载 `TechCode-Mobile-2.9.2-android.apk`，核对发布页 SHA-256 后安装。支持 arm64-v8a 和 x86_64。保留官方签名的旧版，按系统提示覆盖更新。 |
+| Android | 下载 `TechCode-Mobile-2.9.3-android.apk`，核对发布页 SHA-256 后安装。支持 arm64-v8a 和 x86_64。保留官方签名的旧版，按系统提示覆盖更新。 |
 | iOS | 已在模拟器构建运行。尚无对外分发的 iPhone 安装包。 |
-| 桌面 2.9.2 | 默认自动连接。配对后，临时票据在线续期，不设八小时总时长。 |
+| 桌面 2.9.2 及以上 | 默认自动连接。配对后，临时票据在线续期，不设八小时总时长。 |
 | 桌面 2.9.1 | 需要预先登记的专属中继。没有地址时请先在「帮助与版权」检查桌面更新。 |
 | 桌面 2.9.0 | 旧格式的二维码仅可在兼容的个人中继上使用。原桌面八小时限制仍然有效。建议先升级。 |
 
@@ -29,7 +29,9 @@
 - 同一服务商沿用原对话。跨服务商会在同项目新建对话，不转发原聊天。手机无法更改接口或密钥。云端消息、插入要求和排队任务均需确认，相关内容会发给你选择的模型提供商，可能产生费用。
 - 手机只可为本次连接发起的任务插入要求、排队、停止和审批。一次批准只针对展示的普通文本修改。电脑的完全访问权限不会授予手机。手机无权操作终端、屏幕、浏览器、安装插件、发布软件或访问其他项目。
 - 手机只能预览已核验、内容未发生变化且不超过 128 KiB 的普通文本成果，最多显示 12,000 个字符。不支持的格式请在电脑核对。停止或撤销不会删除已写入的文件。
-- 短暂断网时电脑继续运行。重连时手机按请求编号查询原操作的回执。无法确定结果时，请先核对任务和文件，手机不会自动重放写入。2.9.2 电脑每次提供约一小时有效的重连票据，在连接期间提前更新。长时间离线或手机进程被系统回收后，请重新配对。
+- 2.9.3 中，暂停的本地目标在符合条件时可从手机「继续核对」。看清按钮上方展示的本机模型。核对只读，不发送输入框的草稿，不增加累计继续次数。文件读取失败或遇到阻碍时，请回电脑检查。实际继续执行仍需在电脑上确认。
+- 同一次配对中，未发送的草稿、模型和思考档位按对话保留。原选项不可用时需要重新选择。主动断开或 App 进程结束后清除。
+- 短暂断网时电脑继续运行。重连时手机按请求编号查询原操作的回执。无法确定结果时，请先核对任务和文件，手机不会自动重放写入。从 2.9.2 起，电脑每次提供约一小时有效的重连票据，在连接期间提前更新。长时间离线或手机进程被系统回收后，请重新配对。
 - 手机点「断开」会清除临时会话和手机草稿。连接丢失时请在电脑点「断开并撤销」确认结束。锁屏、睡眠、完全退出或撤销授权均会停止该连接发起的任务。最小化到托盘仍会运行。
 
 ## 分别检查手机和电脑更新
@@ -58,11 +60,13 @@
 
 ## English quick start
 
-1. Install desktop 2.9.2 and the [native Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.2). Verify the APK checksum. There is no public iPhone package yet.
+1. Install desktop 2.9.3 and the [native Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.3). Verify the APK checksum. There is no public iPhone package yet.
 2. Click the phone icon in the desktop sidebar. Select **Automatic** and choose or create a project. Everyone can use the same relay entry point. Every pair has a separate encrypted channel. No registration or inbound port is needed. If you previously enrolled a dedicated relay, expand its selector to switch.
 3. Leave all connections unchecked for read-only access. Refresh or select individual connections, or use **Select all** to include every available connection. API keys stay on the desktop. Scan with the native app within two minutes and compare both six-digit codes before confirming on the desktop.
 4. Create a chat even in an empty project, choose a model and reasoning level, then send a task. Cloud usage may cost money. Switching providers starts a separate chat. Check the target and approve each ordinary text edit once. Verify the file receipt.
 5. After a network interruption, check the original task before resending. Locking, quitting, sleeping or revoking access ends the link. Start a fresh pairing to resume. Use the app’s own update button for Android and the desktop About dialog for desktop updates.
+
+For eligible paused local goals, the phone can request a single read-only check. The model shown above the check button runs on the computer. This leaves your unsent draft, its model selection, and the continuation counter intact. Resume execution on the computer. Draft choices live in memory per conversation until pairing ends or the app process closes.
 
 ## 协议与测试
 

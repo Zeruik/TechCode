@@ -43,7 +43,7 @@ function goalCard(goal){
   const last=goal.steps?.at(-1)
   const reason=['budget','limit','denied','blocked','uncertain','stopped','restart','stalled','changed','incomplete','error','duplicate','checked'].includes(goal.reason)?goal.reason:undefined
   return {text:safe(goal.text,320),state:goal.state,reason,step:safe(last?.evidence,300),
-    count:amount(goal.used),persistent:goal.mode==='persistent',at:amount(last?.at)}
+    count:amount(goal.used),persistent:goal.mode==='persistent',verifyOnly:goal.verifyOnly===true,at:amount(last?.at)}
 }
 // Send a bounded slice. Redact the entire response first so the next page
 // cannot reveal a continuation of a secret or split a Unicode surrogate.
@@ -153,7 +153,8 @@ export class TaskPort{
     // Resuming is a new, read-only turn. Never copy a draft, attachment, approval
     // or automatic continuation allowance into a phone operation.
     const goal=last.goal
-    const resume=canStart&&chat.provider==='local'&&(!menu||menu.selection)&&goal?.state==='paused'&&goal.steps?.length&&
+    const resume=canStart&&chat.provider==='local'&&(!menu||menu.selection?.provider==='local')&&goal?.state==='paused'&&
+      typeof goal.id==='string'&&goal.id.trim()&&amount(goal.used)!==undefined&&goal.steps?.length&&
       ['done','stopped','error'].includes(last.status)&&!last.workers?.length&&
       !(last.items||[]).some(i=>i.kind==='tool'&&(!i.done||i.failed||i.denied||
         !['Read','Glob','Grep','GoalStatus','TextStats','JsonCheck'].includes(i.tool)))?

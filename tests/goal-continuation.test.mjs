@@ -129,3 +129,26 @@ test('Goal documents require a live receipt and valid local target. A stale file
   assert.equal(bad.goal.state,'paused')
   assert.equal(bad.status,'error')
 })
+
+test('One clean read must not conceal a partial, denied, interrupted or failed read-only check',()=>{
+  const observed={kind:'tool',tool:'Read',done:true}
+  for(const [other,status,reason] of [
+    [{kind:'tool',tool:'Read',done:true,failed:true},'done','uncertain'],
+    [{kind:'tool',tool:'Glob',done:false},'done','uncertain'],
+    [{kind:'tool',tool:'Grep',done:true,denied:true},'done','denied'],
+    [null,'stopped','uncertain'],[null,'error','uncertain']
+  ]){
+    const goal={...persistent(),verifyOnly:true}
+    goals.finishGoal({goal,status,items:[observed,other].filter(Boolean)})
+    assert.equal(goal.state,'paused')
+    assert.equal(goal.reason,reason)
+    assert.equal(goals.needsRecheck(goal),true)
+  }
+})
+test('Explicitly blocked checks cannot be misreported as verified',()=>{
+  const goal={...persistent(),verifyOnly:true}
+  goals.report(goal,{state:'paused',evidence:'没有找到目标文档，现有目录不包含所需资料。'})
+  goals.finishGoal({goal,status:'done',items:[{kind:'tool',tool:'Glob',done:true}]})
+  assert.equal(goal.state,'paused')
+  assert.equal(goal.reason,'uncertain')
+})
