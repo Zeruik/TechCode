@@ -417,3 +417,7 @@ details.tool[open]{border-color:var(--line);background:var(--card)}
 .retryEditor{display:grid;gap:8px;margin:8px 0;padding:12px;border:1px solid var(--line2);border-radius:14px;background:var(--bg)}
 .retryEditor textarea{box-sizing:border-box;width:100%;min-height:5em;resize:vertical;padding:8px;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;font:inherit}
 .retryEditor .actionrow{justify-content:flex-end}
+.executionReceipt{font-size:12px;color:var(--mute);max-width:100%;margin:7px 0;overflow-wrap:anywhere}
+.executionReceipt summary{cursor:pointer;width:fit-content;padding:4px 3px}
+.executionReceipt>div{display:grid;gap:5px;border-left:2px solid currentColor;padding:4px 14px;user-select:text;line-height:1.55}
+.executionReceipt code{font-size:11px;font-family:monospace}

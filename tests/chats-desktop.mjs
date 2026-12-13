@@ -96,8 +96,12 @@ try{
   assert.equal(path.dirname(blank.project),store.loose)
   assert((await raw('mode',{id:'review',access:'full',trust:true,scope:scope(a)})).error)
   await rpc('select',{id:'openai',model:'gpt-6.1-sol'})
-  await rpc('team',{key:'openai/gpt-6.1-sol',lead:{name:'乙',avatar:2},effort:'medium',team:{enabled:false}})
+  const changeTeam={key:'openai/gpt-6.1-sol',lead:{name:'乙',avatar:2},effort:'medium',team:{enabled:false}}
+  for(const limit of [null,0,11])assert((await raw('team',{...changeTeam,team:{enabled:false,limit}})).error)
+  await rpc('team',changeTeam)
   await w.reload()
+  await w.locator('.engine .on').waitFor()
+  assert.equal((await state()).agentLimit,2)
   await level('逐项确认')
   await send('对话乙',[['Write',{file_path:'sample.txt',content:'two'}]])
   await wait(s=>s.pending[0]?.tool==='Write')

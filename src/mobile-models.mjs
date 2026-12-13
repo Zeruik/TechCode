@@ -79,7 +79,7 @@ export class MobileModels{
   }
   menu(grants,chat,active,device){
     const p=this.store.prefs,view=this.sessionView(grants),s={...p,...view}
-    const last=chat.turns.at(-1),options=active?last:chat.options||last
+    const last=chat.turns.at(-1)||{},options=active?last:chat.options||last
     const list=[],bindings=[]
     let selection=null
     for(const {id,name,token} of this.connections(view)){
@@ -100,8 +100,14 @@ export class MobileModels{
         if(!valid.length)continue
         const effort=chosen===model&&current&&valid.includes(options.effort)?options.effort:
           valid.includes(value)?value:valid[0]
-        if(chosen===model&&current)selection={provider:id,model,effort}
-        models.push({id:model,name:displayModel(model),levels:valid,effort})
+        if(chosen===model&&(current||(!chat.id&&id===p.provider)))selection={provider:id,model,effort}
+        const info=view.catalog[id].items.find(m=>m.id===model)
+        const limit=windowFor(id,model,info)
+        const capabilities=id==='local'?{
+          ...(info.vision?{vision:true}:{}),...(info.textOnly?{textOnly:true}:{}),
+          ...(Number.isSafeInteger(info.maxContext)?{maxContext:info.maxContext}:{})
+        }:{}
+        models.push({id:model,name:displayModel(model),levels:valid,effort,context:limit.size,source:limit.source,...capabilities})
         if(models.length>=36)break
       }
       if(models.length){bindings.push(token);list.push({id,name,models})}
@@ -123,14 +129,14 @@ export class MobileModels{
     return {provider:id,key}
   }
   start(jobs,grants,c,prompt,device,goal,choice,unlocked){
-    const {provider,model}=choice,previous=c.turns.at(-1)
+    const {provider,model}=choice,previous=c.turns.at(-1)||{}
     const destination=provider===c.provider?c.id:null
     if(goal&&(!destination||provider!=='local'))reject()
     jobs.capacity(destination)
     const target=this.target(grants,c,choice,unlocked)
     const mode=!goal&&(c.options||previous).mode==='review'?'review':'read'
     const extras={...target,goal,companion:device,mobileDefault:defaultStamp(destination?c:{}),access:'ask',team:null,policy:{writes:false},
-      palette:previous.palette,lead:previous.lead,compact:true}
+      palette:previous.palette,lead:previous.lead||this.store.prefs.lead,compact:true}
     // Background begin leaves desktop navigation and its unsent draft alone.
     // Provider boundaries are never crossed by copying a transcript.
     const chat=this.store.begin(prompt,[],extras,

@@ -124,6 +124,7 @@ export async function responses(req,res,{key,model,request,signal,reasoning,effo
     if(ev.type==='response.incomplete')throw Error('OpenAI 提前结束了回复，未执行本轮工具。请缩小任务范围后重试。')
     if(ev.type==='response.completed'){
       const {output,usage}=ev.response
+      res.report?.(ev.response.model)
       const calls=output.filter(x=>x.type==='function_call').map(x=>({...x,args:JSON.parse(x.arguments)}))
       const thinking=output.filter(x=>x.type==='reasoning'&&x.encrypted_content)
       if(thinking.length && calls.length)reasoning.set(calls[0].call_id,thinking)
@@ -198,6 +199,7 @@ export async function localStep(req,res,opts){
     if(ev.done){
       if(ev.done_reason==='length')throw Error('达到本地输出长度上限，请将任务拆小。')
       for(const t of calls) sink.tool(shortid('toolu_'),t.function.name,t.function.arguments)
+      res.report?.(ev.model)
       sink.finish(ev.prompt_eval_count,ev.eval_count)
       return
     }
@@ -253,6 +255,7 @@ export async function compatible(req,res,opts){
   const malformed=()=>{throw Error('模型响应不完整或工具参数无效。')}
   function accept(o){
     if(o.error||!Array.isArray(o.choices))malformed()
+    res.report?.(o.model)
     if(o.usage)usage=o.usage
     const c=o.choices[0]
     if(!c)return

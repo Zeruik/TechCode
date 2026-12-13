@@ -1,4 +1,0 @@
-dist/
-.cloudflare/
-.wrangler/
-.dev.vars*

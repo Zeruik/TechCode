@@ -52,6 +52,8 @@ for(const r of results) for(const file of Object.keys(r.metafile.inputs)){
   if(dir)used.add(dir)
 }
 let legal='TechCode © 2026 TechABJ (@Zeruik). Third-party components retain their own licenses.\nVS Code Codicons by Microsoft, unmodified. https://github.com/microsoft/vscode-codicons | CC BY 4.0 https://creativecommons.org/licenses/by/4.0/\n'
+legal+='\nTechCode desktop core: MPL-2.0. Corresponding source and license scope:\nhttps://github.com/Zeruik/TechCode/tree/v'+version+'\n'
+legal+=fs.readFileSync('LICENSE.scope.md','utf8')+'\n'+fs.readFileSync('LICENSE','utf8')+'\n'
 for(const dir of used){
   if(!fs.existsSync(dir))continue
   const files=fs.readdirSync(dir).filter(k=>/^(LICENSE|LICENSE-CODE|LICENCE|COPYING|NOTICE|ThirdPartyNotices)(\..*)?$/i.test(k))

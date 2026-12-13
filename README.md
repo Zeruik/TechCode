@@ -1,6 +1,6 @@
 # TechCode
 
-[English](README.en.md) · [下载最新稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [版本记录](CHANGELOG.md) · [手机接力指南](docs/companion-2.9.md)
+[English](README.en.md) · [官网](https://zeruik.top/) · [下载桌面稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [版本记录](CHANGELOG.md) · [手机接力指南](docs/companion-2.9.md)
 
 TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 Monaco 编辑项目文件，在对话里让主 Agent 分派任务并核对产物，或通过内置浏览器查资料。支持接入本机 Ollama、云端模型和兼容中转接口；工具调用和视觉能力取决于所选模型。复用技能不等于放开权限，实际文件和浏览器操作仍按应用设置确认。[配置模型与语音](docs/models.md) · [浏览器与隐私](docs/browser.md)
 
@@ -8,11 +8,13 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 [版本规则与发布验证](docs/versioning.md)
 
-## 手机接力 Beta
+## 手机接力 · Android 预览版
 
-从 2.9.0 起，可用 iPhone 或安卓手机查看一个项目的对话、追加要求并核对普通文档修改。电脑需保持运行。先[部署自己的 Cloudflare 中继](docs/companion-2.9.md)，再打开项目中的一条对话，进入「设置 → 关联账号 → 手机接力」扫码配对。此功能默认关闭，无需注册账号。
+[下载 Android App](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.1) · [配对与权限指南](docs/companion-2.9.md) · [桌面核心许可范围](LICENSE.scope.md)
 
-每次只授权一个项目，默认只读。要发送任务，先在电脑勾选本地模型或已验证的 API，再在手机选择服务商、模型和思考强度。切换服务商会新建对话。模型密钥留在电脑，云端任务会向所选服务商发送必要的历史和项目资料，可能按量收费。
+个人内测需要已配置的专属中继。打开独立项目，点桌面左下角的手机图标，选择本机 Ollama 或已验证的云端连接。用 App 扫码、核对两端数字，电脑确认后即可在空项目里发第一条任务。iOS 当前只完成模拟器构建，没有公开安装包。官网只提供产品信息和下载。
+
+默认只读。手机可选择获准的服务商、模型和思考档位，API 密钥保留在电脑。云端任务会把必要资料发送给指定服务商，可能按量收费。手机预览普通文本写入后可批准一次，电脑保存并核验文件。断网后先核对回执。完全退出、锁屏或撤销后请重新配对。
 
 ## 快速上手
 
@@ -216,6 +218,6 @@ node tests/local-team.mjs
 
 ## 作者与许可
 
-Copyright © 2026 [TechABJ (@Zeruik)](https://github.com/Zeruik)。TechCode 原创部分保留所有权利。
+Copyright © 2026 [TechABJ (@Zeruik)](https://github.com/Zeruik)。从 v2.9.1 开始，原创桌面核心源码采用 [MPL-2.0](LICENSE)，详见[授权范围](LICENSE.scope.md)。品牌、手机 App、官网及服务端另行授权。
 
-工作台使用 [Monaco Editor](https://github.com/microsoft/monaco-editor)（MIT）、[Codicons](https://github.com/microsoft/vscode-codicons)（图标 CC BY 4.0）、xterm.js 和 node-pty。界面参考 [VS Code](https://code.visualstudio.com/docs/getstarted/userinterface) 的工作台、[Codex](https://developers.openai.com/codex/app/automations) 的计划和 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的对话分支与只读规划。TechCode 不分发 VS Code 品牌发行版或第三方 Agent 运行时。自选第三方插件、模型、服务及商标归相应权利人所有。完整依赖声明随附于 NOTICE.txt、LICENSE 和 LICENSES.chromium.html。
+工作台使用 [Monaco Editor](https://github.com/microsoft/monaco-editor)（MIT）、[Codicons](https://github.com/microsoft/vscode-codicons)（图标 CC BY 4.0）、xterm.js 和 node-pty。界面参考 [VS Code](https://code.visualstudio.com/docs/getstarted/userinterface) 的工作台、

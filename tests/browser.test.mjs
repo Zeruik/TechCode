@@ -197,3 +197,21 @@ test('withdrawn grants cannot open a late page, and login pages need manual appr
   await web.control(c,{op:'open',tabId,url:'https://example.org/login'},(_s,_p,auto)=>assert.equal(auto,false))
   await assert.rejects(web.control(c,{op:'new',url:'https://example.org/?password=sample'},()=>assert.fail()),/凭据/)
 })
+
+test('Full access distinguishes the requested development server from a model-supplied private site',async()=>{
+  const web=await testPanel(),seen=[]
+  const c={...singlePage(),prompt:'看看页面',allowFull:()=>true}
+  const ask=(_s,_p,auto,policy)=>seen.push([auto,policy.browserAuto])
+  const url='http://localhost:1234/'
+  const tabId=JSON.parse(await web.control(c,{op:'new',url},ask)).tabId
+  await web.control(c,{op:'read',tabId},ask)
+  assert.deepEqual(seen,[[false,false],[false,false]])
+  c.prompt='检查 http://localhost:1234/report'
+  await web.control(c,{op:'read',tabId},ask)
+  assert.deepEqual(seen.at(-1),[true,true])
+  for(const other of ['http://127.0.0.1:1234/','https://192.168.2.3/','https://10.0.1.2/','https://[::1]/','https://printer.local/','http://localhost:5678/']){
+    await web.control(c,{op:'new',url:other},(_a,_b,auto,policy)=>{
+      assert.equal(auto,false);assert.equal(policy.browserAuto,false);throw Error('explicit confirmation needed')
+    }).then(()=>assert.fail(),error=>assert.match(error.message,/explicit confirmation needed/))
+  }
+})

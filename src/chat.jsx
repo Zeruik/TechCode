@@ -13,6 +13,22 @@ import {scope} from './companion-state.mjs'
 import {activeAgent,agentKey} from './agent-history.mjs'
 import {wordReviewPages} from './word-review.mjs'
 
+function ExecutionReceipt({turn:t}){
+  const count=(t.items||[]).filter(i=>i.kind==='tool')
+  const failed=count.filter(i=>i.denied||i.failed).length
+  const signed=t.artifacts?.filter(f=>f.sha256)||[]
+  return <details className="executionReceipt">
+    <summary>{t.companion?'手机发起 · ':''}执行凭证</summary>
+    <div>
+      <span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>
+      <span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>
+      {t.tokens&&<span>输入 {t.tokens.input.toLocaleString()} · 输出 {t.tokens.output.toLocaleString()} Token</span>}
+      {count.length>0&&<span>工具成功 {count.filter(i=>i.done&&!i.failed&&!i.denied).length} / {count.length}{failed?' · 失败或拒绝 '+failed:''}</span>}
+      {signed.map(f=><span key={f.file}>写后核验 · {f.file} · {f.bytes} B<br/>SHA-256 <code>{f.sha256}</code></span>)}
+    </div>
+  </details>
+}
+
 export function Markdown(props){
   return <MarkdownBody {...props} syntax={logicKey('code')} locale={language()}/>
 }
@@ -255,6 +271,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
           <button className="link" disabled={locked} onClick={()=>retry(undefined)}><I icon={RotateCcw} size={14}/>{tr('重试')}</button>
           <button className="link" disabled={locked} onClick={()=>setRevision(t.prompt)}><I icon={SquarePen} size={14}/>{tr('编辑')}</button></>}
       </div>}
+    {!running&&t.end&&(t.requests||t.companion||t.artifacts?.length>0)&&<ExecutionReceipt turn={t}/>}
     {revision!==null&&<form className="retryEditor" onSubmit={e=>{e.preventDefault();retry(revision.trim())}}>
       <textarea autoFocus aria-label={tr('编辑原消息')} maxLength={64000} value={revision} onChange={e=>setRevision(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setRevision(null)}}/>
       <div className="actionrow"><button type="button" className="btn" onClick={()=>setRevision(null)}>{tr('取消')}</button><button className="btn primary" disabled={locked||!revision.trim()}>{tr('保存并重试')}</button></div>

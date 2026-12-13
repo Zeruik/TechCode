@@ -65,7 +65,15 @@ test('Pairing only offers usable connections, never keys, relay addresses or ven
   const {history,models,grants}=fixture(t)
   const menu=history()
   assert.deepEqual(menu.providers.map(p=>p.id).sort(),['deepseek','local','relay'])
-  assert(!/private user label|test\.example|fake-in-memory|11434/.test(JSON.stringify(menu)))
+  // 11434 can occur inside a randomly generated UUID or a revision digest.
+  // Check those fields structurally and check all other fields for literals.
+  assert.match(menu.revision,/^[a-f0-9]{64}$/)
+  assert.match(menu.turn,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+  assert.equal(menu.items.length,1)
+  assert.equal(menu.items[0].id,menu.turn)
+  const safeFields={...menu,turn:null,revision:null,items:menu.items.map(t=>({...t,id:null}))}
+  assert(!/private user label|test\.example|fake-in-memory|11434|127\.0\.0\.1|https?:\/\/|"(?:token|key|url|endpoint|relay|binding)":/i.test(JSON.stringify(safeFields)))
+  for(const provider of menu.providers)assert.deepEqual(Object.keys(provider).sort(),['id','models','name'])
   assert.equal(menu.selection.provider,'local')
   assert.equal(menu.selection.effort,'none')
   assert.deepEqual(menu.providers.find(p=>p.id==='deepseek').models[0].levels,['none','high','max'])
@@ -248,4 +256,63 @@ test('Closing a QR before scan leaves desktop jobs running, revocation stops onl
   host.session={confirmed:true,device:'phone'}
   host.stop()
   assert.deepEqual(stopped,['mine'])
+})
+
+test('A phone can begin in an empty project once, without navigating or consuming a desktop draft',async t=>{
+  const {port,store,c,calls,done,history}=fixture(t)
+  store.history.delete(c.id)
+  store.change({chat:null})
+  const base={device:'phone',project:port.project,v:1}
+  const list=port.handle({...base,op:'thread.list'})
+  assert(list.canCreate)
+  assert.equal(list.total,0)
+  const draft=port.handle({...base,op:'thread.draft'})
+  assert.equal(draft.selection.provider,'local')
+  assert.equal(draft.mode,'review')
+  assert.equal(store.history.size,0)
+  const request={...base,op:'thread.start',text:'第一条本地任务',selection:draft.selection,id:randomUUID(),revision:draft.revision}
+  const receipt=await port.submit(request)
+  await done()
+  assert.ok(receipt.thread)
+  assert.equal(history(receipt.thread).items[0].prompt,request.text)
+  assert.deepEqual(await port.submit(request),{...receipt,duplicate:true})
+  await assert.rejects(port.submit({...request,text:'替换'}))
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].access,'ask')
+  assert.equal(store.prefs.chat,null)
+  assert.equal(store.history.size,1)
+  assert.equal(store.get(receipt.thread).project,port.root)
+})
+
+test('Fresh requests are bound to grants, project, mode, device and a confirmed cloud selection',async t=>{
+  const {port,store,calls,done,c}=fixture(t)
+  const base={device:'phone',project:port.project,v:1}
+  const draft=()=>port.handle({...base,op:'thread.draft'})
+  const msg=()=>({...base,op:'thread.start',id:randomUUID(),text:'云端任务',selection:cloud,cloudConfirmed:true,revision:draft().revision})
+  for(const bad of [{thread:c.id},{project:'other'},{device:'other'},{turn:'unknown'},{cloudConfirmed:false},{selection:{...cloud,model:'bogus'}}])
+    await assert.rejects(port.submit({...msg(),...bad}))
+  const stale=msg()
+  store.change({mode:'read'})
+  await assert.rejects(port.submit(stale))
+  const receipt=await port.submit(msg())
+  await done()
+  assert.equal(store.get(receipt.thread).turns[0].mode,'read')
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].effort,'max')
+  assert.equal(store.prefs.chat,c.id)
+  assert.equal(store.get(c.id).turns.length,1)
+  port.control=false
+  assert.throws(draft)
+  await assert.rejects(port.submit({...stale,id:randomUUID()}))
+})
+
+test('Revoking the phone while unlocking a cloud credential cannot create a thread',async t=>{
+  const {port,host,vault,store,calls}=fixture(t)
+  const base={device:'phone',project:port.project,v:1}
+  const draft=port.handle({...base,op:'thread.draft'})
+  vault.key=async()=>{host.stop();return 'discard'}
+  await assert.rejects(port.submit({...base,op:'thread.start',id:randomUUID(),revision:draft.revision,
+    text:'do not start',selection:cloud,cloudConfirmed:true}))
+  assert.equal(calls.length,0)
+  assert.equal(store.history.size,1)
 })

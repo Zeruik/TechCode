@@ -49,3 +49,17 @@ update-state.json
 design-qa.md
 /.cloudflare/
 *.techcode-owner
+
+# Keep service and native client sources out of desktop commits.
+/mobile/
+/site/
+/companion/*
+!/companion/channel.mjs
+*.jks
+*.keystore
+*.mobileprovision
+*.p8
+*.apk
+*.aab
+*.ipa
+*.bundle

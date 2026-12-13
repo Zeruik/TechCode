@@ -1,16 +1,18 @@
 # TechCode
 
-[简体中文](README.md) · [Latest stable release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md) · [Phone link guide](docs/companion-2.9.md#english-quick-start)
+[简体中文](README.md) · [Website](https://zeruik.top/) · [Stable desktop release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md) · [Phone link guide](docs/companion-2.9.md#english-quick-start)
 
 TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit project files in Monaco, let a lead agent delegate work and check its outputs, and browse reference material inside the app. Connect local Ollama, cloud models or a compatible relay. Tool use and vision depend on the model you choose, and skills do not grant extra permissions over files or browser actions. See the [model and speech guide](docs/models.md) and [browser privacy guide](docs/browser.md#english).
 
 ![Editor and project chat](docs/code.png)
 
-## Phone link beta
+## Phone link · Android preview
 
-Starting with 2.9.0, use an iPhone or Android phone to check a project’s chats, steer a task and review ordinary document edits. Keep the desktop app running. [Deploy your own Cloudflare relay](docs/companion-2.9.md#english-quick-start), open a project chat and pair under Settings → Linked accounts → Phone link. This optional feature is off by default and requires no TechCode account.
+[Get the Android app](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.1) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
 
-Each pairing shares one project and starts read-only. Allow local inference or individual verified API connections on the computer before sending tasks. Choose the provider, model and reasoning level on the phone. Switching providers starts a separate chat. API keys stay on the computer. Cloud tasks send relevant history and project material to the selected provider and may incur charges.
+This personal preview requires an enrolled relay. Open a project, click the phone icon in the desktop sidebar and choose local Ollama or verified API connections. Scan with the native app and confirm the matching digits on your computer. You can start the first chat in an empty project. There is no public iPhone package or browser client.
+
+Access starts read-only. Choose an allowed provider, model and reasoning level on the phone. Credentials stay on the computer. Cloud requests send relevant context to your chosen provider and may incur charges. Review each ordinary text change before approving. Check receipts after reconnecting. Pair again after locking, quitting or revoking access.
 
 ## Quick start
 
@@ -170,6 +172,6 @@ The Windows tests `node tests/sidebar-desktop.mjs --bundle` and `node tests/lang
 
 ## Credits and rights
 
-Copyright © 2026 [TechABJ (@Zeruik)](https://github.com/Zeruik). All rights reserved for the original TechCode work.
+Copyright © 2026 [TechABJ (@Zeruik)](https://github.com/Zeruik). From v2.9.1 the original desktop core is available under [MPL-2.0](LICENSE). See the [scope and exclusions](LICENSE.scope.md) for branding, the native mobile app and hosted services.
 
 TechCode uses [Monaco Editor](https://github.com/microsoft/monaco-editor) (MIT), [Codicons](https://github.com/microsoft/vscode-codicons) (icons under CC BY 4.0), xterm.js and node-pty. Interface references include [VS Code](https://code.visualstudio.com/docs/getstarted/userinterface), [Codex](https://developers.openai.com/codex/app/automations) and [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Third-party models, extensions, services and trademarks belong to their respective owners. See the bundled NOTICE.txt, LICENSE and LICENSES.chromium.html.

@@ -16,6 +16,22 @@ const allowed=url=>{try{checkedUrl(url);return true}catch{return false}}
 const home='about:blank'
 const titles={open:'打开网址',read:'发送网页可见文字和控件给当前模型',click:'点击',fill:'填写',scroll:'滚动',back:'返回上一页',login:'请用户完成登录'}
 
+// A model or a page can suggest a local URL. Treat it as ordinary only
+// when this turn's user explicitly named the exact origin, including port.
+// This check is for automatic approval, not DNS resolution or a network ACL.
+function ordinaryOrigin(url,prompt){
+  const site=webOrigin(url)
+  if(!site)return false
+  const host=new URL(site).hostname.replace(/\.$/,'')
+  const internal=!host.includes('.')||/(?:^|\.)(?:localhost|local|lan|internal|home\.arpa)$/.test(host)||
+    /^(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(host)
+  if(!internal)return true
+  const explicit=String(prompt||'').match(/https?:\/\/[^\s<>"`，。；、！？（）【】]+/giu)||[]
+  return explicit.some(raw=>{
+    try{return !privatePage(raw)&&new URL(browserUrl(raw)).origin===site}catch{return false}
+  })
+}
+
 export class WebPanel{
   constructor(dir,protect){
     this.nextControlRef=1;this.revision=0;this.tabs=[];this.sessions=new Set();this.reader=new OfflineReader()
@@ -405,7 +421,7 @@ export class WebPanel{
         c.announce?.('沿用本轮已打开的标签页')
         return JSON.stringify({tabId:existing.id,reused:true,next:existing.snapshot?'本轮已读取该页。请继续处理剩余任务。':'请用此 tabId 调用 read，无需重复打开。'})
       }
-      const full=await authorize('新建临时标签页 · '+url,true)
+      const full=await authorize('新建临时标签页 · '+url,ordinaryOrigin(url,c.prompt))
       c.signal.throwIfAborted()
       if(full&&!c.allowFull())throw Error('项目或文件授权已改变，请重新确认。')
       const first=!this.tab
@@ -477,7 +493,9 @@ export class WebPanel{
     if(hasSecret(summary))throw Error('地址或控件可能包含凭据，已阻止操作。')
     const site=webOrigin(op==='open'?url:at)
     const ordinaryTarget=!pointed||!target.link||target.link.length<400&&(webOrigin(target.link)===site||target.navigation&&webOrigin(target.link)&&!privatePage(target.link))
-    const full=await authorize(summary,site&&ordinaryTarget&&!(op==='open'&&privatePage(url))&&(!to||webOrigin(to)===site))
+    const ordinaryLink=!pointed||!target.link||(!privatePage(target.link)&&ordinaryOrigin(target.link,c.prompt))
+    const full=await authorize(summary,site&&ordinaryOrigin(site,c.prompt)&&ordinaryTarget&&ordinaryLink&&
+      !(op==='open'&&privatePage(url))&&(!to||webOrigin(to)===site))
     c.signal.throwIfAborted()
     if(!selected()||tab.manual||tab.pending||tab.busy||tab.generation!==revision||previous!==tab.snapshot||at!==address()||full&&!c.allowFull())throw Error('浏览器状态已改变，请重新申请。')
     tab.busy=true;tab.activity=titles[op];this.sync()

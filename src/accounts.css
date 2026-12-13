@@ -18,3 +18,7 @@
 .accountForm input{flex:1 0 150px;min-width:0;width:170px;border:1px solid var(--line2);border-radius:9px;padding:9px 12px;background:var(--bg)}
 .accountFlow p{flex:1 0 100%}
 .accountFlow code{font-size:17px;letter-spacing:1px;user-select:text}
+.accountBox .pairQr{width:min(100%,272px);background:white;border-radius:16px;padding:12px;margin:auto}
+.pairQr svg{display:block;width:100%;height:auto}
+.accountBox[data-service=companion] h3{display:inline-flex;align-items:center;gap:7px}
+.accountBox[data-service=companion] .split{gap:8px;flex-wrap:wrap}

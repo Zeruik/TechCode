@@ -168,3 +168,25 @@ test('Astra 6.3 follows account availability, Responses effort and separate inpu
   assert.equal(windowFor('openai',id,{id,context:64000}).size,64000)
   assert.equal(windowFor('relay',id).size,64000)
 })
+
+test('A rejected DeepSeek request never changes thinking or retries without consent',async()=>{
+  for(const status of [400,422]){
+    let calls=0
+    await assert.rejects(modelStep(message(),{signal,provider:'deepseek',key:'sk-'+'a'.repeat(32),effort:'high',model:'deepseek-v4-pro',
+      request:async(url,init)=>{
+        calls++
+        assert.equal(JSON.parse(init.body).thinking.type,'enabled')
+        return new Response('rejected',{status})
+      }},()=>{}),/未自动重发/)
+    assert.equal(calls,1)
+  }
+})
+test('Record service-reported model aliases separately from selection, omitting arbitrary strings',async()=>{
+  for(const model of ['glm-5.4-2026','private string with spaces']){
+    let usage
+    await modelStep(message(),{signal,provider:'glm',key,effort:'none',model:'glm-5.4',usage:e=>{usage=e},
+      request:async()=>Response.json({model,usage:{prompt_tokens:7,completion_tokens:1},choices:[{message:{content:'done'},finish_reason:'stop'}]})},()=>{})
+    assert.equal(usage.reported,model.includes(' ')?undefined:model)
+    assert.equal(usage.input,7)
+  }
+})

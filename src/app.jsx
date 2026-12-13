@@ -4,7 +4,7 @@ import {useWallpaper} from './wallpapers.jsx'
 import {Commands} from './commands.jsx'
 import {newShell,terminalPool,TerminalPane} from './tty.jsx'
 import {ExitDialog} from './exit-dialog.jsx'
-import {ShieldHalf, Target as GoalIcon} from 'lucide-react'
+import {ShieldHalf, Smartphone, Target as GoalIcon} from 'lucide-react'
 import {GoalBadge,GoalDialog,FolderDialog} from './goal-ui.jsx'
 import {createRoot} from 'react-dom/client'
 import {scrollTitle} from './personal.jsx'
@@ -136,7 +136,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       <button title="TechCode 回收站" onClick={()=>modal({type:'recycle'})}><I icon={Trash2}/>TechCode 回收站</button>
       <button title="已归档" onClick={()=>modal({type:'archive'})}><I icon={Archive}/>已归档</button>
       <div className="spacer"/>
-      <button title="个人与版权信息" onClick={()=>modal({type:'help'})}><I icon={UserRound}/>个人与版权信息</button>
+      <button title="登录与关联账号" onClick={()=>modal({type:'pref',tab:'accounts'})}><I icon={UserRound}/>登录与关联账号</button>
       </div>
     </nav>
     <div className="groups">
@@ -149,6 +149,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
     </div>
     <div className="sidefoot">
       <button className="btnSettings" onClick={()=>modal({type:'pref'})}><I icon={Settings}/>设置</button>
+      <IconBtn icon={Smartphone} label="手机接力" onClick={()=>modal({type:'pref',tab:'accounts'})}/>
       <IconBtn icon={CircleHelp} label="帮助与版权" className={s.update?.available?'liveWeb':''} onClick={()=>modal({type:'help'})}/>
       <IconBtn icon={ChartColumn} label="用量统计" onClick={()=>modal({type:'pref',tab:'usage'})}/>
       <button title={'TechCode 框架 '+s.engine} className="engine" onClick={()=>modal({type:'help'})}><span className={s.engine?'dot on':'dot'}/>{s.engine?'v'+s.engine:'检查框架'}</button>

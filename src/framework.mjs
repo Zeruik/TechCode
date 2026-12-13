@@ -494,11 +494,15 @@ async function loop(c,messages){
         if(literal?.trim())args={...raw,paragraphs:[literal]}
         if(requestedSlidePath&&tool==='CreateOffice'&&expected===tool)
           args={...raw,file_path:requestedSlidePath}
-        // A named project-root output must not acquire an extra copy of the root.
-        if(!c.worker&&!staged&&tool==='CreateOffice'&&typeof args.file_path==='string'){
+        // Small models sometimes echo the project label as a new directory.
+        // Correct only an explicitly named file, before displaying its approval.
+        if(!c.worker&&!staged&&(tool==='CreateOffice'||tool==='Write'&&c.companion)&&typeof args.file_path==='string'){
           const parts=args.file_path.split(/[\\/]/u)
-          if(parts.length===2&&parts[0]===path.basename(c.project)&&parts[1]&&c.prompt.includes(parts[1])&&!c.prompt.includes(args.file_path))
-            args={...args,file_path:parts[1]}
+          const [label,file]=parts,request=c.prompt.replaceAll('\\','/')
+          if(parts.length===2&&label===path.basename(c.project)&&file&&file!=='.'&&file!=='..'&&
+             request.includes(file)&&!request.includes('/'+file)&&!request.includes(label)&&
+             !fs.existsSync(path.join(c.project,label))&&!fs.existsSync(path.join(c.project,file)))
+            args={...args,file_path:file}
         }
         const digest=createHash('sha256').update(JSON.stringify([tool,Object.keys(args).sort().map(k=>[k,args[k]])])).digest('hex')
         const previous=failures.get(digest)
@@ -645,7 +649,7 @@ export async function runAgent(opts){
   }
   const index=c.textTeam||c.companion?'':skillIndex(c)
   if(index)refs.unshift(index)
-  if(c.companion)refs.unshift('当前为手机接力。工具只能处理当前项目，使用相对路径。无法执行命令或操作桌面。只在实际写入并验证后报告成功。')
+  if(c.companion)refs.unshift('当前为手机接力。工作目录已经是项目根目录。文件路径相对该目录，例如新建 a.txt 时直接写 a.txt，不再加项目名。只能处理当前项目，无法执行命令或操作桌面。只在实际写入并验证后报告成功。')
   if(c.retryNotes)refs.push('上次尝试的记录，仅供核对。先检查已完成或结果未知的操作，避免重复写入、发送或创建任务。已有拒绝仍然有效。\n'+c.retryNotes)
   if(c.files?.length)refs.push('本轮参考文件\n'+c.files.join('\n'))
   c.emit({type:'session',session})

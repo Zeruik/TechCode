@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import {runAgent} from './framework.mjs'
 import {Slots} from './slots.mjs'
 import {redact,hasSecret} from './providers.mjs'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {inside} from './paths.mjs'
 import {grantKey,rememberGrant} from './grants.mjs'
 import {approvedPatch} from './word-review.mjs'
@@ -97,6 +97,13 @@ export class Jobs{
       else if(e.type==='delegating')t.delegating=e.value
       else if(e.type==='usage'){
         attachments.record?.(e)
+        if(!e.worker){
+          t.requests=(t.requests||0)+1
+          if(e.reported){
+            t.reported??=[]
+            if(t.reported.length<4&&!t.reported.includes(e.reported))t.reported.push(e.reported)
+          }
+        }
         t.tokens??={input:0,output:0}
         t.tokens.input+=Number(e.input)||0;t.tokens.output+=Number(e.output)||0
         if(!e.worker&&e.input>0)t.context={...t.context,actual:e.input,output:e.output||0}
@@ -249,7 +256,11 @@ export class Jobs{
           ['Write','Edit'].includes(i.tool)&&typeof i.patch.after==='string'&&!path.isAbsolute(i.summary)&&!i.summary.includes(' · '))
           writes.set(i.summary,i)
         if(writes.size){
-          t.artifacts=[...writes.values()].map(i=>({file:i.summary,hash:digest(i.patch.after),verified:writtenTextMatches(chat.project,i)}))
+          t.artifacts=[...writes.values()].map(i=>{
+            const verified=writtenTextMatches(chat.project,i)
+            const extra=verified?{sha256:createHash('sha256').update(i.patch.after).digest('hex'),bytes:Buffer.byteLength(i.patch.after)}:{}
+            return {file:i.summary,hash:digest(i.patch.after),verified,...extra}
+          })
           if(t.status==='done'&&t.artifacts.some(x=>!x.verified)){
             t.status='error';t.error='部分写入的文件已变化或无法读回，请核对结果后再继续。'
           }

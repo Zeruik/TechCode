@@ -8,6 +8,9 @@ import path from 'node:path'
 import fs from 'node:fs'
 import {inside} from './paths.mjs'
 
+const reads=new Set(['device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview'])
+const pairWindow=120000, ticketLifetime=3600000
+
 export function relayOrigin(value,testing){
   const url=new URL(value)
   if(url.origin!==value||!(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(value)||
@@ -18,7 +21,7 @@ export class CompanionHost{
   constructor(options){Object.assign(this,options)}
   identity(){return hostIdentity(this.data,this.storage)}
   active(s){
-    if(!s||this.session!==s||s.end<=Date.now()||this.store.ledgerFailed||
+    if(!s||this.session!==s||(!s.confirmed&&s.end<=Date.now())||this.store.ledgerFailed||
        !this.store.prefs.projects.includes(s.root))return false
     try{
       const d=fs.statSync(inside(s.root,'.'),{bigint:true})
@@ -37,7 +40,12 @@ export class CompanionHost{
     this.session=null
     s.localProbe?.abort()
     clearTimeout(s.expiry);clearTimeout(s.retry);clearInterval(s.pulse)
-    s.socket?.terminate()
+    // Tear down authorization first. Only send a terminal, authenticated
+    // status to the old peer. Reconnection must never reopen this session.
+    if(s.confirmed&&s.channel&&s.socket?.readyState===1){
+      try{s.socket.send(s.channel.seal({revoked:true}));s.socket.close(1000)}
+      catch{s.socket.terminate()}
+    }else s.socket?.terminate()
     if(!s.confirmed||!s.device)return
     for(const [id,e] of [...this.jobs.entries])if(e.chat.turns.at(-1)?.companion===s.device)this.jobs.stop(id)
   }
@@ -62,11 +70,15 @@ export class CompanionHost{
     if(this.store.ledgerFailed)throw Error('任务索引不可用，请检查磁盘并重启。')
     this.store.ledger??=new TaskLedger(path.join(this.data,'task-index.sqlite'))
     const key=endpoint(),room=random()
-    const signer=this.identity(),end=Date.now()+482*60000
-    const host=signer.ticket(origin,room,'host',end)
+    const signer=this.identity(),end=Date.now()+pairWindow
     const phone=signer.ticket(origin,room,'phone',end)
-    const qr=await QRCode.toString(origin+'/#'+phone+'.'+key.pub,{type:'svg',margin:2,errorCorrectionLevel:'M'})
-    const s=this.session={origin,root,dev,ino,key,room,host,grants,control:grants.length>0,qr,state:'connecting',end:Date.now()+120000}
+    const s=this.session={origin,root,dev,ino,key,room,grants,mode:p.mode,control:grants.length>0,state:'connecting',end}
+    s.expiry=setTimeout(()=>{if(this.session===s&&!s.confirmed)this.stop()},pairWindow)
+    // A lock or revocation during QR generation must not resurrect this session.
+    const link='techcode://pair/'+new URL(origin).host+'/#'+phone+'.'+key.pub
+    try{s.qr=await QRCode.toString(link,{type:'svg',margin:2,errorCorrectionLevel:'M'})}
+    catch(e){if(this.session===s)this.stop();throw e}
+    if(!this.active(s))return this.status()
     const prepare=()=>{
       if(s.localProbe)this.models.prepareLocal(s.grants,s.localProbe.signal).catch(()=>{})
     }
@@ -74,8 +86,8 @@ export class CompanionHost{
       s.localProbe=new AbortController()
       prepare()
     }
-    s.expiry=setTimeout(()=>this.stop(),120000)
     this.connect(s)
+    if(this.session!==s)return this.status()
     s.pulse=setInterval(()=>{
       if(!this.active(s)){if(this.session===s)this.stop();return}
       prepare()
@@ -91,16 +103,28 @@ export class CompanionHost{
     const s=this.session
     if(!this.active(s)||s.state!=='pending'||!s.channel||s.channel.code!==code)throw Error('配对已过期，请重试。')
     clearTimeout(s.expiry)
-    s.end=Date.now()+8*3600000
-    s.expiry=setTimeout(()=>this.stop(),8*3600000)
+    s.end=null
     s.confirmed=true;s.state='online'
     s.port=new TaskPort({store:this.store,jobs:this.jobs,ledger:this.store.ledger,root:s.root,
-      control:s.control,device:s.device,
+      control:s.control,device:s.device,mode:s.mode,
       menu:(chat,active)=>this.models.menu(s.grants,chat,active,s.device),
       unlock:id=>this.models.unlock(s.grants,id),
       start:(...args)=>this.start(s.grants,...args),valid:()=>this.active(s)&&s.confirmed})
-    this.send(s,{paired:true})
+    this.handshake(s)
     return this.status()
+  }
+  // Admission tickets are short lived. Only an authenticated, already paired
+  // device can obtain its next ticket, inside an encrypted hello response.
+  handshake(s){
+    if(!this.active(s))return
+    if(!s.confirmed)return this.send(s,{paired:false})
+    if(!s.ticket||s.renewAt<=Date.now()){
+      const end=Date.now()+ticketLifetime
+      try{s.ticket=this.identity().ticket(s.origin,s.room,'phone',end)}
+      catch{this.stop();this.blocked=true;return}
+      s.renewAt=end-ticketLifetime/2
+    }
+    this.send(s,{paired:true,ticket:s.ticket})
   }
   send(s,obj){
     if(this.active(s)&&s.socket?.readyState===1&&s.socket.bufferedAmount<512000){
@@ -110,7 +134,10 @@ export class CompanionHost{
   }
   connect(s){
     if(!this.active(s))return
-    const ws=s.socket=new WebSocket(s.origin.replace(/^http/,'ws')+'/link',s.host,
+    let ticket
+    try{ticket=this.identity().ticket(s.origin,s.room,'host',Date.now()+ticketLifetime)}
+    catch{this.stop();this.blocked=true;return}
+    const ws=s.socket=new WebSocket(s.origin.replace(/^http/,'ws')+'/link',ticket,
       {maxPayload:262144,handshakeTimeout:7000,perMessageDeflate:false})
     ws.on('open',()=>{s.pong=Date.now();s.state=s.confirmed?'offline':s.channel?'pending':'scan'})
     ws.on('pong',()=>{s.pong=Date.now()})
@@ -137,14 +164,14 @@ export class CompanionHost{
         if(a.op==='hello'){
           if(!s.channel){s.channel=channel;s.device=digest(pub);s.qr=null}
           s.state=s.confirmed?'online':'pending'
-          this.send(s,{paired:!!s.confirmed});return
+          this.handshake(s);return
         }
         if(!s.confirmed||typeof a.request!=='string')return
         s.state='online'
         const {request,...args}=a
         const dispatch=()=>s.port.handle({...args,device:s.device})
         try{
-          const data=/^(thread\.|events\.|project\.|device\.|artifact\.)/.test(a.op)?dispatch():await this.guard(()=>s.port.submit({...args,device:s.device}))
+          const data=reads.has(a.op)?dispatch():await this.guard(()=>s.port.submit({...args,device:s.device}))
           this.send(s,{request,data})
         }catch{this.send(s,{request,error:'操作已失效或超出授权，请刷新核对。'})}
       }catch{/* Reject malformed, duplicate and unauthenticated packets. */}

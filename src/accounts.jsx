@@ -36,6 +36,7 @@ export function AccountSettings(){
   const disabled=!!busy||!!code||!status
   const page=(id,settings)=>call('accountPage',{id,settings}).catch(e=>E(tr(e.message)))
   return <div className="linkedAccounts">
+    <div className="accountNote"><ShieldCheck size={18}/><small>手机扫码连接需在电脑确认。登录 GitHub 或 Gmail 仅用于对应工具。</small></div>
     <MobileLink/>
     <div className="split"><h3>关联账号</h3>
       <button className="link inline" onClick={()=>call('helpLink',{id:'accounts'}).catch(e=>E(tr(e.message)))}>使用指南<ArrowUpRight size={14}/></button>

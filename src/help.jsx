@@ -2,7 +2,7 @@ import './upgrade.css'
 import {RepairDialog} from './repair-dialog.jsx'
 import {useState} from 'react'
 import {Dialog} from './widgets.jsx'
-import {ArrowUpRight,RefreshCw,Download,ShieldCheck,CircleHelp,ExternalLink} from 'lucide-react'
+import {ArrowUpRight,RefreshCw,Download,ShieldCheck,CircleHelp,ExternalLink,UserRound} from 'lucide-react'
 import {Guide} from './guide.jsx'
 import {tr} from './i18n.mjs'
 export function Help({s,close,act,go,initial=false}){
@@ -18,6 +18,10 @@ export function Help({s,close,act,go,initial=false}){
         <button className="btn" onClick={()=>G(true)}><CircleHelp size={16}/>使用指南</button></header>
       <div className="split"><b>TechABJ</b><button className="link" onClick={()=>repair("repair")}>快速修复</button>{link('profile','GitHub @Zeruik')}</div>
       <p className="fine">工程 · 机器人 · AI · 嵌入式开发</p>
+      <div className="split">
+        <button className="btn inline" onClick={()=>go({type:'pref',tab:'accounts'})}><UserRound size={15}/>登录与关联账号</button>
+        {link('website','官网 · zeruik.top')}
+      </div>
       <section className="aboutUpdate">
         <div className="split"><b>软件更新</b>{link('releases','发布记录')}</div>
         <p>{u.restart?tr('更新已安装，请保存工作后重新打开 TechCode。'):u.installing?tr('正在安装…'):u.busy?tr('正在连接或下载，请稍候…'):u.error?tr(errorText):u.cached?tr('当前安装 v')+s.version:u.available?tr('可升级至 v')+u.v:u.time?tr('无需升级 · 最新发布 v')+u.v:tr('当前安装 v')+s.version}</p>
@@ -37,7 +41,7 @@ export function Help({s,close,act,go,initial=false}){
       <div className="copyright">
         <div className="contactRow"><span>欢迎反馈问题</span><button className="link" onClick={()=>act('copy',{text:'717418651@qq.com'})} title="复制">717418651@qq.com</button></div>
         <b>Copyright © 2026 TechABJ (@Zeruik)</b>
-        <p className="fine">TechCode 原创部分保留所有权利。Monaco Editor 和 Codicons 来自 Microsoft。各第三方组件、商标及素材归相应权利人所有，适用各自的许可。</p>
+        <p className="fine">桌面核心源码采用 MPL-2.0。品牌与小红形象保留权利。Monaco Editor、Codicons 等第三方组件沿用各自许可。</p>
         <div className="inline">{link('source','项目仓库')}<button className="link" onClick={()=>repair("report")}>反馈问题</button>{link('privacy','隐私与使用说明')}<button className="inline link" onClick={()=>act('notices')}>第三方许可 <ExternalLink size={14}/></button></div>
       </div>
     </div>

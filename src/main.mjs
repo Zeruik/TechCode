@@ -351,10 +351,18 @@ async function action(op,a={}){
   switch(op){
     case 'mobileIdentity':return companion.identity().publicId
     case 'mobileStatus':return companion.status()
+    case 'mobileForget':return guard(()=>{store.change({mobileRelay:''});return true})
     case 'mobileRevoke':companion.stop();return companion.status()
     case 'mobilePair':case 'mobileConfirm':{
       if(!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
-      return guard(()=>op==='mobilePair'?companion.pair(a):companion.confirm(a.code))
+      return guard(async()=>{
+        if(op==='mobilePair')return companion.pair(a)
+        const result=companion.confirm(a.code)
+        if(!isolated&&result.state==='online'&&a.remember){
+          try{store.change({mobileRelay:result.origin})}catch{/* A saved address is optional. */}
+        }
+        return result
+      })
     }
     case 'pasteText':{
       const text=await clipboard.readText()
@@ -365,8 +373,9 @@ async function action(op,a={}){
       if(await shell.openPath(path.join(app.isPackaged?(windows?root:process.resourcesPath):app.getAppPath(),'NOTICE.txt')))throw Error('无法打开安装目录下的 NOTICE.txt。')
       return true
     case 'helpLink':{
+      if(a.id==='website'){await shell.openExternal('https://zeruik.top/');return true}
       const url={profile:'',source:'/TechCode',privacy:'/TechCode/blob/v'+version+'/assets/agreement.txt',accounts:'/TechCode/blob/v'+version+'/docs/accounts.md',issues:'/TechCode/issues',releases:'/TechCode/releases'}
-      if(!Object.hasOwn(url,a.id))throw Error()
+      if(typeof a.id!=='string'||!Object.hasOwn(url,a.id))throw Error()
       await shell.openExternal('https://github.com/Zeruik'+url[a.id]);return true
     }
     case 'accountStatus':return accounts.status()
@@ -621,9 +630,9 @@ async function action(op,a={}){
         if(a.key!==teamKey(p))throw Error('模型已切换，请重新打开设置。')
         const lead={name:agentName(a.lead.name),avatar:a.lead.avatar,automatic:!!a.lead.automatic}
         if(!Number.isInteger(lead.avatar)||!avatars[lead.avatar])throw Error('请重新选择头像。')
-        const agentLimit=a.team.limit
+        const agentLimit=a.team.limit===undefined?p.agentLimit:a.team.limit
         if(!Number.isInteger(agentLimit)||agentLimit<1||agentLimit>10)throw Error('子 Agent 上限须为 1 至 10。')
-        const team=validateTeam(view(),a.team)
+        const team=validateTeam(view(),{...a.team,limit:agentLimit})
         if(a.effort&&!effortFor(view()).list.includes(a.effort))throw Error('主 Agent 档位不可用。')
         store.change({lead,agentLimit,...(a.effort?{effort:{...p.effort,[a.key]:a.effort}}:{}),teams:{...p.teams,[a.key]:team.enabled?team:{...p.teams?.[a.key],...team}}})
         jobs.workerSlots.drain()

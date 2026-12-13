@@ -2,6 +2,15 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.9.1
+
+- 手机接力预览支持空项目首条任务、按电脑授权选择服务商与思考强度、手机确认普通文本写入、执行凭证与 SHA-256 核验。连接期间自动续期，退出后重新配对。Android 独立更新，iOS 尚未提供公开安装包。
+- 修复切换模型关闭协作时全局人数丢失、手机写入重复创建项目目录的情形。完全访问下，模型自行选择的本机和内网网页仍须核对。服务商不接受思考配置时明确提示。
+- [许可范围](LICENSE.scope.md)涵盖原创桌面核心。移动、网站和托管服务分开发行。
+- Native phone pairing can start a first turn, select an approved desktop model, review text changes and verify receipts. Live connections renew until revoked. Android updates independently.
+- Fixed team settings, duplicate project prefixes and local-network approval handling. Unsupported reasoning options now report a clear error. See the [guide](docs/companion-2.9.md).
+- Earlier versions and platform-specific notes are preserved in [GitHub Releases](https://github.com/Zeruik/TechCode/releases).
+
 ## 2.5.0
 
 - Windows 桌面操作支持多选窗口、双屏总览、可见指针和遮挡检查。可用 Ctrl+Alt+F8 停止共享。

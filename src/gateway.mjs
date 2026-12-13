@@ -22,14 +22,12 @@ async function messagesStep(msg,res,{provider,request,key,model,signal,effort=pr
   const url=cloudBase(provider)+(ds?'/anthropic/v1':'')+'/messages'
   const send=()=>request(url,{method:'POST',redirect:'error',credentials:'omit',
     headers:{'content-type':'application/json',...(provider==='minimax'?{Authorization:'Bearer '+key}:{'x-api-key':key}),'anthropic-version':'2023-06-01'},body:JSON.stringify(body),signal})
-  let reply=await send()
-  // Some DeepSeek models reject tool calls while extended thinking is on. Keep
-  // the user's task moving by retrying with thinking disabled before failing.
+  const reply=await send()
+  // A bad parameter or model limit must not trigger a second request with
+  // different thinking settings, especially on a metered connection.
   if(!reply.ok&&ds&&body.tools?.length&&body.thinking?.type==='enabled'&&[400,422].includes(reply.status)){
     await reply.body?.cancel().catch(()=>{})
-    delete body.output_config
-    body.thinking={type:'disabled'}
-    reply=await send()
+    throw Error('DeepSeek 拒绝了本次请求（HTTP '+reply.status+'）。未自动重发或更改思考档位。请检查上下文、工具参数和模型兼容性，再决定是否关闭思考重试。')
   }
   if(!reply.ok)throw Error(failure(reply.status))
   const sink=new MessageSink(res,msg),content=[],arg=new Map(),usage={}
@@ -38,7 +36,7 @@ async function messagesStep(msg,res,{provider,request,key,model,signal,effort=pr
     if((size+=line.length)>24000000)throw Error('服务商返回的数据过大。')
     if(!line.startsWith('data:'))continue
     const ev=JSON.parse(line.slice(5)),d=ev.delta,i=ev.index
-    if(ev.type==='message_start')Object.assign(usage,ev.message.usage)
+    if(ev.type==='message_start'){res.report?.(ev.message.model);Object.assign(usage,ev.message.usage)}
     if(ev.type==='message_delta'){reason=d.stop_reason;Object.assign(usage,ev.usage)}
     if(ev.type==='error')throw Error('模型响应不完整或工具参数无效。')
     if(ev.type==='content_block_start'){
@@ -90,7 +88,11 @@ export async function modelStep(msg,opts,onText){
   if(opts.provider!=='local')validateKey(opts.provider,opts.key)
   checkInput(msg,opts.key)
   let reply
-  const result={onText,usage:opts.usage,writeHead(){},end(value){reply=JSON.parse(value)}}
+  let reported
+  const result={onText,report(id){
+    if(reported||!id)return
+    try{reported=validateModel(opts.provider,id)}catch{/* Untrusted service label. */}
+  },usage:u=>opts.usage?.({...u,...(reported?{reported}:{})}),writeHead(){},end(value){reply=JSON.parse(value)}}
   const signal=opts.signal
   await translate[opts.provider]({...msg,stream:false},result,{...opts,signal})
   signal.throwIfAborted()
