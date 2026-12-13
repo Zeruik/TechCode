@@ -1,0 +1,10 @@
+android/
+ios/
+.expo/
+dist/
+*.keystore
+*.jks
+*.ipa
+*.apk
+*.mobileprovision
+channel.mjs

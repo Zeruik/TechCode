@@ -1,0 +1,64 @@
+name: Native mobile
+on:
+  workflow_dispatch:
+  push:
+    branches: [mobile/native-2.9.1]
+    paths: ['mobile/**', '.github/workflows/mobile.yml','companion/channel.mjs']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: android
+          - os: macos-15
+            platform: ios
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 42
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_NO_TELEMETRY: 1
+      CI: 1
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit
+      - run: npx expo prebuild --no-install --platform ${{ matrix.platform }}
+      - name: Assemble unsigned Android APK
+        if: runner.os == 'Linux'
+        run: |
+          cd android
+          sed -i '/signingConfig signingConfigs.debug/d' app/build.gradle
+          ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --max-workers=3
+          mkdir ../artifacts
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ../artifacts/
+      - name: Build and launch on iOS Simulator
+        if: runner.os == 'macOS'
+        run: |
+          cd ios
+          pod install
+          UDID=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$UDID"
+          xcodebuild -workspace TechCode.xcworkspace -scheme TechCode -configuration Release -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/Derived" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES build > "$RUNNER_TEMP/log" || { tail -100 "$RUNNER_TEMP/log"; exit 1; }
+          APP="$RUNNER_TEMP/Derived/Build/Products/Release-iphonesimulator/TechCode.app"
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" top.zeruik.techcode.mobile
+          sleep 6
+          mkdir ../artifacts
+          xcrun simctl io "$UDID" screenshot ../artifacts/ios.png
+          ditto -c -k --keepParent "$APP" ../artifacts/TechCode-simulator.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: techcode-${{ matrix.platform }}
+          path: mobile/artifacts/
+          if-no-files-found: error
+          compression-level: 0
