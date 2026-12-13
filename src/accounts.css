@@ -7,6 +7,10 @@
 .accountBox{display:grid;padding:16px;border:1px solid var(--line);border-radius:15px;gap:12px;min-width:0;font-size:13px;background:var(--card)}
 .accountBox header,.accountForm,.accountFlow{flex-wrap:wrap;min-width:0}
 .accountBox header b{font-size:15px}
+.mobileGrants{display:grid;gap:9px;padding:12px 14px;border-radius:12px;border:1px solid var(--line)}
+.mobileProviders{display:flex;flex-wrap:wrap;gap:8px}
+.mobileProviders label{padding:7px 10px;border:1px solid var(--line);border-radius:9px}
+.mobileProviders label:has(:checked){border-color:var(--warm);background:color-mix(in srgb,var(--warm) 8%,transparent)}
 .accountBox header small{overflow-wrap:anywhere}
 .accountBox header .link,.accountForm button{margin-left:auto}
 .accountBox p .link{margin-inline-start:6px}

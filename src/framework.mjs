@@ -385,6 +385,8 @@ async function loop(c,messages){
     let webReceipt=false,webAttempt=false,webReminded=false
     let correctedPpt=false
     let expected=research||c.textTeam?null:staged?'CreateOffice':expectedFileTool(c),retry=false,fileNudge=false,failedSteps=0,invalidWindowArgs=0,previousShot
+    if(c.companion&&expected==='CreateOffice'&&!tools.has(expected))
+      throw Error('手机接力暂不支持生成 Office 文件。请在电脑发送此任务，或先整理为 Markdown 文稿。')
     // Local tool-callers are less stable; give them more room before the guard
     // ends the turn, but never more than a handful of identical failures.
     const retryCap=c.provider==='local'?4:2,failedCap=c.provider==='local'?6:4

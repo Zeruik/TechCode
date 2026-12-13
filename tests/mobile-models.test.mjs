@@ -1,0 +1,178 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import {randomUUID} from 'node:crypto'
+import {MobileModels} from '../src/mobile-models.mjs'
+import {Store} from '../src/store.mjs'
+import {Scheduler} from '../src/jobs.mjs'
+import {CompanionHost} from '../src/companion-host.mjs'
+import {TaskLedger} from '../src/task-ledger.mjs'
+import {TaskPort} from '../src/task-port.mjs'
+
+function fixture(t){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'model-port-'))
+  const root=path.join(dir,'work'),loose=path.join(dir,'sandbox')
+  fs.mkdirSync(root);fs.mkdirSync(loose)
+  const store=new Store(path.join(dir,'data'),loose)
+  const model='qwen3.5:4b',device='phone',relay='https://test.example/v1'
+  store.project(root)
+  store.select('local',model,{url:'http://127.0.0.1:11434',kind:'ollama',model,context:16384})
+  store.change({relay,mode:'review',access:'ask',effort:{['local/'+model]:'none'}})
+  const c=store.begin('prior-local-text',[],{localService:store.prefs.localService,effort:'none'})
+  c.turns[0].status='done';store.save(c)
+  const ledger=new TaskLedger(path.join(dir,'events.sqlite'))
+  t.after(()=>{ledger.close();fs.rmSync(dir,{recursive:true,force:true})})
+  const catalog={epochs:{},view:()=>({
+    verified:{local:true,deepseek:true,openai:true,relay:true},
+    saved:{deepseek:'stored',openai:false,relay:'session'},
+    catalog:{
+      local:{items:[{id:model,levels:['none','enabled'],localContext:16384}]},
+      openai:{items:[{id:'gpt-6.2-astra'}]},
+      deepseek:{items:[{id:'deepseek-v4-pro',levels:['high','max'],default:'high'}]},
+      relay:{items:[{id:'service-ai',name:'private user label'}]}
+    }})}
+  const vault={key:async id=>'fake-in-memory-'+id}
+  const models=new MobileModels(store,catalog,vault)
+  const grants=models.authorize(true,models.connections().filter(x=>x.id!=='local').map(x=>x.token))
+  const calls=[]
+  const jobs=new Scheduler(store,()=>{},null,async ctx=>{
+    calls.push({provider:ctx.provider,effort:ctx.effort,model:ctx.model,relay:ctx.relay,key:ctx.key,
+      memory:ctx.memory,team:ctx.team,access:ctx.access,context:ctx.localService?.context})
+    return {}
+  })
+  const host=new CompanionHost({store,jobs,models})
+  const {dev,ino}=fs.statSync(root,{bigint:true})
+  const s=host.session={confirmed:true,device,grants,root,dev,ino,end:Date.now()+100000}
+  jobs.mobileAllowed=chat=>host.accepts(chat)
+  const port=new TaskPort({store,ledger,root,jobs,device,control:true,valid:()=>host.active(s)&&s.confirmed,
+    menu:(chat,active)=>models.menu(grants,chat,active,device),unlock:id=>models.unlock(grants,id),
+    start:(...args)=>models.start(jobs,grants,...args)})
+  const request=(op,thread=c.id)=>({op,v:1,device,thread,project:port.project})
+  const history=thread=>port.handle(request('thread.history',thread))
+  const start=(selection,thread,cloudConfirmed=true)=>{
+    const {turn,revision}=history(thread)
+    return {...request('turn.start',thread),selection,cloudConfirmed,turn,revision,text:'new',id:randomUUID()}
+  }
+  const done=async()=>{for(const e of jobs.entries.values())await e.job?.done}
+  return {calls,store,c,start,port,history,done,catalog,vault,host,models,jobs,grants}
+}
+const cloud={provider:'deepseek',model:'deepseek-v4-pro',effort:'max'}
+
+test('Pairing only offers usable connections, never keys, relay addresses or vendor-supplied labels',t=>{
+  const {history,models,grants}=fixture(t)
+  const menu=history()
+  assert.deepEqual(menu.providers.map(p=>p.id).sort(),['deepseek','local','relay'])
+  assert(!/private user label|test\.example|fake-in-memory|11434/.test(JSON.stringify(menu)))
+  assert.equal(menu.selection.provider,'local')
+  assert.equal(menu.selection.effort,'none')
+  assert.deepEqual(menu.providers.find(p=>p.id==='deepseek').models[0].levels,['none','high','max'])
+  assert.throws(()=>models.authorize(false,['deepseek']))
+  assert.deepEqual(models.authorize(false),[])
+  assert.equal(grants.length,3)
+})
+
+test('Mobile choices reach the real scheduler, survive a turn and follow later desktop changes',async t=>{
+  const {port,history,calls,start,done,store,c}=fixture(t)
+  const choice={...history().selection,effort:'enabled'}
+  await port.submit(start(choice))
+  await done()
+  assert.equal(calls[0].effort,'enabled')
+  assert.equal(calls[0].context,16384)
+  assert.equal(history().selection.effort,'enabled')
+  assert.equal(history().desktopSelection.effort,'none')
+  const current=store.get(c.id)
+  current.options.effort='enabled'
+  store.save(current)
+  assert.equal(history().desktopSelection,undefined)
+  assert.equal(history().selection.effort,'enabled')
+})
+
+test('Switching providers creates one independent background chat and duplicate receipts retain its ID',async t=>{
+  const {port,start,history,done,store,c,calls}=fixture(t)
+  const msg=start(cloud)
+  const receipt=await port.submit(msg)
+  await done()
+  assert(receipt.thread&&receipt.thread!==c.id)
+  assert.deepEqual(await port.submit(msg),{...receipt,duplicate:true})
+  assert.equal(calls.length,1)
+  assert.deepEqual(calls[0],{...cloud,key:'fake-in-memory-deepseek',access:'ask',team:null,
+    relay:undefined,memory:undefined,context:undefined})
+  assert.equal(store.prefs.chat,c.id)
+  assert.equal(store.get(c.id).turns.length,1)
+  assert.equal(store.get(receipt.thread).turns.length,1)
+  assert(!JSON.stringify(store.get(receipt.thread)).includes('prior-local-text'))
+  assert(!JSON.stringify(store.get(receipt.thread)).includes('fake-in-memory'))
+  assert.deepEqual(history(receipt.thread).selection,cloud)
+  const again=await port.submit(start({...cloud,effort:'none'},receipt.thread))
+  await done()
+  assert.equal(again.thread,undefined)
+  assert.equal(calls[1].effort,'none')
+  assert.equal(store.get(receipt.thread).turns.length,2)
+})
+
+test('No unapproved model, cloud, forged endpoint, stale effort, rotated connection or stale session',async t=>{
+  const {port,start,calls,catalog,store,history,vault,host}=fixture(t)
+  for(const fake of [{...cloud,effort:'low'},{...cloud,model:'not-in-list'},
+    {...cloud,endpoint:'https://test.example'}, {...cloud,provider:'openai'}]){
+    await assert.rejects(port.submit(start(fake)))
+  }
+  await assert.rejects(port.submit(start(cloud,undefined,false)))
+  const stale=start(cloud)
+  catalog.epochs.deepseek=1
+  await assert.rejects(port.submit(stale))
+  assert(!history().providers.some(p=>p.id==='deepseek'))
+  vault.key=async()=>{host.stop();return 'never-use'}
+  await assert.rejects(port.submit(start({provider:'relay',model:'service-ai',effort:'auto'})))
+  assert.equal(calls.length,0)
+  assert.equal(store.history.size,1)
+})
+
+test('A delegated cloud turn keeps its model, rejects unconfirmed followups, and pauses when the grant changes',async t=>{
+  const {jobs,port,history,start,calls,catalog,store}=fixture(t)
+  const run=jobs.agent
+  let finish
+  const gate=new Promise(resolve=>{finish=resolve})
+  jobs.agent=async ctx=>{await gate;return run(ctx)}
+  const {thread}=await port.submit(start(cloud))
+  const {turn,revision}=history(thread)
+  const follow=op=>({op,v:1,device:port.device,thread,turn,project:port.project,revision,text:'follow up',id:randomUUID()})
+  for(const op of ['turn.queue','turn.steer']){
+    await assert.rejects(port.submit(follow(op)))
+    await assert.rejects(port.submit({...follow(op),cloudConfirmed:true,selection:cloud}))
+  }
+  await port.submit({...follow('turn.queue'),cloudConfirmed:true})
+  const entry=jobs.get(thread)
+  assert.throws(()=>jobs.followBound(thread,turn,'queue','from another device'))
+  assert.equal(entry.chat.followups.length,1)
+  catalog.epochs.deepseek=1
+  finish()
+  await entry.job.done
+  assert.equal(calls.length,1)
+  assert.equal(store.get(thread).followups.length,1)
+  assert.equal(store.get(thread).paused,true)
+  assert.equal(jobs.get(thread),undefined)
+})
+
+test('A local-only grant rejects pending cloud and never resolves an API key',async t=>{
+  const {grants,models,vault,port,start,history}=fixture(t)
+  grants.splice(0,grants.length,...models.authorize(true,[]))
+  let opened=false
+  vault.key=async()=>{opened=true}
+  await assert.rejects(port.submit(start(cloud)))
+  assert.equal(opened,false)
+  assert.deepEqual(history().providers.map(x=>x.id),['local'])
+})
+
+test('Closing a QR before scan leaves desktop jobs running, revocation stops only this phone',()=>{
+  const stopped=[]
+  const jobs={entries:new Map(['desktop','mine','other'].map((id,i)=>[id,{chat:{turns:[{companion:[undefined,'phone','tablet'][i]}]}}])),stop:id=>stopped.push(id)}
+  const host=new CompanionHost({jobs})
+  host.session={state:'scan'}
+  host.stop()
+  assert.deepEqual(stopped,[])
+  host.session={confirmed:true,device:'phone'}
+  host.stop()
+  assert.deepEqual(stopped,['mine'])
+})

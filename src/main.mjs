@@ -12,6 +12,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import {Store,Vault} from './store.mjs'
 import {profileDirectory,defaultProject,prepareProject,installData} from './profile.mjs'
+import {MobileModels} from './mobile-models.mjs'
 import {CompanionHost} from './companion-host.mjs'
 let companion
 import {Scheduler} from './jobs.mjs'
@@ -1160,21 +1161,15 @@ async function start(){
   catalog=new Catalog(dir,store,vault,request,emit)
   editorPacks=new EditorPacks(dir,registry(net))
   jobs=new Scheduler(store,emit,request)
-  companion=new CompanionHost({store,jobs,storage:safeStorage,data:dir,testing:isolated,guard,start:(c,prompt,device,prior)=>{
-    const last=c.turns.at(-1),options=c.options||last
-    jobs.capacity(c.id)
-    const model=options.model
-    const localService=localProfile(options.localService||last.localService,model)
-    if(!catalog.view().local.includes(model)||localService.kind!=='ollama'||
-       localService.url!==store.prefs.localService?.url)throw Error('请在电脑上确认本地模型。')
-    const mode=!prior&&options.mode==='review'?'review':'read'
-    const goal=prior?startGoal({text:prior.text,previous:prior.id,limit:prior.used},c):undefined
-    const chat=store.begin(prompt,[],{goal,companion:device,localService,access:'ask',team:null,effort:options.effort||last.effort,
-      policy:{writes:false},palette:last.palette,lead:last.lead,compact:true,window:last.window},
-      {project:c.project,provider:'local',mode,models:{local:model},chat:c.id})
-    jobs.enqueue(chat,undefined,{})
-    emit({type:'reload'})
-  }})
+  const mobileModels=new MobileModels(store,catalog,vault)
+  companion=new CompanionHost({store,jobs,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
+    start:(grants,c,prompt,device,prior,choice,unlocked)=>{
+      const goal=prior?startGoal({text:prior.text,previous:prior.id,limit:prior.used},c):undefined
+      const receipt=mobileModels.start(jobs,grants,c,prompt,device,goal,choice,unlocked)
+      emit({type:'reload'})
+      return receipt
+    }})
+  jobs.mobileAllowed=chat=>companion.accepts(chat)
   app.once('will-quit',()=>companion.close())
   metrics=new Metrics(dir)
   if(store.fresh)store.newChat()

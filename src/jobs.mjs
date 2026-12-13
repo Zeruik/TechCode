@@ -316,6 +316,10 @@ export class Scheduler{
       entry.reason=reason
       if(reason){wait.push(entry);continue}
       const {chat,key,attachments}=entry
+      if(chat.turns.at(-1).companion&&!this.mobileAllowed?.(chat)){
+        this.stop(chat.id,true)
+        continue
+      }
       const job=new Jobs(this.store,e=>{
         // Nonselected transcripts are never streamed into the foreground conversation.
         if(this.store.prefs.chat===e.chatId)this.send(e)
@@ -328,30 +332,35 @@ export class Scheduler{
         JSON.stringify([...entry.roots.slice(1)].sort())===JSON.stringify([...(this.store.prefs.folders?.[chat.project]||[])].sort())
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,workerSlots:this.workerSlots,
         allowExpanded:extended,
-        persona:this.store.prefs.persona,
+        persona:t.companion?undefined:this.store.prefs.persona,
         readOnly:()=>t.plan||t.mode==='read'||(!t.timer&&chat.options?.mode==='read'),
         allowFull:()=>!t.companion&&t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
         allowAssist:()=>!t.companion&&t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,
         allowWrite:()=>!t.companion&&!t.plan&&!(t.timer&&t.access==='auto')&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
         folders:entry.roots.slice(1),
         projectTitle:!chat.standalone&&this.store.prefs.projectTitles?.[chat.project]?.title,
-        ...effectiveNotes(this.store,chat)},this.agent)
+        ...(t.companion?{memory:undefined,chatMemory:undefined}:effectiveNotes(this.store,chat))},this.agent)
       entry.key=undefined
       job.done.finally(()=>{
         this.entries.delete(chat.id)
         this.send({type:'finished',id:chat.id,title:chat.title,status:t.status})
+        if(t.companion&&chat.followups?.length&&(!this.mobileAllowed?.(chat)||
+          chat.followups[0].device!==t.companion)){
+          chat.paused=true
+          this.store.save(chat)
+        }
         if(!this.closing&&t.status==='done'&&chat.followups?.length&&!chat.paused){
           try{
             const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
             const editor=editorContext(chat.project,chat.followups[0].editor)
-            const next=this.store.begin(chat.followups[0].text,[],{companion:t.companion,editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
+            const next=this.store.begin(chat.followups[0].text,[],{companion:t.companion,mobileDefault:t.mobileDefault,editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
               {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode:t.companion?mode:chat.options?.mode||mode,consume:true})
             this.enqueue(next,key,{workerKey:attachments?.workerKey})
             this.send({type:'reload'})
           }catch{this.send({type:'queue-error'})}
         }
         this.drain()
-        if(!this.closing&&t.status==='done'&&t===chat.turns[0]&&!t.timer)this.nameChat?.(chat.id,key)
+        if(!this.closing&&t.status==='done'&&t===chat.turns[0]&&!t.timer&&!t.companion)this.nameChat?.(chat.id,key)
       })
     }
     this.announce()
@@ -400,6 +409,7 @@ export class Scheduler{
   }
   followBound(id,last,kind,text,item,editor,device){
     const e=this.get(id),c=e?.chat||this.store.get(id),t=c.turns.at(-1)
+    if(!device&&t.companion&&e&&kind!=='remove')throw Error('手机任务进行中，请在手机上追加要求，或停止后再从电脑发送。')
     if(device&&t.companion!==device)throw Error('当前设备不能修改此任务。')
     if(last!==t.id)throw Error('任务已变化，请重试。')
     c.followups??=[]
@@ -412,7 +422,7 @@ export class Scheduler{
     else{
       if(!e||!['running','queued'].includes(t.status)||e.job?.controller?.signal.aborted)throw Error('任务已经结束，请直接发送。')
       if(typeof text!=='string'||!text.trim()||text.length>24000||hasSecret(text))throw Error('消息为空、过长或包含密钥。')
-      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor}
+      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor,...(device?{device}:{})}
       if(kind==='queue'){
         if(c.followups.length>=24)throw Error('最多排队 24 条。')
         if(c.paused&&c.followups.length)throw Error('请先处理暂停的排队消息。')
@@ -427,7 +437,7 @@ export class Scheduler{
     }
     this.store.save(c);this.announce()
   }
-  stop(id){
+  stop(id,draining=false){
     const e=this.get(id)
     if(!e)return
     e.chat.paused=true
@@ -437,7 +447,7 @@ export class Scheduler{
     this.store.save(e.chat);this.entries.delete(id)
     this.send({type:'turn',chatId:id,turn:t,pending:[]})
     this.send({type:'finished',id,title:e.chat.title,status:'stopped'})
-    this.drain()
+    if(!draining)this.drain()
   }
   async stopAll(){
     this.closing=true

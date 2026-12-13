@@ -5,7 +5,12 @@ import {call} from './widgets.jsx'
 export function MobileLink(){
   const [link,L]=useState({state:'off'}),[project,P]=useState(''),[origin,O]=useState(''),[control,C]=useState(false),[error,E]=useState('')
   const [identity,I]=useState('')
-  const [busy,B]=useState(false)
+  const [busy,B]=useState(false),[cloud,A]=useState([])
+  const connections=link.connections||[]
+  const local=connections.some(c=>c.id==='local')
+  const enabled=cloud.filter(t=>connections.some(c=>c.token===t))
+  const apis=connections.filter(c=>c.id!=='local')
+
   useEffect(()=>{
     let here=true
     call('init').then(s=>{if(here&&!s.standalone&&s.project!==s.defaultProject)P(s.project)}).catch(()=>{})
@@ -16,7 +21,9 @@ export function MobileLink(){
   },[])
   async function run(op){
     E('');B(true)
-    try{L(await call(op,{origin:origin.trim().replace(/\/$/,''),control,project,code:link.code}))}
+    try{L(await call(op,{origin:origin.trim().replace(/\/$/,''),control:control&&local,cloud:enabled,project,code:link.code}))
+      if(op!=='mobileConfirm'){A([]);C(false)}
+    }
     catch(e){E(e.message)}finally{B(false)}
   }
   return <section className="accountBox" data-service="companion">
@@ -29,9 +36,18 @@ export function MobileLink(){
       {identity&&<code style={{display:'block',userSelect:'all',overflowWrap:'anywhere'}}>{identity}</code>}
       {link.blocked&&<p role="alert">中继拒绝连接，请核对部署地址与电脑公钥。</p>}
       <input className="formText" aria-label="中继地址" value={origin} placeholder="https://techcode-link.example.workers.dev" onChange={e=>O(e.target.value)}/>
-      <label className="toggle"><input type="checkbox" checked={control} onChange={e=>C(e.target.checked)}/>允许使用本地模型接续任务并逐次确认普通文档写入</label>
+      <div className="mobileGrants">
+        <b>允许手机使用的模型连接</b>
+        <small className="fine">不选时仅可查看。手机可调整模型与思考强度，普通文档写入仍需逐次确认。</small>
+        <label className="toggle"><input type="checkbox" checked={control&&local} disabled={!local||busy} onChange={e=>C(e.target.checked)}/>允许使用本地模型{local?' · '+connections.find(c=>c.id==='local').name:''}{!local?'（未检测到可用模型）':''}</label>
+        {apis.length>0?<><div className="mobileProviders">{apis.map(c=>
+          <label key={c.token} className="toggle"><input type="checkbox" disabled={busy} checked={enabled.includes(c.token)}
+            onChange={e=>A(e.target.checked?[...enabled,c.token]:enabled.filter(t=>t!==c.token))}/>{c.name} API</label>)}</div>
+          <small className="fine">勾选后，手机可使用电脑的 API 额度。发送前手机会提示费用与共享范围，密钥只留在电脑。跨服务商将新建对话。</small></>:
+          <small className="fine">在「模型连接」中验证 API 并刷新列表后，可在这里选择服务商。</small>}
+      </div>
       <button className="btn primary" disabled={!project||!origin||busy} onClick={()=>run('mobilePair')}>生成配对码</button></>:<>
-      <small>{link.origin} · {link.control?'可推进任务':'只读'}</small>
+      <small>{link.origin} · {link.control?'可用连接 · '+link.allowed?.join('、'):'只读'}</small>
       {link.state==='offline'?<p>连接中断，正在重试…</p>:link.state==='online'?<p>手机已连接</p>:link.state==='pending'?<>
         <p>请核对手机上的六位数字</p><h2 style={{letterSpacing:5}}>{link.code}</h2>
         <button className="btn primary" disabled={busy} onClick={()=>run('mobileConfirm')}>数字一致，允许连接</button>

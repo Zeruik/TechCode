@@ -27,9 +27,9 @@ export class CompanionHost{
   }
   status(){
     const s=this.session
-    if(!this.active(s)){this.stop();return {state:'off',blocked:this.blocked}}
+    if(!this.active(s)){this.stop();return {state:'off',blocked:this.blocked,connections:this.models.connections()}}
     return {state:s.state,origin:s.origin,root:s.root,code:s.confirmed?null:s.channel?.code,
-      qr:s.channel?null:s.qr,expires:s.end,control:s.control,connected:s.socket?.readyState===1}
+      qr:s.channel?null:s.qr,expires:s.end,control:s.control,allowed:s.grants.map(g=>g.name),connected:s.socket?.readyState===1}
   }
   stop(){
     const s=this.session
@@ -37,10 +37,18 @@ export class CompanionHost{
     this.session=null
     clearTimeout(s.expiry);clearTimeout(s.retry);clearInterval(s.pulse)
     s.socket?.terminate()
+    if(!s.confirmed||!s.device)return
     for(const [id,e] of [...this.jobs.entries])if(e.chat.turns.at(-1)?.companion===s.device)this.jobs.stop(id)
   }
+  accepts(chat){
+    const s=this.session,t=chat.turns.at(-1)
+    if(!this.active(s)||!s.confirmed||s.device!==t.companion||chat.project!==s.root)return false
+    const choice=this.models.menu(s.grants,chat,true).selection
+    return choice?.provider===chat.provider&&choice.model===t.model&&choice.effort===t.effort
+  }
   close(){this.stop();this.store.ledger?.close();this.store.ledger=null}
-  async pair({origin,project,control}){
+  async pair({origin,project,control,cloud}){
+    const grants=this.models.authorize(control,cloud)
     const p=this.store.prefs
     if(!p.projects.includes(project)||p.standalone||p.project!==project)throw Error('请先打开要授权的项目。')
     const root=inside(project,'.')
@@ -57,11 +65,11 @@ export class CompanionHost{
     const host=signer.ticket(origin,room,'host',end)
     const phone=signer.ticket(origin,room,'phone',end)
     const qr=await QRCode.toString(origin+'/#'+phone+'.'+key.pub,{type:'svg',margin:2,errorCorrectionLevel:'M'})
-    const s=this.session={origin,root,dev,ino,key,room,host,control:control===true,qr,state:'connecting',end:Date.now()+120000}
+    const s=this.session={origin,root,dev,ino,key,room,host,grants,control:grants.length>0,qr,state:'connecting',end:Date.now()+120000}
     s.expiry=setTimeout(()=>this.stop(),120000)
     this.connect(s)
     s.pulse=setInterval(()=>{
-      if(!this.active(s))return this.stop()
+      if(!this.active(s)){if(this.session===s)this.stop();return}
       if(s.confirmed&&Date.now()-s.seen>15000)s.state='offline'
       if(s.socket?.readyState===1){
         if(Date.now()-s.pong>35000)return s.socket.terminate()
@@ -78,7 +86,10 @@ export class CompanionHost{
     s.expiry=setTimeout(()=>this.stop(),8*3600000)
     s.confirmed=true;s.state='online'
     s.port=new TaskPort({store:this.store,jobs:this.jobs,ledger:this.store.ledger,root:s.root,
-      control:s.control,device:s.device,start:this.start,valid:()=>this.active(s)&&s.confirmed})
+      control:s.control,device:s.device,
+      menu:(chat,active)=>this.models.menu(s.grants,chat,active,s.device),
+      unlock:id=>this.models.unlock(s.grants,id),
+      start:(...args)=>this.start(s.grants,...args),valid:()=>this.active(s)&&s.confirmed})
     this.send(s,{paired:true})
     return this.status()
   }
@@ -124,7 +135,7 @@ export class CompanionHost{
         const {request,...args}=a
         const dispatch=()=>s.port.handle({...args,device:s.device})
         try{
-          const data=/^(thread\.|events\.|project\.|device\.|artifact\.)/.test(a.op)?dispatch():await this.guard(dispatch)
+          const data=/^(thread\.|events\.|project\.|device\.|artifact\.)/.test(a.op)?dispatch():await this.guard(()=>s.port.submit({...args,device:s.device}))
           this.send(s,{request,data})
         }catch{this.send(s,{request,error:'操作已失效或超出授权，请刷新核对。'})}
       }catch{/* Reject malformed, duplicate and unauthenticated packets. */}

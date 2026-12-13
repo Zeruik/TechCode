@@ -10,6 +10,8 @@ export class TaskLedger{
       'CREATE TABLE IF NOT EXISTS identity(key TEXT PRIMARY KEY,value TEXT);'+
       'CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,thread TEXT,turn TEXT,state TEXT,at INTEGER);'+
       'CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY,hash TEXT,state TEXT,at INTEGER);')
+    if(!db.prepare('PRAGMA table_info(receipts)').all().some(c=>c.name==='thread'))
+      db.exec('ALTER TABLE receipts ADD COLUMN thread TEXT')
     db.prepare("INSERT OR IGNORE INTO identity VALUES ('device',?)").run(randomUUID())
     this.id=db.prepare("SELECT value FROM identity WHERE key='device'").get().value
     db.exec("UPDATE receipts SET state='unknown' WHERE state='pending';")
@@ -35,12 +37,14 @@ export class TaskLedger{
     const previous=this.db.prepare('SELECT * FROM receipts WHERE id=?').get(key)
     if(previous){
       if(previous.hash!==hash||previous.state!=='accepted')throw Error('Uncertain or conflicting operation')
-      return {accepted:true,duplicate:true}
+      return {accepted:true,duplicate:true,...(previous.thread?{thread:previous.thread}:{})}
     }
-    this.db.prepare("INSERT INTO receipts VALUES(?,?,'pending',?)").run(key,hash,Date.now())
-    apply()
-    this.db.prepare("UPDATE receipts SET state='accepted' WHERE id=?").run(key)
-    return {accepted:true}
+    this.db.prepare("INSERT INTO receipts(id,hash,state,at) VALUES(?,?,'pending',?)").run(key,hash,Date.now())
+    const result=apply()
+    if(result?.then)throw Error('Receipt requires synchronous commit')
+    const thread=typeof result?.thread==='string'?result.thread:null
+    this.db.prepare("UPDATE receipts SET state='accepted',thread=? WHERE id=?").run(thread,key)
+    return {accepted:true,...(thread?{thread}:{})}
   }
   close(){this.db.close()}
 }

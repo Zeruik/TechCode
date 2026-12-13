@@ -3,6 +3,7 @@ import path from 'node:path'
 import {ordinaryWrite} from './ordinary-write.mjs'
 import {digest} from './task-ledger.mjs'
 import {hasSecret,redact} from './providers.mjs'
+import {permitted} from './mobile-models.mjs'
 import {inside} from './paths.mjs'
 
 const safe=(value,length=500)=>redact(String(value||'')).replace(/(?:password|密码|口令|token|authorization|api[_-]?key|密钥|cookie)\s*[:=].*/gi,'[隐藏]').slice(0,length)
@@ -13,15 +14,26 @@ const writable=q=>q&&!q.linked&&!q.worker&&['Write','Edit'].includes(q.tool)&&q.
   [q.patch.before,q.patch.after].every(v=>v==null||safe(v,6000)===v)
 const ticket=(q,t)=>digest([t.id,q.callId,q.tool,q.summary,q.patch,t.access,t.model])
 export class TaskPort{
-  constructor({store,jobs,ledger,root,device,control,start,valid}){
-    Object.assign(this,{store,jobs,ledger,root,device,control,start,valid})
+  constructor({store,jobs,ledger,root,device,control,start,valid,menu,unlock}){
+    Object.assign(this,{store,jobs,ledger,root,device,control,start,valid,menu,unlock})
     this.project=digest([ledger.id,root])
   }
   allowed(id){
     const c=this.store.history.get(id)
     return !!c&&!c.standalone&&c.project===this.root
   }
-  handle(a){
+  async submit(a){
+    // Vault access can yield. Revalidate the session, chat, capabilities and
+    // submitted revision synchronously after it resolves, before any mutation.
+    let unlocked
+    if(a.op==='turn.start'&&a.selection&&a.selection.provider!=='local'){
+      check(this.control&&this.valid()&&a.v===1&&a.device===this.device&&a.cloudConfirmed===true&&
+        a.project===this.project&&this.allowed(a.thread))
+      unlocked=await this.unlock(a.selection.provider)
+    }
+    return this.handle(a,unlocked)
+  }
+  handle(a,unlocked){
     check(this.valid()&&a.v===1&&a.device===this.device&&this.store.prefs.projects.includes(this.root))
     const {store,jobs,root,ledger}=this
     const project={id:this.project,name:safe(store.prefs.projectTitles?.[root]?.title||path.basename(root),80)}
@@ -43,13 +55,14 @@ export class TaskPort{
     const e=jobs.get(a.thread),chat=e?.chat||store.get(a.thread),last=chat?.turns.at(-1)
     check(last&&chat.project===root&&!chat.standalone)
     const options=chat.options||last
-    const revision=digest([chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.followups?.map(x=>x.id)])
+    const menu=this.menu?.(chat,!!e)
+    const revision=digest([menu,chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.followups?.map(x=>x.id)])
     const mine=last.companion===this.device
-    const canStart=this.control&&!chat.archived&&chat.provider==='local'&&!e&&!chat.followups?.length
+    const canStart=this.control&&!chat.archived&&(menu?menu.providers.length>0:chat.provider==='local')&&!e&&!chat.followups?.length
     // Resuming is a new, read-only turn. Never copy a draft, attachment, approval
     // or automatic continuation allowance into a phone operation.
     const goal=last.goal
-    const resume=canStart&&goal?.state==='paused'&&goal.steps?.length&&
+    const resume=canStart&&chat.provider==='local'&&(!menu||menu.selection)&&goal?.state==='paused'&&goal.steps?.length&&
       ['done','stopped','error'].includes(last.status)&&!last.workers?.length&&
       !(last.items||[]).some(i=>i.kind==='tool'&&(!i.done||i.failed||i.denied||
         !['Read','Glob','Grep','GoalStatus','TextStats','JsonCheck'].includes(i.tool)))?
@@ -65,7 +78,9 @@ export class TaskPort{
       }))
       const q=e?.job?.requests?.[0]
       const approval=this.control&&mine&&options.mode!=='read'&&writable(q)?{call:q.callId,token:ticket(q,last),file:safe(q.summary),before:q.patch.before,after:q.patch.after}:null
-      return {items,revision,resume,more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
+      const reason=!this.control?'仅可查看，请在电脑配对时勾选可用连接。':chat.archived?'已归档的对话仅可查看。':
+        !e&&chat.followups?.length?'请先在电脑处理排队消息。':!e&&!canStart?'没有可用的授权连接，请在电脑上验证模型或重新配对。':undefined
+      return {items,revision,resume,provider:chat.provider,...(menu?{providers:menu.providers,selection:menu.selection,desktopSelection:menu.desktopSelection,reason}:{}),more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
         queue:(chat.followups||[]).slice(0,6).map(x=>safe(x.text,120))}
     }
     if(a.op==='artifact.preview'){
@@ -79,7 +94,7 @@ export class TaskPort{
     }
     check(this.control&&!chat.archived)
     return ledger.once(this.device,a.id,a,()=>{
-      check(a.turn===last.id&&a.revision===revision)
+      check(a.turn===last.id&&(a.op==='turn.interrupt'||a.revision===revision))
       if(a.op==='turn.interrupt'){check(e&&mine);jobs.stop(chat.id);return}
       if(a.op==='approval.respond'){
         check(e&&mine&&options.mode!=='read'&&typeof a.yes==='boolean')
@@ -90,17 +105,22 @@ export class TaskPort{
       }
       if(a.op==='goal.resume'){
         check(resume&&a.goal===goal.id)
-        this.start(chat,'继续核对上次目标（仅查看，禁止写入）：'+goal.text+'\n上次进度：'+goal.steps.at(-1).evidence,this.device,goal)
+        this.start(chat,'继续核对上次目标（仅查看，禁止写入）：'+goal.text+'\n上次进度：'+goal.steps.at(-1).evidence,this.device,goal,menu?.selection)
         return
       }
       check(typeof a.text==='string'&&a.text.trim()&&a.text.length<=4000&&!hasSecret(a.text))
       if(['turn.queue','turn.steer'].includes(a.op)){
-        check(e&&mine)
+        check(e&&mine&&!a.selection)
+        if(menu)check(menu.selection?.model===last.model&&menu.selection.effort===last.effort&&
+          (chat.provider==='local'||a.cloudConfirmed===true))
         jobs.followBound(chat.id,last.id,a.op==='turn.queue'?'queue':'insert',a.text,undefined,undefined,this.device)
         return
       }
       check(canStart&&a.op==='turn.start')
-      this.start(chat,a.text.trim(),this.device)
+      const choice=a.selection===undefined?menu?.selection:a.selection
+      if(menu)check(permitted(menu,choice)&&(choice.provider==='local'||(a.cloudConfirmed===true&&unlocked?.provider===choice.provider)))
+      else check(!a.selection)
+      return this.start(chat,a.text.trim(),this.device,undefined,choice,unlocked)
     })
   }
 }

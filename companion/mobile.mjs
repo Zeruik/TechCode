@@ -28,6 +28,20 @@ function replyText(value){
   }
   return out
 }
+const effortName=value=>({auto:'默认',none:'关闭',enabled:'开启',minimal:'最小',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最高',ultra:'超高'})[value]||value
+function available(data){
+  if(!Array.isArray(data.providers))return []
+  return data.providers.filter(p=>p?.id&&Array.isArray(p.models)).map(p=>({
+    ...p,models:p.models.filter(m=>m?.id&&Array.isArray(m.levels)&&m.levels.length)
+  })).filter(p=>p.models.length)
+}
+function describe(providers,selection){
+  if(!selection)return null
+  const provider=providers.find(p=>p.id===selection.provider)
+  const model=provider?.models.find(m=>m.id===selection.model)
+  if(!model?.levels.includes(selection.effort))return null
+  return {provider:provider.name||provider.id,model:model.name||model.id,level:'思考 · '+effortName(selection.effort),cloud:provider.id!=='local'}
+}
 function setStatus(text,tone=''){status.textContent=text;status.dataset.tone=tone}
 const uuid=()=>{
   if(crypto.randomUUID)return crypto.randomUUID()
@@ -136,6 +150,128 @@ function start({channel,room,end,sig}){
   let ws,project,thread,page=0,listPage=0,paired=false,ended=false,last=0,busy=null,poll=null,prev='',cursor=0
   let retry,deadline,pulse,seen=false,projectData,row,subscription,unknown=false,listScroll=0
   const callbacks=new Map(),drafts=new Map()
+  const picker=el('#modelDialog'),cloud=el('#cloudDialog'),taskModel=el('#taskModel')
+  const providerSelect=el('#providerSelect'),modelSelect=el('#modelSelect'),effortOptions=el('#effortOptions')
+  let modelScope='',override=null
+  function clearModels(){
+    modelScope='';override=null
+    picker.close();cloud.close()
+    for(const target of [providerSelect,modelSelect,effortOptions,taskModel,el('#cloudTarget'),el('#desktopDefault'),el('#modelNote')])target.replaceChildren()
+    el('#cloudConfirm').onclick=el('#modelApply').onclick=el('#modelReset').onclick=providerSelect.onchange=modelSelect.onchange=null
+    taskModel.hidden=true
+  }
+  function openPicker(providers,selection,chosen,origin,apply){
+    const desktop=describe(providers,selection)
+    const initial=describe(providers,chosen)?chosen:null
+    const reset=el('#modelReset')
+    reset.disabled=!desktop
+    el('#desktopDefault').textContent=desktop?'电脑当前 · '+desktop.model+' / '+desktop.level:'电脑当前模型不可用，请手动选择。'
+    const options=rows=>rows.map(item=>new Option(item.name||item.id,item.id))
+    providerSelect.replaceChildren(...options(providers))
+    let effort
+    const selectedProvider=()=>providers.find(p=>p.id===providerSelect.value)
+    const selectedModel=()=>selectedProvider()?.models.find(m=>m.id===modelSelect.value)
+    function showLevels(preferred){
+      const model=selectedModel()
+      const levels=[...new Set(model.levels)]
+      function setEffort(level){
+        effort=level
+        for(const b of effortOptions.children)b.setAttribute('aria-pressed',String(b.dataset.level===effort))
+      }
+      effortOptions.replaceChildren(...levels.map(level=>{
+        const b=btn(effortName(level),()=>setEffort(level))
+        b.dataset.level=level
+        return b
+      }))
+      setEffort(levels.includes(preferred)?preferred:levels.includes(model.effort)?model.effort:levels[0])
+      const privacy=providerSelect.value!==origin?'将新建同项目对话，不带原对话历史。':'沿用本对话的历史。'
+      el('#modelNote').textContent=privacy+(providerSelect.value==='local'?'由电脑的本机模型处理。':'云端模型可能按量计费，发送前会请你确认。')
+    }
+    function setProvider(value){
+      if(value)providerSelect.value=value.provider
+      modelSelect.replaceChildren(...options(selectedProvider().models))
+      if(value)modelSelect.value=value.model
+      showLevels(value?.effort)
+    }
+    providerSelect.onchange=()=>setProvider()
+    modelSelect.onchange=()=>showLevels()
+    reset.onclick=()=>{if(desktop)setProvider(selection)}
+    el('#modelApply').onclick=()=>{
+      const next={provider:providerSelect.value,model:modelSelect.value,effort}
+      if(!picker.open||!describe(providers,next))return
+      picker.close()
+      apply(next)
+    }
+    setProvider(initial)
+    draft.blur();picker.showModal();picker.querySelector('.sheetBody').scrollTop=0
+  }
+  // Only the active thread can hold a choice. A change on the computer
+  // invalidates the confirmation even when the picker is already open.
+  function syncModels(data){
+    const scope=JSON.stringify([thread,project,data.turn,data.revision,data.canStart,data.active,data.provider,data.selection,data.providers])
+    if(scope===modelScope)return
+    if(modelScope&&(picker.open||cloud.open))error.textContent='电脑上的任务或模型已变动，请重新核对后发送。'
+    clearModels()
+    modelScope=scope
+  }
+  function confirmCloud(info,fresh,submit,queue=false){
+    const text=draft.value,scope=modelScope
+    el('#cloudTitle').textContent=queue?'确认在云端排队？':'确认发送到云端？'
+    el('#cloudTarget').replaceChildren(node('span',info.provider+' · '+info.level),node('b',info.model))
+    el('#cloudNotice').textContent=fresh?
+      '将新建同项目对话，不发送原对话历史。电脑会将这条消息和任务所需的项目资料发送给所选服务商，可能按用量计费。':
+      '电脑会将这条消息、必要的对话历史和任务所需的项目资料发送给所选服务商，可能按用量计费。'
+    el('#cloudConfirm').onclick=()=>{
+      if(!cloud.open)return
+      cloud.close()
+      if(scope!==modelScope||!paired||text!==draft.value)return
+      submit(text)
+    }
+    draft.blur();cloud.showModal();cloud.querySelector('.sheetBody').scrollTop=0
+  }
+  function compose(data,run){
+    if(!('providers' in data)){
+      actions.append(btn('发送',()=>run('turn.start',{text:draft.value}),'primary'))
+      return
+    }
+    const providers=available(data),scope=modelScope,origin=data.provider||row.provider
+    const open=btn('',()=>{
+      if(!busy&&paired&&providers.length&&scope===modelScope)openPicker(providers,'desktopSelection'in data?data.desktopSelection:data.selection,override||data.selection,origin,next=>{
+        if(scope!==modelScope||!paired)return
+        override=next
+        paint()
+      })
+    })
+    open.id='modelPicker'
+    open.setAttribute('aria-haspopup','dialog')
+    const sendButton=btn('发送',()=>{
+      if(scope!==modelScope||!paired||busy)return
+      if(!draft.value.trim()){draft.focus();return}
+      const current=override||data.selection
+      const info=describe(providers,current)
+      if(!info)return
+      const text=draft.value
+      const selection={provider:current.provider,model:current.model,effort:current.effort}
+      if(!info.cloud)return run('turn.start',{text,selection})
+      confirmCloud(info,current.provider!==origin,text=>run('turn.start',{text,selection,cloudConfirmed:true}))
+    },'primary')
+    function paint(){
+      const chosen=override||data.selection
+      const info=describe(providers,chosen)
+      const fresh=info&&chosen.provider!==origin
+      taskModel.hidden=!fresh
+      taskModel.textContent=fresh?'更换服务商会新建同项目对话，不带原对话历史。':''
+      const text=node('span','')
+      if(info)text.append(node('small',(info.cloud?'云端 · ':'')+info.provider+' · '+info.level),node('b',info.model))
+      else text.append(node('b',providers.length?'请选择模型':'无可用模型'))
+      open.setAttribute('aria-label',info?'选择模型，'+info.provider+'，'+info.model+'，'+info.level:'选择模型')
+      open.replaceChildren(text)
+      open.disabled=!providers.length
+      sendButton.disabled=!info
+    }
+    sendButton.id='turnSend'
+    paint();actions.append(open,sendButton)
+  }
   const code=el('#code')
   code.textContent=channel.code
   el('#guide').hidden=el('#pair').hidden=install.hidden=true
@@ -177,6 +313,7 @@ function start({channel,room,end,sig}){
     main.append(card)
   }
   function disconnect(){
+    clearModels()
     clearTimeout(retry)
     const old=ws;ws=null
     if(old){
@@ -252,6 +389,7 @@ function start({channel,room,end,sig}){
     ws.onclose=offline
   }
   function select(target){
+    clearModels()
     if(thread)drafts.set(thread,draft.value)
     else listScroll=main.scrollTop
     row=target;thread=target?.id;page=0
@@ -285,7 +423,7 @@ function start({channel,room,end,sig}){
         if(listPage&&listPage*30>=data.total){listPage=0;listScroll=0;return refresh()}
         projectData=data;project=data.project.id
         const head=node('div','','projectHead')
-        head.append(node('h1',data.project.name),node('span',(data.control?'本机模型可接续':'只读')+' · '+data.total+' 条对话','caption'))
+        head.append(node('h1',data.project.name),node('span',(data.control?'可接续任务':'只读')+' · '+data.total+' 条对话','caption'))
         main.append(head)
         for(const item of data.rows){
           const card=btn('',()=>{
@@ -308,21 +446,22 @@ function start({channel,room,end,sig}){
         if(listPage)pager.append(btn('上一页',()=>move(listPage-1)))
         if((listPage+1)*30<data.total)pager.append(btn('下一页',()=>move(listPage+1)))
         if(pager.childElementCount)main.append(pager)
-        if(!data.total)main.append(node('p','请在电脑上先发起一条本地模型对话。','box'))
+        if(!data.total)main.append(node('p','请先在电脑上的此项目中打开一条对话。','box'))
         main.scrollTop=first?listScroll:oldTop
         return
       }
+      syncModels(data)
       nav.hidden=false
-      nav.replaceChildren(btn('‹ 项目',back,'quiet'),node('b',row.title||'未命名对话'),node('small',data.active?(data.waiting?'等待确认':'任务进行中'):data.canStart?'本机模型':'只读',data.active?'accent':''))
+      nav.replaceChildren(btn('‹ 项目',back,'quiet'),node('b',row.title||'未命名对话'),node('small',data.active?(data.waiting?'等待确认':'任务进行中'):data.canStart?('providers'in data?'可接续':'本机模型'):'只读',data.active?'accent':''))
       const pager=node('div','','pager')
       if(data.more)pager.append(btn('更早的消息',()=>{page++;prev='';refresh()}))
       if(page)pager.append(btn('返回最新',()=>{page=0;prev='';refresh()}))
       if(pager.childElementCount)main.append(pager)
-      if(!page&&!data.active&&!data.canStart)main.append(node('p',!projectData.control?'仅能查看历史。发起任务前请在电脑上允许接力使用本地模型。':row.archived?'已归档的对话仅可查看。':row.provider!=='local'?'仅本机模型对话可以接续任务。':'等待当前任务结束后可继续。','caption'))
+      if(!page&&!data.active&&!data.canStart&&!data.reason)main.append(node('p',!projectData.control?'仅能查看历史。发起任务前请在电脑上授权。':row.archived?'已归档的对话仅可查看。':!('providers'in data)&&row.provider!=='local'?'仅本机模型对话可以接续任务。':'当前对话暂时无法接续，请在电脑上检查模型和任务状态。','caption'))
       for(const item of data.items){
         const card=node('article','')
         const state={running:'执行中',queued:'排队中',stopped:'已停止',error:'未完成',done:'已结束'}
-        card.append(node('small',item.model+' · '+(state[item.state]||item.state)))
+        card.append(node('small',[item.model,item.effort&&'思考 · '+effortName(item.effort),state[item.state]||item.state].filter(Boolean).join(' · ')))
         if(item.answer)card.append(replyText(item.answer))
         if(item.error)card.append(node('strong',item.error))
         for(const [label,s] of [...item.tools,...item.workers])card.append(node('small',label+' · '+(state[s]||s)+'　'))
@@ -357,6 +496,10 @@ function start({channel,room,end,sig}){
             if(thread===selected&&draft.value===text)draft.value=''
             if(drafts.get(selected)===text)drafts.delete(selected)
           }
+          if(ok?.accepted&&op==='turn.start'&&thread===selected&&typeof ok.thread==='string'&&ok.thread&&ok.thread!==selected){
+            select({id:ok.thread,title:ok.title||text.trim().slice(0,40),provider:extra.selection?.provider})
+            return
+          }
           prev='';refresh()
         })
         if(busy){
@@ -366,10 +509,11 @@ function start({channel,room,end,sig}){
       }
       actions.replaceChildren();approval.replaceChildren()
       footer.hidden=!!page||!(data.canStart||data.active&&data.mine)
+      if(data.reason&&!page)main.append(node('p',data.reason,'caption'))
       if(data.resume&&!page){
         const block=node('article','')
         block.append(node('strong','已暂停的目标'),node('p',data.resume.text),node('p',data.resume.step),
-          btn('从上次进度继续核对 · 只读',()=>run('goal.resume',{goal:data.resume.id})))
+          btn('从上次进度继续核对 · 本机只读',()=>run('goal.resume',{goal:data.resume.id})))
         main.append(block)
       }
       if(data.approval&&!page){
@@ -381,9 +525,42 @@ function start({channel,room,end,sig}){
         approval.append(choices)
       }else if(data.waiting)main.append(node('p','需要在电脑上确认。','caption'))
       for(const t of data.queue)main.append(node('p','排队中 · '+t,'box'))
+      taskModel.hidden=true
       if(data.active){
-        actions.append(btn('停止',()=>run('turn.interrupt')),btn('插入',()=>run('turn.steer',{text:draft.value})),btn('排队发送',()=>run('turn.queue',{text:draft.value}),'primary'))
-      }else if(data.canStart)actions.append(btn('发送',()=>run('turn.start',{text:draft.value}),'primary'))
+        if(!page&&!data.approval&&data.mine){
+          const current=data.selection
+          const info=describe(available(data),current)
+          const lastItem=data.items.at(-1)
+          const provider=info?.provider||current?.provider||data.provider||row.provider
+          const model=info?.model||current?.model||lastItem?.model
+          const level=info?.level||effortName(current?.effort||lastItem?.effort)
+          taskModel.textContent=['沿用',provider==='local'?'本机':provider,level,model].filter(Boolean).join(' · ')
+          taskModel.hidden=false
+        }
+        const current=data.selection
+        const remote=(current?.provider||data.provider||row.provider)!=='local'
+        const queue=btn('排队发送',()=>{
+          if(!draft.value.trim()){draft.focus();return}
+          if(!remote)return run('turn.queue',{text:draft.value})
+          if(current){
+            const info=describe(available(data),current)||{provider:current.provider,model:current.model,level:'思考 · '+effortName(current.effort)}
+            confirmCloud(info,false,text=>run('turn.queue',{text,cloudConfirmed:true}),true)
+          }
+        },'primary')
+        const steer=btn('插入',()=>{
+          if(!draft.value.trim()){draft.focus();return}
+          if(!remote)return run('turn.steer',{text:draft.value})
+          if(current){
+            const info=describe(available(data),current)||{provider:current.provider,model:current.model,level:effortName(current.effort)}
+            confirmCloud(info,false,text=>run('turn.steer',{text,cloudConfirmed:true}))
+          }
+        })
+        if(!current&&(remote||'providers'in data)){
+          steer.disabled=queue.disabled=true
+          taskModel.textContent='当前模型状态不明，请先在电脑核对。'
+        }
+        actions.append(btn('停止',()=>run('turn.interrupt')),steer,queue)
+      }else if(data.canStart&&!page)compose(data,run)
       main.scrollTop=(first?!page:bottom)?main.scrollHeight:oldTop
     })
   }

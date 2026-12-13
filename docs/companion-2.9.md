@@ -6,9 +6,9 @@
 
 1. 先在手机打开这台电脑的中继首页。入口地址没有井号或配对信息。请保管好电脑生成的临时配对码，不要把带配对信息的链接发给他人。
 2. 在 [iPhone Safari](https://support.apple.com/zh-cn/guide/iphone/iphea86e5236/ios) 点分享、添加到主屏幕，如果有「作为网页 App 打开」请开启。在 [安卓 Chrome](https://support.google.com/chrome/answer/9658361?hl=zh-Hans&co=GENIE.Platform%3DAndroid) 点网页的「添加到主屏幕」，或从浏览器菜单安装。
-3. 从新图标打开接力页。电脑打开有对话的项目，进入「设置 → 关联账号 → 手机接力」。如要发起本地任务，先勾选允许本地模型。默认只读。
+3. 从新图标打开接力页。电脑打开有对话的项目，进入「设置 → 关联账号 → 手机接力」。勾选允许使用的本机模型或 API 服务商，不勾选时只读。
 4. 电脑点「生成配对码」。手机在两分钟内点「拍照或选取配对码图片」，也可粘贴这台电脑的完整配对链接。二维码图像只在本机处理。核对两端六位数，一致才在电脑上确认。无需安装时也可直接使用系统相机扫码。
-5. 选择本机模型对话发送任务。普通文档修改需核对路径和内容后单次批准。选择「查看」读回文件。电脑端「断开并撤销」随时有效。
+5. 打开一条对话，点输入区的模型名称选择服务商、模型和思考档位。普通文档修改需核对路径和内容后单次批准。选择「查看」读回文件。电脑端「断开并撤销」随时有效。
 
 如果装到主屏幕后打开的是未连接页面，请重新生成配对码。切后台被系统回收或刷新可能丢失临时身份。网络短暂中断可重连，未收到回执时请先核对任务。离线页面不会保存聊天、缓存文件或自动重发。
 
@@ -18,10 +18,17 @@
 
 1. 在电脑选择独立项目并打开一条已有对话。进入「设置 → 关联账号 → 手机接力」。首次部署点击「查看部署用电脑公钥」。该公钥只用于本人的 Worker。不要分享二维码或复制应用数据目录。
 2. 按下文把自己的 Worker 部署到 workers.dev。只使用本人控制、核对过代码的地址。输入 https 地址，默认只读。授权范围包含本项目的历史和归档对话。请先用测试项目试验。
-3. 如需推进任务，勾选允许使用本地模型。使用已在电脑配置并检测到的 Ollama 对话，选择目标模型支持的思考档。点击「生成配对码」，用手机系统相机在两分钟内扫码。两端六位数一致才在电脑确认。
+3. 如需推进任务，勾选检测到的本机连接或逐个勾选已验证的 API 连接。未显示的连接可先在「模型连接」验证并刷新。点击「生成配对码」，用手机系统相机在两分钟内扫码。两端六位数一致才在电脑确认。
 4. 手机选择对话。读历史时每页显示四轮摘录，切换不会改变桌面正在查看的对话。只有从本次手机连接发起的任务能在手机排队、插入、停止和审批。一次审批仅适用于展示的普通文档修改。电脑端完全访问不会让接力继承系统权限。
-5. 在本地模型执行完文字写入后，点「查看」读回文件。对话中说已完成不代表有可核对文件。仅预览已核验、未再次改变、大小在 128 KiB 以内的普通文档，正文预览最长 12,000 字符。修改后的文件应在电脑重新核对。目标继续仅限可核实的只读检查点，不能重放之前的副作用。
+5. 在模型执行完文字写入后，点「查看」读回文件。对话中说已完成不代表有可核对文件。仅预览已核验、未再次改变、大小在 128 KiB 以内的普通文档，正文预览最长 12,000 字符。修改后的文件应在电脑重新核对。目标继续仅限可核实的只读检查点，不能重放之前的副作用。
 6. 手机短暂掉线时电脑继续。保持网页打开，恢复网络后核对状态。网络问题导致回执未知时，先查对话与文件，勿直接重发。关闭网页不等于撤销。需要立即结束时在电脑点「断开并撤销」。锁屏、睡眠、退出及八小时到期都会结束当前授权。重新加载网页或密钥丢失后请重新配对。
+
+## 从手机选择电脑模型
+
+- 输入区显示本次请求的模型与思考强度。首次沿用电脑为该对话保存的设置，手机可以单独调整，点「跟随电脑」恢复。此连接内同一对话沿用上次手机选择，电脑调整该对话后重新核对。不会切走桌面窗口或清空桌面草稿。
+- 同一服务商继续原对话。改用其他服务商后在同项目新建对话，不转交旧聊天。云端发送、插入、排队前分别核对计费目标。任务进行中不能换模型。排队沿用当轮配置。手机恢复目标仅支持本机只读检查点。
+- 密钥仅由电脑端读取，手机不能填写接口、改地址、添加密钥或调整权限。云模型仍会接收任务消息、该对话所需的历史和必要项目资料。兼容接口可能转发请求，请只使用自己信任的服务。更换凭据或中转地址后需重新授权。每个连接优先列出对话和电脑已选的模型，单次最多列 36 个。
+- 如果没有可用模型，检查电脑的模型列表和配对时勾选的连接。只读连接需重新配对才能发送。若手机端仍只显示旧版入口，先在电脑撤销旧连接，刷新手机网页后重新配对。
 
 ## 部署与回退
 
@@ -50,16 +57,18 @@ Set-Location companion
 - 电脑和手机每次配对生成临时密钥，消息通过 TweetNaCl box 认证加密。接收端校验对端、房间、方向和递增序号。二维码把临时信息放在 URL 片段中，页面载入后移除片段。防止随意转发，部署者仍控制手机加载的代码，受恶意修改的客户端无法保证机密性。此协议尚未经过第三方审计。
 - 中继不写聊天、差异、文件和模型凭据，不开启应用正文日志。平台仍能看到 IP、连接时间、房间标识和流量。不能保证所有用户粘贴到历史中的秘密都可自动识别。选择项目意味着允许本次配对手机看到其历史摘录。
 - 本机 SQLite 保存设备编号、事件序列和请求回执，不复制消息正文。对话文件是权威记录。断电遗留的待定回执会变成未知，不自动重放。事件超限或不连续时重读当前快照。撤销后，已完成的写入不会撤回。
-- 手机端仅限已授权项目。没有通用 Electron IPC 转发，无远程终端、桌面控制、浏览器、插件安装、账号管理、云模型调用、跨项目写入或软件发布权限。
+- 手机端仅限已授权项目。没有通用 Electron IPC 转发，无远程终端、桌面控制、浏览器、插件安装、账号管理、未授权的云模型调用、跨项目写入或软件发布权限。
 - 此阶段仅支持单机与单手机的临时连接。手机端中文，电脑端接力设置有十种语言。没有正式账号体系、跨机调度、永久信任、后台推送或离线自动发送。
 
 ## 可复现验收
 
 在 Windows 上准备 Node 22.23 或兼容版本、Edge 和本机 Ollama 的 qwen3.5:4b。先按上文安装依赖、构建 Worker，然后在根目录运行 npm run build、npm test 和 node companion/desktop-test.mjs。脚本使用独立临时配置、两个本地对话、真实二维码图片和实际本地推理。可追加独立候选 exe 路径。设置 COMPLETE_BUNDLE=1 可验证部署预检输出；OFFLINE_MS=300000 可运行五分钟断线测试。请勿使用真实个人对话或外部客户数据。
 
+使用 `node --test tests/mobile-models.test.mjs` 验证会话隔离、撤权、重复发送和计费确认。使用 `node companion/mobile-model-test.mjs` 在本机模拟多种手机宽度、连接切换和云端确认。两项均使用合成数据，不产生云模型请求。桌面联调使用本机 Qwen，模拟手机的网页引擎测试不代表真机验收。
+
 ## English quick start
 
-Open a dedicated test project, go to Settings → Linked accounts → Phone link and display the computer public key. Deploy the Worker using only that public key. Enter its trusted HTTPS origin, scan the QR code and compare both six-digit codes. The default is read-only. Opt in to local Ollama tasks before pairing. Check changes before approving a single document edit. Verify results using the file preview. If delivery is uncertain, inspect the conversation before resubmitting. Revoke from the desktop when done. Only a personal, temporary session is supported. The relay serves the mobile code, so only deploy code you trust.
+Open a dedicated test project, go to Settings → Linked accounts → Phone link and display the computer public key. Deploy the Worker using only that public key. Enter its trusted HTTPS origin, scan the QR code and compare both six-digit codes. The default is read-only. Allow local inference or individual verified API providers before pairing. Choose the provider, model and supported reasoning level from the mobile composer. Switching providers creates a separate project thread without forwarding the previous conversation. Each cloud submission requires confirmation and may incur provider charges. Credentials remain on the computer. Check changes before approving a single document edit. Verify results using the file preview. If delivery is uncertain, inspect the conversation before resubmitting. Revoke from the desktop when done. Only a personal, temporary session is supported. The relay serves the mobile code, so only deploy code you trust.
 
 ## 2.9.0 Beta 初版验收记录
 
