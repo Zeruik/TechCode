@@ -5,16 +5,18 @@
 .featureIntro span{font-size:12px;font-weight:650;letter-spacing:.04em;color:var(--warm)}
 .featureIntro h3{font-size:clamp(19px,2.2vw,24px);letter-spacing:-.02em;font-weight:650;line-height:1.35;margin:6px 0 0;color:var(--fg)}
 .featureIntro img{width:78px;max-width:23%;object-fit:contain;filter:drop-shadow(0 7px 6px #6016161a)}
-.featureLink{display:flex;width:100%;align-items:center;gap:13px;text-align:start;white-space:normal;border-radius:14px;padding:13px 10px;transition:background .15s}
-.featureLink:hover,.featureLink:focus-visible{background:var(--hover)}
-.featureLink i{display:grid;place-items:center;width:38px;height:38px;flex-shrink:0;background:color-mix(in srgb,var(--warm) 9%,transparent);border-radius:12px;color:var(--warm)}
-.featureLink>span{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;flex:1;min-width:0;overflow-wrap:anywhere}
-.featureLink b{font-size:14px;line-height:1.45}
-.featureLink small,.whatsNew .featureScroll p{color:var(--sub);font-size:12px;line-height:1.58}
-.featureLink>svg{color:var(--mute);flex:none}
+.whatsNew .featureScroll>ul{margin:0;padding:0;list-style:none}
+.whatsNew .featureScroll:focus-visible{outline:1px solid var(--warm);outline-offset:-1px;border-radius:14px}
+.releaseFeature{display:flex;align-items:flex-start;gap:13px;white-space:normal;padding:12px 10px}
+.releaseFeature i{display:grid;place-items:center;width:38px;height:38px;flex-shrink:0;background:color-mix(in srgb,var(--warm) 9%,transparent);border-radius:12px;color:var(--warm)}
+.releaseFeature>span{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;flex:1;min-width:0;overflow-wrap:anywhere}
+.releaseFeature small{text-wrap:pretty}
+.releaseFeature b{font-size:14px;line-height:1.45}
+.releaseFeature small,.whatsNew .featureScroll p{color:var(--sub);font-size:12px;line-height:1.58}
 .whatsNew .featureScroll p{padding:8px 12px;margin:3px 0 0;background:var(--hover);border-radius:10px;overflow-wrap:anywhere}
 .whatsNew footer{display:flex;align-items:center;gap:10px;justify-content:space-between;border-top:1px solid var(--line);padding-top:13px}
-.whatsNew footer .btn{display:inline-flex;gap:6px;align-items:center}
+.whatsNew footer button{display:inline-flex;gap:6px;align-items:center;white-space:normal}
+.whatsNew footer .btn,.whatsNew footer svg{flex-shrink:0}
 @media(prefers-reduced-motion:no-preference){
  .whatsNew .featureIntro img{animation:helloTechCode .55s cubic-bezier(.3,.8,.2,1)}
  @keyframes helloTechCode{0%{transform:translateY(5px) scale(.9);opacity:.5}60%{transform:translateY(-2px) scale(1.04)}100%{transform:none;opacity:1}}

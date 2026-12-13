@@ -62,6 +62,93 @@ function fixture(t,onRun){
 }
 const cloud={provider:'deepseek',model:'deepseek-v4-pro',effort:'max'}
 
+test('attachment is bound to the matching accepted turn only, chat does not downgrade future work',async t=>{
+  const turns=[]
+  const {c,port,store,history,start,done}=fixture(t,ctx=>turns.push(ctx))
+  const meta=history(),phone=meta.selection
+  assert(meta.phone.chat&&meta.phone.attachments)
+  const req={...start(phone),kind:'chat'}
+  const note=Buffer.from('合成测试资料')
+  const part={...req,op:'attachment.add',kind:'text',index:0,name:'说明.md',bytes:note.length,chunk:note.toString('base64')}
+  await assert.rejects(port.submit({...part,device:'else'}))
+  await assert.rejects(port.submit({...part,revision:'stale'}))
+  const {upload}=await port.submit(part)
+  assert.equal(turns.length,0)
+  assert((await port.submit({...req,upload})).accepted)
+  await done()
+  assert.equal(turns.length,1)
+  assert(turns[0].chatOnly)
+  assert.equal(turns[0].mode,'read')
+  assert.deepEqual(turns[0].mediaInput,[{name:part.name,text:note.toString()}])
+  const saved=store.get(c.id).turns.at(-1),item=history().items.at(-1)
+  assert.equal(store.mediaPreview(c.id,saved.id,saved.media[0].id).text,note.toString())
+  assert.deepEqual(item.attachments,[{name:part.name,kind:'text'}])
+  assert(!JSON.stringify(item).includes(note.toString()))
+  assert.equal(item.kind,'chat')
+  assert.equal(item.model,phone.model)
+  assert.equal(item.effort,phone.effort)
+  assert.equal(item.receipt.provider,phone.provider)
+  assert.equal(history().kind,'chat')
+  const row=port.handle({...req,op:'thread.list',kind:undefined}).rows[0]
+  assert.equal(row.kind,'chat')
+  assert.equal(row.model,phone.model)
+  assert((await port.submit({...req,upload})).duplicate)
+  assert.equal(turns.length,1)
+  await port.submit({...start(phone),kind:'work'})
+  await done()
+  assert.equal(turns.length,2)
+  assert(!turns[1].chatOnly)
+  assert.equal(turns[1].mode,'review')
+  assert(!turns[1].mediaInput?.length)
+  assert.equal(history().kind,'work')
+  assert.equal(history().items.at(-2).kind,'chat')
+})
+
+test('new chat with a staged attachment requires explicit cloud confirmation and cannot be replayed to another thread',async t=>{
+  const turns=[]
+  const {port,c,history,done}=fixture(t,ctx=>turns.push(ctx))
+  const base={device:'phone',project:port.project,v:1,thread:null,turn:null}
+  const draft=port.handle({...base,op:'thread.draft'})
+  const req={...base,id:randomUUID(),revision:draft.revision,selection:cloud,op:'thread.start',kind:'chat',text:'讨论附件'}
+  const {upload}=await port.submit({...req,op:'attachment.add',kind:'text',index:0,name:'note.txt',bytes:3,chunk:'YWJj'})
+  await assert.rejects(port.submit({...req,upload}))
+  const existing=history(c.id)
+  await assert.rejects(port.submit({...req,id:randomUUID(),op:'turn.start',thread:c.id,turn:existing.turn,revision:existing.revision,upload,cloudConfirmed:true}))
+  assert.equal(turns.length,0)
+  const {thread}=await port.submit({...req,upload,cloudConfirmed:true})
+  await done()
+  assert.notEqual(thread,c.id)
+  assert.equal(turns.length,1)
+  assert.equal(turns[0].provider,cloud.provider)
+  assert.equal(turns[0].mediaInput[0].text,'abc')
+  assert.equal(history(thread).items[0].kind,'chat')
+})
+
+test('a JPEG reaches a vision model once without returning its bytes in history',async t=>{
+  const turns=[]
+  const {port,catalog,history,start,done}=fixture(t,ctx=>turns.push(ctx))
+  const {default:sharp}=await import('sharp')
+  const bytes=await sharp({create:{width:16,height:8,channels:3,background:'#4580ff'}}).jpeg().toBuffer()
+  const chunk=bytes.toString('base64')
+  const oldView=catalog.view
+  for(const vision of [false,true]){
+    catalog.view=()=>{const v=oldView();v.catalog.local.items[0].vision=vision;return v}
+    const req={...start(history().selection),kind:'chat'}
+    const {upload}=await port.submit({...req,op:'attachment.add',kind:'image',index:0,bytes:bytes.length,name:'颜色.jpg',chunk})
+    assert(upload)
+    if(!vision){
+      await assert.rejects(port.submit({...req,upload}))
+      assert.equal(turns.length,0)
+      continue
+    }
+    assert((await port.submit({...req,upload})).accepted)
+    await done()
+    assert.equal(turns.length,1)
+    assert.equal(turns[0].mediaInput[0].image,chunk)
+    assert(!JSON.stringify(history()).includes(chunk))
+  }
+})
+
 test('Pairing only offers usable connections, never keys, relay addresses or vendor-supplied labels',t=>{
   const {history,models,grants}=fixture(t)
   const menu=history()

@@ -46,3 +46,42 @@
 .mobileProviders label:has(:disabled){cursor:default;opacity:.62}
 [data-service="companion"] [role=alert]{color:var(--red);font-size:12px}
 [data-service="companion"] .btn.primary{min-height:39px;display:inline-flex;align-items:center;gap:8px}
+
+/* Keep both entry points visible on narrow screens. The two-minute pairing
+   window and an established device's reconnection period are independent. */
+[data-service="companion"]{scroll-margin-block-start:8px;container:relay / inline-size;overflow-wrap:anywhere}
+[data-service="companion"] .relayMode button{line-height:1.35;min-height:33px;white-space:normal;overflow-wrap:anywhere}
+.relayScope,.relaySetup,.relayNameField,.relayLease,.relayCurrent,.relayInvite,.relayRequest,.relayInvitationName{min-width:0;display:grid;gap:7px}
+.relayScope .relayMode{grid-template-columns:repeat(2,minmax(0,1fr))}
+.relaySetup{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);column-gap:16px}
+.relaySetup>small{grid-column:1/-1}
+.relayNameField,.relayLease{grid-template-rows:auto 1fr}
+.relayNameField input.formText{width:100%;min-width:0;min-height:40px;height:100%;max-height:58px;padding:5px 11px;font-size:13px;resize:none}
+.relaySubmit{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px;
+  position:sticky;bottom:-24px;z-index:1;border-top:1px solid var(--line);padding:9px 4px 12px;
+  background:color-mix(in srgb,var(--card) 94%,transparent);backdrop-filter:blur(14px);border-radius:0 0 11px 11px}
+@media(max-height:520px){.relaySubmit{position:static}}
+[data-service="companion"] :is(input,select,button){scroll-margin-block-end:72px}
+.relaySubmit .btn{min-width:45%}
+.relaySummary{flex:1 1 124px}
+.relayNameField input[aria-invalid=true]{border-color:var(--red)}
+.relayLease .relayMode{grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr))}
+.relayLease .relayMode button{padding:5px 3px;font-size:12px}
+.relayCurrent,.relayInvitationName{border:1px solid var(--line);border-radius:13px;padding:12px 14px;background:color-mix(in srgb,var(--warm) 5%,transparent)}
+.relayCurrent small,.relayRequest small,.relayInvitationName small{font-size:12px;color:var(--sub)}
+.relayInvite{text-align:center;gap:10px}
+.relayInvitationName{justify-items:center;gap:4px}
+.relayInvitationName:empty{display:none}
+.relayInvitationName>b,.relayRequest strong{font:600 20px/1.3 var(--mono);letter-spacing:.03em;user-select:all;color:var(--warm)}
+.relayRequest strong{letter-spacing:.2em;font-size:24px;user-select:none}
+.relayRequest{border-top:1px solid var(--line2);margin-top:7px;padding-top:10px;width:100%}
+.relayRequest>div{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.relayInvite .pairQr{width:min(100%,244px);background:white}
+@container relay (min-width:476px){
+  .relayInvite:has(.relayInvitationName:not(:empty)):has(.pairQr){grid-template-columns:minmax(0,1fr) 244px;align-items:center}
+  .relayInvite>small{grid-column:1/-1}
+}
+@container relay (max-width:435px){
+  .relaySetup{grid-template-columns:minmax(0,1fr);row-gap:12px}
+  .relayLease .relayMode{grid-template-columns:minmax(0,1.4fr) repeat(2,minmax(0,1fr))}
+}

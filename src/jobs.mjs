@@ -162,7 +162,7 @@ export class Jobs{
       else if(e.type==='toolResult'){
         const item=find(e.callId)
         if(item){
-          if(e.office&&t.goal)item.office=e.office
+          if(e.office&&(t.goal||(!e.failed&&e.verifiedParagraphs)))item.office=e.office
           if(!e.failed&&e.verifiedParagraphs)item.verifiedParagraphs=e.verifiedParagraphs
           item.failed=e.failed;item.done=true;item.end=Date.now()
           item.text=!e.failed&&item.tool==='Write'?'文件已写入。':
@@ -369,7 +369,7 @@ export class Scheduler{
           try{
             const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
             const editor=editorContext(chat.project,chat.followups[0].editor)
-            const next=this.store.begin(chat.followups[0].text,[],{companion:t.companion,mobileDefault:t.mobileDefault,editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
+            const next=this.store.begin(chat.followups[0].text,[],{companion:t.companion,mobileDefault:t.mobileDefault,chatOnly:t.chatOnly,mobileWorkMode:t.mobileWorkMode,editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
               {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode:t.companion?mode:chat.options?.mode||mode,consume:true})
             this.enqueue(next,key,{workerKey:attachments?.workerKey})
             this.send({type:'reload'})

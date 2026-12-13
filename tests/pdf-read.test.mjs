@@ -10,7 +10,7 @@ test('PDF pages stay bound to the current attachment or exact file bytes',async 
   const project=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'tc-pages-')))
   t.after(()=>fs.rmSync(project,{recursive:true,force:true}))
   const name='证据 PDF.pdf',pdf='%PDF-1.4\nfixture',file=path.join(project,name)
-  const mediaInput=checkMedia([{name,pdfHash:createHash('sha256').update(pdf).digest('hex'),
+  const mediaInput=checkMedia([{name,pdfScope:'2',pdfHash:createHash('sha256').update(pdf).digest('hex'),
     text:'[PDF 1 / 2]\nnot-for-report\n[PDF 2 / 2]\nsource-two'}])
   const prompt='只读附件 PDF 第 2 页'
   const ctx={project,mode:'read',signal:new AbortController().signal,announce(){},mediaInput,prompt}

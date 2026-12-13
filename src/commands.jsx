@@ -1,7 +1,7 @@
 import {useState,useLayoutEffect,useRef} from 'react'
-import {Target,Infinity as InfinityIcon,BookOpen,Users,Puzzle,Clipboard,Globe,CalendarClock,Paperclip} from 'lucide-react'
+import {Target,Infinity as InfinityIcon,BookOpen,Users,Puzzle,Clipboard,Globe,CalendarClock,Paperclip,FileText} from 'lucide-react'
 import {tr,language} from './i18n.mjs'
-export function Commands({area,draft,D,focus,modal,act,skills}){
+export function Commands({area,draft,D,focus,modal,act,skills,word}){
   const box=useRef(),[pick,P]=useState(0),[dismissed,H]=useState(false)
   const q=draft.slice(1).toLowerCase()
   const items=[
@@ -11,12 +11,14 @@ export function Commands({area,draft,D,focus,modal,act,skills}){
     ['team','分工','先分工',Users,()=>D(language()==='zh-CN'?'/分工 ':'/team ')],
     ['skill','技能','插件与技能',Puzzle,()=>modal({type:'ext'})],
     ['file','文件','引用本机文件',Paperclip,()=>act('attach')],
+    ...(word?[['分章写Word','word','分章写 Word · 标题 | 段号范围 | 每段最少汉字数',FileText,
+      ()=>D('/分章写Word 湖岸观察.docx\n上游水源 | 1-12 | 15\n湿地保护 | 13-24 | 15')]]:[]),
     ['capture','抓取','粘贴其他应用的文字',Clipboard,async()=>{const text=await act('pasteText');if(text)D(v=>v+text)}],
     ['research','联网','联网搜索',Globe,()=>D(language()==='zh-CN'?'/联网 ':'/research ')],
     ['web','浏览器','浏览器',Globe,()=>act('browser')],
     ['schedule','定时','定时任务',CalendarClock,()=>modal({type:'timed'})],
     ...skills.slice(0,100).map(r=>[r.name,'',r.name,Puzzle,()=>modal({type:'ext',name:r.name}),true])
-  ].filter(([key,zh,name])=>key.toLowerCase().startsWith(q)||zh.startsWith(q)||tr(name).toLowerCase().includes(q)).slice(0,14)
+  ].filter(([key,zh,name])=>key.toLowerCase().startsWith(q)||zh.toLowerCase().startsWith(q)||tr(name).toLowerCase().includes(q)).slice(0,14)
   function choose(i){D('');focus();items[i][4]()}
   useLayoutEffect(()=>{P(0);H(false)},[draft])
   useLayoutEffect(()=>{

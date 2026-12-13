@@ -6,13 +6,22 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 ![Editor and project chat](docs/code.png)
 
-## Phone link · Android preview
+## 2.10.0 · Pick up a task on your phone
 
-[Get the Android app](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.3) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
+[Desktop 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) · [Android preview 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.0) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
 
-Click the phone icon in the desktop sidebar, choose **Automatic** and select or create a project. You do not need to enter an address or expose a port. The shared relay gives each pair a separate encrypted channel. Scan in the Android app, compare both codes and confirm on the desktop. The iOS build is simulator-only. There is no web client.
+1. Click the phone icon in the desktop sidebar and keep **Automatic**. Review the scope before pairing. It includes existing projects, independent chats and archives by default. You can narrow it to one project. New projects stay out of scope. Access starts read-only. Select a model connection to allow tasks.
+2. Choose this connection only, three days or seven days. Generate an invitation. Within two minutes, scan it in the Android app or enter the pairing name. For name pairing, approve the request on the computer and enter the eight digits it displays on your phone. For both methods, compare the six digits on both screens before confirming on the computer. No website login is required. There is no public iPhone download yet.
+3. Switch projects, find a conversation and choose a model and reasoning level. Chat mode disables computer tools. Work mode uses the granted scope and requires review of each ordinary text edit. Attach one photo or document up to 1 MiB per message. Credentials stay on the computer. Cloud providers receive necessary context and selected attachment content and may charge for use.
 
-Access starts read-only. Choose an allowed provider, model and reasoning level on the phone. Credentials stay on the computer. Cloud requests send relevant context to your chosen provider and may incur charges. Review each ordinary text change before approving. Check receipts after reconnecting. Pair again after locking, quitting or revoking access.
+**Unsent text can appear on the other device.** When you grant permission to send tasks, shared text drafts sync both ways by default. Open **Drafts** in the desktop sidebar to find them. Attachments transfer only on send. Keep credentials and personal details out of drafts.
+
+**Reconnecting requires a running, unlocked computer.** With a three- or seven-day grant, reopen the phone app to reconnect before expiry. Locking or sleeping pauses the link and interrupts phone tasks. An eligible in-app desktop update can restore the connection if the expected version starts within 15 minutes. Pair again after manually disconnecting, quitting the desktop app, revoking access or reaching expiry.
+
+## Choose PDF pages and resume Word chapters
+
+- **PDF**　Select pages on each attachment, such as `2,4-6`, or choose the entire document. Review the extracted text on the desktop and apply the selection. Prompt text can suggest a range. It cannot grant access. The scope covers this attachment. Other copies and tools retain their own permissions. [Instructions and tests](docs/210-pdf-and-phone-verification.md#english-quick-guide)
+- **Word**　In a write-enabled desktop chat, type `/word` and select the chapter template. Use a local Ollama model with structured generation support for Chinese prose. To reuse verified batches, submit the identical list in the original project and conversation with the same model. For existing chapters, use `/合并Word`. Review the final merge separately and save to a new file. [Examples and limits](docs/210-word-verification.md#quick-start)
 
 ## Quick start
 
@@ -153,6 +162,8 @@ Windows stores work data in the chosen installation directory, suggesting `E:\Te
 | `Data` | Preferences, encrypted credentials, chats, tool logs, schedules, snapshots and usage |
 
 Chats, attachment copies, memory and file snapshots remain readable locally. Leave private records, keys and `Data` out of bug reports.
+
+Pairing works independently of optional account sign-in. Phone messages are end-to-end encrypted. The relay can still process pairing names, IP addresses, connection times and traffic volumes. The desktop encrypts synchronized drafts when secure system storage is available. Otherwise it keeps them in memory. Disconnecting does not erase synchronized content. Saving optional account details requires separate consent. [Phone and account privacy](docs/companion-2.9.md#data-and-privacy)
 
 Windows attempts migration from earlier data locations. Setup can find a previous installation with retained data. **Uninstall keeps your records by default**, including on silent uninstall. Interactive uninstall offers to delete the listed personal records permanently. Back them up first. Projects, chat workspaces, skills and legacy profiles remain intact. If the publisher signing key is present, the entire `Data` folder is retained.
 

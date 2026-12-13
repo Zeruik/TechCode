@@ -1,3 +1,4 @@
+import {chapterEdit,chapterOffset} from './word-drafts.mjs'
 import {localCheckEnabled,localCheck} from './local-checks.mjs'
 import {research} from './research.mjs'
 import {createOffice} from './create-office.mjs'
@@ -214,7 +215,8 @@ export async function execute(c,call,exec){
   }
   const file=['Glob','Grep'].includes(tool)?args.path:args.file_path
   const isPDF=tool==='Read'&&typeof file==='string'&&/\.pdf$/iu.test(file)
-  const pdfs=isPDF&&!c.worker&&!c.timer?(c.mediaInput||[]).filter(m=>typeof m.text==='string'&&/\.pdf$/iu.test(m.name)):[]
+  const bound=isPDF?(c.mediaInput||[]).filter(m=>typeof m.text==='string'&&/\.pdf$/iu.test(m.name)):[]
+  const pdfs=!c.worker&&!c.timer?bound:[]
   const readPDF=(items,projectFile=false)=>{
     if(items.length!==1)throw Error(items.length?'本轮同名 PDF 不止一份，请分别发送或改名。':'找不到本轮对应的 PDF 附件。请将目标 PDF 添加到当前消息。')
     const doc=items[0]
@@ -274,15 +276,18 @@ export async function execute(c,call,exec){
   checkExpanded()
   if(tool==='Read'){
     c.announce(summary)
-    if(isPDF&&pdfs.length){
-      const matches=pdfs.filter(m=>m.name===path.basename(full))
-      if(matches.length&&fs.existsSync(full)){
+    if(isPDF&&bound.length){
+      const matches=bound.filter(m=>m.name.normalize('NFC').toLowerCase()===path.basename(full).normalize('NFC').toLowerCase())
+      if(fs.existsSync(full)){
         const stat=fs.statSync(full)
         if(!stat.isFile()||stat.size>28*1024*1024)throw Error('请选择本轮已添加的 PDF 附件。')
         const hash=createHash('sha256').update(fs.readFileSync(full)).digest('hex')
-        const same=matches.filter(m=>m.pdfHash===hash)
-        if(!same.length)throw Error('磁盘文件与本轮附件无法核对一致。仅查看附件请用 Read 的 attachment:'+matches[0].name+'。')
-        return readPDF(same)
+        const same=bound.filter(m=>m.pdfHash===hash)
+        if(matches.length&&(!same.length||!matches.includes(same[0])))throw Error('磁盘文件与本轮附件无法核对一致。仅查看附件请用 Read 的 attachment:'+matches[0].name+'。')
+        if(same.length){
+          if(c.worker||c.timer)throw Error('本轮 PDF 限定为主任务读取，子任务不可重新打开原件。')
+          return readPDF(same)
+        }
       }
     }
     if(isPDF&&c.readPdf){
@@ -307,11 +312,11 @@ export async function execute(c,call,exec){
       if(c.worker&&expanded)c.onWorkerRead?.(full)
       return value
     }
+    if(isPDF)throw Error('PDF 读取器不可用，请添加 PDF 附件并选择页码。')
     const text=/\.docx$/iu.test(full)?wordParagraphs(full).join('\n'):preview(base,full,2400000)
-    if(/\.pdf$/iu.test(full)&&text.startsWith('%PDF-'))throw Error('Read 只读取文本文件。请依据当前 PDF 附件已按页提取的预览文字；未附文件时请添加 PDF。')
     if(hasSecret(text))throw Error('文件含有可能的密钥，已阻止读取。')
     if(c.worker&&expanded)c.onWorkerRead?.(full)
-    const offset=Math.max(0,Number(args.offset||1)-1)
+    const offset=chapterOffset(c,args,text)??Math.max(0,Number(args.offset||1)-1)
     return clip(text.split('\n').slice(offset,offset+Math.min(4000,+args.limit||1600)).join('\n'))||'（空）'
   }
   if(tool==='Glob'||tool==='Grep'){
@@ -330,14 +335,16 @@ export async function execute(c,call,exec){
   if(/(^|[\\/])\.(?:claude|codex)[\\/]skills[\\/]/i.test(summary))throw Error('请使用 CreateSkill 创建 TechCode 技能。')
   const read=()=>fs.existsSync(full)?preview(base,full,700000):null
   const before=read()
+  if(c.expectedDraft!==undefined&&before!==c.expectedDraft)throw Error('草稿已有变动，未覆盖文件，请重新核对。')
   if(c.createOnly&&before!==null)throw Error('文件已存在，请使用新名称。')
   let after=args.content
   if(tool==='Edit'){
     if(typeof args.old_string!=='string'||!args.old_string||typeof args.new_string!=='string'||!before?.includes(args.old_string))throw Error('旧内容没有准确匹配。')
+    const precise=chapterEdit(c,args,before)
     const parts=before.split(args.old_string)
-    if(parts.length>2&&!args.replace_all)throw Error('匹配不唯一，请指定更多上下文。')
+    if(precise==null&&parts.length>2&&!args.replace_all)throw Error('匹配不唯一，请指定更多上下文。')
     if((parts.length-1)*args.new_string.length>700000)throw Error('替换内容太长。')
-    after=parts.join(args.new_string)
+    after=precise??parts.join(args.new_string)
   }
   if(typeof after!=='string'||Buffer.byteLength(after)>700000||hasSecret(before||'')||hasSecret(after))throw Error('内容无效、过长或可能包含密钥。')
   const patch={before,after,replaceAll:!!args.replace_all}
@@ -348,6 +355,7 @@ export async function execute(c,call,exec){
   const workerFile=c.worker&&c.writeSet?.has(fileKey(full))&&c.allowExpanded?.()
   await ask(summary,patch,assisted?'assist':trusted||!!expanded&&workerFile||mode==='review'&&(c.allowWrite?.()||workerFile)&&ordinaryWrite(summary,patch))
   checkBuffer();checkExpanded()
+  if(c.expectedDraft!==undefined&&c.hasInserts?.())throw Error('收到新要求，本批尚未写入。请核对已保存的章节。')
   inside(base,full,true)
   if(read()!==before)throw Error('文件在等待期间被修改，请重新读取并确认。')
   fs.mkdirSync(path.dirname(full),{recursive:true})

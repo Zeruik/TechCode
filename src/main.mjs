@@ -60,7 +60,7 @@ import {fullConsent} from './full-consent.mjs'
 import {installBlocked,rendererClear} from './install-gate.mjs'
 import {globalShortcut,powerMonitor,nativeImage} from 'electron'
 import {visionFor} from './providers.mjs'
-import {sites,checkMedia,noVision} from './attachments.mjs'
+import {sites,checkMedia,noVision,scopePdfs} from './attachments.mjs'
 import {editorFile,editorContext,codeInfo,openCode} from './editor.mjs'
 import {EditorPacks,registry,marketQuery} from './editor-packs.mjs'
 import {matches,scope} from './companion-state.mjs'
@@ -175,7 +175,7 @@ function state(){
   const rows=[...store.history.values()]
   const connection=computer.state()
   const currentView=view()
-  return {...currentView,taskSeq,notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
+  return {...currentView,taskSeq,mobileDrafts:companion?.draftsList()||[],notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
     ...connection,archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
     pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }
@@ -287,6 +287,7 @@ async function installVerified(idle,expected){
       // A system installer can remain open while the user starts more work.
       if(held()||!await rendererClear(win,pet?.quick,false)||held())return true
       ctrl=true
+      companion.prepareUpgrade(expected)
       app.relaunch({execPath:updates.installedExecutable,args:[]});app.quit()
       return true
     }
@@ -295,7 +296,7 @@ async function installVerified(idle,expected){
     ctrl=true
     const child=spawn(file,['/DIR='+root,'/SILENT','/SP-','/NORESTART','/NOCLOSEAPPLICATIONS','/TECHCODEUPDATE=1'],{cwd:path.dirname(file),detached:true,shell:false,stdio:'ignore'})
     child.once('error',()=>{ctrl=false;deferredVersion=expected;emit({type:'install-error'})})
-    child.once('spawn',()=>{child.unref();app.quit()});return true
+    child.once('spawn',()=>{child.unref();companion.prepareUpgrade(expected);app.quit()});return true
   }finally{installChecking=false}
 }
 // Drop the lease and any unconsumed browser observations before settling
@@ -372,10 +373,12 @@ async function action(op,a={}){
     })
     case 'mobileForget':return guard(()=>{store.change({mobileRelay:'',mobileAutomatic:true});return true})
     case 'mobileRevoke':companion.stop();return companion.status()
-    case 'mobilePair':case 'mobileConfirm':{
+    case 'mobileDraft':return companion.desktopDraft(a)
+    case 'mobileAllowName':case 'mobileRejectName':case 'mobilePair':case 'mobileConfirm':{
       if(!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
       return guard(async()=>{
         if(op==='mobilePair')return companion.pair(a)
+        if(op!=='mobileConfirm')return companion.nameAction(a.requestId,op==='mobileAllowName')
         const result=companion.confirm(a.code)
         const preference=confirmedRelay(result,a.remember)
         if(!isolated&&preference){
@@ -759,7 +762,7 @@ async function action(op,a={}){
         store.branch(a.id,a.turn);break
       case 'sideLabels':store.change({railLabels:!!a.value});break
       case 'sideFold':
-        if(!['pin','loose','projects'].includes(a.group))throw Error()
+        if(!['pin','loose','projects','drafts'].includes(a.group))throw Error()
         store.change({sideFold:{...p.sideFold,[a.group]:!!a.closed}});break
       case 'sideSort':store.change({sideManual:a.manual===true});break
       case 'sideMove':store.change(reorder(p,store.history.values(),a));break
@@ -880,6 +883,7 @@ async function action(op,a={}){
         break
       }
       case 'dropRoot':store.change({extraRoots:p.extraRoots.filter(r=>r!==a.root)});break
+      case 'openMobileDraft':companion.openDraft(a.id);jobs.resync();break
       case 'new':store.newChat();jobs.resync();break
       case 'workspaceChat':store.newInWorkspace(a.project);jobs.resync();break
       case 'open':store.open(a.id,a.workspace);jobs.resync();break
@@ -1025,13 +1029,13 @@ async function action(op,a={}){
         projectPreview=null
         if(!preview||preview.token!==a.token||preview.snapshot.root!==a.path||preview.expires<Date.now())throw Error('请重新确认项目。')
         store.bin.removeProject(preview.snapshot,busy,a.clearMemory===true)
-        if(companion.session?.root===a.path)companion.stop()
+        if(companion.includes(a.path))companion.stop()
         for(const id of preview.snapshot.ids)titles.pending.get(id)?.abort()
         jobs.resync()
         break
       }
       case 'hideProject':{
-        if(companion.session?.root===a.path)companion.stop()
+        if(companion.includes(a.path))companion.stop()
         const projects=p.projects.filter(dir=>dir!==a.path)
         if(!projects.length&&p.project===a.path){store.newChat();store.change({projects});break}
         store.change(p.project===a.path?{projects,project:projects[0],chat:null,access:'default',standalone:false}:{projects});break
@@ -1159,13 +1163,15 @@ async function action(op,a={}){
         const goal=a.goal?startGoal(a.goal,store.get(p.chat)):undefined
         const editor=editorContext(p.project,a.editor)
         const link=computer.verify(a.computer,scope(view()),/^\/(?:plan|规划)(?:\s|$)/i.test(a.prompt?.trim()))
-        const mediaInput=checkMedia(a.media||[],a.files.length)
+        const mediaInput=scopePdfs(checkMedia(a.media||[],a.files.length),a.prompt)
         if(mediaInput.some(m=>m.image)&&!visionFor(p.provider,p.models[p.provider],meta))throw Error(noVision)
         attachments.mediaInput=mediaInput
+        const draftRoot=p.project,draftChat=p.chat
         const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput},null,retryId)
         if(p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
         if(link){computer.attach(link,chat);attachments.computer=computer}
         jobs.enqueue(chat,key,{...attachments,workerKey:workerKey(chat)})
+        if(!retryId&&!a.goal?.previous)companion.clearSent(draftRoot,draftChat,a.prompt)
         break
       }
       default:throw Error()
@@ -1201,8 +1207,10 @@ async function start(){
   jobs=new Scheduler(store,emit,request)
   const mobileModels=new MobileModels(store,catalog,vault)
   companion=new CompanionHost({store,jobs,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
-    start:(grants,c,prompt,device,prior,choice,unlocked)=>{
-      const receipt=mobileModels.start(jobs,grants,c,prompt,device,prior,choice,unlocked)
+    draftsChanged:()=>setImmediate(()=>{if(win&&!win.isDestroyed())emit({type:'reload'})}),
+    notify:()=>{if(win&&!win.isDestroyed()&&!win.isFocused())win.flashFrame(true)},
+    start:(grants,c,prompt,device,prior,choice,unlocked,extras)=>{
+      const receipt=mobileModels.start(jobs,grants,c,prompt,device,prior,choice,unlocked,extras)
       emit({type:'reload'})
       return receipt
     }})
@@ -1255,7 +1263,9 @@ async function start(){
     if(!badge.isEmpty())computer.badge=badge.resize({width:32,height:32}).toPNG().toString('base64')
   }
   for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>{openingWindow?.abort();computer.stop(true);web.revoke()})
-  for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>companion.stop())
+  for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>companion.pause(event))
+  for(const event of ['resume','unlock-screen'])powerMonitor.on(event,()=>companion.resume(event))
+  if(!isolated&&app.isPackaged)companion.restoreUpgrade(app.getVersion())
   win.on('hide',()=>{openingWindow?.abort();computer.stop(true)})
   win.webContents.on('render-process-gone',()=>computer.stop(true))
   win.on('closed',()=>computer.stop(true))

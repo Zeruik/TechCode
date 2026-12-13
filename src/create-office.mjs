@@ -7,6 +7,7 @@ import path from 'node:path'
 import {inside} from './paths.mjs'
 import {checkSecrets,checkPageSerial} from './attachments.mjs'
 import {readWordDrafts} from './word-drafts.mjs'
+import {wordFigures} from './word-figures.mjs'
 
 const office='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -19,13 +20,15 @@ function esc(s){
   if(typeof s!=='string'||/[\x00-\x1f\u202a-\u202e\u2066-\u2069\uD800-\uDFFF\uFFFE\uFFFF]/u.test(s))throw invalid()
   return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 }
-function word(paragraphs,limit=1000,verbatim=false){
+function word(paragraphs,limit=1000,verbatim=false,figures){
   if(!Array.isArray(paragraphs)||!paragraphs.length||paragraphs.length>limit)throw invalid()
-  const {body,after,numbers}=wordBody(paragraphs,w,esc,verbatim)
+  const images=wordFigures(figures)
+  const {body,after,numbers}=wordBody(paragraphs,w,esc,verbatim,images.drawings)
   checkSecrets(after)
-  const links=rel('styles.xml','styles')
+  const links=rel('styles.xml','styles').replace('</Relationships>',images.links+'</Relationships>')
   const styles=[40,32,28].map((size,i)=>'<w:style w:type="paragraph" w:styleId="Heading'+(i+1)+'"><w:name w:val="heading '+(i+1)+'"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="'+i+'"/></w:pPr><w:rPr><w:b/><w:color w:val="243D55"/><w:sz w:val="'+size+'"/></w:rPr></w:style>').join('')
   return {after,parts:{
+    ...images.parts,
     'word/document.xml':['wordprocessingml.document.main','<w:document xmlns:w="'+w+'"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>'],
     'word/styles.xml':['wordprocessingml.styles','<w:styles xmlns:w="'+w+'"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="23"/></w:rPr></w:style>'+styles+'</w:styles>'],
     'word/_rels/document.xml.rels':['',numbers?links.replace('</Relationships>','<Relationship Id="r2" Type="'+office+'/numbering" Target="numbering.xml"/></Relationships>'):links],
@@ -155,12 +158,13 @@ export function makeOffice(args,{verbatim=false}={}){
 function packOffice({after,parts},docx,pptxFile){
   if(!after.trim())throw invalid()
   const main=docx?'word/document.xml':pptxFile?'ppt/presentation.xml':'xl/workbook.xml'
-  const types=Object.entries(parts).filter(([,entry])=>entry[0]).map(([part,[kind]])=>
+  const png=Object.keys(parts).some(name=>name.endsWith('.png'))?'<Default Extension="png" ContentType="image/png"/>':''
+  const types=png+Object.entries(parts).filter(([,entry])=>entry[0]).map(([part,[kind]])=>
     '<Override PartName="/'+part+'" ContentType="application/vnd.openxmlformats-officedocument.'+kind+'+xml"/>').join('')
   parts['_rels/.rels']=['',rel(main,'officeDocument')]
   parts['[Content_Types].xml']=['','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+types+'</Types>']
   const declaration='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-  const files=Object.fromEntries(Object.entries(parts).map(([name,[,xml]])=>[name,strToU8(xml.startsWith('<?xml')?xml:declaration+xml)]))
+  const files=Object.fromEntries(Object.entries(parts).map(([name,[,xml]])=>[name,xml instanceof Uint8Array?xml:strToU8(xml.startsWith('<?xml')?xml:declaration+xml)]))
   if(docx&&files[main].length>wordXmlLimit)throw invalid()
   return {bytes:zipSync(files),after}
 }
@@ -181,7 +185,7 @@ export async function createOffice(c,args,ask){
   let document
   try{
     const verbatim=verbatimWordBody.test(c.prompt||'')||/(?:逐字(?:保留|照抄|写入)|原样(?:保留|复制)|保留\s*Markdown\s*(?:标记|符号))/iu.test(c.prompt||'')
-    document=merge?packOffice(word(staged.paragraphs,2400),true,false):makeOffice(args,{verbatim})
+    document=merge?packOffice(word(staged.paragraphs,2400,false,staged.figures),true,false):makeOffice(args,{verbatim})
   }catch(error){
     if(!merge&&name.toLowerCase().endsWith('.pptx')&&error.message===invalid().message)
       error.code='INVALID_PPT_CONTENT'
@@ -194,7 +198,8 @@ export async function createOffice(c,args,ask){
   if(/\.docx$/iu.test(name))hash.update(after)
   const digest=hash.digest('hex')
   const auto=!merge&&!c.timer&&!!c.allowFull?.()
-  const preview=merge?'分章来源（按此顺序）：\n'+staged.parts.map(p=>p.name).join('\n')+'\n\n正文：\n'+after:after
+  const preview=merge?'分章来源（按此顺序）：\n'+staged.parts.map(p=>[p.name,p.rule,
+    p.image&&'标题下插图 '+p.image.name+' · SHA-256 '+p.image.hash].filter(Boolean).join(' · ')).join('\n')+'\n\n正文：\n'+after:after
   await ask(name,{before:null,after:preview,digest,...(merge?{wordSections:{chapters:staged.parts.length,paragraphs:staged.paragraphs.length}}:{})},auto)
   if(auto&&!c.allowFull())throw Error('此模式不允许该操作。')
   if(merge&&c.hasInserts?.())throw Error('收到新指令，本次分章合并已停止。')
@@ -202,6 +207,11 @@ export async function createOffice(c,args,ask){
   if(merge&&JSON.stringify(readWordDrafts(c,args.sections).parts)!==JSON.stringify(staged.parts))throw Error('分章草稿在确认期间有变动，请重新预览并确认。')
   fs.mkdirSync(path.dirname(file),{recursive:true})
   fs.writeFileSync(check(),bytes,{flag:'wx'})
+  if(merge){
+    const written=inside(c.project,name)
+    if(fs.statSync(written).size!==bytes.length||!fs.readFileSync(written).equals(bytes))
+      throw Error('Word 已写入，但磁盘内容与确认版本不一致。请核对文件，避免重复创建。')
+  }
   c.officeWritten?.({bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')})
   if(/\.docx$/iu.test(name)){
     try{

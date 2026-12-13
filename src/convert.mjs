@@ -184,6 +184,7 @@ export async function localStep(req,res,opts){
     throw Error('本机模型不支持所选思考档位。请刷新模型列表后重试。')
   if(profile.kind==='compatible')return compatible(req,res,{...opts,profile,info,effort})
   const body=localBody(req,model,effort)
+  if(opts.wordParagraphSchema&&!body.tools?.length)body.format=opts.wordParagraphSchema
   Object.assign(body.options,info.tuning?.options)
   body.options.num_ctx=info.localContext
   body.options.num_predict=Math.min(body.options.num_predict,Math.floor(info.localContext/2))

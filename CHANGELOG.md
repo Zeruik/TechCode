@@ -2,6 +2,22 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.10.0
+
+- **配对与重连**　自动连接可扫码，或凭配对名发起请求。电脑批准后才显示 8 位配对码，两种方式最后都要核对 6 位数字。可选本次、3 天或 7 天。多日连接支持手机重开后重连。电脑需运行并解锁，锁屏或睡眠会中断手机任务。官方应用内升级满足条件时可在 15 分钟内尝试恢复。手动断开、退出电脑端、撤销或到期后需重新配对。
+- **共享范围与草稿**　配对时默认包括现有项目、独立对话和归档，可缩小到单个项目。新项目不会自动共享。默认只读。允许手机发任务后，未发送的文字草稿默认双向同步，电脑侧栏新增「草稿」。附件只随消息发送。[配对与隐私](docs/companion-2.9.md)
+- **Android 预览版**　新增纯对话与工作模式切换、逐轮模型与思考档位、相册和文档附件，每次一份，最大 1 MiB。支持 7 张壁纸、5 种主题色和字号设置。改进断线后的原任务回执核对与长回复、预览恢复。
+- **PDF**　修复英文、重复页码和排除其他页时可能误发全文的问题。每份附件独立确认页码或整份，电脑可预览提取文字。重试保留原选页。[验证范围](docs/210-pdf-and-phone-verification.md)
+- **长 Word**　电脑输入 `/word` 可用本机 Ollama 分章撰写中文稿。中断后按原清单复用已核验的批次。可校验章节、段号与重复内容，再确认合并为新 DOCX。[清单示例与实测](docs/210-word-verification.md)
+
+**English**
+
+- Pair by QR or name. Name pairing requires desktop approval before an eight-digit code appears. Both routes finish with a six-digit comparison. Choose session-only access or three or seven days of reconnection. Reopen the phone app while the computer is running and unlocked. Lock and sleep interrupt phone tasks. Eligible in-app desktop upgrades allow a single 15-minute restoration window. Pair again after manual disconnect, desktop exit, revocation or expiry.
+- Review sharing before pairing. Existing projects, independent chats and archives are included by default. You can choose one project. New projects stay private. Read-only access is the default. Enabling tasks also enables two-way sync of unsent text. Find synced drafts in the desktop sidebar. Attachments transfer only on send. [Pairing and privacy](docs/companion-2.9.md#english-quick-start)
+- The Android preview adds chat and work modes, per-turn model and reasoning settings, one photo or document up to 1 MiB per message, seven wallpapers, five accents and text sizing. Reconnects recheck task receipts and try to restore previews and long replies.
+- Each PDF now requires an explicit page selection or whole-document choice. This fixes accidental full-text inclusion with English, repeated or excluded page references. Review extracted text on desktop. Retries retain the original scope. [PDF checks](docs/210-pdf-and-phone-verification.md#english-quick-guide)
+- Use `/word` on desktop to write Chinese chapters with local Ollama. Resubmit the identical list to reuse verified batches after interruption. Review paragraph numbering, structure and duplicate warnings before merging into a new DOCX. [Word workflow](docs/210-word-verification.md#quick-start)
+
 ## 2.9.3
 
 - 修复手机只读核对后误报「自动继续次数已用完」。保留原目标的模式和累计次数，部分读取失败或受阻时提示继续核实。

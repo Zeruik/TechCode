@@ -9,7 +9,7 @@ import {highlightsVersion} from './release-info.mjs'
 import {Recycle} from './recycle.mjs'
 import {inside,safeProject} from './paths.mjs'
 import {migratedWall} from './wallpapers.mjs'
-import {checkMedia,invalid} from './attachments.mjs'
+import {checkMedia,invalid,scopePdfs} from './attachments.mjs'
 
 export function read(file,def){
   if(!fs.existsSync(file))return def
@@ -38,6 +38,14 @@ export class Vault{
     this.file=path.join(data,'vault.json')
     this.protect=protect
     this.once=new Map()
+  }
+  // Changes when the OS-encrypted credential is replaced. No plaintext
+  // and no session-only credentials may take part in update handoff.
+  binding(id,relay){
+    const bind=slot(id,relay)
+    if(this.once.has(bind))return
+    const ciphertext=read(this.file,{})[bind]
+    if(typeof ciphertext==='string')return createHash('sha256').update(ciphertext).digest('hex')
   }
   async key(id,relay){
     const bind=slot(id,relay)
@@ -150,7 +158,8 @@ export class Store{
     if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c
     this.history.set(id,{id,title,provider,project,pinned,updated,standalone,archived,unread,
-      lastState:tail?.status,goalState:tail?.goal?.state,accepted:!!tail?.accepted})}
+      lastState:tail?.status,lastModel:tail?.model,lastEffort:tail?.effort,lastChatOnly:!!tail?.chatOnly,
+      goalState:tail?.goal?.state,accepted:!!tail?.accepted})}
   isLoose(root){
     const parent=path.dirname(root).toLowerCase(),name=path.basename(root)
     return parent===this.loose.toLowerCase()&&/^\d{8}-chat-[0-9a-f]{8}$/.test(name)||
@@ -268,7 +277,11 @@ export class Store{
       if(bytes.length!==m.size||createHash('sha256').update(bytes).digest('hex')!==m.sha256)throw Error(invalid)
       return checkMedia([{name:m.name,raw:bytes.toString('base64')}])[0]
     }
-    return checkMedia([{name:m.name,...(m.kind==='image'?{image:fs.readFileSync(file,'base64')}:{text:fs.readFileSync(file,'utf8'),pdfHash:m.pdfHash})}])[0]
+    if(m.kind==='image')return checkMedia([{name:m.name,image:fs.readFileSync(file,'base64')}])[0]
+    const text=fs.readFileSync(file,'utf8')
+    if(m.pdfScope&&m.previewHash!==createHash('sha256').update(JSON.stringify([m.name,m.pdfHash,m.pdfScope,text])).digest('hex'))
+      throw Error('PDF 预览已改变，请重新添加原件并选择页码。')
+    return checkMedia([{name:m.name,text,pdfHash:m.pdfHash,pdfScope:m.pdfScope}])[0]
   }
   exportBinary(id,turn,item,project){
     const chat=this.get(id)
@@ -335,7 +348,7 @@ export class Store{
     if(!background)c.unread=false
     if(background?.consume)c.followups.shift()
     else if(c.followups?.length)c.paused=true
-    if(!chat)c.standalone=background?this.isLoose(project):!!this.prefs.standalone
+    if(!chat)c.standalone=background?background.standalone===true||this.isLoose(project):!!this.prefs.standalone
     if(!background)c.options=choices(this.prefs)
     c.forceCompact=false
     c.updated=Date.now()
@@ -344,10 +357,14 @@ export class Store{
     const replace=prior&&prior===c.turns.at(-1)
     const {mediaInput=[],...options}=extras,created=[]
     try{
-      const media=replace?(prior.media||[]):checkMedia(mediaInput,files.length).map(({name,image,text,raw,pdfHash})=>{
+      const media=replace?(prior.media||[]):scopePdfs(checkMedia(mediaInput,files.length)).map(({name,image,text,raw,pdfHash,pdfScope})=>{
         const bytes=raw!=null?Buffer.from(raw,'base64'):null
         const m={id:randomUUID(),name,...(pdfHash?{pdfHash}:{}),kind:image?'image':raw!=null?'binary':'text',...(raw!=null?{size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}:{})}
         const file=this.mediaFile(c.id,m,true)
+        if(pdfScope){
+          m.pdfScope=pdfScope
+          m.previewHash=createHash('sha256').update(JSON.stringify([name,pdfHash,pdfScope,text])).digest('hex')
+        }
         fs.writeFileSync(file,bytes??(image?Buffer.from(image,'base64'):text),{mode:0o600,flag:'wx'})
         created.push(file)
         return m

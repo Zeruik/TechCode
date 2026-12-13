@@ -1,4 +1,4 @@
-import {displayModel,effortFor,providers,validateModel} from './providers.mjs'
+import {displayModel,effortFor,providers,validateModel,visionFor} from './providers.mjs'
 import {chatLocal,endpointKey,localEndpoint,savedLocalProfile} from './local-profile.mjs'
 import {inspectModel} from './local-transport.mjs'
 import {windowFor} from './context.mjs'
@@ -53,6 +53,28 @@ export class MobileModels{
         verified:!!(view.verified[id]&&view.catalog[id]?.items?.length),cached:!!view.catalog[id]?.items?.length})
     }
     return rows
+  }
+  binding(id){
+    const p=this.store.prefs
+    return id==='local'?digest([id,endpointKey(p.localService),0]):this.vault.binding(id,p.relay)
+  }
+  handoff(grants){
+    const active=this.connections()
+    return grants.flatMap(({id,token})=>{
+      const stamp=this.binding(id)
+      if(!stamp||!(id==='local'?stamp===token:active.some(row=>row.id===id&&row.token===token)))return []
+      return [{id,stamp}]
+    })
+  }
+  reclaim(records){
+    const active=this.connections()
+    return records.flatMap(({id,stamp})=>{
+      if(!stamp||this.binding(id)!==stamp)return []
+      const grant=active.find(g=>g.id===id)
+      // Wait for local discovery. The menu still requires a live verified
+      // model and an exact match on the same endpoint before any dispatch.
+      return grant?[grant]:id==='local'?[{id,token:stamp,name:'本机模型'}]:[]
+    })
   }
   authorize(control,tokens=[],localToken){
     const rows=this.connections().filter(r=>r.selectable)
@@ -136,7 +158,7 @@ export class MobileModels{
         const capabilities=id==='local'?{
           ...(info.vision?{vision:true}:{}),...(info.textOnly?{textOnly:true}:{}),
           ...(Number.isSafeInteger(info.maxContext)?{maxContext:info.maxContext}:{})
-        }:{}
+        }:visionFor(id,model,info)?{vision:true}:{}
         models.push({id:model,name:displayModel(model),levels:valid,effort,context:limit.size,source:limit.source,...capabilities})
         if(models.length>=36)break
       }
@@ -158,7 +180,7 @@ export class MobileModels{
     const key=await this.vault.key(id,this.store.prefs.relay)
     return {provider:id,key}
   }
-  start(jobs,grants,c,prompt,device,prior,choice,unlocked){
+  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{chatOnly=false,mediaInput=[]}={}){
     const {provider,model}=choice,previous=c.turns.at(-1)||{}
     const destination=provider===c.provider?c.id:null
     let goal
@@ -172,14 +194,20 @@ export class MobileModels{
     }
     jobs.capacity(destination)
     const target=this.target(grants,c,choice,unlocked)
-    const mode=!goal&&(c.options||previous).mode==='review'?'review':'read'
+    const workMode=c.options?.mode??previous.mobileWorkMode??previous.mode
+    const mode=!goal&&!chatOnly&&workMode==='review'?'review':'read'
+    if(mediaInput.some(m=>m.image)){
+      const entry=this.menu(grants,c,false).providers.find(p=>p.id===provider)?.models.find(m=>m.id===model)
+      if(!entry?.vision)reject()
+    }
     const extras={...target,goal,companion:device,mobileDefault:defaultStamp(destination?c:{}),access:'ask',team:null,policy:{writes:false},
+      ...(chatOnly?{chatOnly:true,mobileWorkMode:workMode}:{}),...(mediaInput.length?{mediaInput}:{}),
       palette:previous.palette,lead:previous.lead||this.store.prefs.lead,compact:true}
     // Background begin leaves desktop navigation and its unsent draft alone.
     // Provider boundaries are never crossed by copying a transcript.
     const chat=this.store.begin(prompt,[],extras,
-      {project:c.project,provider,mode,models:{[provider]:model},chat:destination})
-    jobs.enqueue(chat,provider==='local'?undefined:unlocked.key,{})
+      {project:c.project,provider,mode,models:{[provider]:model},chat:destination,...(c.standalone?{standalone:true}:{})})
+    jobs.enqueue(chat,provider==='local'?undefined:unlocked.key,mediaInput.length?{mediaInput}:{})
     return destination?undefined:{thread:chat.id}
   }
   target(grants,chat,choice,unlocked){

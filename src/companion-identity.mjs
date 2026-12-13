@@ -23,8 +23,8 @@ export function hostIdentity(dir,storage){
 
 // Temporary public-key identity only for this pairing. The signed room ID
 // doubles as its verifier. Named relays still use the registered desktop key.
-export function roomIdentity(){
-  const pair=nacl.sign.keyPair()
+export function roomIdentity(seed){
+  const pair=seed?nacl.sign.keyPair.fromSeed(Buffer.from(seed,'hex')):nacl.sign.keyPair()
   const publicId=hex(pair.publicKey)
   let released=false
   return {publicId,ticket(origin,room,role,until){

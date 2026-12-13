@@ -1,72 +1,130 @@
 # TechCode 手机接力 · 原生 App 预览版
 
-[官网](https://zeruik.top/) · [桌面 2.9.3](https://github.com/Zeruik/TechCode/releases/tag/v2.9.3) · [Android 2.9.3](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.3)
+[官网](https://zeruik.top/) · [桌面 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) · [Android 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.0) · [English quick start](#english-quick-start)
 
-**使用桌面 2.9.3 的「自动连接」，首次配对不用填网址。** 大家共用中继入口，每次配对临时开一条独立通道。电脑和手机主动连接，不需要公网 IP、路由器端口或对外展示电脑桌面。打开面板不会自动共享项目。
+**先更新电脑和手机，再配对。** 电脑负责运行模型和处理文件，手机用来查看进度、发送任务和核对结果。连接手机无需注册账号、向公网开放端口或登录网站。手机与电脑主动连接同一中继，每次配对使用独立的加密通道。
 
-## 版本与安装
+## 安装与首次使用
 
-| 客户端 | 使用方式 |
+- **Android**　从上面的手机发布页下载 `TechCode-Mobile-2.10.0-android.apk` 和同名 `.sha256` 校验文件。核对 SHA-256 一致后再安装。支持 arm64-v8a 和 x86_64。已有官方签名版本时按系统提示覆盖安装。
+- **iPhone**　目前没有公开安装包。官网提供介绍和下载指引，不提供网页登录或远程控制。
+- **旧版用户**　早期版本可能需要专属中继，或仅能扫码并保持本次连接。电脑从「帮助与版权 → 检查更新」升级。手机单独点「检查更新」，确认版本后前往 GitHub 手机发布页安装。[官网版本索引](https://zeruik.top/mobile.json) 只提供版本资料。
+- **新用户**　先在电脑「模型连接」配置服务。若只想查看进度，可以不勾选任何模型。首次试用可建一个空的「接力项目」，配对时只共享该项目。
+
+## 两分钟内扫码或输入配对名
+
+1. 点电脑左下角的手机图标，或进入「设置 → 关联账号 → 手机接力」。保留「自动连接」，无需填写地址。已配置「专属中继」时可展开切换。仅打开面板不会共享数据。
+2. **检查范围。**「全部项目」默认包含配对时已有的可用项目、独立对话及归档。手机能看到这个范围内的对话摘录、任务状态与可预览成果。以后新建的项目不会自动加入。若只想开放一个文件夹，请选「单个项目」。目录不存在、被替换或已失去授权时请先在电脑核对。
+3. **选择是否允许发任务。** 默认仅查看。勾选电脑的本地模型或已配置 API 后，手机可发任务，共享对话的**未发送文字草稿**也会双向同步。「刷新」重新读取连接，「全选」包括所有可选 API。保存过的连接可能没有可用模型或额度。请先核对费用和共享范围。
+4. 在「允许重连」选「本次连接」、3 天或 7 天。配对名留空可自动生成，也可填 6–24 位英文字母、数字或连字符，首位不能是连字符。请勿使用真实姓名、邮箱或账号。点击「生成配对码」。
+5. 在两分钟内任选下表一种方式。首次连接请让电脑保持解锁，且只批准本人刚刚发起的请求。
+6. **最后在两端核对 6 位数字。** 完全一致时，在电脑点「数字一致，允许连接」。陌生请求或不一致的数字应立即拒绝或撤销。请勿分享配对名、二维码、配对数字或截图。
+
+| 方式 | 手机上做什么 | 电脑上做什么 |
+| --- | --- | --- |
+| 二维码 | 点「扫码连接电脑」，允许相机访问后扫描本人电脑显示的二维码。 | 显示二维码，等待核对 6 位数字。 |
+| 配对名 | 输入电脑显示的配对名，等待电脑批准，再输入电脑显示的 8 位一次性配对码。 | 收到本人的请求后点「显示配对码」。输入 8 位码后，仍要核对两端的 6 位数字。 |
+
+配对名用于当前邀请。若名称暂不可用，可换名或直接扫码。其他人使用相同中继地址也需要自己的配对授权。每台电脑同时保留一次有效接力。换手机时先在电脑「断开并撤销」。
+
+## 从手机接手任务
+
+- 在「当前范围」切到全部对话、独立对话或具体项目。可搜标题、筛选归档和待确认任务。归档只读，每次加载最多四轮摘录。手机切换对话不会改变电脑当前窗口。每轮显示原模型、思考档位、模式及已记录的附件名。
+- 选「纯对话」可讨论材料，模型不能调用电脑工具。选「工作」才可在电脑已授权范围内处理任务。输入区可选允许的服务商、模型和思考档位。切换服务商会在同项目新开对话，不转交原对话历史。运行中不能换模型。
+- **第一次试做**　进入空项目，点「＋ 新建对话」，选择工作模式，发送“请在项目中创建 hello.txt，内容为你好”。核对目标路径和文本，满意后点「允许一次」。查看文件回执并打开预览。只读授权下请改为查看已有任务。
+- 手机仅能为本次连接发起的任务补充文字、排队、停止或审批。执行中插入和排队只收文字。审批只针对当前展示的普通文本修改。手机不继承电脑的完全访问，不能控制终端、屏幕或浏览器，也不能安装插件、发布软件或操作未授权项目。
+- 成果预览支持已核验且未变化的 TXT、MD、CSV、TSV 和 RST 文件。文件不超过 128 KiB，最多显示 12,000 个字符。其余成果请在电脑打开。手机可对符合条件的已暂停本地目标做一次「继续核对」。这一步只读，不发送草稿，不增加继续计数。实际续做仍由电脑端确认。
+- 手机设置可选 7 张壁纸或纯色、5 种主题色、明暗模式、三档字号和四档壁纸浓度。外观保留在手机，不改电脑设置。
+
+## 草稿和附件
+
+**文字草稿会在发送前同步。** 授权手机发任务后，电脑侧栏「草稿」可打开已有的同步草稿，包括还没发第一条消息的新对话。每条最多 4,000 个字符。两端同时修改时，出现「两端草稿不同」请先核对，再选择保留哪一端。看到「已同步到电脑」后再切走。过长、疑似包含密钥或连接异常的内容可能无法同步。不要依赖过滤器屏蔽所有私人信息。
+
+只有文字随草稿同步。附件、模型选择、工具和权限设置不随草稿同步。电脑有可用系统安全存储时会加密保存同步草稿，否则仅在内存保留。手机端断开不会删除已经同步到电脑的文字。清理时请在电脑检查「草稿」，清空对应内容并核对状态。
+
+**手机发附件**　在空闲的对话中添加文件，并写下希望模型做什么。每次限一份，发送大小不超过 1 MiB（1,048,576 字节）。切换对话或断线后需重选。文件名最多 128 个字符，提取后的文字最多 400,000 个字符。PDF 解析、文档结构和模型上下文可能更早达到限制，过长请拆分。
+
+| 内容 | 发送前确认 |
 | --- | --- |
-| Android | 下载 `TechCode-Mobile-2.9.3-android.apk`，核对发布页 SHA-256 后安装。支持 arm64-v8a 和 x86_64。保留官方签名的旧版，按系统提示覆盖更新。 |
-| iOS | 已在模拟器构建运行。尚无对外分发的 iPhone 安装包。 |
-| 桌面 2.9.2 及以上 | 默认自动连接。配对后，临时票据在线续期，不设八小时总时长。 |
-| 桌面 2.9.1 | 需要预先登记的专属中继。没有地址时请先在「帮助与版权」检查桌面更新。 |
-| 桌面 2.9.0 | 旧格式的二维码仅可在兼容的个人中继上使用。原桌面八小时限制仍然有效。建议先升级。 |
+| 相册照片 | App 缩小图片并转 JPEG，长边不超过 1,536 像素。模型须声明支持图片输入。 |
+| 文本 | 仅 UTF-8 编码的 TXT、MD、MARKDOWN、CSV、TSV、JSON、LOG 或 RST。 |
+| Word | 支持 DOCX 正文。请在电脑核对排版和图片。 |
+| PDF | 明确选择页码或整份。单页可输入 1–300，文档总页数不超过 300。多页或整份须为 50 页以内的文档。示例 `2,4-6` 选第 2、4、5、6 页。无可提取文字的扫描件请先做文字识别。 |
 
-## 两分钟内扫码连接
+点发送后，手机才通过加密通道把文档原件或压缩照片传给电脑。电脑在内存中解析文档，在对话中保留提取的正文、所选页文字或压缩照片。页码限制针对本次附件。此前已发送的历史和工具对项目原件、其他副本的权限需分别检查。请查阅 [PDF 选页与附件验证](210-pdf-and-phone-verification.md) 及 [电脑端分章 Word 指南](210-word-verification.md)。
 
-1. **打开手机接力。** 点击电脑左下角的手机图标，也可从「设置 → 关联账号 → 手机接力」进入。保留「自动连接」。如果升级后仍显示「专属中继」，点开它就能切换。两端核对成功后记住选择。
-2. **选项目。** 找到要共享的文件夹。首次尝试可以直接点「新建接力项目」，空项目也能发第一条任务，电脑当前对话不会被切走。
-3. **选模型。** 整个授权项目中的会话和归档摘要可见。不勾选时仅查看。想让手机发任务，就选电脑已检测到的本地模型或已配置的 API。点「刷新」更新清单，「全选」会授权所有可选项，含可能产生费用的 API。保存过的 API 会保留在列表中，能否使用取决于对应服务、模型和额度。
-4. **扫码。** 点「生成配对码」，两分钟内用 App 点「扫码连接电脑」，将二维码对准摄像头。只扫描自己电脑上的配对码，不要截图分享。
-5. **确认。** 核对手机和电脑显示的六位数字。完全一致时在电脑上确认。不一致时立即撤销，换新码。登录不需要把 API 密钥输入手机。
-6. **第一条任务。** 点「＋ 新建对话」，从输入框下方选择服务商、模型和支持的思考强度。例如输入「请在项目中创建 hello.txt，内容为 你好」。先查看手机上的目标路径和修改内容，再点「允许一次」。执行后点击文件预览并查看核验记录。
+## 重连、暂停和退出
 
-## 发送任务、审批与撤销
+**3 天或 7 天是允许重连的期限。** 电脑仍需运行 TechCode、联网并解锁。这个期限不延长两分钟的配对邀请，也不会让已中断的任务自动重跑。
 
-- 手机可以搜索对话标题、筛选归档与待办、查看持续目标的进展和暂停原因。切换手机上的对话不会切走电脑窗口。每页返回最多四轮摘录。输入区可选已授权的服务商、模型和思考强度，点「跟随电脑」恢复电脑选项。正在运行的任务不能切换模型。
-- 同一服务商沿用原对话。跨服务商会在同项目新建对话，不转发原聊天。手机无法更改接口或密钥。云端消息、插入要求和排队任务均需确认，相关内容会发给你选择的模型提供商，可能产生费用。
-- 手机只可为本次连接发起的任务插入要求、排队、停止和审批。一次批准只针对展示的普通文本修改。电脑的完全访问权限不会授予手机。手机无权操作终端、屏幕、浏览器、安装插件、发布软件或访问其他项目。
-- 手机只能预览已核验、内容未发生变化且不超过 128 KiB 的普通文本成果，最多显示 12,000 个字符。不支持的格式请在电脑核对。停止或撤销不会删除已写入的文件。
-- 2.9.3 中，暂停的本地目标在符合条件时可从手机「继续核对」。看清按钮上方展示的本机模型。核对只读，不发送输入框的草稿，不增加累计继续次数。文件读取失败或遇到阻碍时，请回电脑检查。实际继续执行仍需在电脑上确认。
-- 同一次配对中，未发送的草稿、模型和思考档位按对话保留。原选项不可用时需要重新选择。主动断开或 App 进程结束后清除。
-- 短暂断网时电脑继续运行。重连时手机按请求编号查询原操作的回执。无法确定结果时，请先核对任务和文件，手机不会自动重放写入。从 2.9.2 起，电脑每次提供约一小时有效的重连票据，在连接期间提前更新。长时间离线或手机进程被系统回收后，请重新配对。
-- 手机点「断开」会清除临时会话和手机草稿。连接丢失时请在电脑点「断开并撤销」确认结束。锁屏、睡眠、完全退出或撤销授权均会停止该连接发起的任务。最小化到托盘仍会运行。
+| 情况 | 实际行为 |
+| --- | --- |
+| 本次连接 | 在线时维持连接。手机进程关闭、长时间断网或电脑锁屏、睡眠后可能需要重新配对。 |
+| 3 天或 7 天 | 仅「自动连接」提供。两端保留重连凭据，在有效期内可重开手机 App 尝试重连。电脑面板显示截止时间。 |
+| 电脑最小化到托盘 | 应用仍在运行，连接和任务可继续。 |
+| 电脑锁屏或睡眠 | 手机发起的任务会中断。多日连接暂停，恢复并解锁后可尝试重连。请先核对任务和文件。 |
+| 官方应用内升级 | 仅对有效的多日连接尝试一次恢复。要求电脑系统安全存储可用，升级交接后 15 分钟内启动指定目标版本，且资料索引、项目目录和模型授权仍可核对。失败时请重新配对。 |
+| 手动退出电脑端、手动断开、撤销或到期 | 原连接失效，需重新配对。手动退出再安装新包不属于应用内升级交接。 |
 
-## 分别检查手机和电脑更新
-
-手机在 **扫码首页 → 检查更新** 读取 [官网手机版本信息](https://zeruik.top/mobile.json)。发现新版后点「查看更新」进入对应的 GitHub 手机发布页，核对版本与 APK，再按系统提示安装。检查更新本身不会自动覆盖应用。已连接时请先核对任务、处理未发送的手机草稿，完成任务后再断开。
-
-桌面端使用「帮助与版权 → 检查更新」。手机预发布标签以 `mobile-v` 开头，桌面正式版标签以 `v` 开头。手机端的版本号不代表电脑已升级。
+断网时电脑可能仍在执行。重连后 App 会查询原操作回执，尝试恢复长回复和文本预览。结果不确定时先检查电脑上的任务与磁盘文件。恢复阅读不会自动重发写入或批准操作。手机失联或遗失时，请在电脑点「断开并撤销」。已完成的写入和已传到另一端的内容不会因此消失。
 
 ## 排查连接
 
-- 「生成配对码」不可用时，先选一个共享项目。若仍无法生成，核对电脑时间、网络和系统提示。码过期后在电脑重新生成。不要把二维码、配对数字或资料目录发给任何人。
-- 一台电脑当前只能保留一次有效接力。需要换手机时先「断开并撤销」。另一位用户使用公共入口不会占用你的通道。专属部署只需登记电脑公钥，别使用陌生人提供的地址。
-- 中继只提供加密传输。直接在浏览器打开根地址出现 404 属于正常行为。官网不提供网页遥控。旧个人中继需由其管理者升级到原生 App 版本。
-- 没有可用模型时，请在电脑「模型连接」中检查对应服务，再重新授权。列表反映电脑当前发现并允许使用的模型，选择云 API 时应留意计费提示。
-- 手机失联时，电脑可能继续已提交的工作。重连后请核对执行凭证和磁盘文件。如未收到写入结果，先检查再决定是否重试。
-- 电脑完全退出后旧连接无效。重开后在电脑重新配对。撤销不能撤回已经完成的文件写入。
-- 回退前请退出客户端并备份本地资料。勿向反馈渠道发送私密资料、数据目录或二维码。Android 降级可能需要卸载新版，未发送的草稿会丢失。
+- 生成失败时，查看是否有不可用的项目、配对名或连接。核对网络和系统时间。邀请过期后重新生成。没有模型时，可先只读配对，或在「模型连接」配置后刷新。
+- 自动连接无需打开中继网址。浏览器访问中继根地址可能返回 404。旧专属部署需要管理员确认支持原生 App。勿使用陌生人提供的地址。
+- 清理或回退前请备份电脑本地资料，核对已同步的草稿。Android 降级可能需要卸载，未同步内容可能丢失。提交问题时请删去二维码、配对信息、路径及私密材料。
 
 ## 数据与加密
 
-- 自动连接每次新建临时签名身份与通道标识，另生成通信密钥。专属部署沿用电脑登记的签名身份。中继验证 Ed25519 票据，票据绑定地址、房间、角色和截止时间。每个房间同时接受一台电脑和一台手机。连接续期后旧的重连票据失效。
-- 两端每次配对生成临时密钥，通过 WSS 连接并用 TweetNaCl box 端到端认证加密。每个包校验对端、房间、方向和递增序号。配对协议尚未经过独立安全审计。
-- 中继不持久化聊天、文件、修改差异或模型密钥。平台仍可见 IP、连接时间、房间标识和流量大小。手机检查更新会单独访问官网。用户自己放进对话的敏感内容无法保证全部识别。仅选择愿意共享的项目。
-- 模型密钥只在电脑读取。选择云模型并确认发送后，电脑将消息、必要历史及项目资料发送给该服务商。兼容接口还可能转发请求。
-- 本机 SQLite 保存设备编号、事件序列和请求回执，对话文件保留原始记录。断电后未确认的写入会标记为结果未知，不自动重放。手机临时连接不提供永久账号、跨电脑调度、离线发送或后台推送。
+- 自动连接使用 Cloudflare 入口，每次配对有独立的临时身份与通道。专属中继沿用已登记的电脑身份。中继验证签名票据，设备通过 WSS 连接，使用 TweetNaCl box 对消息端到端认证加密，并检查方向和递增序号。配对协议尚未经过独立安全审计。
+- 中继不持久化聊天、文件、修改差异或模型密钥。服务商仍可能处理配对名、房间标识、IP、连接时间及流量大小。海外节点可能在境外处理这些信息。检查手机更新会单独访问官网。电脑以本机 SQLite 记录设备编号、事件序列与操作回执。
+- API 密钥只在电脑读取。选择云模型并确认后，电脑会将消息、所需历史、附件内容和必要项目资料发送给指定服务商，可能收费。兼容接口可能继续转发。纯对话同样可以使用云模型。
+- 手机配对与应用内可选账号分开。邮箱验证由 Cloudflare Access 处理。另行同意后，账号服务才会加密保存邮箱、昵称、可选称呼与同意记录，并保留账号索引和更新时间。服务在提交时短暂处理明文。管理员查看需通过邮箱验证并持有独立的本地解密密钥。账号资料库不收集对话、项目文件、模型密钥或浏览器 Cookie。可在账号页删除资料，本机项目与既有导出副本不随之删除。访问和备份记录按服务配置保留。
 
 ## English quick start
 
-1. Install desktop 2.9.3 and the [native Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.9.3). Verify the APK checksum. There is no public iPhone package yet.
-2. Click the phone icon in the desktop sidebar. Select **Automatic** and choose or create a project. Everyone can use the same relay entry point. Every pair has a separate encrypted channel. No registration or inbound port is needed. If you previously enrolled a dedicated relay, expand its selector to switch.
-3. Leave all connections unchecked for read-only access. Refresh or select individual connections, or use **Select all** to include every available connection. API keys stay on the desktop. Scan with the native app within two minutes and compare both six-digit codes before confirming on the desktop.
-4. Create a chat even in an empty project, choose a model and reasoning level, then send a task. Cloud usage may cost money. Switching providers starts a separate chat. Check the target and approve each ordinary text edit once. Verify the file receipt.
-5. After a network interruption, check the original task before resending. Locking, quitting, sleeping or revoking access ends the link. Start a fresh pairing to resume. Use the app’s own update button for Android and the desktop About dialog for desktop updates.
+1. Update both [desktop 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) and the [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.0). Match the APK to its SHA-256 file before installing. Android supports arm64-v8a and x86_64. There is no public iPhone package or web control panel. Pairing needs no account or inbound port.
+2. Click the phone icon in the desktop sidebar and keep **Automatic**. The default scope includes projects available at pairing time, independent chats and archives. New projects stay out of scope. Choose **Single project** to limit the phone to one project. Opening the panel alone shares nothing.
+3. Leave model connections unchecked for read-only access. Check a local model or configured API to allow tasks and two-way text draft sync. **Select all** includes all available paid connections. Check your provider, quota and scope first.
+4. Choose this connection only, three days or seven days. Leave the pairing name blank to generate one or enter 6–24 letters, digits or hyphens, without a leading hyphen. Avoid real names or account identifiers. Generate an invitation and use it within two minutes.
+5. **Scan** the QR code in the native app. Alternatively, **enter the pairing name** on your phone. Approve your own request on the computer to display an eight-digit code, then enter it on the phone. Both routes require the same final check. Compare the six digits on both devices before approving on the computer. Reject any unexpected request or mismatch.
+6. Choose a project or independent chat. Search titles, check progress, filter waiting tasks or read archives. Each history page contains up to four turn excerpts with the recorded model, reasoning level, mode and attachment names. Your phone's selection leaves the desktop window in place.
 
-For eligible paused local goals, the phone can request a single read-only check. The model shown above the check button runs on the computer. This leaves your unsent draft, its model selection, and the continuation counter intact. Resume execution on the computer. Draft choices live in memory per conversation until pairing ends or the app process closes.
+### Send and review
+
+- Chat mode disables computer tools. Work mode can use authorized project tools. Choose an allowed provider, model and reasoning level before starting. Switching providers starts a separate conversation in the same project without the previous chat history. A running turn keeps its original settings.
+- To try it in an empty test project, ask for a new `hello.txt` containing one line. Check the target and the exact text before approving once. Check the receipt and open the preview. Phone previews support verified, unchanged TXT, MD, CSV, TSV and RST files of up to 128 KiB. Up to 12,000 characters are shown.
+- You may add instructions, queue text, stop or approve ordinary text changes only for tasks this link started. Desktop full access does not transfer. Terminal commands, screen control, browser actions, plugin installation, publishing and unrelated projects remain outside phone control.
+- Eligible paused local goals offer a read-only check. It leaves unsent text and continuation counts intact. Resume execution on the computer. Check the original receipt and files before resending after a network interruption.
+- The phone keeps its own appearance preferences. Choose seven wallpapers or a solid background, five accent colors, light or dark mode, three text sizes and four wallpaper strengths.
+
+### Unsent drafts and files
+
+**Your text may appear on the other device before you press Send.** When task submission is enabled, shared text drafts sync both ways by default, up to 4,000 characters each. Use **Drafts** in the desktop sidebar, including for a new conversation. Resolve concurrent edits by selecting which draft to keep. Wait for the synced indicator before switching. Do not enter secrets. The desktop encrypts saved synchronized drafts when secure system storage is available. Otherwise, it keeps them in memory only. Disconnecting the phone does not delete text already synced to the computer. Clear it there and check the status.
+
+Draft sync excludes attachments, model settings, permissions and tools. Send one attachment up to 1 MiB with a new message. Reselect after a disconnect or conversation switch. Steer and queue take text only. File names have a 128-character limit. Extracted text has a 400,000-character ceiling. PDF extraction, document structure and model context can impose smaller limits.
+
+- Photos are resized to a maximum long edge of 1,536 pixels and converted to JPEG. Select a model with image support.
+- Use DOCX body text or UTF-8 TXT, MD, MARKDOWN, CSV, TSV, JSON, LOG and RST.
+- For PDFs choose a single page, a range such as `2,4-6`, or the whole document. A single page is available for documents of up to 300 pages. Multiple pages or the entire PDF require a document of up to 50 pages. Scans need text recognition first. [Page selection and tests](210-pdf-and-phone-verification.md#english-quick-guide) · [Desktop Word guide](210-word-verification.md#quick-start)
+
+The computer receives the original document or compressed photo over the encrypted channel only on send. It extracts text locally. The conversation can retain the selected text, document body or compressed photo. PDF selection applies to this attachment. Earlier context, other copies and separate tool permissions still matter.
+
+### Reconnect and update
+
+- **The computer must be online, running TechCode and unlocked.** Minimizing to the tray keeps it running. A session-only link may require a new pairing after a long outage, lock, sleep or phone app restart.
+- Automatic connections can keep reconnect credentials for three or seven days. Reopen the phone app within that period to try reconnecting. Lock or sleep pauses a multi-day link and interrupts phone tasks. Check progress after unlocking. A reconnect does not replay interrupted actions.
+- For an official in-app desktop upgrade, a multi-day link can be restored once if secure storage is available and the expected version starts within 15 minutes of handoff. The lease, local index, authorized directories and model grants must still validate. Pair again if restoration fails.
+- Manual disconnect, quitting the desktop app, revocation and expiry require a new pairing. If the phone is lost or offline, disconnect and revoke on the computer. This cannot undo completed edits or recall data already sent.
+- Check desktop updates in **Help & copyright**. The phone checks [the website index](https://zeruik.top/mobile.json) separately and opens the matching Android release for manual installation. Back up data before rolling back. Android downgrade may require uninstalling, which can lose unsynced content.
+
+### Data and privacy
+
+Automatic pairing uses a Cloudflare relay and a distinct encrypted channel. The relay can process pairing names, connection identifiers, IP addresses, times and traffic volumes, including outside your country. It does not persist chat content, files, diffs or API keys. The pairing protocol has not had an independent security audit. The computer retains local receipts and event counters.
+
+API keys stay on the computer. Once confirmed, cloud requests may send messages, necessary history, attachment content and relevant project material to the provider. Usage may cost money, including in chat mode. Compatible gateways may forward requests.
+
+An optional account is independent of pairing. Cloudflare Access handles email verification. After separate consent, the account service encrypts the email address, nickname, optional form of address and consent record, and retains an index and update time. It briefly processes plaintext during submission. Administrative access requires email verification and a separate local decryption key. This profile store excludes chats, projects, model keys and browser cookies. Deleting profile data on the account page leaves local projects and prior exports intact. Access logs and backups follow the service configuration.
 
 ## 协议与测试
 
@@ -75,6 +133,9 @@ For eligible paused local goals, the phone can request a single read-only check.
 ## 历史验收
 
 以下保留 2.9.0 当时的实测记录。网页入口已停止服务。文中旧发布包、旧域名状态与旧测试步骤仅供历史核对。
+
+<details>
+<summary>查看旧版网页端验收记录</summary>
 
 ## 2.9.0 Beta 初版验收记录
 

@@ -41,14 +41,27 @@ function numbering(lists,w){
   const concrete=lists.map(({id})=>'<w:num w:numId="'+id+'"><w:abstractNumId w:val="'+id+'"/></w:num>').join('')
   return '<w:numbering xmlns:w="'+w+'">'+abstract+concrete+'</w:numbering>'
 }
-export function wordBody(paragraphs,w,esc,verbatim){
+// Draft preflight and rendering must agree on boundaries. A shorter fence,
+// a different marker or a suffix such as ~~~js cannot close an open block.
+export function wordFence(line,fence=''){
+  const token=line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/u)
+  if(!token)return fence
+  if(fence)return token[1].startsWith(fence)&&!token[2].trim()?'':fence
+  return token[1]
+}
+export function wordBody(paragraphs,w,esc,verbatim,drawings){
   const lines=[],lists=[]
   let current=null,fence=''
-  const body=paragraphs.map(line=>{
+  const body=paragraphs.map((line,index)=>{
     if(typeof line!=='string')esc(line)
-    const marker=line.match(/^ {0,3}(\x60{3,}|~{3,})/u)?.[1]
-    const plain=verbatim||!!fence||!!marker
-    if(marker)fence=fence?(marker.startsWith(fence)?'':fence):marker
+    const next=wordFence(line,fence)
+    const plain=verbatim||!!fence||!!next
+    fence=next
+    if(drawings?.has(index)){
+      current=null
+      lines.push('')
+      return drawings.get(index)
+    }
     const heading=!plain&&line.match(/^(#{1,3}) +(?=\S)/u)
     const signedValue=/^ {0,3}[-+] +\d+(?:\.\d+)?(?:[ °℃%A-Za-z]*| *[=+\-*/].*)$/u.test(line)
     const list=!plain&&!signedValue&&line.match(/^ {0,3}(?:[-*+•]|([1-9]\d{0,5})([.)])) +(?=\S)/u)

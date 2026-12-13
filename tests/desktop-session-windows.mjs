@@ -33,7 +33,9 @@ try{
   await w.locator('.whatsNew').waitFor()
   assert.deepEqual(await keys(),[false,false])
   if(!block)target=await launchControlFixture()
-  await w.locator('.whatsNew').getByText('窗口操作',{exact:true}).click()
+  await w.locator('.whatsNew').getByRole('button',{name:'知道了',exact:true}).click()
+  await w.getByRole('button',{name:'添加附件',exact:true}).click()
+  await w.getByRole('button',{name:'连接应用窗口',exact:true}).click()
   const dialog=w.locator('.appPicker')
   await dialog.waitFor()
   if(block){

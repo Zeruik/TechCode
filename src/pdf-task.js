@@ -22,7 +22,7 @@ window.documentReader.once(async(data,number)=>{
           }
         }
       }finally{await stream.cancel().catch(()=>{});page.cleanup()}
-      if(body.trim())text+='[PDF '+i+' / '+doc.numPages+']\n'+body+'\n'
+      if(body.trim())text+='[PDF '+i+' / '+doc.numPages+']\n'+body.replace(/^\[PDF(?=\s)/gmu,'［PDF')+'\n'
     }
     return text?{text}:{error:'unreadable'}
   }catch(e){return {error:e?.name==='PasswordException'?'encrypted':'invalid'}}

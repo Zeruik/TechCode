@@ -1,0 +1,177 @@
+import path from 'node:path'
+import fs from 'node:fs'
+import {inside} from './paths.mjs'
+import {TaskPort} from './task-port.mjs'
+import {digest} from './task-ledger.mjs'
+import {hasSecret,redact} from './providers.mjs'
+import {random} from '../companion/channel.mjs'
+
+const requireValid=v=>{if(!v)throw Error('请核对电脑上的项目和授权。')}
+export function scopeEntry(store,root,standalone=false){
+  requireValid(typeof root==='string'&&root!==path.parse(root).root&&!root.startsWith('\\\\')&&root!==store.loose&&
+    (standalone?store.isLoose?.(root):store.prefs.projects.includes(root)&&!store.isLoose?.(root)))
+  requireValid(inside(root,'.')===root)
+  const stat=fs.statSync(root,{bigint:true})
+  requireValid(stat.ino&&stat.isDirectory())
+  return {root,standalone,dev:String(stat.dev),ino:String(stat.ino)}
+}
+export function snapshot(store){
+  const entries=new Map()
+  const add=(root,loose=false)=>{
+    if(!entries.has(root))try{entries.set(root,scopeEntry(store,root,loose))}catch{/* Missing or redirected folders stay private. */}
+  }
+  for(const root of store.prefs.projects)add(root)
+  for(const chat of store.history.values())if(chat.standalone)add(chat.project,true)
+  if(store.prefs.standalone)add(store.prefs.project,true)
+  return [...entries.values()]
+}
+export function sameFolder(store,entry){
+  try{
+    const {dev,ino}=scopeEntry(store,entry.root,entry.standalone)
+    return entry.dev===dev&&entry.ino===ino
+  }catch{return false}
+}
+export function addPort(host,s,entry){
+  const {store,jobs}=host
+  const port=new TaskPort({store,jobs,ledger:store.ledger,root:entry.root,allowStandalone:entry.standalone,
+    control:s.control,device:s.device,mode:s.mode,
+    menu:(chat,active)=>host.models.menu(s.grants,chat,active,s.device),
+    unlock:id=>host.models.unlock(s.grants,id),
+    start:(...args)=>host.start(s.grants,...args),
+    valid:()=>host.active(s)&&s.confirmed&&sameFolder(store,entry)})
+  port.folder=entry
+  s.ports.set(port.project,port)
+  return port
+}
+export function bindPorts(host,s){
+  s.ports=new Map()
+  for(const entry of s.entries)addPort(host,s,entry)
+  s.port=s.ports.values().next().value
+}
+const base=()=>({all:0,active:0,waiting:0,archive:0})
+export function listScopes(s,a){
+  const scopeId=a.scopeId??'all'
+  const page=Number.isSafeInteger(a.page)&&a.page>0?a.page:0
+  const counts=base(),rows=[],projects=[{id:'all',name:'全部对话',count:0},{id:'standalone',name:'独立对话',count:0}]
+  for(const port of s.ports.values()){
+    if(!port.valid())continue
+    const req={...a,op:'thread.list',device:s.device,page:0}
+    const first=port.handle(req)
+    const count=first.counts.all
+    projects[0].count+=count
+    if(port.standalone)projects[1].count+=count
+    else projects.push({...first.project,count})
+    if(scopeId!=='all'&&scopeId!==(port.standalone?'standalone':port.project))continue
+    for(const k of Object.keys(counts))counts[k]+=first.counts[k]
+    for(let i=0;i<=page&&i*30<first.total;i++){
+      const batch=i?port.handle({...req,page:i}):first
+      for(const row of batch.rows)rows.push({...row,project:port.project,projectName:batch.project.name})
+    }
+  }
+  const project=projects.find(p=>p.id===scopeId)
+  requireValid(project)
+  if(a.op==='project.list')return projects
+  rows.sort((a,b)=>(b.updated||0)-(a.updated||0)||a.id.localeCompare(b.id))
+  return {project,projects,scopeId,counts,control:s.control,canCreate:s.control,
+    total:counts[a.filter||'all']||0,rows:rows.slice(page*30,page*30+30)}
+}
+export function newDraft(host,s,a){
+  requireValid(s.control&&s.all&&host.active(s)&&s.confirmed&&['all','standalone'].includes(a.scopeId))
+  // Reuse unused workspaces only. Never navigate the desktop behind its user's back.
+  const {store}=host
+  const occupied=new Set([...store.history.values()].map(c=>c.project))
+  let port=[...s.ports.values()].find(p=>p.standalone&&!occupied.has(p.root)&&p.valid()&&
+    (p.root===s.fresh||p.root===store.prefs.project&&!store.prefs.chat)&&!fs.readdirSync(p.root).length)
+  if(!port){
+    const entry=scopeEntry(store,store.workspace(),true)
+    s.entries.push(entry)
+    port=addPort(host,s,entry)
+  }
+  s.fresh=port.root
+  return {project:port.project}
+}
+export function secure(storage){
+  return !!storage?.isEncryptionAvailable()&&storage.getSelectedStorageBackend?.()!=='basic_text'
+}
+// Only the text is shared. No selected files, tools, access choices or model settings.
+export function syncDraft(host,port,a){
+  requireValid(port.control&&port.valid()&&(a.thread==null||port.allowed(a.thread)))
+  const thread=a.thread??null
+  const id=digest([port.project,thread])
+  const folder=port.folder
+  const dir=path.join(host.data,'mobile-drafts')
+  const file=path.join(dir,id+'.dat')
+  host.texts??=new Map()
+  let value=host.texts.get(id)
+  const disk=secure(host.storage)
+  if(!value){
+    value={text:'',revision:'empty'}
+    if(disk&&fs.existsSync(file)){
+      const stat=fs.lstatSync(file)
+      requireValid(stat.isFile()&&stat.size<131072&&stat.nlink===1&&!fs.lstatSync(dir).isSymbolicLink())
+      const saved=JSON.parse(host.storage.decryptString(fs.readFileSync(file)))
+      requireValid(saved.id===id&&saved.folder?.dev===folder.dev&&saved.folder?.ino===folder.ino&&typeof saved.text==='string'&&saved.text.length<=4000)
+      value={text:saved.text,revision:saved.revision}
+    }
+    host.texts.set(id,value)
+  }
+  if(a.op==='draft.put'){
+    requireValid(typeof a.text==='string'&&a.text.length<=4000&&!hasSecret(a.text)&&redact(a.text)===a.text&&
+      !/(?:password|密码|口令|authorization|api[_ -]?key|secret|密钥|cookie)\s*[:：=]/i.test(a.text))
+    if(a.text!==value.text){
+      if(a.revision!==value.revision)return {...value,conflict:true}
+      const next={text:a.text,revision:random()}
+      if(disk){
+        fs.mkdirSync(dir,{recursive:true,mode:0o700})
+        requireValid(!fs.lstatSync(dir).isSymbolicLink())
+        if(next.text){
+          const tmp=file+'.'+next.revision
+          fs.writeFileSync(tmp,host.storage.encryptString(JSON.stringify({...next,id,folder,thread,project:port.project})),{flag:'wx',mode:0o600})
+          try{fs.renameSync(tmp,file)}finally{fs.rmSync(tmp,{force:true})}
+        }else fs.rmSync(file,{force:true})
+      }
+      host.texts.set(id,value=next)
+      host.drafts??=new Map()
+      const previous=host.drafts.has(id)
+      if(next.text)host.drafts.set(id,{id,folder,thread,project:port.project})
+      else host.drafts.delete(id)
+      if(previous!==!!next.text)host.draftsChanged?.()
+    }
+  }
+  return {...value,persistent:disk}
+}
+
+function validDraft(host,r){
+  if(!sameFolder(host.store,r.folder))return false
+  if(r.thread==null)return true
+  const c=host.store.history.get(r.thread)
+  return c&&!c.archived&&c.project===r.folder.root&&!!c.standalone===r.folder.standalone
+}
+export function loadDrafts(host){
+  host.drafts=new Map()
+  if(!host.data||!secure(host.storage))return
+  const dir=path.join(host.data,'mobile-drafts')
+  try{
+    if(!fs.lstatSync(dir).isDirectory())return
+    for(const name of fs.readdirSync(dir)){
+      if(!/^[a-f0-9]{64}\.dat$/.test(name))continue
+      try{
+        const file=path.join(dir,name),st=fs.lstatSync(file)
+        if(!st.isFile()||st.nlink!==1||st.size>131072)continue
+        const {id,project,folder,thread}=JSON.parse(host.storage.decryptString(fs.readFileSync(file)))
+        if(name===id+'.dat'&&id===digest([project,thread])&&folder?.root)
+          host.drafts.set(id,{id,project,folder,thread})
+      }catch{}
+    }
+  }catch{}
+}
+export function draftRows(host){
+  return [...host.drafts.values()].filter(r=>validDraft(host,r)).map(({id,folder,thread})=>({
+    id,title:thread?host.store.history.get(thread)?.title:folder.standalone?'独立对话':path.basename(folder.root)
+  }))
+}
+export function localSlot(host,root,thread){
+  const r=[...host.drafts.values()].find(r=>r.folder.root===root&&r.thread===(thread??null))
+  if(!r||!validDraft(host,r))return
+  return {...r,control:true,valid:()=>validDraft(host,r),allowed:id=>id===r.thread}
+}

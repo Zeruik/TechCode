@@ -5,6 +5,7 @@ import {digest} from './task-ledger.mjs'
 import {hasSecret,redact} from './providers.mjs'
 import {permitted} from './mobile-models.mjs'
 import {inside} from './paths.mjs'
+import {PhoneUploads} from './mobile-attachments.mjs'
 
 // A credential can be an object or a multiline value. Stop at its label rather
 // than guessing where a quoted JSON, pasted YAML or PEM secret ends. The same
@@ -59,40 +60,53 @@ function answerSlice(t,page=0,expected){
 }
 const ticket=(q,t)=>digest([t.id,q.callId,q.tool,q.summary,q.patch,t.access,t.model])
 export class TaskPort{
-  constructor({store,jobs,ledger,root,device,control,start,valid,menu,unlock,mode=store.prefs.mode}){
+  constructor({store,jobs,ledger,root,device,control,start,valid,menu,unlock,mode=store.prefs.mode,allowStandalone=false}){
     this.draftMode=mode==='review'?'review':'read'
     Object.assign(this,{store,jobs,ledger,root,device,control,start,valid,menu,unlock})
-    this.project=digest([ledger.id,root])
+    this.standalone=allowStandalone===true
+    this.project=digest(this.standalone?[ledger.id,root,'standalone']:[ledger.id,root])
+    this.uploads=new PhoneUploads(jobs.runtime?.readPdf)
+    this.phone={chat:true,attachments:true}
   }
   allowed(id){
     const c=this.store.history.get(id)
-    return !!c&&!c.standalone&&c.project===this.root
+    return !!c&&!!c.standalone===this.standalone&&c.project===this.root
   }
   draft(){
     // This virtual thread has no text, permissions, attachments or references
     // inherited from the conversation currently visible on the computer.
     const options={mode:this.draftMode}
     if(this.store.prefs.project===this.root&&this.store.prefs.mode==='read')options.mode='read'
-    return {id:null,provider:null,project:this.root,options,turns:[]}
+    return {id:null,provider:null,project:this.root,standalone:this.standalone,options,turns:[]}
   }
-  async submit(a){
+  input(a){
+    check(a.kind===undefined||a.kind==='chat'||a.kind==='work')
+    const mediaInput=this.uploads.take(a)
+    return {chatOnly:a.kind==='chat',mediaInput}
+  }
+  upload(a,revision,canStart){
+    check(this.control&&a.revision===revision&&canStart)
+    return a.op==='attachment.cancel'?this.uploads.cancel(a):this.uploads.add(a)
+  }
+  async submit(a,current=()=>true){
     // Vault access can yield. Revalidate the session, chat, capabilities and
     // submitted revision synchronously after it resolves, before any mutation.
     let unlocked
     if(['thread.start','turn.start'].includes(a.op)&&a.selection&&a.selection.provider!=='local'){
       check(this.control&&this.valid()&&a.v===1&&a.device===this.device&&a.cloudConfirmed===true&&
-        this.store.prefs.projects.includes(this.root)&&a.project===this.project&&
+        (this.standalone||this.store.prefs.projects.includes(this.root))&&a.project===this.project&&
         (a.op==='thread.start'?a.thread==null&&a.turn==null:this.allowed(a.thread)))
       const c=a.op==='thread.start'?this.draft():this.store.get(a.thread)
       check(c&&!c.archived&&this.menu&&permitted(this.menu(c,false),a.selection))
       unlocked=await this.unlock(a.selection.provider)
     }
+    check(current())
     return this.handle(a,unlocked)
   }
   handle(a,unlocked){
-    check(this.valid()&&a.v===1&&a.device===this.device&&this.store.prefs.projects.includes(this.root))
+    check(this.valid()&&a.v===1&&a.device===this.device&&(this.standalone||this.store.prefs.projects.includes(this.root)))
     const {store,jobs,root,ledger}=this
-    const project={id:this.project,name:safe(store.prefs.projectTitles?.[root]?.title||path.basename(root),80)}
+    const project={id:this.project,...(this.standalone?{name:'独立对话',standalone:true}:{name:safe(store.prefs.projectTitles?.[root]?.title||path.basename(root),80)})}
     if(a.op==='device.status')return {id:ledger.id,control:this.control,project}
     if(a.op==='project.list')return [project]
     if(a.op==='operation.status'){
@@ -105,6 +119,8 @@ export class TaskPort{
       check(Number.isSafeInteger(a.cursor)&&a.cursor>=0)
       return ledger.list(a.cursor,id=>this.allowed(id))
     }
+    const uploading=['attachment.add','attachment.cancel'].includes(a.op)
+    if(!['thread.start','turn.start'].includes(a.op))check(a.upload===undefined&&(!a.kind||uploading))
     const page=Number.isSafeInteger(a.page)&&a.page>=0?a.page:0
     if(a.op==='thread.list'){
       const {filter='all',query=''}=a
@@ -121,35 +137,40 @@ export class TaskPort{
         const tags={all:true,active,waiting:waiting||!archived&&state==='review',archive:archived}
         for(const key of Object.keys(tags))if(tags[key])counts[key]++
         if(tags[filter])rows.push({id:c.id,title,archived,active,waiting,provider:safe(c.provider,40),
+          model:safe(last?.model||c.lastModel,150),effort:safe(last?.effort||c.lastEffort,32),
+          kind:(last?.chatOnly??c.lastChatOnly)?'chat':'work',
           updated:amount(c.updated),outcome:state,pinned:!!c.pinned})
       }
       rows.sort((a,b)=>(b.updated||0)-(a.updated||0))
       return {project,control:this.control,canCreate:!!(this.control&&this.menu),counts,
         total:rows.length,rows:rows.slice(page*30,page*30+30)}
     }
-    if(a.op==='thread.draft'||a.op==='thread.start'){
+    if(a.op==='thread.draft'||a.op==='thread.start'||uploading&&a.thread==null){
       check(a.project===this.project&&this.control&&this.menu&&a.thread==null&&a.turn==null)
       const draft=this.draft(),menu=this.menu(draft,false)
       const revision=digest(['create',this.device,this.project,draft.options.mode,menu])
       const canStart=menu.providers.length>0
+      if(uploading)return this.upload(a,revision,canStart)
       if(a.op==='thread.draft')return {revision,canStart,provider:null,selection:menu.selection,
+        phone:this.phone,kind:'work',
         providers:menu.providers,items:[],queue:[],turn:null,active:false,mode:draft.options.mode,
         reason:canStart?undefined:'授权连接已改变，请在电脑上核对后重新配对。'}
       return ledger.once(this.device,a.id,a,()=>{
         check(canStart&&a.revision===revision&&permitted(menu,a.selection))
         check(typeof a.text==='string'&&a.text.trim()&&a.text.length<=4000&&!hasSecret(a.text))
         check(a.selection.provider==='local'||(a.cloudConfirmed===true&&unlocked?.provider===a.selection.provider))
-        return this.start(draft,a.text.trim(),this.device,undefined,a.selection,unlocked)
+        return this.start(draft,a.text.trim(),this.device,undefined,a.selection,unlocked,this.input(a))
       })
     }
     check(a.project===this.project&&this.allowed(a.thread))
     const e=jobs.get(a.thread),chat=e?.chat||store.get(a.thread),last=chat?.turns.at(-1)
-    check(last&&chat.project===root&&!chat.standalone)
+    check(last&&chat.project===root&&!!chat.standalone===this.standalone)
     const options=chat.options||last
     const menu=this.menu?.(chat,!!e)
     const revision=digest([menu,chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.followups?.map(x=>x.id)])
     const mine=last.companion===this.device
     const canStart=this.control&&!chat.archived&&(menu?menu.providers.length>0:chat.provider==='local')&&!e&&!chat.followups?.length
+    if(uploading)return this.upload(a,revision,canStart)
     // Resuming is a new, read-only turn. Never copy a draft, attachment, approval
     // or automatic continuation allowance into a phone operation.
     const goal=last.goal
@@ -163,6 +184,9 @@ export class TaskPort{
       const end=Math.max(0,chat.turns.length-page*4)
       const items=chat.turns.slice(Math.max(end-4,0),end).map(t=>({
         id:t.id,state:t.status,model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,1600),
+        kind:t.chatOnly?'chat':'work',mode:t.mode==='review'?'review':'read',
+        attachments:(t.media||[]).slice(0,16).map(m=>({name:safe(m.name,96),kind:m.kind==='image'?'image':m.kind==='binary'?'binary':'text',
+          ...(m.pdfScope?{pdfScope:safe(m.pdfScope,128)}:{})})),
         receipt:receipt(t,chat.provider),outcome:outcome(t.status,t.goal?.state,t.accepted),
         goal:goalCard(t.goal),at:amount(t.at),
         ...answerSlice(t),
@@ -172,10 +196,11 @@ export class TaskPort{
           ...(x.verified&&/^[a-f0-9]{64}$/.test(x.sha256)?{sha256:x.sha256,bytes:x.bytes}:{})}))
       }))
       const q=e?.job?.requests?.[0]
-      const approval=this.control&&mine&&options.mode!=='read'&&writable(q)?{call:q.callId,token:ticket(q,last),file:safe(q.summary),before:q.patch.before,after:q.patch.after}:null
+      const approval=this.control&&mine&&!last.chatOnly&&options.mode!=='read'&&writable(q)?{call:q.callId,token:ticket(q,last),file:safe(q.summary),before:q.patch.before,after:q.patch.after}:null
       const reason=!this.control?'仅可查看，请在电脑配对时勾选可用连接。':chat.archived?'已归档的对话仅可查看。':
         !e&&chat.followups?.length?'请先在电脑处理排队消息。':!e&&!canStart?'没有可用的授权连接，请在电脑上验证模型或重新配对。':undefined
       return {items,revision,resume,provider:chat.provider,...(menu?{providers:menu.providers,selection:menu.selection,desktopSelection:menu.desktopSelection,reason}:{}),more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
+        phone:this.phone,kind:last.chatOnly?'chat':'work',mode:options.mode==='review'?'review':'read',
         queue:(chat.followups||[]).slice(0,6).map(x=>safe(x.text,120))}
     }
     if(a.op==='turn.answer'){
@@ -197,7 +222,7 @@ export class TaskPort{
       check(a.turn===last.id&&(a.op==='turn.interrupt'||a.revision===revision))
       if(a.op==='turn.interrupt'){check(e&&mine);jobs.stop(chat.id);return}
       if(a.op==='approval.respond'){
-        check(e&&mine&&options.mode!=='read'&&typeof a.yes==='boolean')
+        check(e&&mine&&!last.chatOnly&&options.mode!=='read'&&typeof a.yes==='boolean')
         const {question:q}=jobs.activeRequest(chat.id,last.id,a.call)
         check(writable(q)&&ticket(q,last)===a.token)
         jobs.permission(chat.id,last.id,a.call,a.yes)
@@ -220,7 +245,7 @@ export class TaskPort{
       const choice=a.selection===undefined?menu?.selection:a.selection
       if(menu)check(permitted(menu,choice)&&(choice.provider==='local'||(a.cloudConfirmed===true&&unlocked?.provider===choice.provider)))
       else check(!a.selection)
-      return this.start(chat,a.text.trim(),this.device,undefined,choice,unlocked)
+      return this.start(chat,a.text.trim(),this.device,undefined,choice,unlocked,this.input(a))
     })
   }
 }

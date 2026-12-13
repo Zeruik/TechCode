@@ -83,7 +83,17 @@ try{
     await frame.evaluate((win,pair)=>win.setContentSize(...pair),[width,height])
     await w.waitForFunction(width=>Math.abs(innerWidth-width)<4,width)
   }
+  const checkRecycle=async()=>{
+    const measure=await w.locator('.rail button[title="TechCode 回收站"]').evaluate(el=>{
+      const range=document.createRange()
+      range.selectNodeContents([...el.childNodes].find(n=>n.nodeType===Node.TEXT_NODE))
+      return {lines:range.getClientRects().length,overflow:el.scrollWidth-el.clientWidth}
+    })
+    assert.equal(measure.lines,1,'the full recycle label should stay on one line')
+    assert(measure.overflow<=1,'the recycle label must not be clipped')
+  }
   await size(780,575)
+  await checkRecycle()
   for(const sel of ['.sidefoot','.rail','.groups','.composer']){
     assert(await w.locator(sel).first().evaluate(el=>el.clientHeight>0&&el.clientWidth+1>=el.scrollWidth),sel)
   }
@@ -99,6 +109,7 @@ try{
   await nested.first().waitFor({state:'hidden'})
   await click(w,'已置顶')
   await size(1200,800)
+  await checkRecycle()
   await nested.nth(1).waitFor()
   assert((await nested.first().innerText()).includes(recent.title))
   // Native window is hidden. Dispatch the HTML drag events in the content area.

@@ -55,9 +55,13 @@ function markerReader(bytes){
 export function wordParagraphs(file){
   const stat=fs.statSync(file)
   if(!stat.isFile()||stat.size>12_000_000)throw invalid()
+  return wordParagraphsFromBytes(fs.readFileSync(file))
+}
+export function wordParagraphsFromBytes(bytes){
+  if(!(bytes instanceof Uint8Array)||bytes.length>12_000_000)throw invalid()
   try{
     let found=false,hasNumbers=false
-    const parts=unzipSync(fs.readFileSync(file),{filter:entry=>{
+    const parts=unzipSync(bytes,{filter:entry=>{
       if(entry.name===numbering){
         if(hasNumbers||entry.originalSize>1_500_000)throw invalid()
         hasNumbers=true

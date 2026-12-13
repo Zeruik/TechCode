@@ -1,3 +1,4 @@
+import {DraftLink} from './desktop-drafts.jsx'
 import {activateLogic,logic} from './logic-runtime.mjs'
 import {useEffect,useState,useRef,useLayoutEffect,useReducer} from 'react'
 import {useWallpaper} from './wallpapers.jsx'
@@ -142,6 +143,12 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       </div>
     </nav>
     <div className="groups">
+      {!!s.mobileDrafts?.length&&<div className="looseChats">
+        <div className="groupLabel">{toggle('drafts','草稿')}<span className="age">{s.mobileDrafts.length}</span></div>
+        {!collapsed.drafts&&s.mobileDrafts.map(row=><div className="sRow convo" key={row.id}>
+          <button className="mainLink" title={row.title} onClick={()=>act('openMobileDraft',{id:row.id})}><span className="scrollTitle truncate"><span>{row.title}</span></span></button>
+        </div>)}
+      </div>}
       {(pinned.length>0||groups.has('pinnedProjects'))&&<div className="pinned"><div className="groupLabel">{toggle('pin','已置顶')}</div>
         {!collapsed.pin&&<>{projectRows('pinnedProjects')}{chats(pinned,'pin')}</>}</div>}
       {loose.length>0&&<div className="looseChats"><div className="groupLabel">{toggle('loose','最近对话')}</div>{!collapsed.loose&&chats(loose,'loose')}</div>}
@@ -318,7 +325,7 @@ function App(){
     if(locked){notify('请先打开新对话。当前任务可继续在后台运行。');return}
     M({type:'connect',id:id||((!s.saved.openai&&s.provider==='local')?'openai':s.provider)})
   }
-  const uploads=useMedia({key:draftKey,project:s?.project,chat:s?.chat,files,F,locked,notify,M,focus})
+  const uploads=useMedia({key:draftKey,project:s?.project,chat:s?.chat,files,F,locked,notify,M,focus,draft})
   const {media,add}=uploads
   useLayoutEffect(()=>{
     const other=[...drafts.current.entries()].some(([k,v])=>k!==draftKey&&(v.draft?.trim()||v.files?.length||v.chosen?.length))
@@ -361,8 +368,10 @@ function App(){
     if(locked)return resume?undefined:follow('queue')
     if(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider]){connect(s.provider);return}
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
+    const selected=resume?[]:uploads.payload()
+    if(!selected)return
     sending.current=true
-    try{return await act('send',{...scope(s),computer:resume?undefined:s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:resume?[]:media,extensions:resume?[]:chosen.map(x=>x.id)},resume)}finally{sending.current=false}
+    try{return await act('send',{...scope(s),computer:resume?undefined:s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,extensions:resume?[]:chosen.map(x=>x.id)},resume)}finally{sending.current=false}
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{
@@ -506,7 +515,8 @@ function App(){
   const compose=<div className={'composerWrap width '+(!current?'welcomeBox':'')}>
     {s.computerActive&&<WindowSession session={s.computerActive} stop={()=>act('computer',{kind:'stop'})}/>}
     {!s.pending.length&&<GoalBadge turn={turnGoal} open={openGoal}/>}
-    {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands {...{area,draft,D,focus,act,skills,modal:M}}/>}
+    {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands {...{area,draft,D,focus,act,skills,modal:M}}
+      word={local&&connected&&s.localService?.kind==='ollama'&&mode==='review'&&!files.length&&!chosen.length&&!media.length&&!uploads.busy}/>}
     {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary title={current.followups.map(q=>q.text).join(' · ').slice(0,4000)}>{locked?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}<span className="followPreview queuedPeek truncate" dir="auto">{'· '+current.followups[0].text}</span></summary>
       {current.followups.map((q,i)=><div key={q.id}>
       <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.text}</span>
@@ -524,6 +534,7 @@ function App(){
         {!!tips.length&&<div className="fileTags"><small>可复用技能</small>{tips.map(r=><button className="fileTag" key={r.id} title={r.description} onClick={()=>M({type:'ext',name:r.name})}><I icon={Puzzle} size={14}/><span className="truncate">{r.name}</span></button>)}</div>}
         {!!files.length&&<div className="fileTags">{files.map(f=><span className="fileTag" key={f} title={f}><I icon={FileText} size={14}/><span className={previewable(f)?"truncate docRef":"truncate"} onClick={()=>peek(f)}>{basename(f)}</span><IconBtn icon={X} size={13} disabled={uploads.busy} label={'取消引用 '+f} onClick={()=>F(files.filter(v=>v!==f))}/></span>)}</div>}
         {!!chosen.length&&<div className="fileTags">{chosen.map(x=><span className="fileTag warm" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span><IconBtn icon={X} size={13} label={'移除 '+x.name} onClick={()=>C(chosen.filter(v=>v.id!==x.id))}/></span>)}</div>}
+        <DraftLink key={draftKey} root={s.project} thread={s.chat} value={draft} edit={D}/>
         <textarea onPaste={uploads.paste} ref={area} value={draft} rows={1} onChange={e=>D(e.target.value)}
           aria-label="输入任务" maxLength={64000} spellCheck={false}
           placeholder={suggestion?tr('按 Tab 填入')+' · '+suggestion:locked?'写补充指令，可插入当前任务或排队发送…':current?'继续提问或补充要求…':'描述你想完成的任务，或添加文件作为参考…'}

@@ -1,6 +1,6 @@
 import {useRef,useState,useMemo,useEffect} from 'react'
 import {Paperclip,Folder,MessagesSquare,Monitor,Puzzle,Globe,ArrowUpRight,ChevronRight,X,FileText,Image,LoaderCircle} from 'lucide-react'
-import {checkMedia,checkSecrets,sites,invalid,tooBig,maxLetters,picture,office,noVision,attachmentBlocks} from './attachments.mjs'
+import {checkMedia,checkSecrets,sites,invalid,tooBig,maxLetters,picture,office,noVision,attachmentBlocks,isPdf,pdfInfo,parsePdfScope,scopePdfs,pdfPage} from './attachments.mjs'
 import {tr} from './i18n.mjs'
 import {estimate} from './context.mjs'
 import {Video} from './video.jsx'
@@ -9,6 +9,7 @@ import {call,Dialog,IconBtn,basename} from './widgets.jsx'
 import './media.css'
 
 const url=m=>'data:image/jpeg;base64,'+m.image
+const pdfScopeLabel=value=>value==='all'?tr('整份'):value?tr('第 {n} 页').replace('{n}',value):tr('选择页码')
 function plain(n){
   if(typeof n==='string'||typeof n==='number')return String(n)
   if(Array.isArray(n))return n.map(plain).join('')
@@ -33,7 +34,8 @@ async function extract(ext,bytes){
         const items=(await page.getTextContent()).items
         if(items.some(item=>item.str?.trim())){
           append('[PDF '+i+' / '+pdf.numPages+']\n')
-          for(const item of items)append((item.str||'')+(item.hasEOL?'\n':' '))
+          const body=items.map(item=>(item.str||'')+(item.hasEOL?'\n':' ')).join('')
+          append(body.replace(/^\[PDF(?=\s)/gmu,'［PDF'))
           append('\n')
         }
       }
@@ -84,7 +86,11 @@ async function prepare(file){
       }
       return {name,text}
     }
-    catch(error){if(bytes.length>8*1024*1024)throw error;return {name,raw:bytes.toBase64()}}
+    catch(error){
+      if(ext==='pdf')throw Error(error.message===tooBig?tooBig:'PDF 未能提取文字，请检查文件是否加密、损坏或为扫描件。可改发所选页截图。')
+      if(bytes.length>8*1024*1024)throw error
+      return {name,raw:bytes.toBase64()}
+    }
   }
   if(/\.(mp4|webm|mov|ogv)$/i.test(name))return {name,raw:bytes.toBase64()}
   let text
@@ -93,13 +99,16 @@ async function prepare(file){
   return {name,text}
 }
 const EMPTY=[]
-export function useMedia({key,files,F,locked,notify,M,project,chat,focus}){
+export function useMedia({key,files,F,locked,notify,M,project,chat,focus,draft}){
   const [drafts,D]=useState(()=>new Map()),[busy,B]=useState(false)
   const picker=useRef(),batch=useRef(),current=useRef({key})
   if(current.current.key!==key)current.current={key}
   const scope=current.current
   const media=drafts.get(key)||EMPTY
-  const tokens=useMemo(()=>media.length?estimate(attachmentBlocks(media)):0,[media])
+  const tokens=useMemo(()=>{
+    try{return media.length?estimate(attachmentBlocks(media.filter(m=>!isPdf(m)||m.pdfScope))):0}
+    catch{return 0}
+  },[media])
   function change(list,k=key){
     D(old=>{const next=new Map(old);if(list.length)next.set(k,list);else next.delete(k);return next})
   }
@@ -116,6 +125,12 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus}){
         if(current.current!==scope)return
         const input=typeof item==='function'?await item():item
         const result=input instanceof File?await prepare(input):input
+        if(isPdf(result)){
+          if(!result.pdfHash||!result.text)throw Error('旧 PDF 缺少文件校验信息，请重新添加原件。')
+          pdfInfo(result)
+          if(list.some(m=>isPdf(m)&&(m.pdfHash===result.pdfHash||m.name.normalize('NFC').toLowerCase()===result.name.normalize('NFC').toLowerCase())))
+            throw Error('本轮已有同名或重复 PDF，请分别发送。')
+        }
         list=checkMedia([...list,result],paths.length)
       }
       if(current.current===scope){change(list);F(paths);focus();return true}
@@ -125,7 +140,7 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus}){
   function add(names){
     const paths=new Set(files),items=[]
     for(const name of names){
-      if(!/^attachments[\\/]import-[^\\/]+[\\/]/.test(name)&&(picture.test(name)||office.test(name)||/\.xls$/i.test(name)))
+      if(/\.pdf$/iu.test(name)||!/^attachments[\\/]import-[^\\/]+[\\/]/.test(name)&&(picture.test(name)||office.test(name)||/\.xls$/i.test(name)))
         items.push(async()=>new File([await call('doc',{project,name})],basename(name)))
       else paths.add(name)
     }
@@ -135,7 +150,9 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus}){
   async function preview(m,turn){
     try{
       const data=turn?await read(turn,m):m
-      if(current.current===scope)M({type:'media',data,restore:!!turn,source:turn?{chat,turn:turn.id,id:m.id,project}:null,key})
+      let suggested
+      if(!turn&&isPdf(data)&&!data.pdfScope&&media.filter(isPdf).length===1)try{suggested=pdfPage(draft)}catch{}
+      if(current.current===scope)M({type:'media',data,suggested,restore:!!turn,source:turn?{chat,turn:turn.id,id:m.id,project}:null,key})
     }catch(e){fail(e)}
   }
   const edit=(t,same)=>apply((t.media||[]).map(m=>()=>read(t,m)),same?t.files:[],true)
@@ -154,6 +171,21 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus}){
     }
   }
   return {hasDraft:drafts.size>0,media,tokens,preview,apply,edit,add,paste,busy,picker,
+    payload(){
+      try{return scopePdfs(media)}
+      catch(e){
+        const pending=media.find(m=>isPdf(m)&&!m.pdfScope)
+        if(pending)preview(pending)
+        else fail(e)
+        return null
+      }
+    },
+    selectPdf(m,range){
+      if(locked||batch.current||!media.includes(m)||current.current!==scope)throw Error('附件或对话已改变，请重新选择。')
+      const pdfScope=parsePdfScope(range)
+      scopePdfs([{...m,pdfScope}])
+      change(media.map(item=>item===m?{...item,pdfScope}:item))
+    },
     clear:k=>{if(current.current.key===k)current.current={key:k};change([],k)},
     remove:m=>change(media.filter(x=>x!==m)),
     drop:e=>{if(e.dataTransfer.files.length){e.preventDefault();apply(Array.from(e.dataTransfer.files))}}}
@@ -182,6 +214,9 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
         {m.image?<img src={url(m)} alt=""/>:m.kind==='image'&&history?<HistoryImage m={m} history={history}/>:m.kind==='image'?<Image size={18}/>:<FileText size={18}/>}
         <span className="truncate">{m.name}{(m.raw!=null||m.kind==='binary')&&' · '+(m.size??Uint8Array.fromBase64(m.raw).length)+' B'}</span>
       </button>
+      {isPdf(m)&&!m.raw&&m.kind!=='binary'&&(remove?
+        <button className={'pageChip'+(!m.pdfScope?' pending':'')} aria-label={tr('设置页码')+' '+m.name} disabled={busy} onClick={()=>preview(m)} title={pdfScopeLabel(m.pdfScope)}>{pdfScopeLabel(m.pdfScope)}</button>:
+        m.pdfScope&&<small className="pageChip" title={pdfScopeLabel(m.pdfScope)}>{pdfScopeLabel(m.pdfScope)}</small>)}
       {!!m.verifiedParagraphs&&<small className="wordReceipt" title={tr('写入时已逐段核对正文')}>✓ {m.verifiedParagraphs} {tr('段')}</small>}
       {remove&&<IconBtn icon={X} size={14} label={tr('移除')+' '+m.name} disabled={busy} onClick={()=>remove(m)}/>}
     </span>)}{busy&&<small className="inline"><LoaderCircle size={13}/>正在读取附件…</small>}</div>
@@ -193,17 +228,42 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
 }
 export function MediaPreview({modal,close,uploads,locked}){
   const m=modal.data
+  const [range,setRange]=useState(m.pdfScope==='all'?'':m.pdfScope||String(modal.suggested||''))
+  const [whole,setWhole]=useState(m.pdfScope==='all')
+  const [issue,setIssue]=useState('')
+  const pdf=isPdf(m)&&!!m.pdfHash&&!!m.text
+  const details=useMemo(()=>{if(pdf)try{return pdfInfo(m)}catch{return null}},[m,pdf])
+  const editable=!!details&&!modal.restore&&!locked
+  let excerpt,problem
+  if(editable&&(whole||range.trim()))try{excerpt=scopePdfs([{...m,pdfScope:whole?'all':range}])[0].text}
+  catch(error){problem=error.message}
+  function accept(){
+    try{uploads.selectPdf(m,whole?'all':range);close()}
+    catch(error){setIssue(error.message)}
+  }
   const video=useMemo(()=>m.raw&&/\.(mp4|webm|mov|ogv)$/i.test(m.name)?decode(m.name.split('.').pop().toLowerCase(),Uint8Array.fromBase64(m.raw)).video:null,[m])
   const [saved,setSaved]=useState('')
   return <Dialog title={m.name} close={close} styleName="mediaDialog">
+    {editable&&<section className="pdfPages">
+      <div><strong>{tr('PDF · 共 {n} 页').replace('{n}',details.total)}</strong><span>本次发送范围</span></div>
+      <div><input aria-label={tr('仅这些页')} type="text" placeholder={tr('仅这些页，如 2 或 2,4-6')} value={range}
+        maxLength={1200} onFocus={()=>setWhole(false)} onChange={e=>{setWhole(false);setRange(e.target.value);setIssue('')}}
+        onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&excerpt)accept()}}/>
+        <button aria-pressed={whole} disabled={!details.complete} onClick={()=>{setWhole(!whole);setIssue('')}}>{tr('整份')}</button></div>
+      {!details.complete&&<small>仅可选已保留文字的页面。扩大范围请重新添加原件。</small>}
+      <small>只发送所选页的文字。项目原件仍受独立的文件、终端等工具权限控制。</small>
+      {(issue||problem)&&<div role="alert">{tr(issue||problem)}</div>}
+    </section>}
+    {pdf&&modal.restore&&<small>{tr('本轮范围 ·')} {m.pdfScope?pdfScopeLabel(m.pdfScope):tr('旧附件未记录页码')}</small>}
     {office.test(m.name)&&<small>仅提取预览文字，可能不完整。</small>}
     {/\.xlsx$/i.test(m.name)&&<small>可见工作表 · 最多 500 行 × 100 列 · 不计算公式</small>}
-    {video?<Video file={video} name={m.name} onFrame={locked?undefined:async frame=>{if(await uploads.apply([frame]))close()}}/>:m.raw!=null?<p>{tr(modal.restore?'已保存到本机会话':'发送后保存到本机会话')}{' · '}{tr('暂无预览')}</p>:m.image?<img alt={m.name} src={url(m)}/>:<pre>{m.text}</pre>}
+    {video?<Video file={video} name={m.name} onFrame={locked?undefined:async frame=>{if(await uploads.apply([frame]))close()}}/>:m.raw!=null?<p>{tr(modal.restore?'已保存到本机会话':'发送后保存到本机会话')}{' · '}{tr('暂无预览')}</p>:m.image?<img alt={m.name} src={url(m)}/>:<pre>{editable?excerpt||tr('选择页码后可在这里预览发送内容。'):m.text}</pre>}
     {saved&&<p role="status">{saved}</p>}
-    <footer>{m.raw!=null&&modal.source&&<button onClick={async()=>{
+    <footer>{m.raw!=null&&modal.source&&<button className="btn" onClick={async()=>{
       try{setSaved(await call('exportBinary',modal.source))}catch(e){setSaved(e.message)}
-    }}>{tr('保存到项目')}</button>}<button onClick={close}>关闭</button>
-      {modal.restore&&!locked&&<button className="primary" onClick={async()=>{if(await uploads.apply([m]))close()}}>重新添加</button>}
+    }}>{tr('保存到项目')}</button>}<button className="btn" onClick={close}>关闭</button>
+      {modal.restore&&!locked&&<button className="btn primary" onClick={async()=>{if(await uploads.apply([m]))close()}}>重新添加</button>}
+      {editable&&<button className="btn primary" disabled={!excerpt} onClick={accept}>应用页码</button>}
     </footer>
   </Dialog>
 }

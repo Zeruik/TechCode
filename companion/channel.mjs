@@ -6,16 +6,18 @@ export function bytes(text){
   return Uint8Array.from(text.match(/../g),v=>parseInt(v,16))
 }
 export function endpoint(secret=nacl.box.keyPair()){
+  if(typeof secret==='string')secret=nacl.box.keyPair.fromSecretKey(bytes(secret))
   const pub=hex(secret.publicKey)
-  return {pub,connect(peer,room,side){
+  return {pub,connect(peer,room,side,counters={}){
     const publicKey=bytes(peer)
     if(!nacl.scalarMult(secret.secretKey,publicKey).some(Boolean))throw Error('Invalid key')
     const key=nacl.box.before(publicKey,secret.secretKey)
     const tag=new TextEncoder().encode(room)
     const fingerprint=nacl.hash(new Uint8Array([...key,...tag]))
     const code=String(new DataView(fingerprint.buffer).getUint32(0)%1000000).padStart(6,'0')
-    let sent=0,received=0
-    return {code,seal(data){
+    let {sent=0,received=0}=counters
+    if(![sent,received].every(v=>Number.isSafeInteger(v)&&v>=0&&v<Number.MAX_SAFE_INTEGER-1e9))throw Error('Invalid counters')
+    return {code,counters:()=>({sent,received}),seal(data){
       const nonce=nacl.randomBytes(24)
       const packet=new TextEncoder().encode(JSON.stringify([room,side,++sent,data]))
       const cipher=nacl.box.after(packet,nonce,key)
