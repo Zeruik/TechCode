@@ -175,3 +175,19 @@ test('the merge detects a chapter changed through another application during app
   assert(!fs.existsSync(f.file(output)))
   assert(fs.readFileSync(draft,'utf8').includes('现场读数'))
 })
+
+test('selective Word retry repairs only cross-batch duplicates and preserves valid rows and the approved prefix',async t=>{
+  const key=n=>'第'+n+'段'
+  const f=await fixture(t,(k,call)=>call===2&&k===key(25)?value(key(24)):value(k))
+  const draft=f.file(specs[0].file), stop=(event,controller)=>{if(event.type==='toolResult'&&!event.failed)controller.abort()}
+  await assert.rejects(f.run({},stop))
+  const before=fs.readFileSync(draft,'utf8')
+  await f.run({},()=>{},q=>{
+    if(q.tool==='Edit')assert.equal(fs.readFileSync(draft,'utf8'),before)
+    if(q.tool==='CreateOffice')assert(!fs.existsSync(f.file(output)))
+    return true
+  })
+  assert.deepEqual(f.log.slice(1,3).map(q=>q.format.required),[[key(25),key(26)],[key(25)]])
+  assert.equal(fs.readFileSync(draft,'utf8'),before+key(25)+'：'+value(key(25))+'\n'+key(26)+'：'+value(key(26))+'\n')
+  assert.deepEqual(f.approvals,['Write','Edit','Write','CreateOffice'])
+})

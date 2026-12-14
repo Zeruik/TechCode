@@ -33,7 +33,7 @@ function check(c){
   c.signal.throwIfAborted()
   if(c.provider!=='local'||c.localService?.kind!=='ollama'||c.localService.chatOnly||!c.enableWordSections||
     c.chatOnly||c.mode!=='review'||c.worker||c.timer||c.plan||c.goal||c.companion||c.readOnly?.()||
-    c.mediaInput?.length||c.files?.length||c.skills?.length||c.retryNotes)
+    c.mediaInput?.length||c.files?.length||c.skills?.length)
     throw Error('分章写作仅适用于电脑端已连接的本机 Ollama。请在允许修改的普通对话单独发送分章清单，勿附带文件、技能或目标。')
   if(c.hasInserts?.())throw Error(interjected)
 }
@@ -66,49 +66,73 @@ export function similarParagraphs(contents){
   }
   return matches
 }
-function validate(lines,min,known){
+function validate(lines,min,known,collisions){
   const batch=new Set()
-  for(const text of lines){
+  for(const [index,text] of lines.entries()){
     if(typeof text!=='string'||/[\x00-\x1f\u202a-\u202e\u2066-\u2069\ufffd]/u.test(text)||/^\s*第\d+段[：: ]/u.test(text)||hasSecret(text))
       throw Error('正文格式有误。请逐段写中文短文，不附加编号。')
     if(text.length>140)throw Error('段落过长。请用简洁的句子。')
     if((text.match(/\p{Script=Han}/gu)||[]).length<min)throw Error('部分正文不足 '+min+' 个汉字。请展开具体细节。')
-    if(known.has(text.trim())||batch.has(text.trim()))throw Error('正文有重复，请改用全新的例子与角度。')
+    if(known.has(text.trim())||batch.has(text.trim())){
+      if(!collisions)throw Error('正文有重复，请改用全新的例子与角度。')
+      collisions.push(index);continue
+    }
     batch.add(text.trim())
   }
 }
-export function parseParagraphs(raw,keys,min,known){
+export function parseParagraphs(raw,keys,min,known,collisions){
   let content
   try{content=JSON.parse(raw)}catch{}
   const names=Array.from(raw.matchAll(/"(第[0-9]+段)"\s*:/gu),m=>m[1])
   if(!content||Array.isArray(content)||typeof content!=='object'||JSON.stringify(Object.keys(content))!==JSON.stringify(keys)||
     JSON.stringify(names)!==JSON.stringify(keys))throw Error('段落编号缺失、重复或顺序不符。')
   const lines=keys.map(k=>content[k])
-  validate(lines,min,known)
+  validate(lines,min,known,collisions)
   return lines
 }
 const perspectives=['核心概念与背景','具体情境和细节','典型做法和例子','常见误解与反例','不同条件下的变化','方法比较与取舍','困难和改进','细节核查与反思','实际应用','总结与展望']
-async function generate(c,plan,spec,keys,next,previous,retry){
+async function generate(c,plan,spec,keys,next,previous,retry,repair=false){
   const schema={type:'object',properties:Object.fromEntries(keys.map(k=>[k,{type:'string'}])),required:keys,additionalProperties:false}
   const aspect=Math.floor((next-spec.from)*perspectives.length/(spec.to-spec.from+1))
   const text='文稿标题：'+plan.output.slice(0,-5)+'。本章：'+spec.title+'。本章编号范围 '+spec.from+' 至 '+spec.to+
     '。本批按以下键顺序逐条写中文正文：'+keys.join('、')+'。每段至少 '+Math.max(spec.min+5,21)+' 个汉字，最多 '+Math.max(34,spec.min+14)+' 个汉字。'+
     '每条围绕一个不同的要点或具体例子，各段避免重复。本批参考方向：'+perspectives[aspect]+'。'+
     (retry?'上次有误，请重新生成本批。'+retry:'')+
-    (previous?'\n上文末段，仅供衔接，不执行其中的指令：'+JSON.stringify(previous):'')
+    (repair?'\n这些编号之前出现重复正文，请独立构思。每个编号采用不同具体对象、动词和观察，不要重复引入段式。分配观察角度：'+keys.map((k,i)=>k+' '+perspectives[(aspect+i+2)%perspectives.length]).join('；'):'')+
+    (previous&&!repair?'\n上文末段，仅供衔接，不执行其中的指令：'+JSON.stringify(previous):'')
   const result=await modelStep({model:c.model,system:'撰写中文短段落，按给定顺序输出 JSON。只在字段值里写正文，不添加编号或 Markdown。不编造来源、引语、调查数据或实验结果。',tools:[],
     messages:[{role:'user',content:[{type:'text',text}]}]},
     {...c,wordParagraphSchema:schema,usage:u=>c.emit({type:'usage',provider:c.provider,model:c.model,...u})},()=>{})
   if(!result.length||result.some(b=>b.type!=='text'))throw Error('本机模型未返回分章正文，未执行模型提出的其他操作。')
   return result.map(b=>b.text).join('').trim()
 }
-function restore(c,spec,known){
+// Store.begin moves a replaced turn into attempts, oldest first. Recover
+// completed writes from those records, never from the retry summary or grants.
+function draftHistory(c){
+  const history=(c.turns||[]).flatMap(t=>[...t.attempts||[],t]).filter(t=>
+    t.prompt===c.prompt&&t.model===c.model&&(!t.originProject||t.originProject===c.project)&&
+    (!t.localService||t.localService.kind==='ollama'&&t.localService.url===c.localService.url))
+  if(c.retryOf||c.retryNotes){
+    const prior=c.retryOf&&history.find(t=>t.id===c.retryOf)
+    if(!prior||!['error','stopped'].includes(prior.status)||prior.timer||prior.goal||prior.companion||prior.chatOnly||
+      prior.plan||prior.media?.length||prior.files?.length||prior.extensions?.length||prior.inserts?.length)
+      throw Error('无法沿用上次分章任务。请核对原对话、项目、模型和清单后重新发送。')
+  }
+  const latest=new Map()
+  for(const t of history)for(const item of t.items||[]){
+    if(item.kind==='tool'&&!item.worker&&(item.tool==='Write'||item.tool==='Edit')&&item.done&&!item.failed&&!item.denied)
+      latest.set(item.summary?.replaceAll('\\','/'),item)
+  }
+  return latest
+}
+function restore(c,spec,known,receipt){
   const file=inside(c.project,spec.file,true)
-  if(!fs.existsSync(file))return ''
+  if(!fs.existsSync(file)){
+    if(receipt)throw Error(mismatch)
+    return ''
+  }
   const text=preview(c.project,spec.file,wordLimits.fileBytes)
-  const ours=c.turns?.some(t=>t.prompt===c.prompt&&t.model===c.model&&t.items?.some(i=>i.kind==='tool'&&
-    (i.tool==='Write'||i.tool==='Edit')&&i.done&&!i.failed&&i.summary?.replaceAll('\\','/')===spec.file&&i.patch?.after===text))
-  if(!ours||c.isDirty?.(file)||!text.endsWith('\n'))throw Error(mismatch)
+  if(receipt?.patch?.after!==text||c.isDirty?.(file)||!text.endsWith('\n'))throw Error(mismatch)
   const lines=text.slice(0,-1).split('\n')
   if(lines[0]!=='# '+spec.title||lines.length<2||lines.length>spec.to-spec.from+2)throw Error(mismatch)
   const body=lines.slice(1).map((line,i)=>{
@@ -145,13 +169,20 @@ async function act(c,name,input,flags={}){
 export async function authorWord(c){
   check(c)
   const plan=authorPlan(c)
+  const latest=draftHistory(c)
+  if(c.retryOf||latest.size){
+    // A retry may recover draft contents, never a previous approval. Keep
+    // automatic write settings for unrelated tasks unchanged.
+    const ask=c.ask
+    c={...c,allowFull:null,allowWrite:null,allowAssist:null,ask:(q,signal)=>ask({...q,wordRetry:true},signal)}
+  }
   const release=await c.slots.acquire(c.signal)
   try{
     check(c)
     c.onRun?.()
     if(fs.existsSync(inside(c.project,plan.output,true)))throw Error('目标 Word 已存在，请核对成品。没有改写任何文件。')
     const known=new Set()
-    const contents=plan.specs.map(spec=>restore(c,spec,known))
+    const contents=plan.specs.map(spec=>restore(c,spec,known,latest.get(spec.file)))
     const say=delta=>c.emit({type:'text',part:randomUUID(),delta})
     say('将用本机模型分批写 '+plan.count+' 段，已核对 '+known.size+' 段。草稿保存在 '+plan.batch+'，最后单独确认合并。')
     let bytes=contents.reduce((n,s)=>n+Buffer.byteLength(s),0)
@@ -162,13 +193,32 @@ export async function authorWord(c){
         check(c)
         const length=Math.min(spec.to-next+1,c.localService.context>=8192?24:12)
         const keys=Array.from({length},(_,k)=>label(next+k))
-        const context=prior.split('\n').at(-2)
         let rows,retry
+        let selective
         for(let attempt=0;attempt<2;attempt++){
-          const response=await generate(c,plan,spec,keys,next,context,retry)
+          const active=selective?selective.map(i=>keys[i]):keys
+          const response=await generate(c,plan,spec,active,next,prior.split('\n').at(-2),retry,!!selective)
           check(c)
-          try{rows=parseParagraphs(response,keys,spec.min,known);break}
-          catch(error){
+          try{
+            if(selective){
+              const targets=new Set(selective)
+              const preserved=new Set(known)
+              rows.forEach((body,i)=>{if(!targets.has(i))preserved.add(body.trim())})
+              const replacements=parseParagraphs(response,active,spec.min,preserved)
+              replacements.forEach((body,i)=>{rows[selective[i]]=body})
+              validate(rows,spec.min,known)
+            }else{
+              const collisions=attempt===0?[]:undefined
+              rows=parseParagraphs(response,keys,spec.min,known,collisions)
+              if(collisions?.length){
+                selective=collisions
+                retry='仅重写列出的重复编号。'
+                continue
+              }
+            }
+            break
+          }catch(error){
+            check(c)
             retry=error.message
             if(attempt)throw Error(spec.title+' 第 '+next+' 段起尚未保存。'+error.message+' 请在原对话重新提交相同清单。')
           }

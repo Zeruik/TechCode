@@ -103,3 +103,30 @@ WPS 12.0 通过独立隐藏 COM 会话打开，修改第 313 段、另存、关�
 For Chinese drafting with an already connected local Ollama model, enter `/word` in a write-enabled desktop conversation and select the chapter template. Edit the output filename and chapter rows. Each row contains the heading, consecutive paragraph range and minimum Han character count. Submit the identical command in the same conversation with the same model after interruption to reuse verified batches. Review the merge separately, even with full access.
 
 For an existing manuscript, put two to eight UTF-8 Markdown drafts in the same project batch. Enter `/合并Word` followed by a new DOCX file name. Each row identifies a chapter file, its exact heading text, consecutive paragraph numbers and the minimum number of Han characters per numbered paragraph. Optionally append a local PNG file name in a fifth column. For unnumbered prose, submit paths only on every row. Review the text and source order before approving. Correct any flagged draft and resubmit the original list.
+
+## 2026-12-14 后续修复复核 · 本地候选
+
+基于公开桌面 v2.10.0 的 66da4e5，工作树基线 450b4a9。版本字段仍为 2.10.0，以下记录均为未发布源码构建。Windows Electron 使用独立资料目录和合成项目。操作由 Playwright 通过实际界面触发，模型为本机 Ollama qwen3.5:4b，8192 上下文，逐项确认，未使用付费 API。前次八章样稿的旧记录保留，本轮另外出稿。
+
+### W1 只补重复段
+
+- 基线会让模型重写整批。针对一个含有效第 8 段的样本，旧代码接受了连带改动。复测已覆盖跨章、跨批、同批和忽略段号的重复。
+- 第一遍仍核对 JSON 字段、顺序、段落格式和字数。仅正文重复时，在原有第二次调用中只发冲突的段号。保留有效段，把它们也纳入禁止重复的集合，替换后再校验全批。错号、附带其他编号、仍重复时不落盘。产品代码无临时请求日志。
+- 首次隔离回归用《城市图书馆运行手册》。在前 48 段落盘、下一次编辑待批准时点停止，关闭重开，重新发送原清单。确认了 30 次草稿操作及单独合并，原先 48 段逐字保留。独立回读 8 个标题、600 段，正文无完全重复。DOCX SHA-256 为 `9c57af062dfaa2ea7b73d630a8b1a01d3a346e115a0b8fc3260c300de37a6e4f`。
+- 最终构建 main.mjs SHA-256 为 `ef7203cb936f27bf64398af8963524e08b696cffe61e3fc7a3c2e8eee0a9d5ed`。用《社区森林公园实践手册》从模板输入 8 章，每章 75 段，最少 12 个汉字。首轮实际请求依次是 1–24、25–48、49–72、仅 49。第 49 段补写后，该批写入仍需批准。点停止后未生成成品，前 48 段保留。重新打开应用，点该轮「重试」，先从 49 段继续。重启后有 30 次批次生成和 31 次新批准，含独立的合并确认。两轮批准和停止前的未决请求共 34 个不同标识。没有沿用失效批准。
+- 从 ZIP/XML 及独立文档库核对最终标题、顺序、段号 1–600、草稿一致性、每段汉字数和去编号去首尾空格后的正文唯一性。最短 14 个汉字。文件 SHA-256 为 `800b32049eb05c31ae2ea7fc57f040e352dbb7c8fc57c15aa993ba72e0bd4f7f`，与产品合并回执相同。逐字去重不能证明语义没有重复或内容准确。
+
+### W2 点击重试、回退保护与异常退出
+
+- 旧版重试会把之前的轮次移到历史尝试，旧的写作入口拒绝重试摘要且找不到对应草稿。现在同一对话按清单、项目、模型及本地服务复核历史成功回执，拒绝已验稿件被删除、手改或退回较旧版本。续做重新申请写入与合并批准，不复用自动授权。缺少回执或上下文不符时停下。
+- 《社区博物馆策展手册》在 48 段待批准时停止并重开，点「重试」。进行到 447 段后自动化点击超过 9 秒，截图仍有待批准按钮。仅终止该隔离应用进程，保留稿件。最终构建重开显示已停止，点「重试」从第 448 段继续。前 6 份草稿中已写的 447 段字节全部一致。9 次写稿和 1 次合并重新审批，产出 8 章、600 段，SHA-256 为 `fc995c69eb23565a9ef4d374ccda653c5eb3f97f22bfd101fee98f8b39adc63d`。这是中途切换到最终构建的恢复用例，未把自动化超时记为通过。
+
+### W3 定点修改和格式
+
+- 在合成草稿副本中提供两条活动列表和内置小红 PNG。通过普通对话让本地模型只修改第 448 段，明确给出新旧句。确认一次 Edit，先拒绝合并，核实目标文件不存在，再重新提交合并清单并单独批准。新文件 SHA-256 为 `8e46df7c0ffd2db755542221ea514e0134ab205557159b8f707f12912dc69b45`。
+- 单独读回 DOCX 发现只有第 448 段正文变动，其余 599 段原样。检查标题、粗体、两项列表及插图。图片像素完全一致，输出按设计去掉了 PNG 分辨率元数据。原 DOCX 哈希未变。用 python-docx 1.2.0 另存复开测试副本，仅第 449 段增加校样标记，其余段和图片保留。这一操作仅用于独立验证。TechCode 编辑的是章节草稿，未直接改写已有 DOCX。
+- 本轮核到两个 WPS 进程正在运行，未连接或关闭它们。WPS 视觉排版、WPS 手工另存复开和正式安装版仍未验。自动化与合成文件仅留本地。
+
+### Retry and verify
+
+After an interruption, use **Retry** in the original conversation with the same model and chapter list. Check the number of recovered paragraphs before approving further edits. If a draft has changed, compare it with your copy before proceeding. Approve the final merge separately. Keep the original manuscript when preparing a revised edition.
