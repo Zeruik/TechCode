@@ -16,6 +16,12 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 ![What's new in TechCode Desktop 2.10.1](docs/desktop-2101.png)
 
 <a id="2101--pick-up-a-task-on-your-phone"></a>
+## 2.11.2 · Phone handoff and scheduled forecasts
+
+Stop a run and send another message in the same conversation. Previous queued messages stay paused. Retrieve a message into your draft, promote it into the current run, or explicitly resume the queue.
+
+In Work mode with a local model, try “每天早上 8 点，在本对话发当天上海天气”. Confirm on the computer to schedule a daily Shanghai forecast for 08:00 computer time. Runs are skipped while the computer is asleep, TechCode is closed or the conversation is busy.
+
 ## Desktop 2.11.1 and Android 2.11.1 · Send large PDFs from Android
 
 [Desktop 2.11.1](https://github.com/Zeruik/TechCode/releases/tag/v2.11.1) · [Android preview 2.11.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.1) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)

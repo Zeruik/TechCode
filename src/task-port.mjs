@@ -5,6 +5,7 @@ import {digest} from './task-ledger.mjs'
 import {hasSecret} from './providers.mjs'
 import {permitted} from './mobile-models.mjs'
 import {inside} from './paths.mjs'
+import {queueState} from './phone-queue.mjs'
 import {PhoneUploads} from './mobile-attachments.mjs'
 
 function check(value){if(!value)throw Error('Stale or unavailable operation')}
@@ -48,9 +49,9 @@ function answerSlice(t,page=0,expected){
 }
 const ticket=(q,t)=>digest([t.id,q.callId,q.tool,q.summary,q.patch,t.access,t.model])
 export class TaskPort{
-  constructor({store,jobs,ledger,root,device,control,start,valid,menu,unlock,mode=store.prefs.mode,allowStandalone=false,trustedPhone=false}){
+  constructor({store,jobs,ledger,root,device,control,start,valid,menu,unlock,recall,mode=store.prefs.mode,allowStandalone=false,trustedPhone=false}){
     this.draftMode=mode==='review'?'review':'read'
-    Object.assign(this,{store,jobs,ledger,root,device,control,start,valid,menu,unlock})
+    Object.assign(this,{store,jobs,ledger,root,device,control,start,valid,menu,unlock,recall})
     this.standalone=allowStandalone===true
     this.project=digest(this.standalone?[ledger.id,root,'standalone']:[ledger.id,root])
     this.uploads=new PhoneUploads(jobs.runtime?.readPdf)
@@ -135,6 +136,7 @@ export class TaskPort{
     }
     const uploading=['attachment.add','attachment.cancel'].includes(a.op)
     if(!['thread.start','turn.start'].includes(a.op))check(a.upload===undefined&&(!a.kind||uploading))
+    if(a.resumeQueue!==undefined)check(a.op==='turn.start'&&typeof a.resumeQueue==='string'&&!!a.resumeQueue)
     const page=Number.isSafeInteger(a.page)&&a.page>=0?a.page:0
     if(a.op==='thread.list'){
       const {filter='all',query=''}=a
@@ -185,20 +187,23 @@ export class TaskPort{
     check(last&&chat.project===root&&!!chat.standalone===this.standalone)
     const options=chat.options||last
     const menu=this.menu?.(chat,!!e)
-    const revision=digest([menu,this.trustedPhone,chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.followups?.map(x=>x.id)])
+    const queue=queueState(this,chat,e,menu)
+    const revision=digest([menu,this.trustedPhone,chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.paused,chat.followups?.map(x=>[x.id,x.device,x.text,x.route])])
     const mine=last.companion===this.device
-    const canStart=this.control&&!chat.archived&&(menu?menu.providers.length>0:chat.provider==='local')&&!e&&!chat.followups?.length
+    const canStart=this.control&&!chat.archived&&(menu?menu.providers.length>0:chat.provider==='local')&&!e&&(!chat.followups?.length||chat.followups.every(row=>row.device===this.device))
     if(uploading)return this.upload(a,revision,canStart)
     // Resuming is a new, read-only turn. Never copy a draft, attachment, approval
     // or automatic continuation allowance into a phone operation.
     const goal=last.goal
-    const resume=canStart&&chat.provider==='local'&&(!menu||menu.selection?.provider==='local')&&goal?.state==='paused'&&
+    const resume=canStart&&!queue.queuePaused&&chat.provider==='local'&&(!menu||menu.selection?.provider==='local')&&goal?.state==='paused'&&
       typeof goal.id==='string'&&goal.id.trim()&&amount(goal.used)!==undefined&&goal.steps?.length&&
       ['done','stopped','error'].includes(last.status)&&!last.workers?.length&&
       !(last.items||[]).some(i=>i.kind==='tool'&&(!i.done||i.failed||i.denied||
         !['Read','Glob','Grep','GoalStatus','TextStats','JsonCheck'].includes(i.tool)))?
       {id:goal.id,text:safe(goal.text,400),step:safe(goal.steps.at(-1).evidence,300)}:null
     if(a.op==='thread.history'){
+      const phone=this.capabilities(chat)
+      phone.policy.running=e&&mine&&!queue.stopping?(last.chatOnly||last.mode==='read'||mobileMode(chat)==='read'?'read':last.phoneAccess||'ask'):null
       const end=Math.max(0,chat.turns.length-page*4)
       const items=chat.turns.slice(Math.max(end-4,0),end).map(t=>({
         id:t.id,state:t.status,model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,1600),
@@ -214,14 +219,15 @@ export class TaskPort{
           ...(x.verified&&/^[a-f0-9]{64}$/.test(x.sha256)?{sha256:x.sha256,bytes:x.bytes}:{})}))
       }))
       const q=e?.job?.requests?.[0]
-      const approval=this.control&&mine&&!last.chatOnly&&options.mode!=='read'&&last.mode!=='read'&&writable(q)?
+      const approval=this.control&&mine&&!queue.stopping&&!last.chatOnly&&options.mode!=='read'&&last.mode!=='read'&&writable(q)?
         {call:q.callId,token:ticket(q,last),file:safe(q.summary),before:q.patch.before,after:q.patch.after,
           remember:this.trustedPhone&&mayRemember(chat,last,q)}:null
       const reason=!this.control?'仅可查看，请在电脑配对时勾选可用连接。':chat.archived?'已归档的对话仅可查看。':
-        !e&&chat.followups?.length?'请先在电脑处理排队消息。':!e&&!canStart?'没有可用的授权连接，请在电脑上验证模型或重新配对。':undefined
+        !e&&!canStart&&chat.followups?.some(row=>row.device!==this.device)?'请先在电脑处理其他设备的排队消息。':!e&&!canStart?'没有可用的授权连接，请在电脑上验证模型或重新配对。':undefined
       return {items,revision,resume,provider:chat.provider,...(menu?{providers:menu.providers,selection:menu.selection,desktopSelection:menu.desktopSelection,computer:menu.computer,reason}:{}),more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
-        phone:this.capabilities(chat),kind:last.chatOnly?'chat':'work',mode:mobileMode(chat),searching:!!(e&&last.chatSearch),
-        queue:(chat.followups||[]).slice(0,6).map(x=>safe(x.text,120))}
+        ...queue,phone,
+        kind:last.chatOnly?'chat':'work',mode:mobileMode(chat),searching:!!(e&&last.chatSearch),
+        queue:queue.queueItems.slice(0,6).map(x=>safe(x.text,120))}
     }
     if(a.op==='turn.answer'){
       const target=chat.turns.find(t=>t.id===a.turn)
@@ -241,8 +247,21 @@ export class TaskPort{
     return ledger.once(this.device,a.id,a,()=>{
       check(a.turn===last.id&&(a.op==='turn.interrupt'||a.revision===revision))
       if(a.op==='turn.interrupt'){check(e&&mine);jobs.stop(chat.id);return}
+      if(a.op==='turn.promote'||a.op==='turn.recall'){
+        check(!a.selection&&!a.handoff&&!a.permission&&a.text===undefined&&typeof a.queueId==='string')
+        const item=queue.queueItems.find(i=>i.id===a.queueId)
+        const original=chat.followups?.find(i=>i.id===a.queueId)
+        if(a.op==='turn.recall'){
+          check(item?.canRecall&&typeof a.draftRevision==='string')
+          this.recall(chat,original,a.draftRevision)
+        }else{
+          check(item?.canPromote&&(chat.provider==='local'||a.cloudConfirmed===true))
+          jobs.followBound(chat.id,last.id,'promote',original.text,original.id,undefined,this.device)
+        }
+        return
+      }
       if(a.op==='approval.respond'){
-        check(e&&mine&&!last.chatOnly&&options.mode!=='read'&&typeof a.yes==='boolean')
+        check(e&&mine&&!queue.stopping&&!last.chatOnly&&options.mode!=='read'&&typeof a.yes==='boolean')
         const {question:q}=jobs.activeRequest(chat.id,last.id,a.call)
         check(last.mode!=='read'&&writable(q)&&ticket(q,last)===a.token)
         if(a.remember===true){
@@ -257,9 +276,18 @@ export class TaskPort{
         this.start(chat,'继续核对上次目标（仅查看，禁止写入）：'+goal.text+'\n上次进度：'+goal.steps.at(-1).evidence,this.device,goal,menu?.selection)
         return
       }
+      if(a.resumeQueue!==undefined){
+        const first=chat.followups?.[0],sel=queue.queueSelection
+        check(a.op==='turn.start'&&canStart&&queue.canResumeQueue&&a.resumeQueue===first.id&&
+          a.text===undefined&&!a.handoff&&!a.upload&&a.kind===queue.queueKind&&permitted(menu,a.selection)&&
+          a.selection.provider===sel.provider&&a.selection.model===sel.model&&a.selection.effort===sel.effort&&
+          (sel.provider==='local'||a.cloudConfirmed===true&&unlocked?.provider===sel.provider))
+        const input=this.input(a,chat)
+        return this.start(chat,first.text,this.device,undefined,sel,unlocked,{...input,resumeQueue:first.id})
+      }
       check(typeof a.text==='string'&&a.text.trim()&&a.text.length<=4000&&!hasSecret(a.text))
       if(['turn.queue','turn.steer'].includes(a.op)){
-        check(e&&mine&&!a.selection&&!a.handoff&&!a.permission&&!a.searchConfirmed)
+        check((a.op==='turn.queue'?queue.canQueue:queue.canSteer)&&e&&mine&&!a.selection&&!a.handoff&&!a.permission&&!a.searchConfirmed)
         if(menu)check(menu.selection?.model===last.model&&menu.selection.effort===last.effort&&
           (chat.provider==='local'||a.cloudConfirmed===true))
         jobs.followBound(chat.id,last.id,a.op==='turn.queue'?'queue':'insert',a.text,undefined,undefined,this.device)

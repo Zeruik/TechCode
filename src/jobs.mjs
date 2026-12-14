@@ -1,4 +1,4 @@
-import {phoneIdentity,mayRemember,phoneNotes} from './phone-policy.mjs'
+import {phoneIdentity,mayRemember,phoneNotes,holdInserts} from './phone-policy.mjs'
 import {updateNotes,effectiveNotes} from './rolling-memory.mjs'
 import {digest} from './task-ledger.mjs'
 import {finishGoal} from './goals.mjs'
@@ -278,6 +278,7 @@ export class Jobs{
         }
         t.delegating=false
         t.end=Date.now();recordGoalFiles(chat.project,t);finishGoal(t)
+        holdInserts(chat,t)
         if(t.goal?.state==='paused'&&chat.followups?.length)chat.paused=true
         for(const w of t.workers||[])if(['running','queued','approval'].includes(w.status)){w.status='stopped';w.end=t.end}
         for(const item of t.items)if(item.kind==='tool')item.end??=t.end
@@ -398,7 +399,7 @@ export class Scheduler{
       job.done.finally(()=>{
         this.entries.delete(chat.id)
         this.send({type:'finished',id:chat.id,title:chat.title,status:t.status})
-        if(t.companion&&chat.followups?.length&&(!this.mobileAllowed?.(chat)||
+        if(t.companion&&!chat.paused&&chat.followups?.length&&(t.status!=='done'||!this.mobileAllowed?.(chat)||
           chat.followups[0].device!==t.companion)){
           chat.paused=true
           this.store.save(chat)
@@ -463,34 +464,48 @@ export class Scheduler{
   }
   followBound(id,last,kind,text,item,editor,device){
     const e=this.get(id),c=e?.chat||this.store.get(id),t=c.turns.at(-1)
-    if(t.chatSearch&&['insert','promote'].includes(kind))throw Error('联网查询不能中途插入新关键词，请排队或等查询结束。')
+    if(t.chatSearch&&(['insert','promote'].includes(kind)||device&&kind==='queue'))throw Error('联网查询不能中途插入新关键词，请等查询结束。')
     if(!device&&t.companion&&e&&kind!=='remove')throw Error('手机任务进行中，请在手机上追加要求，或停止后再从电脑发送。')
     if(device&&t.companion!==device)throw Error('当前设备不能修改此任务。')
     if(last!==t.id)throw Error('任务已变化，请重试。')
+    if(device&&!['queue','insert','promote'].includes(kind))throw Error('手机操作不可用。')
+    const previous=device&&{queue:c.followups,paused:c.paused,inserts:t.inserts}
     c.followups??=[]
     const original=c.followups.find(i=>i.id===item)
     if(['edit','promote','remove'].includes(kind)&&!original)throw Error('任务已变化，请重试。')
+    if(device&&(original&&original.device!==device||['insert','promote'].includes(kind)&&e?.job?.pending.size))
+      throw Error('请核对设备或先完成当前审批。')
     if(kind==='edit'){
       if(typeof text!=='string'||!text.trim()||text.length>24000||hasSecret(text))throw Error('消息为空、过长或包含密钥。')
       original.text=text.trim()
+      // A locally edited instruction is no longer the phone's queued request.
+      delete original.device;delete original.route
     }else if(kind==='remove')c.followups=c.followups.filter(i=>i.id!==item)
     else{
       if(!e||!['running','queued'].includes(t.status)||e.job?.controller?.signal.aborted)throw Error('任务已经结束，请直接发送。')
       if(typeof text!=='string'||!text.trim()||text.length>24000||hasSecret(text))throw Error('消息为空、过长或包含密钥。')
-      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor,...(device?{device}:{})}
+      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor,...(device?{device,route:{model:t.model,effort:t.effort,kind:t.chatOnly?'chat':'work'}}:{})}
       if(kind==='queue'){
         if(c.followups.length>=24)throw Error('最多排队 24 条。')
         if(c.paused&&c.followups.length)throw Error('请先处理暂停的排队消息。')
-        c.paused=false;c.followups.push(proposed)
+        c.paused=false;c.followups=[...c.followups,proposed]
       }else if(kind==='insert'||kind==='promote'){
-        t.inserts??=[]
-        if(t.inserts.length>=24)throw Error('本轮插入次数已满。')
+        if(t.inserts?.length>=24)throw Error('本轮插入次数已满。')
         if(kind==='promote')c.followups=c.followups.filter(i=>i!==original)
-        t.inserts.push(proposed)
+        t.inserts=[...(t.inserts||[]),proposed]
         for(const {answer,question} of e.job?.pending.values()||[])if(!question.worker)answer(false)
       }else throw Error('未知操作。')
     }
-    this.store.save(c);this.announce()
+    try{this.store.save(c)}
+    catch(error){
+      // The worker reads this live chat. Failed phone changes must not be
+      // consumed on its next step or processed when the task ends.
+      if(previous){
+        c.followups=previous.queue;c.paused=previous.paused;t.inserts=previous.inserts
+      }
+      throw error
+    }
+    this.announce()
   }
   stop(id,draining=false){
     const e=this.get(id)
@@ -498,6 +513,7 @@ export class Scheduler{
     e.chat.paused=true
     if(e.job){e.job.stop();this.announce();return}
     const t=e.chat.turns.at(-1)
+    holdInserts(e.chat,t)
     t.status='stopped';t.end=Date.now();recordGoalFiles(e.chat.project,t);finishGoal(t)
     this.store.save(e.chat);this.entries.delete(id)
     this.send({type:'turn',chatId:id,turn:t,pending:[]})

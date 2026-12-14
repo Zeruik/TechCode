@@ -182,7 +182,7 @@ export class MobileModels{
     const key=await this.vault.key(id,this.store.prefs.relay)
     return {provider:id,key}
   }
-  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{chatOnly=false,chatSearch=false,mediaInput=[],phoneHome=false,handoff=false,phoneAccess,phoneTrusted=false}={}){
+  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{chatOnly=false,chatSearch=false,mediaInput=[],phoneHome=false,handoff=false,phoneAccess,phoneTrusted=false,resumeQueue}={}){
     const {provider,model}=choice,previous=c.turns.at(-1)||{}
     const destination=provider===c.provider?c.id:null
     let goal
@@ -211,7 +211,7 @@ export class MobileModels{
     // Background begin leaves desktop navigation and its unsent draft alone.
     // Only a separately confirmed handoff includes a bounded text snapshot.
     const chat=this.store.begin(prompt,[],extras,
-      {project:c.project,provider,mode,models:{[provider]:model},chat:destination,phoneHome:!!(phoneHome||transfer&&c.phoneHome),...(transfer?{transfer:{turns:transfer,from:c.provider,title:c.title}}:{}),...(c.standalone?{standalone:true}:{})})
+      {project:c.project,provider,mode,models:{[provider]:model},chat:destination,...(resumeQueue?{consume:true,resumeQueue}:{}),phoneHome:!!(phoneHome||transfer&&c.phoneHome),...(transfer?{transfer:{turns:transfer,from:c.provider,title:c.title}}:{}),...(c.standalone?{standalone:true}:{})})
     jobs.enqueue(chat,provider==='local'?undefined:unlocked.key,mediaInput.length?{mediaInput}:{})
     return destination?undefined:{thread:chat.id}
   }

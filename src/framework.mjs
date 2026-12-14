@@ -21,6 +21,7 @@ import {authorCommand,authorWord} from './word-author.mjs'
 import {verbatimWordBody} from './word-body.mjs'
 import {attachmentBlocks,scopePdfs} from './attachments.mjs'
 import {phoneSearch} from './phone-search.mjs'
+import {weatherAction,runWeatherAction} from './scheduled-weather.mjs'
 const user=text=>({role:'user',content:[{type:'text',text}]})
 const workerText=value=>String(value??'').slice(0,4000)
 // Project rules live in plain markdown at the project root, like AGENTS.md in
@@ -670,6 +671,12 @@ export function resumeCheckpoint(turn){
 export async function runAgent(opts){
   const session=opts.session||randomUUID()
   const c={...opts,lead:leadFor(opts),imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
+  const forecast=weatherAction(c)
+  if(forecast){
+    c.emit({type:'session',session})
+    try{await runWeatherAction(c,forecast);return {session}}
+    catch(e){c.signal.throwIfAborted();throw Error(safeError(e))}
+  }
   if(c.chatSearch===true){
     // Only the explicitly submitted query belongs to this one-shot grant.
     // Skip history, memory, attachments, inserts, project rules and tool discovery.

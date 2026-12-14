@@ -2,6 +2,7 @@ import {hasSecret,redact,validateModel,effortFor,effortLabels,modes,providers} f
 import {chatLocal,endpointKey} from './local-profile.mjs'
 import {taskOptions} from './team.mjs'
 import {future} from './timers.mjs'
+import {forecastCity,zoneName} from './weather-plan.mjs'
 import {inside} from './paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,10 +40,20 @@ export async function propose(c,args,ask,store,timers,view){
   const cfg=config(view(),{project,provider,model,mode,effort:safeEfforts.includes(c.effort)?c.effort:undefined,chat},store)
   // An agent cannot grant additional write or delegation privileges to a schedule.
   cfg.team={enabled:false};cfg.policy={writes:false,questions:'none'}
-  await ask([title,label[rule]+' · '+new Date(time).toLocaleString('zh-CN'),project,chat?'继续本对话':'每次新建对话',providers[provider].brand+' · '+model+' · 思考 '+effortLabels[cfg.effort],modes[mode]+' · 单 Agent · 云端按用量计费','',prompt].join('\n'))
+  const city=forecastCity(prompt)
+  if(city){cfg.weatherCity=city;cfg.mode='read'}
+  const zone=zoneName()
+  await ask([title,label[rule]+' · '+new Date(time).toLocaleString('zh-CN')+' · '+zone,project,
+    chat?'继续本对话 · '+store.history.get(chat).title:'每次新建对话',
+    providers[provider].brand+' · '+model+' · 思考 '+effortLabels[cfg.effort],
+    modes[cfg.mode]+' · 单 Agent'+(provider==='local'?'':' · 云端按用量计费'),
+    ...(city?['每次仅向 Open-Meteo 查询「'+city+'」及对应坐标，不附带对话历史。仅限非商业用途。']:[]),
+    '按电脑当地时间运行。退出、休眠或对话忙时跳过，不补跑。','',prompt].join('\n'))
   c.signal.throwIfAborted()
-  timers.create({title,prompt,rule,time},cfg)
-  return '定时任务已启用。可在「定时任务」中修改或暂停。'
+  if(zone!==zoneName())throw Error('电脑时区已改变，请重新确认定时任务。')
+  const id=timers.create({title,prompt,rule,time},cfg)
+  return '定时任务已启用 · '+title+'\n'+label[rule]+' · 下次 '+new Date(time).toLocaleString('zh-CN')+' · '+zone+'\n'+
+    (chat?'继续本对话':'每次新建对话')+' · 编号 '+id+'\n可在「定时任务」中修改或暂停。'
 }
 export function newProject(parent,name){
   if(typeof name!=='string'||!name.trim()||!(/^[\p{L}\p{M}\p{N} _.-]{1,70}$/u.test(name))||name.startsWith('.')||hasSecret(name))throw Error('请输入普通项目名称。')

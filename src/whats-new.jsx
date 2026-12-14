@@ -16,6 +16,8 @@ export function WhatsNew({close,go}){
         <div><span>TechCode · {highlightsVersion}</span><h3>手机接力更顺手</h3></div>
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
+      <p>停止后可以直接再发，之前的消息保留在暂停队列。</p>
+      <p>手机工作模式可请本地模型制定每日天气计划。请在电脑确认。</p>
       <ul>
         <Feature icon={Smartphone} title="从手机发送大文件">
           PDF 最大 64 MB，Word 和 Excel 最大 16 MB。可指定页码，分块加密传输。

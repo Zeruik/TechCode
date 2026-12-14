@@ -12,6 +12,18 @@ export const writable=q=>q&&!q.linked&&!q.worker&&['Write','Edit'].includes(q.to
   JSON.stringify(q.patch).length<6000&&!hasSecret(JSON.stringify(q.patch))&&
   [q.patch.before,q.patch.after].every(v=>v==null||safe(v,6000)===v)
 
+// An interrupted worker may have consumed an insert before its last disk
+// checkpoint. Recover uncertain text for review, without a resumable route.
+export function holdInserts(chat,turn,uncertain=false){
+  if(!turn.companion||!Array.isArray(turn.inserts))return
+  const held=turn.inserts.filter(i=>!i.used&&i.device===turn.companion)
+  if(!held.length)return
+  turn.inserts=turn.inserts.filter(i=>!held.includes(i))
+  if(uncertain)for(const row of held){delete row.route;row.review=true}
+  chat.followups=[...held,...(chat.followups||[])]
+  chat.paused=true
+}
+
 export function mobileMode(chat){
   const last=chat.turns.at(-1)
   return (chat.options?.mode??last?.mobileWorkMode??last?.mode)==='review'?'review':'read'

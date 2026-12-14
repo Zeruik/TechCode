@@ -2,6 +2,11 @@ import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {put,read} from './store.mjs'
 import {hasSecret} from './providers.mjs'
+import {zoneName} from './weather-plan.mjs'
+
+function reason(text){
+  return typeof text==='string'&&/[\u3400-\u9fff]/.test(text)&&!hasSecret(text)?text.slice(0,300):'任务未能启动，请核对模型和网络。'
+}
 
 export function future(rule,time,now){
   if(rule==='once')return null
@@ -18,7 +23,12 @@ export class Timers{
     this.rows=read(this.file,[])
     Object.assign(this,{launch,emit,lookup})
     for(const r of this.rows){
-      for(const h of r.history)if(h.status==='running')h.status=lookup(h.chat)||'stopped'
+      r.history??=[]
+      for(const h of r.history)if(h.status==='running'){
+        const status=h.chat&&lookup(h.chat,h,r)
+        h.status=['done','error','stopped'].includes(status)?status:'stopped'
+        if(h.status==='stopped')h.error='上次退出时未完成，未自动重试。'
+      }
     }
   }
   save(){put(this.file,this.rows);this.emit({type:'timers',timers:this.rows})}
@@ -28,38 +38,63 @@ export class Timers{
     if(!id&&this.rows.length>=120||!['once','day','hour','week','work'].includes(rule)||!Number.isSafeInteger(time)||time<=now||time>now+5*366*86400000)throw Error('请选择未来五年内的时间和有效频率。')
     if(!title?.trim()||title.length>56||!prompt?.trim()||prompt.length>18000||hasSecret(title)||hasSecret(prompt))throw Error('请检查任务名称和内容，不要填写密钥。')
     if(rule==='work'&&[0,6].includes(new Date(time).getDay()))time=future(rule,time,time)
-    const r={id:prior?.id||randomUUID(),title:title.trim(),prompt:prompt.trim(),rule,config,next:time,enabled:true,history:prior?.history||[]}
+    // Preserve a paused schedule across edits. An expired one-shot has no
+    // next occurrence, so rescheduling that one is an explicit new start.
+    const enabled=prior?.next?prior.enabled:true
+    const r={id:prior?.id||randomUUID(),title:title.trim(),prompt:prompt.trim(),rule,config,next:time,enabled,zone:zoneName(),history:prior?.history||[]}
     if(prior)Object.assign(prior,r,{note:''})
     else this.rows.push(r)
     this.save();return r.id
   }
-  change(id,op){
+  change(id,op,now=Date.now()){
     const row=this.rows.find(r=>r.id===id)
     if(!row)throw Error('任务不存在。')
-    if(op==='remove')this.rows=this.rows.filter(r=>r!==row)
+    if(op==='remove'){
+      if(row.history.some(h=>h.status==='running'))throw Error('请先结束正在运行的任务。')
+      this.rows=this.rows.filter(r=>r!==row)
+    }
     else if(op==='toggle'){
-      if(!row.enabled&&(!row.next||row.next<=Date.now())){
+      if(!row.enabled&&row.zone&&row.zone!==zoneName())throw Error('电脑时区已改变，请编辑任务以重新确认时间。')
+      if(!row.enabled&&(!row.next||row.next<=now)){
         if(row.rule==='once')throw Error('一次性任务已过期，请新建或点击立即运行。')
-        row.next=future(row.rule,row.next,Date.now())
+        row.next=future(row.rule,row.next,now)
       }
       row.enabled=!row.enabled
     }else throw Error()
     this.save()
   }
-  done(chat,status){
+  detach(chat){
+    const targets=this.rows.filter(r=>r.config.chat===chat)
+    for(const row of targets){row.enabled=false;row.note='目标对话已移除，请编辑任务重新绑定。'}
+    if(targets.length)this.save()
+  }
+  done(chat,status,turn){
     let dirty=false
-    for(const row of this.rows)for(const h of row.history)if(h.chat===chat&&h.status==='running'){h.status=status;dirty=true}
+    for(const row of this.rows)for(const h of row.history)if(h.chat===chat&&h.status==='running'&&(!h.turn||h.turn===turn?.id)){
+      h.status=status
+      if(status==='error')h.error=reason(turn?.error)
+      dirty=true
+    }
     if(dirty)this.save()
   }
   async tick(now=Date.now(),startup=false,manual){
     if(this.busy){if(manual)throw Error('正在安排任务，请稍后重试。');return}
+    if(manual&&!this.rows.some(r=>r.id===manual))throw Error('定时任务已移除。')
     this.busy=true
     try{
       for(const row of this.rows){
         if(manual?row.id!==manual:!row.enabled||row.next>now||!row.next)continue
+        if(row.zone&&row.zone!==zoneName()){
+          row.enabled=false
+          row.note='电脑时区已改变，任务已暂停。请编辑任务重新确认时间。'
+          this.save()
+          if(manual)throw Error(row.note)
+          continue
+        }
         const overlap=row.history.some(h=>h.status==='running')
+        if(manual&&overlap)throw Error('上轮任务仍在运行，请等待完成。')
         const missed=!manual&&(startup||now-row.next>60000)
-        if(!manual){
+        if(!manual||row.enabled&&row.next&&row.next<=now){
           row.next=future(row.rule,row.next,now)
           if(!row.next)row.enabled=false
         }
@@ -68,12 +103,17 @@ export class Timers{
           this.save();continue
         }
         row.note=''
-        const h={time:now,status:'running'}
+        const h={time:now,status:'running',manual:!!manual}
         row.history=[h,...row.history.slice(0,19)]
         // Persist the claim before contacting the model to avoid duplicate paid calls.
         this.save()
-        try{h.chat=await this.launch(row);h.status=this.lookup(h.chat)||'running'}
-        catch(e){h.status='error';h.error=/[\u3400-\u9fff]/.test(e.message)&&!hasSecret(e.message)?e.message:'任务未能启动。'}
+        try{
+          const result=await this.launch(row)
+          h.chat=result?.chat??result
+          if(result?.turn)h.turn=result.turn
+          h.status=this.lookup(h.chat,h,row)||'running'
+        }
+        catch(e){h.status='error';h.error=reason(e.message)}
         this.save()
       }
     }finally{this.busy=false}

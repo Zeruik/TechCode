@@ -93,7 +93,17 @@ test('A patch needs fresh approval, belongs to the phone and can only be approve
   jobs.activeRequest=()=>({question:pending[0]})
   jobs.permission=()=>{pending.pop();calls++}
   const ticket=()=>({...req(),call:'op',yes:true,token:call('thread.history').approval.token})
+  // A stale prompt from a completed turn must not be presented or answered.
+  assert.equal(call('thread.history').approval,null)
+  turn.status='running'
   const first=ticket()
+  for(const status of ['done','stopped','error']){
+    turn.status=status
+    assert.equal(call('thread.history').approval,null)
+    assert.throws(()=>call('approval.respond',{...first,...req()}))
+  }
+  assert.equal(calls,0)
+  turn.status='running'
   q.patch.after='changed'
   assert.throws(()=>call('approval.respond',first))
   for(const name of ['.git/file.txt','AGENTS.md','cmd.ps1','../test.md']){

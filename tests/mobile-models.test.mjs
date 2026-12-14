@@ -10,6 +10,7 @@ import {Store} from '../src/store.mjs'
 import {Scheduler} from '../src/jobs.mjs'
 import {CompanionHost} from '../src/companion-host.mjs'
 import {TaskLedger} from '../src/task-ledger.mjs'
+import {scopeEntry,bindPorts} from '../src/companion-scope.mjs'
 import {TaskPort} from '../src/task-port.mjs'
 
 function fixture(t,onRun){
@@ -628,4 +629,292 @@ test('phone-only chat remembers its own successful text, excludes workspace note
   store.change({autoNotes:false})
   await ask('下一步')
   assert.equal(notes[2],'')
+})
+
+function heldQueue(t){
+  const started=[],gates=[]
+  let unblocked=false
+  const fixtureData=fixture(t,async ctx=>{
+    started.push(ctx.prompt)
+    if(!unblocked)await new Promise(resolve=>{
+      gates.push(resolve)
+      ctx.controller.signal.addEventListener('abort',resolve,{once:true})
+    })
+  })
+  const {jobs,c,store,host,port:old}=fixtureData,s=host.session
+  store.ledger=old.ledger
+  host.data=path.dirname(store.file)
+  host.start=(...args)=>host.models.start(jobs,...args)
+  s.entries=[scopeEntry(store,c.project)]
+  s.control=true;s.mode='review'
+  bindPorts(host,s)
+  const port=s.port,thread=c.id,project=port.project
+  const address={v:1,device:s.device,thread,project}
+  const request=(op,fields={})=>({...address,id:randomUUID(),op,...fields})
+  const read=()=>port.handle(request('thread.history'))
+  const send=(op,fields={})=>{
+    const {turn,revision}=read()
+    return request(op,{turn,revision,...fields})
+  }
+  const act=a=>host.dispatch(s,a)
+  const begin=(text='first',kind='chat')=>act(send('turn.start',{text,selection:read().selection,kind}))
+  const draft=()=>act(request('draft.get'))
+  const stop=async()=>{
+    const e=jobs.get(thread),q=send('turn.interrupt')
+    await act(q);await e.job.done
+    return q
+  }
+  const complete=async()=>{
+    unblocked=true;gates.forEach(f=>f())
+    for(let i=0;i<8&&jobs.get(thread);i++)await jobs.get(thread).job.done
+    assert(!jobs.get(thread))
+  }
+  return {...fixtureData,started,s,port,read,send,act,begin,draft,stop,complete,request,entry:()=>jobs.get(thread)}
+}
+
+for(const count of [0,1,2])test('phone stop permits a fresh same-thread turn, keeps '+count+' queued messages paused and fences late stops',async t=>{
+  const {started,read,send,act,begin,stop,complete,entry}=heldQueue(t)
+  await begin()
+  for(let i=0;i<count;i++)await act(send('turn.queue',{text:'item '+i}))
+  const late=send('turn.interrupt'),old=await stop()
+  assert(read().canStart)
+  assert.equal(read().queuePaused,!!count)
+  assert.equal(read().queueItems.length,count)
+  await begin('new')
+  assert((await act(old)).duplicate)
+  await assert.rejects(act(late))
+  assert(!entry().job.controller.signal.aborted)
+  await complete()
+  assert.deepEqual(started,['first','new'])
+  const info=read()
+  assert.equal(info.canResumeQueue,!!count)
+  if(count){
+    const resume=send('turn.start',{resumeQueue:info.queueItems[0].id,kind:info.queueKind,selection:info.queueSelection})
+    await assert.rejects(act({...resume,kind:'work',id:randomUUID()}))
+    await assert.rejects(act({...resume,selection:{...info.queueSelection,effort:'enabled'},id:randomUUID()}))
+    await act(resume);await complete()
+    assert.deepEqual(started,['first','new',...Array.from({length:count},(_,i)=>'item '+i)])
+    assert.equal(read().queueItems.length,0)
+    assert((await act(resume)).duplicate)
+  }
+})
+
+test('a queue recall appends the full original to the confirmed draft once, including across reconnect and a lost reply',async t=>{
+  const {read,send,act,begin,draft,complete,request}=heldQueue(t)
+  const text='批次'.repeat(200)+'尾段'
+  await begin()
+  for(const s of ['一',text,'三'])await act(send('turn.queue',{text:s}))
+  const queueId=read().queueItems[1].id
+  assert.equal(read().queueItems[1].length,text.length)
+  const stale=send('turn.recall',{queueId,draftRevision:(await draft()).revision})
+  await act(request('draft.put',{revision:(await draft()).revision,text:'未发送'}))
+  await assert.rejects(act(stale))
+  assert.equal(read().queueItems.length,3)
+  const recover=send('turn.recall',{queueId,draftRevision:(await draft()).revision})
+  await act(recover)
+  assert.deepEqual(read().queue,['一','三'])
+  assert.equal((await draft()).text,'未发送\n'+text)
+  assert((await act(request('operation.status',{id:recover.id}))).accepted)
+  assert((await act(recover)).duplicate)
+  await assert.rejects(act({...recover,id:randomUUID()}))
+  assert.equal((await draft()).text,'未发送\n'+text)
+  await complete()
+})
+
+test('no implicit permission denial via phone steer or promote, and a pending queue cannot be stolen',async t=>{
+  const {port,entry,send,act,read,begin,stop,started}=heldQueue(t)
+  await begin('work','work')
+  await act(send('turn.queue',{text:'pending'}))
+  const id=read().queueItems[0].id
+  let answered=false
+  const job=entry().job
+  job.pending.set('approval',{question:{tool:'Write',callId:'approval'},answer:()=>{answered=true;job.pending.delete('approval')}})
+  assert(!read().canSteer&&!read().queueItems[0].canPromote)
+  for(const a of [send('turn.promote',{queueId:id}),send('turn.steer',{text:'late'})])await assert.rejects(act(a))
+  assert(!answered)
+  job.pending.clear()
+  const item=entry().chat.followups[0],owner=item.device
+  item.device='other'
+  assert(!read().queueItems[0].canRecall)
+  await assert.rejects(act(send('turn.recall',{queueId:id,draftRevision:'empty'})))
+  await assert.rejects(act(send('turn.promote',{queueId:id})))
+  item.device=owner
+  const q=send('turn.promote',{queueId:id})
+  await act(q)
+  assert((await act(q)).duplicate)
+  assert.equal(entry().chat.turns.at(-1).inserts.length,1)
+  assert.equal(read().queueItems.length,0)
+  await stop()
+  assert.equal(read().queueItems[0].id,id)
+  assert.deepEqual(started,['work'])
+  port.control=false
+  await assert.rejects(act(send('turn.recall',{queueId:id,draftRevision:'empty'})))
+})
+
+test('full draft, or a failed queue save, cannot remove a queued item or replace an existing draft',async t=>{
+  const {read,send,act,begin,draft,request,store,stop}=heldQueue(t)
+  await begin()
+  await act(send('turn.queue',{text:'added'}))
+  const queueId=read().queueItems[0].id
+  for(const text of ['句'.repeat(3998),'draft']){
+    await act(request('draft.put',{revision:(await draft()).revision,text}))
+    const save=store.save
+    if(text==='draft')store.save=()=>{throw Error('disk full')}
+    try{await assert.rejects(act(send('turn.recall',{queueId,draftRevision:(await draft()).revision})))}
+    finally{store.save=save}
+    assert.equal((await draft()).text,text)
+    assert.equal(read().queueItems[0].id,queueId)
+  }
+  await stop()
+})
+
+test('a stopped phone approval cannot authorize the next turn, even after an attachment and effort change',async t=>{
+  const requests=[],answers=[]
+  const {c,port,history,start,done,store}=fixture(t,async ctx=>{
+    requests.push([ctx.prompt,ctx.effort,ctx.mediaInput])
+    if(requests.length===1){
+      const q={callId:randomUUID(),tool:'Write',summary:'before.txt',patch:{before:null,after:'pending'}}
+      answers.push(await ctx.ask(q,ctx.controller.signal))
+    }
+  })
+  const first={...start(history().selection),kind:'work',text:'first'}
+  await port.submit(first)
+  const {approval,turn,revision}=history()
+  assert(approval)
+  const address={v:1,thread:c.id,project:port.project,device:port.device,turn,revision}
+  const delayed={...address,op:'approval.respond',id:randomUUID(),call:approval.call,token:approval.token,yes:true}
+  await port.submit({...address,op:'turn.interrupt',id:randomUUID()})
+  await done()
+  assert(!answers.includes(true))
+  assert(history().canStart)
+  assert(!history().approval)
+  const next={...start({...history().selection,effort:'enabled'}),kind:'chat',text:'second'}
+  const note=Buffer.from('此次新消息的附件')
+  const part={...next,op:'attachment.add',kind:'text',index:0,name:'新说明.md',bytes:note.length,chunk:note.toString('base64')}
+  const {upload}=await port.submit(part)
+  await assert.rejects(port.submit(delayed))
+  await port.submit({...next,upload})
+  await done()
+  await assert.rejects(port.submit({...delayed,id:randomUUID()}))
+  assert.equal(requests.length,2)
+  assert.deepEqual(requests[1],['second','enabled',[{name:part.name,text:note.toString()}]])
+  assert.equal(store.get(c.id).turns.at(-1).status,'done')
+  assert.notEqual(history().turn,turn)
+})
+
+test('a paused personal queue neither blocks the next attachment nor runs it under a different device',async t=>{
+  const {read,send,act,begin,stop,complete,started,s}=heldQueue(t)
+  await begin()
+  await act(send('turn.queue',{text:'queue original'}))
+  await stop()
+  const row=read().queueItems[0]
+  const next=send('turn.start',{selection:read().selection,kind:'chat',text:'attached'})
+  const part={...next,op:'attachment.add',kind:'text',index:0,name:'notes.txt',bytes:3,chunk:'YWJj'}
+  const {upload}=await act(part)
+  await assert.rejects(act({...next,upload,device:'another'}))
+  await act({...next,upload})
+  await complete()
+  assert.deepEqual(started,['first','attached'])
+  const info=read()
+  assert.equal(info.queueItems[0].id,row.id)
+  assert(info.queuePaused)
+  const resume=send('turn.start',{resumeQueue:row.id,selection:info.queueSelection,kind:info.queueKind})
+  s.confirmed=false
+  await assert.rejects(act(resume))
+  assert.throws(()=>read())
+  assert.deepEqual(started,['first','attached'])
+})
+
+for(const exit of ['stop','restart'])test('unsent phone inserts survive '+exit+' before the worker acquires a slot',async t=>{
+  const {store,read,begin,send,act,c,jobs,entry,started}=heldQueue(t)
+  // Occupy the only slot with an independent task.
+  store.prefs.parallel=1
+  const blocker=store.begin('other',[],{effort:'none',localService:store.prefs.localService},
+    {project:c.project,provider:'local',models:store.prefs.models,mode:'read'})
+  jobs.enqueue(blocker)
+  try{
+    await begin()
+    assert(!entry().job)
+    await act(send('turn.queue',{text:'first'}))
+    await act(send('turn.queue',{text:'second'}))
+    const id=read().queueItems[1].id
+    await act(send('turn.steer',{text:'inserted'}))
+    await act(send('turn.promote',{queueId:id}))
+    if(exit==='stop')await act(send('turn.interrupt'))
+    const fresh=new Store(path.dirname(store.file),store.prefs.project)
+    const saved=fresh.get(c.id)
+    assert.equal(saved.turns.at(-1).status,'stopped')
+    assert.deepEqual(saved.followups.map(x=>x.text),['inserted','second','first'])
+    assert(saved.paused)
+    assert.equal(saved.followups[1].id,id)
+    assert(!saved.turns.at(-1).inserts?.length)
+    assert.deepEqual(started,['other'])
+    if(exit==='stop'){
+      assert(read().canStart)
+      assert(read().queueItems.every(i=>i.canRecall))
+    }
+  }finally{await jobs.stopAll()}
+})
+
+test('failed persistence cannot enqueue, promote or run a rejected phone instruction',async t=>{
+  const {read,store,act,send,begin,entry,stop}=heldQueue(t)
+  await begin()
+  await act(send('turn.queue',{text:'preserved'}))
+  const queueId=read().queueItems[0].id
+  const save=store.save
+  try{
+    for(const [op,data] of [['turn.queue',{text:'never'}],['turn.steer',{text:'never'}],['turn.promote',{queueId}]]){
+      const action=send(op,data)
+      store.save=()=>{throw Error('disk full')}
+      await assert.rejects(act(action))
+      store.save=save
+      assert.deepEqual(read().queue,['preserved'])
+      assert.equal(read().queueItems[0].id,queueId)
+      assert(!entry().chat.turns.at(-1).inserts?.length)
+    }
+  }finally{store.save=save;await stop()}
+})
+
+test('after a hard restart uncertain inserts are available for review but never replayable',async t=>{
+  const {store,act,send,begin,c,stop}=heldQueue(t)
+  await begin()
+  try{
+    await act(send('turn.steer',{text:'review after restart'}))
+    const fresh=new Store(path.dirname(store.file),store.prefs.project)
+    const item=fresh.get(c.id).followups[0]
+    assert(item.review&&!item.route)
+    assert.equal(item.text,'review after restart')
+  }finally{await stop()}
+})
+
+test('revocation while running pauses the queue, revokes remembered grants and isolates a newly paired phone',async t=>{
+  const {c,store,host,jobs,s,port,send,act,entry,read,request,started}=heldQueue(t)
+  port.trustedPhone=true
+  const selection=read().selection
+  await act(send('turn.start',{kind:'work',permission:'ask',selection,text:'work'}))
+  assert.equal(read().phone.policy.running,'ask')
+  const live=entry(),chat=live.chat,turn=chat.turns.at(-1)
+  const question={callId:'q',tool:'Write',summary:'sample.txt',patch:{before:null,after:'ok'}}
+  jobs.allowPhoneFile(chat,turn,question)
+  assert(jobs.approvedPhoneFile(chat,turn,question))
+  assert(!jobs.approvedPhoneFile(chat,{...turn,model:'unapproved'},question))
+  assert(!jobs.approvedPhoneFile(chat,{...turn,companion:'different'},question))
+  await act(send('turn.queue',{text:'private queue'}))
+  const qid=read().queueItems[0].id,late=send('turn.promote',{queueId:qid})
+  host.stop()
+  await live.job.done
+  assert.equal(jobs.phoneFiles.size,0)
+  assert.equal(store.get(c.id).turns.at(-1).status,'stopped')
+  assert.throws(read)
+  await assert.rejects(act(late))
+  const other=host.session={...s,device:'different',trustedPhone:false}
+  bindPorts(host,other)
+  const next=other.port.handle({...request('thread.history'),device:other.device})
+  assert(next.queuePaused&&!next.canStart&&!next.canResumeQueue&&!next.queueItems[0].canRecall)
+  assert(!next.queueItems[0].text.includes('private queue'))
+  assert.deepEqual(next.phone.policy.choices,['read','ask'])
+  const fake={...late,device:other.device,revision:next.revision,op:'turn.recall',draftRevision:'empty'}
+  await assert.rejects(host.dispatch(other,fake))
+  assert.equal(store.get(c.id).followups[0].id,qid)
+  assert.deepEqual(started,['work'])
 })

@@ -37,6 +37,7 @@ import {version,avatars,agentName,policyFor,taskOptions,teamKey,validateTeam} fr
 import {Metrics} from './metrics.mjs'
 import {config,propose,accept,newProject,shareRows} from './workflows.mjs'
 import {Timers} from './timers.mjs'
+import {forecastCity} from './weather-plan.mjs'
 import {AudioService} from './voice.mjs'
 import {voiceOptions} from './audio.mjs'
 import {Companion,from} from './companion.mjs'
@@ -158,7 +159,8 @@ const emit=obj=>{
   if(obj.type==='turn')obj={...obj,taskSeq:++taskSeq}
   if(obj.type==='finished')web.revoke(obj.id)
   if(obj.type==='finished'&&computer.link?.chat===obj.id)computer.stop()
-  if(obj.type==='finished')timers?.done(obj.id,obj.status)
+  if(obj.type==='finished'&&timers?.rows.some(r=>r.history[0]?.chat===obj.id&&r.history[0]?.status==='running'))
+    timers.done(obj.id,obj.status,store.get(obj.id)?.turns.at(-1))
   if(obj.type==='reload'){obj={type:'resync',info:state()};pet?.sync()}
   if(win&&!win.isDestroyed())win.webContents.send('change',obj)
   pet?.update(obj)
@@ -216,6 +218,9 @@ async function review(a,read){
 }
 async function timed(row){
   const cfg=row.config,{project,provider,model,mode,effort}=cfg
+  if(cfg.weatherCity&&cfg.weatherCity!==forecastCity(row.prompt))throw Error('天气城市已改变，请重新确认。')
+  if(!cfg.weatherCity&&forecastCity(row.prompt))throw Error('此计划尚未授权天气查询。请编辑并确认城市和数据来源。')
+  if(cfg.chat&&!store.history.has(cfg.chat))throw Error('目标对话已移除，请编辑任务重新绑定。')
   const s={...store.prefs,...catalog.view(),project,provider,models:{...store.prefs.models,[provider]:model}}
   if(provider==='local'){
     s.localService=localProfile(cfg.localService,model)
@@ -235,7 +240,7 @@ async function timed(row){
   if(!cfg.chat)chat.title=row.title
   store.save(chat);jobs.enqueue(chat,key,{workerKey:workerKey(chat)})
   emit({type:'reload'})
-  return chat.id
+  return {chat:chat.id,turn:chat.turns.at(-1).id}
 }
 function workerKey(chat){
   const team=chat.turns.at(-1)?.team
@@ -735,6 +740,10 @@ async function action(op,a={}){
         const current=view()
         if(!matches(scope(current),a.scope))throw Error('当前项目或模型已更改。')
         const cfg=config(current,a,store)
+        if(a.weatherCity){
+          if(a.weatherCity!==forecastCity(a.prompt))throw Error('请核对天气计划中的城市。')
+          Object.assign(cfg,{weatherCity:a.weatherCity,mode:'read',team:{enabled:false},policy:{writes:false,questions:'none'}})
+        }
         if(!a.collab)cfg.team={enabled:false}
         if(!a.writes)cfg.policy={...cfg.policy,writes:false}
         timers.create(a,cfg);break
@@ -853,10 +862,18 @@ async function action(op,a={}){
         }
         store.save(c);break
       }
-      case 'timer':
+      case 'timer':{
+        const row=timers.rows.find(r=>r.id===a.id)
+        if(!a.id||!row)throw Error('定时任务已移除。')
+        if(row.config.chat&&(a.op==='run'||a.op==='toggle'&&!row.enabled)){
+          const target=store.history.get(row.config.chat)
+          if(!target||target.archived||target.project!==row.config.project||target.provider!==row.config.provider)
+            throw Error('目标对话已不可用，请编辑定时任务重新绑定。')
+        }
         if(a.op==='run')await timers.tick(Date.now(),false,a.id)
         else timers.change(a.id,a.op)
         break
+      }
       case 'auto':
         store.change({autoModels:!!a.value})
         if(a.value)catalog.auto()
@@ -976,6 +993,7 @@ async function action(op,a={}){
             throw Error('对话已变化或确认已过期，请重新核对后再操作。')
           titles.pending.get(a.id)?.abort()
           store.bin.move(c.id,recycleRefs(),preview.claim)
+          timers.detach(c.id)
           const name=store.prefs.projectTitles?.[c.project]
           if(name?.source==='pending'&&name.chat===a.id)projectTitle(store,c.project,{...name,chat:null})
         }
@@ -1259,7 +1277,12 @@ async function start(){
       store.change({memories:{...memories,[project]:next}});emit({type:'reload'})
     },
     schedule:(c,args,ask)=>propose(c,args,ask,store,timers,view),record:u=>metrics.add(u)}
-  timers=new Timers(dir,timed,emit,id=>!id?null:jobs.get(id)?'running':store.get(id)?.turns.at(-1)?.status)
+  timers=new Timers(dir,timed,emit,(id,h,row)=>{
+    // An unrelated later message in the same chat is not this scheduled run.
+    const turns=jobs.get(id)?.chat.turns||store.get(id)?.turns
+    const turn=turns?.findLast(t=>t.timer===row.id&&(h.turn?t.id===h.turn:t.at>=h.time))
+    return turn?.status==='queued'?'running':turn?.status
+  })
   const tick=startup=>{if(!lock&&!ctrl)guard(()=>timers.tick(Date.now(),startup)).catch(()=>emit({type:'queue-error'}))}
   tick(true)
   setInterval(()=>{if(timers.rows.some(r=>r.enabled&&r.next<=Date.now()))tick(false)},4000).unref()

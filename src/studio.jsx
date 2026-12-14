@@ -15,6 +15,7 @@ import {teamFor,teamKey,leadFor,policyFor,avatars,portrait,workerModels,levelsFo
 import {windowFor,occupancy,budgets} from './context.mjs'
 import {scope} from './companion-state.mjs'
 import {localEndpoint} from './local-profile.mjs'
+import {forecastCity,zoneName} from './weather-plan.mjs'
 import {VoiceSettings} from './voice-ui.jsx'
 
 const num=n=>(n||0).toLocaleString(language())
@@ -231,14 +232,24 @@ export function Studio(props){
 }
 const rules={once:'一次',day:'每天',work:'周一至周五',hour:'每小时',week:'每周'}
 const templates=[
+  ['每日天气','查询上海今天的天气','day'],
   ['项目巡检','检查项目的主要模块和待办，列出风险和建议。只读检查，不修改文件。','work'],
   ['每周回顾','回顾本项目的进展、待解决问题和下周优先事项，不确定的内容单独列出。','week'],
   ['一次提醒','请提醒我核对项目的待办和完成情况。','once']
 ]
+function taskTemplate(title,prompt,rule){
+  // The weather parser must see the original command in every UI language.
+  const city=forecastCity(prompt)
+  return {title:tr(title),prompt:city?prompt:tr(prompt),rule,config:{mode:'read',weatherCity:city}}
+}
 function Plan({s,act,form,back}){
   const init=form.config||{}
+  const [prompt,setPrompt]=useState(form.prompt||'')
+  const city=forecastCity(prompt)
+  const paused=form.next&&!form.enabled
   const [project,F]=useState(init.project||s.project),[chat,C]=useState(init.chat||(!init.project&&s.standalone?s.chat:'')||'')
   const [provider,P]=useState(init.provider||s.provider),[model,M]=useState(init.model||s.models[provider]),[mode,G]=useState(init.mode||s.mode)
+  const missing=chat&&!s.history.some(c=>c.id===chat&&c.project===project&&!c.archived)
   const independent=new Map()
   for(const c of s.history)if(c.standalone&&(!independent.has(c.project)||c.id===chat))independent.set(c.project,c)
   if(s.standalone&&!independent.has(s.project))independent.set(s.project,null)
@@ -256,12 +267,15 @@ function Plan({s,act,form,back}){
     const data=Object.fromEntries(new FormData(e.currentTarget))
     A(true)
     try{
-      if(await act('schedule',{...data,project,provider,model,mode,chat,id:form.id,time:Date.parse(data.time),scope:scope(s)}))back()
+      if(await act('schedule',{...data,project,provider,model,mode:city?'read':mode,weatherCity:city,chat,id:form.id,time:Date.parse(data.time),scope:scope(s)}))back()
     }finally{A(false)}
   }}>
     <div className="planBody">
       <input className="planName" name="title" aria-label="任务名称" placeholder="给任务起个名字" required maxLength={56} defaultValue={form.title||''} autoFocus/>
-      <textarea name="prompt" aria-label="任务内容" placeholder="描述每次要做什么，以及怎样判断完成…" required maxLength={18000} defaultValue={form.prompt||''}/>
+      <textarea name="prompt" aria-label="任务内容" placeholder="描述每次要做什么，以及怎样判断完成…" required maxLength={18000} value={prompt} onChange={e=>setPrompt(e.target.value)}/>
+      {city?<p className="fine">{tr('保存即允许每次向 Open-Meteo 查询「{city}」及对应坐标。仅供非商业用途，不附带对话历史。').replace('{city}',()=>city)}</p>:
+        init.weatherCity&&<p className="warm">新内容将改为普通计划，不再自动查询天气。可填写「查询上海今天的天气」。</p>}
+      {missing&&<p className="danger">目标对话已移除或归档，请重新选择。</p>}
       <section className="planGrid">
         <label>项目或独立对话<select aria-label="任务位置" value={project} title={project} onChange={e=>{
           const p=e.target.value,c=independent.get(p)
@@ -277,26 +291,29 @@ function Plan({s,act,form,back}){
           const p=s.history.find(c=>c.id===id)?.provider
           if(p&&p!==provider)setProvider(p)
         }}><option value="">每次新建对话</option>
-          {s.history.filter(r=>r.project===project).map(r=><option key={r.id} value={r.id}>{r.id===s.chat?'当前 · ':''}{r.title} · {providers[r.provider].brand}</option>)}</select></label>
+          {missing&&<option value={chat} disabled>请重新选择对话</option>}
+          {s.history.filter(r=>r.project===project&&!r.archived).map(r=><option key={r.id} value={r.id}>{r.id===s.chat?'当前 · ':''}{r.title} · {providers[r.provider].brand}</option>)}</select></label>
         <label>频率<select name="rule" defaultValue={form.rule||'once'}>{Object.entries(rules).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label>
-        <label>首次执行 · 本机时间<input required name="time" type="datetime-local" defaultValue={date}/></label>
+        <label>{form.id?'下次执行':'首次执行'} · {zoneName()}<input required name="time" type="datetime-local" defaultValue={date}/></label>
       </section>
       <section className="planGrid">
         <label>平台{chat?' · 跟随对话':''}<select name="provider" value={provider} disabled={!!chat} onChange={e=>setProvider(e.target.value)}>
           {Object.entries(providers).map(([k,p])=><option value={k} key={k}>{p.brand}</option>)}</select></label>
         <label>模型<select aria-label="任务模型" value={model} onChange={e=>M(e.target.value)}>{models.map(k=><option value={k} key={k}>{displayModel(k)}</option>)}</select></label>
-        <label>权限<select aria-label="计划权限" value={mode} onChange={e=>G(e.target.value)}>{Object.entries(modes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+        <label>权限<select aria-label="计划权限" disabled={!!city} value={city?'read':mode} onChange={e=>G(e.target.value)}>{Object.entries(modes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
         <label>思考<select name="effort" key={provider+model} defaultValue={levels.includes(preferred)?preferred:levels[0]}>{levels.map(v=><option value={v} key={v}>{effortLabels[v]}</option>)}</select></label>
       </section>
-      {teamFor(config).enabled&&<label className="toggle"><input name="collab" type="checkbox" defaultChecked={!!init.team?.enabled}/>使用该模型的协作配置</label>}
+      {!city&&teamFor(config).enabled&&<label className="toggle"><input name="collab" type="checkbox" defaultChecked={!!init.team?.enabled}/>使用该模型的协作配置</label>}
       {provider==='relay'&&<div className="fine"><code>{s.relay}</code></div>}
       {provider==='local'&&<div className="fine">本机接口 <code>{localEndpoint(s.localService).url}</code></div>}
-      {mode==='review'&&policyFor(config).writes&&<label className="toggle"><input name="writes" type="checkbox" defaultChecked={!!init.policy?.writes}/>继承项目对普通文件的写入授权</label>}
+      {!city&&mode==='review'&&policyFor(config).writes&&<label className="toggle"><input name="writes" type="checkbox" defaultChecked={!!init.policy?.writes}/>继承项目对普通文件的写入授权</label>}
       {!levels.length&&<p className="danger">此模型没有安全的思考档位，请更换。</p>}
       <p className="fine wrap">{project}</p>
-      <p className="fine">{chat?'续接时会使用这段对话的历史和专用记忆。':'每次在同一目录新建对话。'}{!standalone&&'任务可用项目共享记忆。'}跳过方案提问，命令仍需确认。云端按用量计费。</p>
+      {city?<p className="fine">仅查询指定城市。{chat?'结果发回此对话。':'每次新建对话。'}云端模型按用量计费。</p>:
+        <p className="fine">{chat?'续接时会使用这段对话的历史和专用记忆。':'每次在同一目录新建对话。'}{!standalone&&'任务可用项目共享记忆。'}跳过方案提问，命令仍需确认。云端按用量计费。</p>}
+      {!!paused&&<p className="fine">保存后保持暂停，需要时点「恢复」。</p>}
     </div>
-    <footer><button type="button" className="btn" onClick={back}>取消</button><button className="btn primary" disabled={busy||!levels.length||!models.includes(model)||(!standalone&&!s.projects.includes(project))}>{form.id?'保存并启用':'启用任务'}</button></footer>
+    <footer><button type="button" className="btn" onClick={back}>取消</button><button className="btn primary" disabled={busy||!!missing||!levels.length||!models.includes(model)||(!standalone&&!s.projects.includes(project))}>{paused?'保存修改':form.id?'保存并启用':'启用任务'}</button></footer>
   </form>
 }
 export function Timetable({s,act,close,initial}){
@@ -316,20 +333,21 @@ export function Timetable({s,act,close,initial}){
               <IconBtn icon={Play} label="立即运行" onClick={()=>timer(r.id,'run')}/>
               {r.next&&<IconBtn icon={r.enabled?Pause:Clock} label={r.enabled?'暂停':'恢复'} onClick={()=>timer(r.id,'toggle')}/>}
               <IconBtn icon={Trash2} label="删除定时任务" onClick={()=>R(r.id)}/></span></div>
-          <div className="fine">{rules[r.rule]}　{r.enabled?'下次 '+moment(r.next):r.next?'已暂停':'已结束'}　{displayModel(r.config.model)} · {effortLabels[r.config.effort]}</div>
+          <div className="fine">{rules[r.rule]}　{r.enabled?'下次 '+moment(r.next):r.next?'已暂停 · '+moment(r.next):'已结束'} · {r.zone||zoneName()}　{displayModel(r.config.model)} · {effortLabels[r.config.effort]}</div>
           <div className="fine truncate" title={r.config.project}>{projectName(s,r.config.project)}　/　{r.config.chat?s.history.find(c=>c.id===r.config.chat)?.title||'对话已移除':'新对话'}</div>
-          {(r.note||r.history[0]?.error)&&<p className="warm">{r.note||r.history[0]?.error}</p>}
-          <details><summary>任务说明与记录　{r.history.length}</summary><p className="wrap">{r.prompt}</p>
+          {(r.note||r.history[0]?.error)&&<p className="warm">{tr(r.note||r.history[0]?.error)}</p>}
+          <details><summary>任务说明与记录　{r.history.length}　{agentStatus[r.history[0]?.status]}</summary><p className="wrap">{r.prompt}</p>
+            <small className="fine">编号 {r.id}{r.config.weatherCity&&' · Open-Meteo'}</small>
             {r.history.map((h,i)=><button className="historyLine" disabled={!s.history.some(c=>c.id===h.chat)} key={i} onClick={()=>{act('open',{id:h.chat});close()}}>
-              {moment(h.time)} · {agentStatus[h.status]} {h.error||''}<ArrowUpRight size={14}/></button>)}</details>
+              {moment(h.time)} · {agentStatus[h.status]} {tr(h.error||'')}<ArrowUpRight size={14}/></button>)}</details>
           {remove===r.id&&<div className="split"><small>保留已生成的对话。</small><button className="link" onClick={()=>R(null)}>取消</button><button className="btn danger" onClick={()=>timer(r.id,'remove')}>移除计划</button></div>}
         </article>)}
         {!rows.length&&<div className="planEmpty"><CalendarClock size={30} strokeWidth={1.5}/><h3>{filter==='全部'?'让 Agent 定期处理任务':'没有'+filter+'的任务'}</h3>
           <p className="fine">从模板开始，或直接在对话中描述时间和要做的事。</p>
-          <div>{templates.map(([title,prompt,rule])=><button className="btn" key={title} onClick={()=>F({title:tr(title),prompt:tr(prompt),rule,config:{mode:'read'}})}>{tr(title)}</button>)}</div>
+          <div>{templates.map(([title,prompt,rule])=><button className="btn" key={title} onClick={()=>F(taskTemplate(title,prompt,rule))}>{tr(title)}</button>)}</div>
         </div>}
       </div>
-      <p className="fine">按本机时间运行。托盘驻留时继续，退出、休眠或上轮未结束时跳过，不补跑。</p>
+      <p className="fine">由本机运行，托盘驻留时继续。退出、休眠或对话忙时跳过，不补跑。失败后可点「立即运行」。</p>
     </>}
   </Dialog>
 }

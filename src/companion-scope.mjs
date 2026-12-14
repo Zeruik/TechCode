@@ -1,3 +1,4 @@
+import {replaceFile} from './replace-file.mjs'
 import path from 'node:path'
 import fs from 'node:fs'
 import {inside} from './paths.mjs'
@@ -38,6 +39,7 @@ export function addPort(host,s,entry){
     menu:(chat,active)=>host.models.menu(s.grants,chat,active,s.device),
     unlock:id=>host.models.unlock(s.grants,id),
     start:(...args)=>host.start(s.grants,...args),
+    recall:(chat,row,revision)=>recallDraft(host,port,chat,row,revision),
     valid:()=>host.active(s)&&s.confirmed&&sameFolder(store,entry)})
   // One in-memory attachment per connection, even for many shared roots.
   // Its key also binds to the original project, thread, turn and revision.
@@ -102,6 +104,28 @@ export function secure(storage){
 // A send can overtake the acknowledgement for one in-flight save. Never
 // infer authorship from a common prefix. The write ID stays in memory only.
 const writers=new WeakMap()
+// Synchronous compare-and-swap under the host's mutation guard. Persist
+// the draft before detaching the row. A failed save must keep the queue.
+function recallDraft(host,port,chat,row,revision){
+  const thread=chat.id,index=chat.followups?.indexOf(row)
+  requireValid(index>=0&&row.device===port.device&&chat.project===port.root)
+  const before=syncDraft(host,port,{op:'draft.get',thread})
+  requireValid(before.revision===revision)
+  const text=before.text?before.text+'\n'+row.text:row.text
+  const after=syncDraft(host,port,{op:'draft.put',thread,revision,text},port.device)
+  requireValid(!after.conflict&&after.text===text)
+  const previous=chat.followups
+  chat.followups=previous.filter(item=>item!==row)
+  try{host.store.save(chat)}
+  catch(error){
+    chat.followups=previous
+    syncDraft(host,port,{op:'draft.put',thread,revision:after.revision,text:before.text},port.device)
+    throw error
+  }
+  host.jobs.announce()
+  host.draftsChanged?.()
+}
+
 // Only the text is shared. No selected files, tools, access choices or model settings.
 export function syncDraft(host,port,a,device){
   requireValid(port.control&&port.valid()&&(a.thread==null||port.allowed(a.thread)))
@@ -144,7 +168,7 @@ export function syncDraft(host,port,a,device){
         if(next.text){
           const tmp=file+'.'+next.revision
           fs.writeFileSync(tmp,host.storage.encryptString(JSON.stringify({...next,id,folder,thread,project:port.project})),{flag:'wx',mode:0o600})
-          try{fs.renameSync(tmp,file)}finally{fs.rmSync(tmp,{force:true})}
+          replaceFile(tmp,file)
         }else fs.rmSync(file,{force:true})
       }
       if(!consume&&device&&typeof a.draftWrite==='string'&&/^[a-f0-9-]{36}$/i.test(a.draftWrite))

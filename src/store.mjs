@@ -1,4 +1,6 @@
+import {replaceFile} from './replace-file.mjs'
 import fs from 'node:fs'
+import {holdInserts} from './phone-policy.mjs'
 import {localProfile,savedLocalProfile,localContextKey,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
 import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
@@ -19,18 +21,7 @@ export function put(file,obj){
   fs.mkdirSync(path.dirname(file),{recursive:true})
   const tmp=file+'.'+randomUUID()+'.tmp'
   fs.writeFileSync(tmp,JSON.stringify(obj),{mode:0o600,flag:'wx'})
-  for(let attempt=0;;attempt++){
-    try{fs.renameSync(tmp,file);return}
-    catch(e){
-      // A Windows scanner may hold a handle for a few milliseconds.
-      // Never unlink the destination or overwrite its contents in place.
-      if(process.platform!=='win32'||!['EPERM','EBUSY','EACCES'].includes(e.code)||attempt===5){
-        try{fs.unlinkSync(tmp)}catch{}
-        throw e
-      }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5*2**attempt)
-    }
-  }
+  replaceFile(tmp,file)
 }
 const slot=(id,relay)=>id==='relay'?id+'#'+relayURL(relay):id
 export class Vault{
@@ -129,6 +120,8 @@ export class Store{
       if(!c)continue
       if (['running','queued'].includes(c.turns.at(-1)?.status)){
         const t=c.turns.at(-1)
+        holdInserts(c,t,t.status==='running')
+        if(t.companion&&c.followups?.length)c.paused=true
         t.status='stopped';t.end=Date.now()
         if(t.goal){
           recordGoalFiles(c.project,t)
@@ -358,7 +351,15 @@ export class Store{
       extras={...extras,localService}
     }
     if(!background)c.unread=false
-    if(background?.consume)c.followups.shift()
+    if(background?.consume){
+      if(background.resumeQueue){
+        const head=c.followups?.[0]
+        if(!extras.companion||head?.id!==background.resumeQueue||head.device!==extras.companion||head.text!==prompt)
+          throw Error('队列已变化，请刷新后重试。')
+        c.paused=false
+      }
+      c.followups.shift()
+    }
     else if(c.followups?.length)c.paused=true
     if(!chat)c.standalone=background?background.standalone===true||this.isLoose(project):!!this.prefs.standalone
     if(!background)c.options=choices(this.prefs)

@@ -37,7 +37,7 @@ const conditions={0:'晴',1:'大致晴朗',2:'多云',3:'阴',45:'雾',48:'雾�
 const temperature=v=>Number.isFinite(v)&&v>=-100&&v<=70
 const isoDay=t=>new Date(t).toISOString().slice(0,10)
 const day=86400000
-async function weather(c,query){
+export async function weather(c,query,{requireToday=false}={}){
   const city=weatherCity(query)
   const days=/三天/u.test(query)?[0,1,2]:/后天/u.test(query)?[2]:/明天|tomorrow/iu.test(query)?[1]:[0]
   const source='Open-Meteo'
@@ -53,9 +53,15 @@ async function weather(c,query){
     !/^[\p{L}\p{M} .'-]{2,100}$/u.test(location))throw Error('Open-Meteo 城市信息无效。')
   const url='https://api.open-meteo.com/v1/forecast?latitude='+latitude+'&longitude='+longitude+
     '&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days='+(days.at(-1)+1)+'&timezone=auto'
-  const {current,daily,current_units:cu,daily_units:du,utc_offset_seconds:offset}=await read(c,url,source,true)||{}
+  const {current,daily,current_units:cu,daily_units:du,utc_offset_seconds:offset,latitude:gridLat,longitude:gridLon}=await read(c,url,source,true)||{}
+  // The API reports the centre of the selected weather grid, not the exact
+  // geocoder point. Allow nearby grids, reject a different region.
+  if(requireToday&&(!Number.isFinite(gridLat)||!Number.isFinite(gridLon)||
+    Math.abs(gridLat-latitude)>.5||Math.abs(gridLon-longitude)>.5))
+    throw Error('Open-Meteo 返回的预报位置与已确认的城市不符。')
   const time=current?.time,localNow=Date.now()+offset*1000
   if(!Number.isInteger(offset)||Math.abs(offset)>14*3600||!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/u.test(time)||
+    (requireToday&&(time.slice(0,10)!==isoDay(localNow)||Date.parse(time+'Z')-localNow>5*60000))||
     !(Math.abs(Date.parse(time+'Z')-localNow)<60*60000)||!temperature(current.temperature_2m)||
     cu?.temperature_2m!=='°C'||du?.temperature_2m_min!=='°C'||du.temperature_2m_max!=='°C')
     throw Error('Open-Meteo 未返回有效的近期气温和当地时间。')
@@ -63,9 +69,12 @@ async function weather(c,query){
   if(days[0]===0)rows[0]+='，当前'+condition(current.weather_code)+'，'+current.temperature_2m+'°C'
   for(const i of days){
     const date=daily?.time?.[i],low=daily?.temperature_2m_min?.[i],high=daily?.temperature_2m_max?.[i]
-    if(date!==isoDay(localNow+i*day)||!temperature(low)||!temperature(high)||low>high)
+    if(date!==isoDay(localNow+i*day)||!temperature(low)||!temperature(high)||low>high||
+      requireToday&&![daily.time,daily.weather_code,daily.temperature_2m_min,daily.temperature_2m_max].every(Array.isArray))
       throw Error('Open-Meteo 未返回所选日期的完整预报。')
     rows.push(['今天','明天','后天'][i]+' '+date+' 全天预报 '+condition(daily.weather_code?.[i])+' '+low+' 至 '+high+'°C')
+    if(requireToday&&i===0&&(current.temperature_2m<low||current.temperature_2m>high))
+      rows.push('注意：当前模型气温超出了全天预报范围。两个时段的数据可能不同步，请稍后复核。')
   }
   return {data:rows,source:'天气模型数据 [Open-Meteo](https://open-meteo.com/) · 地名 [GeoNames](https://www.geonames.org/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · 仅限非商业用途\n'+rows.join('\n')}
 }
