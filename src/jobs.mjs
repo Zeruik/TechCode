@@ -1,3 +1,4 @@
+import {phoneIdentity,mayRemember,phoneNotes} from './phone-policy.mjs'
 import {updateNotes,effectiveNotes} from './rolling-memory.mjs'
 import {digest} from './task-ledger.mjs'
 import {finishGoal} from './goals.mjs'
@@ -176,6 +177,11 @@ export class Jobs{
     const ask=(question,signal)=>new Promise(resolve=>{
       const id=question.callId
       if(!id||signal.aborted||this.pending.has(id))return resolve(false)
+      if(t.companion&&attachments.phoneApproval?.(question)){
+        const item=find(id)
+        if(item)Object.assign(item,{granted:true,automatic:true,assisted:t.phoneAccess==='assist',patch:approvedPatch(question.patch)})
+        return resolve(true)
+      }
       const hash=t.companion?null:grantKey(chat,t,question)
       if(hash&&chat.options?.mode==='review'&&chat.options.model===t.model&&chat.grants?.some(g=>g.hash===hash)){
         const item=find(id)
@@ -296,6 +302,7 @@ export class Scheduler{
   constructor(store,send,request,agent=runAgent){
     this.store=store;this.send=send;this.request=request;this.agent=agent
     this.entries=new Map()
+    this.phoneFiles=new Map()
     this.workerSlots=new Slots(()=>this.store.prefs.agentLimit??10)
     this.slots=new Slots(()=>this.store.prefs.parallel,used=>this.send({type:'capacity',used}))
   }
@@ -311,6 +318,27 @@ export class Scheduler{
     }))
   }
   announce(){this.send({type:'pool',pool:this.summary()})}
+  clearPhoneGrants(device,chatId){
+    for(const [id,grant] of this.phoneFiles)if((!device||grant.device===device)&&(!chatId||chatId===id))this.phoneFiles.delete(id)
+  }
+  allowPhoneFile(chat,t,q){
+    if(!mayRemember(chat,t,q))throw Error('无法记住此授权。')
+    const key=phoneIdentity(chat,t)
+    let record=this.phoneFiles.get(chat.id)
+    if(record?.key!==key){
+      record={device:t.companion,key,files:new Set()}
+      this.phoneFiles.set(chat.id,record)
+    }
+    record.files.add(q.summary)
+  }
+  approvedPhoneFile(chat,t,q){
+    if(!mayRemember(chat,t,q)||!this.mobileAllowed?.(chat))return false
+    const grant=this.phoneFiles.get(chat.id)
+    if(grant?.key===phoneIdentity(chat,t)&&grant.files.has(q.summary))return true
+    if(t.phoneAccess==='auto')return true
+    // Assist can only create a new plain document. Existing text still needs review.
+    return t.phoneAccess==='assist'&&q.patch.before==null&&q.tool==='Write'&&!t.items.some(i=>i.denied)
+  }
   capacity(id){
     if(this.closing)throw Error('正在退出。')
     if(this.get(id))throw Error('这个对话有任务尚未完成。可另建对话并行执行。')
@@ -318,6 +346,8 @@ export class Scheduler{
   }
   enqueue(chat,key,attachments){
     this.capacity(chat.id)
+    const last=chat.turns.at(-1),grant=this.phoneFiles.get(chat.id)
+    if(grant&&(!last.phoneTrusted||last.phoneAccess==='read'||grant.key!==phoneIdentity(chat,last)))this.phoneFiles.delete(chat.id)
     const folders=chat.turns.at(-1).timer||chat.turns.at(-1).companion?[]:this.store.prefs.folders?.[chat.project]||[]
     const entry={chat,roots:[chat.project,...folders],mode:chat.turns.at(-1).mode,attachments,key}
     this.entries.set(chat.id,entry)
@@ -328,7 +358,12 @@ export class Scheduler{
     const all=[...this.entries.values()],active=all.filter(e=>e.job),wait=[]
     for(const entry of all){
       if(entry.job)continue
-      const reason=active.length>=this.store.prefs.parallel?'等待空闲名额':
+      const phone=entry.chat.turns.at(-1)
+      const samePhone=phone.chatOnly&&phone.companion&&active.some(({chat})=>{
+        const t=chat.turns.at(-1)
+        return t.chatOnly&&t.companion===phone.companion
+      })
+      const reason=samePhone?'等待这台手机的上一条对话完成':active.length>=this.store.prefs.parallel?'等待空闲名额':
         [...active,...wait].some(other=>conflict(entry,other))?'等待同一项目的任务完成':''
       entry.reason=reason
       if(reason){wait.push(entry);continue}
@@ -349,6 +384,8 @@ export class Scheduler{
         JSON.stringify([...entry.roots.slice(1)].sort())===JSON.stringify([...(this.store.prefs.folders?.[chat.project]||[])].sort())
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,workerSlots:this.workerSlots,
         allowExpanded:extended,
+        phoneApproval:q=>this.approvedPhoneFile(chat,t,q),
+        phoneNotes:t.companion&&t.chatOnly&&!t.chatSearch?phoneNotes(chat,this.store.prefs):undefined,
         persona:t.companion?undefined:this.store.prefs.persona,
         readOnly:()=>t.plan||t.mode==='read'||(!t.timer&&chat.options?.mode==='read'),
         allowFull:()=>!t.companion&&t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
@@ -370,7 +407,7 @@ export class Scheduler{
           try{
             const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
             const editor=editorContext(chat.project,chat.followups[0].editor)
-            const next=this.store.begin(chat.followups[0].text,[],{companion:t.companion,mobileDefault:t.mobileDefault,chatOnly:t.chatOnly,mobileWorkMode:t.mobileWorkMode,editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
+            const next=this.store.begin(chat.followups[0].text,[],{companion:t.companion,mobileDefault:t.mobileDefault,chatOnly:t.chatOnly,mobileWorkMode:t.mobileWorkMode,phoneTrusted:t.phoneTrusted,phoneAccess:t.phoneAccess,editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
               {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode:t.companion?mode:chat.options?.mode||mode,consume:true})
             this.enqueue(next,key,{workerKey:attachments?.workerKey})
             this.send({type:'reload'})
@@ -426,6 +463,7 @@ export class Scheduler{
   }
   followBound(id,last,kind,text,item,editor,device){
     const e=this.get(id),c=e?.chat||this.store.get(id),t=c.turns.at(-1)
+    if(t.chatSearch&&['insert','promote'].includes(kind))throw Error('联网查询不能中途插入新关键词，请排队或等查询结束。')
     if(!device&&t.companion&&e&&kind!=='remove')throw Error('手机任务进行中，请在手机上追加要求，或停止后再从电脑发送。')
     if(device&&t.companion!==device)throw Error('当前设备不能修改此任务。')
     if(last!==t.id)throw Error('任务已变化，请重试。')

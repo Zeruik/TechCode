@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {wordParagraphsFromBytes} from './word-reader.mjs'
+import {Worker} from 'node:worker_threads'
 import {checkMedia,scopePdfs,parsePdfScope} from './attachments.mjs'
 
 // Staged on the paired port only. Do not persist chunks, mobile URIs or original
@@ -8,7 +8,7 @@ export const chunkSize=16384, byteLimit=1024*1024
 const fingerprint=a=>JSON.stringify([a.device,a.project,a.thread??null,a.turn??null,a.revision,a.id])
 const ensure=ok=>{if(!ok)throw Error('Invalid phone attachment')}
 const ext=name=>/\.(?:txt|md|markdown|csv|tsv|json|log|rst)$/i.test(name)?'text':
-  /\.(?:docx|pdf)$/i.test(name)?'document':/\.jpe?g$/i.test(name)?'image':null
+  /\.(?:docx?|xlsx?|pptx|pdf)$/i.test(name)?'document':/\.jpe?g$/i.test(name)?'image':null
 const checksum=bytes=>createHash('sha256').update(bytes).digest('hex')
 
 // The picker exports baseline/progressive JPEG, at most 1536 px on either
@@ -33,6 +33,33 @@ function boundedPhoto(data){
   ensure(false)
 }
 
+// Only trusted parser code is loaded, with the chosen bytes and extension.
+// Do not give it a filename, desktop environment, project or network client.
+function officeText(data,ext,signal){
+  signal.throwIfAborted()
+  return new Promise((resolve,reject)=>{
+    const worker=new Worker(new URL('./phone-office-worker.mjs',import.meta.url),{
+      workerData:{data,ext},env:{},execArgv:[],resourceLimits:{maxOldGenerationSizeMb:96,maxYoungGenerationSizeMb:16},
+      stdout:true,stderr:true
+    })
+    const stop=()=>finish()
+    const timeout=setTimeout(stop,10000)
+    let settled=false
+    function finish(text){
+      if(settled)return
+      settled=true
+      signal.removeEventListener('abort',stop)
+      clearTimeout(timeout)
+      void worker.terminate()
+      if(typeof text==='string'&&!signal.aborted)resolve(text)
+      else reject(Error('Invalid document'))
+    }
+    signal.addEventListener('abort',stop,{once:true})
+    worker.once('message',finish)
+    worker.once('error',stop)
+    worker.once('exit',stop)
+  })
+}
 async function extract({name,kind,content,bytes,pdfScope},readPdf,signal){
   const data=Buffer.from(content,'base64')
   ensure(data.length===bytes&&data.toString('base64')===content)
@@ -45,7 +72,7 @@ async function extract({name,kind,content,bytes,pdfScope},readPdf,signal){
     const text=await readPdf(Uint8Array.from(data),/^\d+$/.test(pdfScope)?Number(pdfScope):undefined,signal)
     return scopePdfs(checkMedia([{name,text,pdfHash:checksum(data),pdfScope}]))
   }
-  const text=kind==='document'?wordParagraphsFromBytes(data).join('\n'):
+  const text=kind==='document'?await officeText(data,name.split('.').at(-1).toLowerCase(),signal):
     new TextDecoder('utf-8',{fatal:true}).decode(data)
   return checkMedia([{name,text}])
 }
@@ -65,6 +92,7 @@ export class PhoneUploads{
     const {name,bytes,kind,chunk,index}=a
     ensure(typeof a.id==='string'&&/^[a-f0-9-]{36}$/i.test(a.id))
     ensure(typeof name==='string'&&name.length<=128&&kind&&ext(name)===kind)
+    ensure(/\.pdf$/i.test(name)||a.pdfScope==null)
     ensure(Number.isSafeInteger(bytes)&&bytes>0&&bytes<=byteLimit)
     ensure(Number.isSafeInteger(index)&&index>=0&&typeof chunk==='string'&&chunk.length>0)
     const total=Math.ceil(bytes/3)*4,remaining=total-index*chunkSize

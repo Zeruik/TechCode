@@ -57,7 +57,8 @@ import {ordinaryWrite} from './ordinary-write.mjs'
 import {desktopLaunchApps,launchDesktopApp} from './desktop-launch.mjs'
 let openingWindow
 import {fullConsent} from './full-consent.mjs'
-import {installBlocked,rendererClear} from './install-gate.mjs'
+import {installBlocked,installReasons,installMessage,inspectInstall} from './install-gate.mjs'
+import {secure as secureDrafts} from './companion-scope.mjs'
 import {globalShortcut,powerMonitor,nativeImage} from 'electron'
 import {visionFor} from './providers.mjs'
 import {sites,checkMedia,noVision,scopePdfs} from './attachments.mjs'
@@ -256,24 +257,31 @@ async function guard(fn){
 let deferredVersion='',installChecking=false,activityAt=Date.now()
 function blocking(){
   const now=Date.now(),info=updates.info
-  return {dirty,jobs:jobs.entries.size,terminals:shells.sessions.size,control:ctrl,lock,review:reviews.pending.size,
-    audio:audio?.pending.size,evolving:evolution.pending||patchDesk.busy||repairs.pending||repairs.sending||accounts.pending,naming:titles?.pending?.size,computer:computer.link,scheduling:timers?.busy,
+  return {dirty:dirty||dirtyFiles.size,jobs:jobs.entries.size,terminals:shells.sessions.size,control:ctrl,lock,review:reviews.pending.size,
+    audio:audio?.pending.size,evolving:evolution.pending,repairs:patchDesk.busy||repairs.pending||repairs.sending,account:accounts.pending,
+    naming:titles?.pending?.size,computer:computer.link,scheduling:timers?.busy,
+    volatileDraft:!!companion?.drafts?.size&&!secureDrafts(safeStorage)&&companion.draftsList().length>0,
     tabs:web.tabs?.some(t=>t.wc.getURL()!=='about:blank'),soon:timers?.rows.some(r=>r.enabled&&r.next<=now+120000),
     seconds:Math.min(powerMonitor.getSystemIdleTime(),(now-activityAt)/1000),enabled:info.auto,download:info.autoDownload,idle:info.idleInstall,
     deferred:deferredVersion===info.v}
 }
 async function installVerified(idle,expected){
   if(!app.isPackaged||isolated)throw Error('请在已安装的应用中升级。')
-  if(!updates.ready||updates.ready.v!==expected||updates.busy||ctrl)return false
+  const stop=message=>{if(!idle)throw Error(message);return false}
+  const ready=()=>{
+    if(updates.busy||updates.installing)return stop('更新正在检查、下载或安装中，请稍后重试。')
+    if(!updates.ready)return stop('安装包尚未就绪，请重新检查更新并下载。')
+    if(updates.ready.v!==expected)return stop('可安装的版本已改变，请重新确认版本。')
+    return true
+  }
+  if(!ready())return false
   if(!windows&&idle)return false
-  const held=()=>installBlocked(blocking(),idle)
-  if(installChecking)return false
+  if(installChecking)return stop('正在确认安装条件，请稍候。')
   installChecking=true
   try{
-    if(held()||!await rendererClear(win,pet?.quick,idle)||held()){
-      if(!idle)throw Error('请先保存草稿和文件，结束任务、终端及录音后重试。')
-      return false
-    }
+    const reasons=await inspectInstall(blocking,win,pet?.quick,idle)
+    if(reasons.length)return stop(installMessage(reasons,!!updates.installedExecutable))
+    if(!ready())return false
     if(!windows){
       if(!updates.installedExecutable){
         const file=updates.installer()
@@ -285,14 +293,18 @@ async function installVerified(idle,expected){
         }finally{updates.installing=false;updates.emit()}
       }
       // A system installer can remain open while the user starts more work.
-      if(held()||!await rendererClear(win,pet?.quick,false)||held())return true
+      const restart=await inspectInstall(blocking,win,pet?.quick,false)
+      if(restart.length)return stop(installMessage(restart,true))
+      if(!ready())return false
       ctrl=true
       companion.prepareUpgrade(expected)
       app.relaunch({execPath:updates.installedExecutable,args:[]});app.quit()
       return true
     }
     const file=updates.installer()
-    if(expected!==updates.ready.v||held())return false
+    if(!ready())return false
+    const held=installReasons(blocking(),idle)
+    if(held.length)return stop(installMessage(held))
     ctrl=true
     const child=spawn(file,['/DIR='+root,'/SILENT','/SP-','/NORESTART','/NOCLOSEAPPLICATIONS','/TECHCODEUPDATE=1'],{cwd:path.dirname(file),detached:true,shell:false,stdio:'ignore'})
     child.once('error',()=>{ctrl=false;deferredVersion=expected;emit({type:'install-error'})})
@@ -379,12 +391,12 @@ async function action(op,a={}){
       return guard(async()=>{
         if(op==='mobilePair')return companion.pair(a)
         if(op!=='mobileConfirm')return companion.nameAction(a.requestId,op==='mobileAllowName')
-        const result=companion.confirm(a.code)
-        const preference=confirmedRelay(result,a.remember)
-        if(!isolated&&preference){
-          try{store.change(preference)}catch{/* An active connection does not need saved preferences. */}
-        }
-        return result
+        return companion.confirm(a.code,result=>{
+          const preference=confirmedRelay(result,a.remember)
+          if(!isolated&&preference){
+            try{store.change(preference)}catch{/* A connection does not require saved preferences. */}
+          }
+        })
       })
     }
     case 'pasteText':{
@@ -1048,6 +1060,7 @@ async function action(op,a={}){
         if(!Object.hasOwn(modes,a.id))throw Error()
         if(a.access&&!['ask','assist','auto','full','default'].includes(a.access))throw Error()
         if(a.access==='full'&&(a.trust!==true||a.id!=='review'||!matches(scope(view()),a.scope)))throw Error('对话或权限已改变，请重新确认。')
+        if(p.chat)jobs.clearPhoneGrants(undefined,p.chat)
         if(p.chat&&(!a.access||a.access==='ask'||a.id==='read')){
           const c=jobs.get(p.chat)?.chat||store.get(p.chat)
           if(c?.grants?.length){delete c.grants;store.save(c)}
@@ -1057,6 +1070,7 @@ async function action(op,a={}){
           const {chat}=jobs.get(p.chat),t=chat.turns.at(-1)
           if(!t.plan&&!t.timer){
             if(!t.companion)t.access=a.access||'ask'
+            else if(a.id==='read'||a.access==='ask'||!a.access)t.phoneTrusted=false
             store.rememberOptions(chat)
             if(a.access==='full')applyLiveFullAccess(p.chat)
           }

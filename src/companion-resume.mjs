@@ -12,7 +12,7 @@ export function prepareUpgrade(host,version){
   if(!host.active(s)||!s.confirmed||!s.automatic||!s.leaseUntil||!secure(host.storage))return false
   try{
     const {signSeed,boxSeed,peer,entries,all,mode,grants,leaseUntil,room,fresh}=s
-    const record={version,at:Date.now(),signSeed,boxSeed,peer,entries,all,mode,leaseUntil,room,fresh,
+    const record={version,at:Date.now(),signSeed,boxSeed,peer,entries,all,mode,leaseUntil,room,fresh,trustedPhone:s.trustedPhone===true,
       grants:host.models.handoff?.(grants),
       ledger:host.store.ledger.id,counters:s.channel.counters(),tokens:grants.map(g=>g.token)}
     const blob=host.storage.encryptString(JSON.stringify(record))

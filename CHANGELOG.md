@@ -2,6 +2,12 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.11.0
+
+- 手机接力在扫码和配对名两条路径增加电脑显示、手机填写的四位确认码。两端均需更新。
+- 手机端专用对话、联网查资料、排队发送、模型交接、工作权限和更多文档格式。草稿同步按回执核对，安装受阻时按实际原因提示。
+- Desktop and Android now require an additional four-digit check for new pairings. Continue your phone thread on the computer, queue messages, review text handoffs, request a public lookup and attach Office documents or selected PDF pages. Update both clients before pairing.
+
 ## 2.10.1
 
 - **桌面配对**　电脑选「自动连接」后，手机可扫码或凭配对名发起申请。电脑收到申请才显示「显示配对码」按钮。拒绝申请后仍可扫码，再次使用配对名需重新生成邀请。[配对帮助](https://zeruik.top/#pairing-help)

@@ -158,7 +158,7 @@ export class Store{
     if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c
     this.history.set(id,{id,title,provider,project,pinned,updated,standalone,archived,unread,
-      lastState:tail?.status,lastModel:tail?.model,lastEffort:tail?.effort,lastChatOnly:!!tail?.chatOnly,
+      phoneHome:c.phoneHome,lastPrompt:tail?.prompt?.slice(0,200),lastState:tail?.status,lastModel:tail?.model,lastEffort:tail?.effort,lastChatOnly:!!tail?.chatOnly,
       goalState:tail?.goal?.state,accepted:!!tail?.accepted})}
   isLoose(root){
     const parent=path.dirname(root).toLowerCase(),name=path.basename(root)
@@ -257,7 +257,7 @@ export class Store{
     const k=modelKey(local,provider,model)
     safeProject(project)
     const projects=standalone||this.prefs.projects.includes(project)?this.prefs.projects:[project,...this.prefs.projects]
-    this.change({...local,chat:id,provider,project,projects,standalone,mode:saved.mode,access:chat.options?.access||'default',fullGrant:chat.options?.fullGrant||null,
+    this.change({...local,chat:id,provider,project,projects,standalone,mode:saved.mobileWorkMode||saved.mode,access:chat.options?.access||'default',fullGrant:chat.options?.fullGrant||null,
       lead:saved.lead,effort:{...this.prefs.effort,[k]:saved.effort},teams:{...this.prefs.teams,[k]:saved.team},models:{...this.prefs.models,[provider]:model}})
   }
   mediaFile(id,m,create=false){
@@ -333,6 +333,18 @@ export class Store{
     if(!Array.isArray(files)||files.length>16)throw Error('每次最多引用 16 个文件。')
     for(const f of files)if(!fs.statSync(inside(project,f)).isFile())throw Error('引用的文件已不可用。')
     const c=this.get(chat)||{id:randomUUID(),titleSource:extras.timer?'schedule':this.prefs.autoTitles===false?'original':'pending',title:prompt.trim().split('\n')[0].slice(0,64),project,provider,turns:[]}
+    if(!chat&&background?.transfer&&extras.companion){
+      const {turns,from,title}=background.transfer
+      c.turns=turns
+      c.title=String(title||'交接对话').slice(0,70)+' · '+providers[provider].title
+      c.titleSource='handoff'
+      c.handoff={from,at:Date.now(),textOnly:true}
+    }
+    if(!chat&&extras.companion&&background?.phoneHome){
+      c.title='手机端'
+      c.titleSource='manual'
+      c.phoneHome=Date.now()
+    }
     if(c.archived)throw Error('请先恢复已归档的对话。')
     if(provider!==c.provider||project!==c.project)throw Error('请新建对话，项目和服务商之间不会自动共享历史。')
     if(provider==='relay'){

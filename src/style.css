@@ -418,6 +418,10 @@ details.tool[open]{border-color:var(--line);background:var(--card)}
 .retryEditor textarea{box-sizing:border-box;width:100%;min-height:5em;resize:vertical;padding:8px;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;font:inherit}
 .retryEditor .actionrow{justify-content:flex-end}
 .executionReceipt{font-size:12px;color:var(--mute);max-width:100%;margin:7px 0;overflow-wrap:anywhere}
-.executionReceipt summary{cursor:pointer;width:fit-content;padding:4px 3px}
+.executionReceipt{margin:2px 0}
+.executionReceipt summary{cursor:pointer;display:flex;align-items:center;gap:3px;width:fit-content;padding:2px 3px;line-height:16px;font-size:11px;list-style:none}
+.executionReceipt[open] summary svg{transform:rotate(90deg)}
+.executionReceipt:not([open]) summary span:last-child,.executionReceipt[open] summary span:first-of-type{display:none}
+.executionReceipt summary:hover{color:var(--accent)}
 .executionReceipt>div{display:grid;gap:5px;border-left:2px solid currentColor;padding:4px 14px;user-select:text;line-height:1.55}
 .executionReceipt code{font-size:11px;font-family:monospace}

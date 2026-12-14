@@ -1,0 +1,56 @@
+import {randomUUID} from 'node:crypto'
+import {ordinaryWrite} from './ordinary-write.mjs'
+import {hasSecret,redact} from './providers.mjs'
+
+const sensitive=/(?:password|passwd|密码|口令|token|authorization|api[_ -]?key|secret(?:[_ -]?key)?|private[_ -]?key|密钥|cookie)[\\'"”’\s]*[:：=]|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/i
+export function safe(value,length=500){
+  const text=String(value||''),at=text.search(sensitive)
+  return redact(at<0?text:text.slice(0,at)+'[隐藏]').slice(0,length).replace(/[\ud800-\udbff]$/,'')
+}
+export const writable=q=>q&&!q.linked&&!q.worker&&['Write','Edit'].includes(q.tool)&&q.patch&&
+  ordinaryWrite(q.summary,q.patch)&&safe(q.summary)===q.summary&&/\.(txt|md|csv|tsv|rst)$/i.test(q.summary)&&
+  JSON.stringify(q.patch).length<6000&&!hasSecret(JSON.stringify(q.patch))&&
+  [q.patch.before,q.patch.after].every(v=>v==null||safe(v,6000)===v)
+
+export function mobileMode(chat){
+  const last=chat.turns.at(-1)
+  return (chat.options?.mode??last?.mobileWorkMode??last?.mode)==='review'?'review':'read'
+}
+// Desktop and phone consent intersect. Neither grants a shell, remote control,
+// arbitrary file access or permission to approve a different device's turns.
+export function phonePolicy(chat,trusted,device){
+  const mode=mobileMode(chat)
+  const choices=['read']
+  if(mode==='review'){
+    choices.push('ask')
+    if(trusted)choices.push('assist','auto')
+  }
+  // Keep the last work selection even after intervening read-only chats.
+  // The dedicated thread can start at the highest scope approved on this PC.
+  const prior=chat.turns.findLast(t=>!t.chatOnly&&!t.transferred)
+  const saved=prior?.companion===device&&prior.phoneTrusted===trusted?prior.phoneAccess:
+    !prior&&chat.phoneHome&&trusted&&!chat.handoff?'auto':undefined
+  return {choices,current:choices.includes(saved)?saved:mode==='read'?'read':'ask',trusted}
+}
+export function phoneIdentity(chat,t){
+  return JSON.stringify([t.companion,chat.id,chat.project,chat.provider,t.model,t.relay,t.localService?.url])
+}
+export function mayRemember(chat,t,q){
+  return !!(t.companion&&t.phoneTrusted&&!t.chatOnly&&!t.plan&&t.mode==='review'&&
+    chat.options?.mode!=='read'&&writable(q))
+}
+// Copy only text already shared with this phone. Never import an older task's
+// capabilities, filenames, attachments, role instructions or tool output.
+export function handoffTurns(chat){
+  return chat.turns.filter(t=>!t.timer&&!t.originProject&&t.status==='done').slice(-8).map(t=>({
+    id:randomUUID(),at:t.at,status:'done',model:t.model,effort:t.effort,mode:'read',
+    sourceProvider:t.sourceProvider||chat.provider,transferred:true,
+    prompt:safe(t.prompt,1600),files:[],media:[],
+    items:[{kind:'text',content:safe((t.items||[]).filter(i=>i.kind==='text'&&!i.worker).map(i=>i.content).join('\n'),4200)}]
+  }))
+}
+export function phoneNotes(chat,prefs){
+  if(prefs.autoNotes===false||!chat.notes?.length)return ''
+  const ids=new Set(chat.turns.filter(t=>t.chatOnly&&t.companion&&t.status==='done'&&!t.originProject&&!t.chatSearch).map(t=>t.id))
+  return chat.notes.filter(n=>ids.has(n.turn)&&n.local&&!hasSecret(n.local)).map(n=>safe(n.local,500)).join('\n').slice(0,4000)
+}

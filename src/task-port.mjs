@@ -1,25 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import {ordinaryWrite} from './ordinary-write.mjs'
+import {safe,writable,phoneNotes,phonePolicy,mobileMode,mayRemember} from './phone-policy.mjs'
 import {digest} from './task-ledger.mjs'
-import {hasSecret,redact} from './providers.mjs'
+import {hasSecret} from './providers.mjs'
 import {permitted} from './mobile-models.mjs'
 import {inside} from './paths.mjs'
 import {PhoneUploads} from './mobile-attachments.mjs'
 
-// A credential can be an object or a multiline value. Stop at its label rather
-// than guessing where a quoted JSON, pasted YAML or PEM secret ends. The same
-// filter gates both sides of a diff when offered and when approved.
-const sensitive=/(?:password|passwd|密码|口令|token|authorization|api[_ -]?key|secret(?:[_ -]?key)?|private[_ -]?key|密钥|cookie)[\\'"”’\s]*[:：=]|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/i
-function safe(value,length=500){
-  const text=String(value||''),at=text.search(sensitive)
-  return redact(at<0?text:text.slice(0,at)+'[隐藏]').slice(0,length)
-}
 function check(value){if(!value)throw Error('Stale or unavailable operation')}
-const writable=q=>q&&!q.linked&&!q.worker&&['Write','Edit'].includes(q.tool)&&q.patch&&
-  ordinaryWrite(q.summary,q.patch)&&safe(q.summary)===q.summary&&/\.(txt|md|csv|tsv|rst)$/i.test(q.summary)&&
-  JSON.stringify(q.patch).length<6000&&!hasSecret(JSON.stringify(q.patch))&&
-  [q.patch.before,q.patch.after].every(v=>v==null||safe(v,6000)===v)
 function receipt(t,provider){
   const n=x=>Number.isSafeInteger(x)&&x>=0?x:undefined
   const duration=t.end&&(t.start||t.at)?n(t.end-(t.start||t.at)):undefined
@@ -60,13 +48,14 @@ function answerSlice(t,page=0,expected){
 }
 const ticket=(q,t)=>digest([t.id,q.callId,q.tool,q.summary,q.patch,t.access,t.model])
 export class TaskPort{
-  constructor({store,jobs,ledger,root,device,control,start,valid,menu,unlock,mode=store.prefs.mode,allowStandalone=false}){
+  constructor({store,jobs,ledger,root,device,control,start,valid,menu,unlock,mode=store.prefs.mode,allowStandalone=false,trustedPhone=false}){
     this.draftMode=mode==='review'?'review':'read'
     Object.assign(this,{store,jobs,ledger,root,device,control,start,valid,menu,unlock})
     this.standalone=allowStandalone===true
     this.project=digest(this.standalone?[ledger.id,root,'standalone']:[ledger.id,root])
     this.uploads=new PhoneUploads(jobs.runtime?.readPdf)
-    this.phone={chat:true,attachments:true}
+    this.trustedPhone=trustedPhone===true&&!!control
+    this.phone={chat:true,attachments:true,search:true,handoff:true}
   }
   allowed(id){
     const c=this.store.history.get(id)
@@ -79,10 +68,35 @@ export class TaskPort{
     if(this.store.prefs.project===this.root&&this.store.prefs.mode==='read')options.mode='read'
     return {id:null,provider:null,project:this.root,standalone:this.standalone,options,turns:[]}
   }
-  input(a){
-    check(a.kind===undefined||a.kind==='chat'||a.kind==='work')
+  home(){
+    // One reserved thread per authorized workspace, shared by the independent
+    // workspaces in the "all conversations" view. An archive frees the slot.
+    let latest
+    for(const c of this.store.history.values()){
+      if(!c.phoneHome||c.archived||!(this.standalone?c.standalone:this.allowed(c.id)))continue
+      if(!latest||latest.phoneHome<c.phoneHome)latest=c
+    }
+    return latest
+  }
+  capabilities(chat){
+    return {...this.phone,home:!!chat.phoneHome,
+      canHandoff:chat.turns.some(t=>t.status==='done'&&!t.timer&&!t.originProject),policy:phonePolicy(chat,this.trustedPhone,this.device),
+      memory:this.store.prefs.autoNotes!==false,notes:phoneNotes(chat,this.store.prefs).length}
+  }
+  input(a,chat){
+    const chatSearch=a.kind==='search'
+    check(a.kind===undefined||a.kind==='chat'||a.kind==='work'||chatSearch)
+    if(chatSearch)check(a.searchConfirmed===true&&!a.upload&&a.text.trim().length<=200)
+    const {choices}=phonePolicy(chat,this.trustedPhone,this.device)
+    const handoff=a.handoff===true
+    if(handoff)check(chat.id&&a.selection&&chat.provider!==a.selection.provider&&a.op==='turn.start'&&!chatSearch)
+    const phoneAccess=a.permission??(choices.includes('ask')?'ask':'read')
+    check(choices.includes(phoneAccess))
+    if(phoneAccess==='auto'||phoneAccess==='assist')check(a.kind==='work'&&this.trustedPhone&&a.permissionConfirmed===true&&!handoff)
+    const phoneHome=a.phoneHome===true
+    if(phoneHome)check(!chat.id&&a.op==='thread.start'&&!this.home())
     const mediaInput=this.uploads.take(a)
-    return {chatOnly:a.kind==='chat',mediaInput}
+    return {phoneHome,chatOnly:chatSearch||a.kind==='chat',chatSearch,handoff,mediaInput,phoneAccess,phoneTrusted:this.trustedPhone&&!handoff}
   }
   upload(a,revision,canStart){
     check(this.control&&a.revision===revision&&canStart)
@@ -136,13 +150,17 @@ export class TaskPort{
         const waiting=!!e?.job?.requests?.length
         const tags={all:true,active,waiting:waiting||!archived&&state==='review',archive:archived}
         for(const key of Object.keys(tags))if(tags[key])counts[key]++
-        if(tags[filter])rows.push({id:c.id,title,archived,active,waiting,provider:safe(c.provider,40),
+        if(tags[filter])rows.push({id:c.id,title,lastPrompt:safe(last?.prompt||c.lastPrompt,120),archived,active,waiting,provider:safe(c.provider,40),
           model:safe(last?.model||c.lastModel,150),effort:safe(last?.effort||c.lastEffort,32),
           kind:(last?.chatOnly??c.lastChatOnly)?'chat':'work',
           updated:amount(c.updated),outcome:state,pinned:!!c.pinned})
       }
       rows.sort((a,b)=>(b.updated||0)-(a.updated||0))
-      return {project,control:this.control,canCreate:!!(this.control&&this.menu),counts,
+      const home=this.control&&this.menu&&this.home()
+      const phoneHome=!this.control||!this.menu?null:home?
+        this.allowed(home.id)?{id:home.id,title:safe(home.title,100),project:this.project,phoneHome:true,provider:home.provider}:null:
+        {id:'draft',fresh:true,title:'手机端',phoneHome:true}
+      return {project,phoneHome,control:this.control,canCreate:!!(this.control&&this.menu),counts,
         total:rows.length,rows:rows.slice(page*30,page*30+30)}
     }
     if(a.op==='thread.draft'||a.op==='thread.start'||uploading&&a.thread==null){
@@ -152,14 +170,14 @@ export class TaskPort{
       const canStart=menu.providers.length>0
       if(uploading)return this.upload(a,revision,canStart)
       if(a.op==='thread.draft')return {revision,canStart,provider:null,selection:menu.selection,
-        phone:this.phone,kind:'work',
+        computer:menu.computer,phone:this.capabilities(draft),kind:'work',
         providers:menu.providers,items:[],queue:[],turn:null,active:false,mode:draft.options.mode,
         reason:canStart?undefined:'授权连接已改变，请在电脑上核对后重新配对。'}
       return ledger.once(this.device,a.id,a,()=>{
         check(canStart&&a.revision===revision&&permitted(menu,a.selection))
         check(typeof a.text==='string'&&a.text.trim()&&a.text.length<=4000&&!hasSecret(a.text))
         check(a.selection.provider==='local'||(a.cloudConfirmed===true&&unlocked?.provider===a.selection.provider))
-        return this.start(draft,a.text.trim(),this.device,undefined,a.selection,unlocked,this.input(a))
+        return this.start(draft,a.text.trim(),this.device,undefined,a.selection,unlocked,this.input(a,draft))
       })
     }
     check(a.project===this.project&&this.allowed(a.thread))
@@ -167,7 +185,7 @@ export class TaskPort{
     check(last&&chat.project===root&&!!chat.standalone===this.standalone)
     const options=chat.options||last
     const menu=this.menu?.(chat,!!e)
-    const revision=digest([menu,chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.followups?.map(x=>x.id)])
+    const revision=digest([menu,this.trustedPhone,chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.followups?.map(x=>x.id)])
     const mine=last.companion===this.device
     const canStart=this.control&&!chat.archived&&(menu?menu.providers.length>0:chat.provider==='local')&&!e&&!chat.followups?.length
     if(uploading)return this.upload(a,revision,canStart)
@@ -187,7 +205,7 @@ export class TaskPort{
         kind:t.chatOnly?'chat':'work',mode:t.mode==='review'?'review':'read',
         attachments:(t.media||[]).slice(0,16).map(m=>({name:safe(m.name,96),kind:m.kind==='image'?'image':m.kind==='binary'?'binary':'text',
           ...(m.pdfScope?{pdfScope:safe(m.pdfScope,128)}:{})})),
-        receipt:receipt(t,chat.provider),outcome:outcome(t.status,t.goal?.state,t.accepted),
+        receipt:receipt(t,t.sourceProvider||chat.provider),outcome:outcome(t.status,t.goal?.state,t.accepted),
         goal:goalCard(t.goal),at:amount(t.at),
         ...answerSlice(t),
         error:safe(t.error,250),workers:(t.workers||[]).slice(-10).map(w=>[safe(w.name,30),w.status]),
@@ -196,11 +214,13 @@ export class TaskPort{
           ...(x.verified&&/^[a-f0-9]{64}$/.test(x.sha256)?{sha256:x.sha256,bytes:x.bytes}:{})}))
       }))
       const q=e?.job?.requests?.[0]
-      const approval=this.control&&mine&&!last.chatOnly&&options.mode!=='read'&&writable(q)?{call:q.callId,token:ticket(q,last),file:safe(q.summary),before:q.patch.before,after:q.patch.after}:null
+      const approval=this.control&&mine&&!last.chatOnly&&options.mode!=='read'&&last.mode!=='read'&&writable(q)?
+        {call:q.callId,token:ticket(q,last),file:safe(q.summary),before:q.patch.before,after:q.patch.after,
+          remember:this.trustedPhone&&mayRemember(chat,last,q)}:null
       const reason=!this.control?'仅可查看，请在电脑配对时勾选可用连接。':chat.archived?'已归档的对话仅可查看。':
         !e&&chat.followups?.length?'请先在电脑处理排队消息。':!e&&!canStart?'没有可用的授权连接，请在电脑上验证模型或重新配对。':undefined
-      return {items,revision,resume,provider:chat.provider,...(menu?{providers:menu.providers,selection:menu.selection,desktopSelection:menu.desktopSelection,reason}:{}),more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
-        phone:this.phone,kind:last.chatOnly?'chat':'work',mode:options.mode==='review'?'review':'read',
+      return {items,revision,resume,provider:chat.provider,...(menu?{providers:menu.providers,selection:menu.selection,desktopSelection:menu.desktopSelection,computer:menu.computer,reason}:{}),more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
+        phone:this.capabilities(chat),kind:last.chatOnly?'chat':'work',mode:mobileMode(chat),searching:!!(e&&last.chatSearch),
         queue:(chat.followups||[]).slice(0,6).map(x=>safe(x.text,120))}
     }
     if(a.op==='turn.answer'){
@@ -224,7 +244,11 @@ export class TaskPort{
       if(a.op==='approval.respond'){
         check(e&&mine&&!last.chatOnly&&options.mode!=='read'&&typeof a.yes==='boolean')
         const {question:q}=jobs.activeRequest(chat.id,last.id,a.call)
-        check(writable(q)&&ticket(q,last)===a.token)
+        check(last.mode!=='read'&&writable(q)&&ticket(q,last)===a.token)
+        if(a.remember===true){
+          check(this.trustedPhone&&a.yes===true&&mayRemember(chat,last,q))
+          jobs.allowPhoneFile(chat,last,q)
+        }
         jobs.permission(chat.id,last.id,a.call,a.yes)
         return
       }
@@ -235,7 +259,7 @@ export class TaskPort{
       }
       check(typeof a.text==='string'&&a.text.trim()&&a.text.length<=4000&&!hasSecret(a.text))
       if(['turn.queue','turn.steer'].includes(a.op)){
-        check(e&&mine&&!a.selection)
+        check(e&&mine&&!a.selection&&!a.handoff&&!a.permission&&!a.searchConfirmed)
         if(menu)check(menu.selection?.model===last.model&&menu.selection.effort===last.effort&&
           (chat.provider==='local'||a.cloudConfirmed===true))
         jobs.followBound(chat.id,last.id,a.op==='turn.queue'?'queue':'insert',a.text,undefined,undefined,this.device)
@@ -245,7 +269,7 @@ export class TaskPort{
       const choice=a.selection===undefined?menu?.selection:a.selection
       if(menu)check(permitted(menu,choice)&&(choice.provider==='local'||(a.cloudConfirmed===true&&unlocked?.provider===choice.provider)))
       else check(!a.selection)
-      return this.start(chat,a.text.trim(),this.device,undefined,choice,unlocked,this.input(a))
+      return this.start(chat,a.text.trim(),this.device,undefined,choice,unlocked,this.input(a,chat))
     })
   }
 }

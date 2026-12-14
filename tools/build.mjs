@@ -44,7 +44,9 @@ const results=await Promise.all([
   esbuild.build({...common,entryPoints:['src/main.mjs'],define:{TECHCODE_SKILLS:JSON.stringify(skillDocs)},alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
     banner:{js:"import {createRequire as _cr} from 'node:module';const require=_cr(import.meta.url);"}}),
   esbuild.build({...common,entryPoints:{ui:'src/app.jsx',quick:'src/quick.jsx',pet:'src/pet.jsx',monaco:'src/monaco.mjs',...workers},outdir:root,loader:{'.ttf':'dataurl'},jsx:'automatic',target:'chrome135',minify:true,
-    define:{'process.env.NODE_ENV':'"production"'}})
+    define:{'process.env.NODE_ENV':'"production"'}}),
+  esbuild.build({...common,entryPoints:['src/phone-office-worker.mjs'],outfile:root+'/phone-office-worker.mjs',
+    format:'esm',target:'node22',platform:'node'})
 ])
 checkParser(results[0])
 fs.writeFileSync(root+'/main.mjs',results[0].outputFiles[0].contents)
@@ -66,7 +68,7 @@ if(fs.existsSync('assets/lobehub-license.txt'))legal+=fs.readFileSync('assets/lo
 legal+='\nBrazilian Portuguese editor strings adapted from https://github.com/microsoft/vscode-loc\n'+fs.readFileSync('assets/vscode-loc-license.txt','utf8')
 fs.writeFileSync(root+'/NOTICE.txt',legal)
 if(process.argv.includes('--package')){
-  const allowed=[...wallAssets,'techcode.png','NOTICE.txt','index.html','main.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
+  const allowed=[...wallAssets,'techcode.png','NOTICE.txt','index.html','main.mjs','phone-office-worker.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
     'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','pdf.js','worker-pdf.js','pdf-task.html','pdf-task-preload.cjs','pdf-task.js','monaco.js','monaco.css',...editorAssets,...Object.keys(workers).map(x=>x+'.js')]
   for(const f of fs.readdirSync(root)){
     if(!allowed.includes(f))throw Error('Unexpected packaged file')

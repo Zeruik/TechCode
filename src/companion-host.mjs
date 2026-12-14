@@ -8,10 +8,11 @@ import {prepareUpgrade,restoreUpgrade} from './companion-resume.mjs'
 import {digest,TaskLedger} from './task-ledger.mjs'
 import path from 'node:path'
 import fs from 'node:fs'
+import {randomInt} from 'node:crypto'
 import {inside} from './paths.mjs'
 
 const reads=new Set(['device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview','operation.status','turn.answer','draft.get'])
-const pairWindow=120000, ticketLifetime=3600000
+const pairWindow=120000, proofWindow=300000, ticketLifetime=3600000
 export const sharedRelay='https://techcode-connect.baiyuhx04.workers.dev'
 
 export function relayOrigin(value,testing){
@@ -94,18 +95,24 @@ export class CompanionHost{
     if(!port?.valid())throw Error()
     if(a.op==='draft.get'||a.op==='draft.put'){
       if(a.project!==port.project)throw Error()
-      return syncDraft(this,port,a)
+      return syncDraft(this,port,a,s.device)
     }
     if(reads.has(a.op)){
       const data=port.handle(a)
-      if(s.control&&['thread.draft','thread.history'].includes(a.op))data.phone={...data.phone,drafts:true}
+      if(s.control&&['thread.draft','thread.history'].includes(a.op))data.phone={...data.phone,drafts:true,draftReceipts:true}
       return data
     }
     const result=await port.submit(a,current)
     if(result?.accepted&&!result.duplicate&&a.text&&['thread.start','turn.start','turn.steer','turn.queue'].includes(a.op)){
       try{
-        const old=syncDraft(this,port,{thread:a.thread})
-        if(old.text===a.text)syncDraft(this,port,{thread:a.thread,op:'draft.put',revision:old.revision,text:''})
+        const {thread,draftRevision:revision,draftWrite}=a
+        if(revision!==undefined){
+          syncDraft(this,port,{thread,op:'draft.consume',revision,draftWrite,text:''},s.device)
+        }else{
+          // Legacy phones do not identify a draft. Preserve their exact-match rule.
+          const old=syncDraft(this,port,{thread})
+          if(old.text===a.text)syncDraft(this,port,{thread,op:'draft.put',revision:old.revision,text:''})
+        }
       }catch{/* A send receipt must survive an unavailable local draft store. */}
     }
     return result
@@ -117,14 +124,16 @@ export class CompanionHost{
       this.stop()
       return {state:'off',blocked:this.blocked,issue:this.issue,connections:this.models.connections()}
     }
-    return {state:s.state,automatic:s.automatic,origin:s.origin,root:s.root,code:s.confirmed?null:s.channel?.code,
+    return {state:s.state,automatic:s.automatic,origin:s.origin,root:s.root,code:s.confirmed||s.proof?null:s.channel?.code,
+      ...(s.state==='proof'&&s.proof?{verificationCode:s.proof.code,attemptsLeft:s.proof.left}:{}),
       all:s.all,name:s.name,nameRequest:s.nameRequest,pin:s.pin,nameError:s.nameError,leaseUntil:s.leaseUntil,
       qr:s.channel?null:s.qr,expires:s.end,control:s.control,allowed:s.grants.map(g=>g.name),connected:s.socket?.readyState===1}
   }
-  stop(upgrading=false){
+  stop(upgrading=false,reason){
     const s=this.session
     if(!s)return
     this.session=null
+    s.proof=null
     endName(s)
     for(const port of s.ports?.values()||[])port.uploads.clear()
     s.localProbe?.abort()
@@ -132,11 +141,12 @@ export class CompanionHost{
     clearTimeout(s.expiry);clearTimeout(s.retry);clearInterval(s.pulse)
     // Tear down authorization first. Only send a terminal, authenticated
     // status to the old peer. Reconnection must never reopen this session.
-    if(!upgrading&&s.confirmed&&s.channel&&s.socket?.readyState===1){
-      try{s.socket.send(s.channel.seal({revoked:true}));s.socket.close(1000)}
+    if(!upgrading&&s.channel&&s.socket?.readyState===1){
+      try{s.socket.send(s.channel.seal({revoked:true,reason}));s.socket.close(1000)}
       catch{s.socket.terminate()}
     }else s.socket?.terminate()
     if(!s.confirmed||!s.device)return
+    this.jobs.clearPhoneGrants?.(s.device)
     for(const [id,e] of [...this.jobs.entries])if(e.chat.turns.at(-1)?.companion===s.device)this.jobs.stop(id)
   }
   accepts(chat){
@@ -147,7 +157,7 @@ export class CompanionHost{
     return choice?.provider===chat.provider&&choice.model===t.model&&choice.effort===t.effort
   }
   close(){this.stop();this.store.ledger?.close();this.store.ledger=null}
-  async pair({origin,project,control,cloud,localToken,automatic=false,all=false,days=0,name}){
+  async pair({origin,project,control,cloud,localToken,automatic=false,all=false,days=0,name,trustedPhone=false}){
     const grants=this.models.authorize(control,cloud,localToken)
     if(automatic===true)origin=sharedRelay
     else if(origin===sharedRelay)throw Error('请使用自动连接。')
@@ -167,8 +177,9 @@ export class CompanionHost{
     const signer=transient||this.identity(),end=Date.now()+pairWindow
     const phone=signer.ticket(origin,room,'phone',end)
     const fresh=entries.find(e=>e.standalone&&localSlot(this,e.root,null))?.root
-    const s=this.session={origin,root,entries,all,fresh,days,signSeed,boxSeed,key,room,signer:transient,automatic:!!transient,grants,mode:p.mode,control:grants.length>0,state:'connecting',end}
-    s.expiry=setTimeout(()=>{if(this.session===s&&!s.confirmed){this.issue='expired';this.stop()}},pairWindow)
+    const s=this.session={origin,root,entries,all,fresh,days,signSeed,boxSeed,key,room,signer:transient,automatic:!!transient,grants,mode:p.mode,
+      control:grants.length>0,trustedPhone:trustedPhone===true&&grants.length>0,state:'connecting',end}
+    this.expirePair(s,pairWindow)
     // A lock or revocation during QR generation must not resurrect this session.
     const link='techcode://pair/'+new URL(origin).host+'/#'+phone+'.'+key.pub
     try{s.qr=await QRCode.toString(link,{type:'svg',margin:2,errorCorrectionLevel:'M'})}
@@ -201,9 +212,35 @@ export class CompanionHost{
     },10000)
     return this.status()
   }
-  confirm(code){
+  expirePair(s,ms){
+    clearTimeout(s.expiry)
+    s.expiry=setTimeout(()=>{
+      if(this.session===s&&!s.confirmed){this.issue='expired';this.stop(false,'expired')}
+    },ms)
+  }
+  confirm(code,onConfirmed){
     const s=this.session
-    if(!this.active(s)||s.state!=='pending'||!s.channel||s.channel.code!==code)throw Error('配对已过期，请重试。')
+    if(!this.active(s)||s.state!=='pending'||s.proof||!s.supportsProof||!s.channel||s.channel.code!==code)
+      throw Error('配对已过期，请重试。')
+    // Local consent opens a second challenge. No task port, access ticket
+    // or remembered relay is issued until the phone supplies the four digits.
+    s.proof={id:random(),code:String(randomInt(10000)).padStart(4,'0'),left:5,onConfirmed}
+    s.state='proof'
+    s.end=Date.now()+proofWindow
+    this.expirePair(s,proofWindow)
+    this.handshake(s)
+    return this.status()
+  }
+  verifyPhone(s,a){
+    if(this.session!==s||!s?.proof||s.confirmed)return
+    if(!this.active(s)){this.issue='expired';this.stop(false,'expired');return}
+    const proof=s.proof
+    if(s.state!=='proof'||a.proofId!==proof.id||a.challenge!==s.challenge)return
+    if(typeof a.code!=='string'||a.code!==proof.code){
+      if(--proof.left===0){this.issue='attempts';this.stop(false,'attempts');return}
+      return this.handshake(s)
+    }
+    s.proof=null
     clearTimeout(s.expiry)
     s.end=null
     s.confirmed=true;s.state='online'
@@ -212,15 +249,19 @@ export class CompanionHost{
       s.entries=[first];s.all=false;s.root=first.root
     }
     if(s.days&&s.supportsLease)s.leaseUntil=Date.now()+s.days*86400000
-    bindPorts(this,s)
+    try{bindPorts(this,s)}catch{this.stop();return}
     this.handshake(s)
-    return this.status()
+    if(this.active(s))proof.onConfirmed?.(this.status())
   }
   // Admission tickets are short lived. Only an authenticated, already paired
   // device can obtain its next ticket, inside an encrypted hello response.
   handshake(s,rejoined=false){
     if(!this.active(s))return
-    if(!s.confirmed)return this.send(s,{paired:false})
+    if(!s.confirmed){
+      const proof=s.proof
+      return this.send(s,{paired:false,pairVersion:1,challenge:s.challenge,
+        ...(proof?{proof:{id:proof.id,attemptsLeft:proof.left,remainingMs:Math.max(0,s.end-Date.now())}}:{})})
+    }
     if(!s.ticket||s.renewAt<=Date.now()||rejoined&&s.lastIssue+1000<=Date.now()){
       const end=s.leaseUntil||Date.now()+ticketLifetime
       try{s.ticket=(s.signer||this.identity()).ticket(s.origin,s.room,'phone',end)}
@@ -228,7 +269,8 @@ export class CompanionHost{
       s.lastIssue=Date.now()
       s.renewAt=end-ticketLifetime/2
     }
-    this.send(s,{paired:true,ticket:s.ticket,...(s.leaseUntil?{until:s.leaseUntil,challenge:s.challenge}:{})})
+    this.send(s,{paired:true,ticket:s.ticket,...(s.supportsProof?{pairVersion:1,challenge:s.challenge}:{}),
+      ...(s.leaseUntil?{until:s.leaseUntil,challenge:s.challenge}:{})})
   }
   send(s,obj){
     if(this.active(s)&&s.socket?.readyState===1&&s.socket.bufferedAmount<512000){
@@ -243,7 +285,7 @@ export class CompanionHost{
     catch{this.stop();this.blocked=true;return}
     const ws=s.socket=new WebSocket(s.origin.replace(/^http/,'ws')+'/link',ticket,
       {maxPayload:262144,handshakeTimeout:17000,perMessageDeflate:false})
-    ws.on('open',()=>{s.pong=Date.now();s.state=s.confirmed?'offline':s.channel?'pending':'scan'})
+    ws.on('open',()=>{s.pong=Date.now();s.state=s.confirmed?'offline':s.proof?'proof':s.channel?'pending':'scan'})
     ws.on('pong',()=>{s.pong=Date.now()})
     ws.on('unexpected-response',(_,res)=>{
       res.resume()
@@ -267,16 +309,19 @@ export class CompanionHost{
         const a=channel.open(frame)
         s.seen=Date.now()
         if(a.op==='disconnect'&&s.channel)return this.stop()
+        if(a.op==='pair.verify'&&s.channel)return this.verifyPhone(s,a)
         if(a.op==='hello'){
           if(!s.channel){
             endName(s);s.channel=channel;s.peer=pub;s.device=digest(pub);s.qr=null
+            s.supportsProof=a.pairVersion===1&&typeof a.challenge==='string'&&/^[a-f0-9]{64}$/.test(a.challenge)
+            if(!s.supportsProof){this.issue='upgradePhone';return this.stop(false,'upgradePhone')}
             s.supportsLease=a.leaseVersion===1&&/^[a-f0-9]{64}$/.test(a.challenge)
           }
-          if(s.supportsLease){
-            if(!/^[a-f0-9]{64}$/.test(a.challenge))return
+          if(s.supportsLease||s.supportsProof){
+            if(typeof a.challenge!=='string'||!/^[a-f0-9]{64}$/.test(a.challenge))return
             s.challenge=a.challenge
           }
-          s.state=s.confirmed?'online':'pending'
+          s.state=s.confirmed?'online':s.proof?'proof':'pending'
           this.handshake(s,a.opening===true);return
         }
         if(!s.confirmed||typeof a.request!=='string')return

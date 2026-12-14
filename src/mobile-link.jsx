@@ -40,6 +40,7 @@ export function MobileLink(){
   const [link,L]=useState({state:'off'}),[project,P]=useState(''),[projects,setProjects]=useState([]),[origin,O]=useState(''),[error,E]=useState('')
   const [identity,I]=useState(''),[saved,S]=useState(''),[remember,R]=useState(true),[custom,customize]=useState(false)
   const [busy,B]=useState(''),[selected,A]=useState([]),[expanded,expand]=useState(false)
+  const [trustedPhone,trustPhone]=useState(false)
   const [shareAll,share]=useState(true),[days,setDays]=useState(0),[nameInput,setNameInput]=useState(''),[ready,prepared]=useState(false)
   const revision=useRef(0),inFlight=useRef(false),panel=useRef()
   const name=nameInput.trim().toLowerCase()
@@ -81,7 +82,7 @@ export function MobileLink(){
     return ()=>{here=false;clearInterval(timer)}
   },[])
   useEffect(()=>{
-    if(link.state==='scan'||link.state==='pending'||link.state==='online')
+    if(['scan','pending','proof','online'].includes(link.state))
       panel.current?.scrollIntoView({block:'start'})
   },[link.state,link.nameRequest,link.pin])
   async function run(op){
@@ -99,12 +100,11 @@ export function MobileLink(){
         await call(op,{requestId:link.nameRequest})
         L(await call('mobileStatus'))
       }else{
-        const args=op==='mobilePair'?{automatic,origin:automatic?undefined:address,control:!!local,localToken:local?.token,
+        const args=op==='mobilePair'?{automatic,origin:automatic?undefined:address,control:!!local,localToken:local?.token,trustedPhone:trustedPhone&&enabled.length>0,
           cloud,project:shareAll?undefined:project,all:shareAll,...(automatic?{name,days}:{days:0})}
           :op==='mobileConfirm'?{code:link.code,remember}:undefined
         const response=await call(op,args)
         L(response)
-        if(op==='mobileConfirm'&&!response.automatic)S(remember?response.origin:'')
         if(op==='mobileRefresh')A(v=>v.filter(k=>response.connections?.some(c=>c.token===k&&c.selectable)))
         else A([])
       }
@@ -179,12 +179,17 @@ export function MobileLink(){
           </label>)}
         </div>
         {!connections.length&&<small className="fine">暂无已配置的连接。请先在「模型连接」中保存 API，或启动本地模型服务。</small>}
+        {enabled.length>0&&<label className="fine"><input type="checkbox" checked={trustedPhone} onChange={e=>trustPhone(e.target.checked)}/> 允许手机管理普通文档权限</label>}
+        {enabled.length>0&&trustedPhone&&<small className="fine">允许在手机选择自动批准或记住单个文件。仅限共享项目中可预览的普通文本，电脑设为只读时不能写入。屏幕、终端和系统权限不开放。</small>}
         {enabled.length>0&&<small className="fine">共享对话的文字草稿会双向同步。请勿输入密钥等敏感内容。</small>}
         {cloud.length>0&&<small className="fine">手机可使用所选 API 的额度。发送前会再次提示，跨服务商将新建对话。</small>}
       </div>
-      {(!badName&&(blocked||link.blocked||link.issue))&&<p role="alert">{blocked?tr(blocked):link.issue==='busy'?'连接请求过多，请稍后重试。':link.issue==='expired'?'配对码已过期，请重新生成。':custom?'中继拒绝连接，请核对部署地址与电脑公钥。':'无法建立通道，请检查电脑时间和网络。'}</p>}
+      {(!badName&&(blocked||link.blocked||link.issue))&&<p role="alert">{blocked?tr(blocked):link.issue==='busy'?'连接请求过多，请稍后重试。':link.issue==='expired'?'配对码已过期，请重新生成。':
+        link.issue==='attempts'?'四位确认码已连续输错 5 次，本次配对已取消。请重新生成。':
+        link.issue==='upgradePhone'?'手机应用不支持四位确认码。请先更新手机端，再重新配对。':
+        custom?'中继拒绝连接，请核对部署地址与电脑公钥。':'无法建立通道，请检查电脑时间和网络。'}</p>}
       <div className="relaySubmit">
-        <div className="relaySummary"><ShieldCheck size={16}/><small>{shareAll?tr('全部项目'):tr('单个项目')} · {enabled.length?<>{tr('已选')} {enabled.length} / {usable.length} · {tr('普通文件写入需确认')}</>:tr('仅查看')}</small></div>
+        <div className="relaySummary"><ShieldCheck size={16}/><small>{shareAll?tr('全部项目'):tr('单个项目')} · {enabled.length?<>{tr('已选')} {enabled.length} / {usable.length} · {trustedPhone?'手机可管理文档审批':tr('普通文件写入需确认')}</>:tr('仅查看')}</small></div>
         <button className="btn primary" disabled={!!blocked||!!busy||!ready} onClick={()=>run('mobilePair')}><QrCode size={15}/>{busy==='mobilePair'?'正在连接…':'生成配对码'}</button>
       </div></>:<>
       <div className="relayCurrent">
@@ -193,8 +198,14 @@ export function MobileLink(){
         {link.control&&<small>共享对话的文字草稿会双向同步。请勿输入密钥等敏感内容。</small>}
         {link.leaseUntil>0&&<small>{tr('允许重连至')} {new Date(link.leaseUntil).toLocaleString(document.documentElement.lang)}</small>}
       </div>
-      {link.state==='offline'?<p>连接中断，正在重试…</p>:link.state==='online'?<p className="relaySummary"><Check size={15}/>手机已连接</p>:link.state==='pending'?<>
+      {link.state==='offline'?<p>连接中断，正在重试…</p>:link.state==='online'?<p className="relaySummary"><Check size={15}/>手机已连接</p>:link.state==='proof'?<div className="relayRequest" role="status">
+        <b>请在自己的手机上输入四位确认码</b>
+        <strong data-pair-proof="" translate="no" dir="ltr">{link.verificationCode}</strong>
+        <small>{tr('尚未授权。请勿转发。剩余 {seconds} 秒，可尝试 {attempts} 次。')
+          .replace('{seconds}',Math.max(0,Math.ceil((link.expires-Date.now())/1000))).replace('{attempts}',link.attemptsLeft)}</small>
+      </div>:link.state==='pending'?<>
         <p>请核对手机上的六位数字</p><h2 style={{letterSpacing:5}}>{link.code}</h2>
+        <p className="fine">允许后，电脑会显示新的四位确认码。在手机上输入正确后才会授权。</p>
         <button className="btn primary" disabled={!!busy} onClick={()=>run('mobileConfirm')}>数字一致，允许连接</button>
       </>:link.state==='scan'?<Invitation link={link} busy={!!busy} run={run}/>:<p>正在连接…</p>}
       {legacyLease?<small role="alert">当前手机仅支持本次连接。请更新手机应用后重新配对。</small>:

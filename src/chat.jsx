@@ -18,7 +18,7 @@ function ExecutionReceipt({turn:t}){
   const failed=count.filter(i=>i.denied||i.failed).length
   const signed=t.artifacts?.filter(f=>f.sha256)||[]
   return <details className="executionReceipt">
-    <summary>{t.companion?'手机发起 · ':''}执行凭证</summary>
+    <summary aria-label={t.companion?'手机发起 · 执行凭证':'执行凭证'}><ChevronRight size={12}/><span>展开详情</span><span>收起详情</span></summary>
     <div>
       <span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>
       <span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>

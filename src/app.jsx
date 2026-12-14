@@ -1,4 +1,5 @@
 import {DraftLink} from './desktop-drafts.jsx'
+import {composerBlocks} from './install-gate.mjs'
 import {activateLogic,logic} from './logic-runtime.mjs'
 import {useEffect,useState,useRef,useLayoutEffect,useReducer} from 'react'
 import {useWallpaper} from './wallpapers.jsx'
@@ -266,6 +267,7 @@ function App(){
   const [side,L]=useState(window.innerWidth>900),[panel,R]=useState(false)
   const [modal,M]=useState(null),[pop,P]=useState(null),[toast,T]=useState(''),[bootErr,B]=useState('')
   const area=useRef(),timer=useRef(),ignoreEnter=useRef(false),sending=useRef(false)
+  const [sendPending,setSendPending]=useState(false)
   const [chosen,C]=useState([]),drafts=useRef(new Map()),chatRef=useRef()
   // Keep unfinished answers only in renderer memory while the request is pending.
   const replies=useRef(new Map())
@@ -329,10 +331,15 @@ function App(){
   const {media,add}=uploads
   useLayoutEffect(()=>{
     const other=[...drafts.current.entries()].some(([k,v])=>k!==draftKey&&(v.draft?.trim()||v.files?.length||v.chosen?.length))
-    document.documentElement.dataset.updateClear=s&&!other&&!unsaved&&!uploads.hasDraft&&!uploads.busy&&!draft.trim()&&!files.length&&!chosen.length&&!sending.current?'1':'0'
+    const issues=composerBlocks({ready:!!s,other,dirty:unsaved,draft:!!draft.trim(),files:files.length,chosen:chosen.length,
+      attachment:uploads.hasDraft,loading:uploads.busy,sending:sendPending})
+    const data=document.documentElement.dataset
+    data.updateReasons=issues.join(',')
+    data.updateClear=issues.length?'0':'1'
   })
   async function act(op,a,keepComposer=false){
     if(op!=='effort')P(null)
+    if(op==='updateInstall')M(m=>m?.type==='upgrade'?{...m,installIssue:''}:m)
     try{
       const data=await call(op,a)
       if(!data)return
@@ -348,7 +355,10 @@ function App(){
         if(op==='select'&&s.provider!==data.provider&&s.current)notify('服务商已切换 · 在新对话中继续')
       }
       return data
-    }catch(e){notify(e.message)}
+    }catch(e){
+      if(op==='updateInstall')M(m=>m?.type==='upgrade'?{...m,installIssue:e.message}:m)
+      else notify(e.message)
+    }
   }
   async function follow(kind){
     if(!draft.trim())return
@@ -370,8 +380,9 @@ function App(){
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
     const selected=resume?[]:uploads.payload()
     if(!selected)return
-    sending.current=true
-    try{return await act('send',{...scope(s),computer:resume?undefined:s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,extensions:resume?[]:chosen.map(x=>x.id)},resume)}finally{sending.current=false}
+    sending.current=true;setSendPending(true)
+    try{return await act('send',{...scope(s),computer:resume?undefined:s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,extensions:resume?[]:chosen.map(x=>x.id)},resume)}
+    finally{sending.current=false;setSendPending(false)}
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{
@@ -715,7 +726,7 @@ function App(){
     {modal?.type==='computer'&&<ComputerPanel s={s} close={closeModal} act={act}/>}
     {modal?.type==='whatsNew'&&<WhatsNew close={closeModal} go={M} computer={s.computerEnabled}
       openGoal={()=>M({type:'goal',preferred:'persistent'})}/>}
-    {modal?.type==='upgrade'&&<Upgrade s={s} confirm={modal.confirm} close={closeModal} act={act}/>}
+    {modal?.type==='upgrade'&&<Upgrade s={s} confirm={modal.confirm} issue={modal.installIssue} close={closeModal} act={act}/>}
     {modal?.type==='detach'&&<Dialog title="移出项目" close={closeModal} styleName="choice">
       <b className="wrap">{modal.c.title}</b><p>对话将出现在「最近对话」，使用新的独立工作目录。保留历史和对话记忆，不再加载项目记忆。原文件留在原处。</p>
       <div className="actionrow"><button className="btn" autoFocus onClick={closeModal}>取消</button><button className="btn primary" onClick={async()=>{if(await act('group',{id:modal.c.id,detach:true}))closeModal()}}>移出项目</button></div>

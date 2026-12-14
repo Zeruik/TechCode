@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {installBlocked,rendererClear} from '../src/install-gate.mjs'
+import {runInNewContext} from 'node:vm'
+import {composerBlocks,installBlocked,installMessage,installReasons,inspectInstall,rendererClear,rendererReasons} from '../src/install-gate.mjs'
 import {petRequest,petDecision} from '../src/pet-request.mjs'
 test('idle install requires five minutes and all opt-ins, no dirty surfaces or live jobs',async()=>{
   const base={seconds:300,enabled:true,download:true,idle:true}
@@ -11,6 +12,58 @@ test('idle install requires five minutes and all opt-ins, no dirty surfaces or l
   assert(installBlocked({...base,seconds:299},true))
   const w=ok=>({isDestroyed:()=>false,webContents:{isDestroyed:()=>false,executeJavaScript:async()=>ok}})
   assert(await rendererClear(w(true),null,true));assert(!await rendererClear(w(true),w(false),true));assert(!await rendererClear(null,null,true))
+})
+const windowFor=(dataset={updateClear:'1'},sync='',dialog=false)=>({
+  isDestroyed:()=>false,webContents:{isDestroyed:()=>false,executeJavaScript:async script=>{
+    const result=runInNewContext(script,{document:{
+      documentElement:{dataset},querySelector:selector=>selector==='[data-draft-sync]'?
+        sync?{dataset:{draftSync:sync}}:null:dialog?{}:null
+    }})
+    return structuredClone(result)
+  }}
+})
+test('phone pairing alone is not a blocker, while an in-memory draft, pending synchronization or conflicting editors are',async()=>{
+  const paired={companion:{state:'connected'},mobileDrafts:[{title:'hidden-title'}]}
+  assert.deepEqual(installReasons(paired),[])
+  assert.deepEqual(await inspectInstall(()=>paired,windowFor()),[])
+  assert.deepEqual(await inspectInstall(()=>({...paired,volatileDraft:true}),windowFor()),['volatileDraft'])
+  for(const state of ['pending','error','conflict']){
+    const w=windowFor({updateClear:'1'},state)
+    assert.deepEqual(await rendererReasons(w),[state])
+    assert(!(await rendererClear(w,null,true)))
+  }
+  assert(await rendererClear(windowFor({updateClear:'1'},'saved')))
+  // A successful mirror is not permission to throw away a nonempty input.
+  assert.deepEqual(await rendererReasons(windowFor({updateClear:'0',updateReasons:'draft'},'saved')),['draft'])
+})
+test('manual install identifies hidden drafts, references, uploads and live host work without exposing their contents',async()=>{
+  assert.deepEqual(composerBlocks({ready:true}),[])
+  assert.deepEqual(composerBlocks({ready:false}),['main'])
+  for(const key of ['other','dirty','draft','files','chosen','attachment','loading','sending']){
+    const reasons=composerBlocks({ready:true,[key]:'hidden-text'})
+    assert.deepEqual(reasons,[key])
+    assert(!(await rendererClear(windowFor({updateClear:'0',updateReasons:reasons.join(',')}))))
+  }
+  const state={dirty:1,jobs:2,terminals:1,account:{id:'hidden-account'},repairs:true}
+  const reasons=await inspectInstall(()=>state,windowFor({updateClear:'0',updateReasons:'dirty,other,files'}),windowFor({updateClear:'0'}))
+  assert.deepEqual(reasons,['dirty','jobs','terminals','repairs','account','other','files','quick'])
+  const message=installMessage(reasons)
+  for(const word of ['编辑器','任务','终端','快速修复','账号','其他对话','文件引用','桌宠'])assert(message.includes(word))
+  assert.doesNotMatch(message,/hidden|录音|手机配对/)
+  assert.match(installMessage(['jobs'],true),/已安装.*暂未重启/)
+})
+test('a late job or editor failure still stops installation and a manual confirm dialog does not block itself',async()=>{
+  const state={},main=windowFor(),clear=main.webContents.executeJavaScript
+  main.webContents.executeJavaScript=async script=>{state.jobs=1;return clear(script)}
+  assert.deepEqual(await inspectInstall(()=>state,main),['jobs'])
+  const dialog=windowFor({updateClear:'1'},'',true)
+  assert(await rendererClear(dialog,null,false))
+  assert(!(await rendererClear(dialog,null,true)))
+  assert.deepEqual(await rendererReasons(windowFor({})),['main'])
+  assert.deepEqual(await rendererReasons(windowFor({updateClear:'0',updateReasons:'hidden-text'})),['main'])
+  main.webContents.executeJavaScript=async()=>{throw Error('hidden-error')}
+  assert.deepEqual(await rendererReasons(main),['main'])
+  assert.deepEqual(await rendererReasons(windowFor(),main),['quick'])
 })
 test('pet allows only a visible, exact request and cannot persist or elevate permissions',()=>{
   const calls=[],jobs={permission:(...args)=>calls.push(args)},where={chat:'a',last:'b'}

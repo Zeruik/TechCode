@@ -47,7 +47,7 @@ try{
         else {mock.status.name='';mock.status.nameError='declined'}
         mock.status.nameRequest=''
       }else if(op==='mobileRevoke')mock.status=off()
-      else if(op==='mobileConfirm'&&a.code===mock.status.code)mock.status={...mock.status,state:'online',leaseUntil:Date.now()+86400000*3}
+      else if(op==='mobileConfirm'&&a.code===mock.status.code)mock.status={...mock.status,state:'proof',code:null,verificationCode:'0056',attemptsLeft:5,expires:Date.now()+300000}
       else if(op!=='mobileStatus')return {error:'Unexpected operation'}
       return {value:mock.status}
     })
@@ -103,6 +103,10 @@ try{
   assert.equal(await panel.locator('.pairQr svg').count(),1)
   await update({state:'pending',name:null,pin:null,qr:null,code:'000002'})
   await button('数字一致，允许连接',panel).click()
+  await panel.locator('[data-pair-proof]').waitFor()
+  assert.equal(await panel.getByText('手机已连接',{exact:true}).count(),0)
+  await fit()
+  await update({state:'online',verificationCode:null,leaseUntil:Date.now()+86400000*3})
   await panel.getByText('手机已连接',{exact:true}).waitFor()
   await panel.getByText(/允许重连至/).waitFor()
   assert.equal(await panel.locator('.relayRequest,.pairQr').count(),0)

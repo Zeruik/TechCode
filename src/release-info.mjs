@@ -1,6 +1,6 @@
 // Versioned separately from update availability. This copy is shipped offline
 // with the app and is checked against the desktop package during every build.
-export const highlightsVersion='2.10.1'
+export const highlightsVersion='2.11.0'
 export function needsHighlights(seen,installed=highlightsVersion){
   if(installed!==highlightsVersion)return false
   if(typeof seen!=='string'||!/^\d+\.\d+\.\d+$/.test(seen))return true

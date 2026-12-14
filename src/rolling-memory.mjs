@@ -26,7 +26,7 @@ export function updateNotes(chat,t,prefs){
   const share=files.length||!/[?？]$/.test(prompt)
   const local=topic+(reply?' · 回复摘要：'+reply:'')
   const prev=(chat.notes||[]).filter(r=>r.turn!==t.id&&r.local!==local)
-  const next=[{turn:t.id,at:t.end,local,shared:chat.standalone||!share?'':topic,root:chat.standalone?null:chat.project},...prev]
+  const next=[{turn:t.id,at:t.end,local,shared:t.chatOnly||chat.standalone||!share?'':topic,root:chat.standalone?null:chat.project},...prev]
   let left=4000
   chat.notes=next.filter(r=>{if(r.local.length>left)return false;left-=r.local.length+1;return true})
 }

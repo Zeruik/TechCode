@@ -523,3 +523,109 @@ test('A damaged legacy goal cannot silently start a new phone goal',t=>{
   store.save(c)
   assert.equal(history().resume,null)
 })
+
+test('phone home persists on the desktop, duplicate tab cannot fork it, authorized transfer keeps recent text only', async t=>{
+  const {port,store,history,done,start,c}=fixture(t)
+  const base={v:1,project:port.project,device:port.device}
+  const list=()=>port.handle({...base,op:'thread.list'})
+  assert(list().phoneHome.fresh)
+  const draft=port.handle({...base,op:'thread.draft'})
+  const req={...base,op:'thread.start',phoneHome:true,id:randomUUID(),text:'我的读书笔记',kind:'chat',revision:draft.revision,selection:draft.selection}
+  const {thread}=await port.submit(req);await done()
+  assert.equal(list().phoneHome.id,thread)
+  assert.equal(list().phoneHome.title,'手机端')
+  assert.equal(store.prefs.chat,c.id)
+  await assert.rejects(port.submit({...req,id:randomUUID()}))
+  const prior=store.get(thread)
+  prior.turns[0].items=[{kind:'text',content:'同一份概要'},{kind:'tool',content:'private-tool-data'}]
+  store.save(prior)
+  const selected=history(thread).selection
+  store.select('deepseek',cloud.model)
+  const view=history(thread)
+  assert.equal(view.computer.provider,'deepseek')
+  assert.deepEqual(view.selection,selected)
+  const switching={...start(cloud,thread),kind:'chat',handoff:true}
+  await assert.rejects(port.submit({...switching,cloudConfirmed:false}))
+  const next=await port.submit({...switching,id:randomUUID()});await done()
+  assert.notEqual(next.thread,thread)
+  assert.equal(store.get(thread).turns.length,1)
+  assert.equal(list().phoneHome.id,next.thread)
+  const text=JSON.stringify(store.get(next.thread))
+  assert(text.includes('同一份概要')&&!text.includes('private-tool-data'))
+  assert.equal(store.get(next.thread).turns[0].sourceProvider,'local')
+  assert.equal(store.get(next.thread).turns[0].companion,undefined)
+})
+
+test('an untrusted phone cannot grant itself auto-write or make a silent search',async t=>{
+  const {port,start,history,done,calls,store,c}=fixture(t)
+  const req=start(history().selection)
+  const submit=args=>port.submit({...req,...args,id:randomUUID()})
+  assert.deepEqual(history().phone.policy.choices,['read','ask'])
+  await assert.rejects(submit({kind:'work',permission:'auto',permissionConfirmed:true}))
+  await assert.rejects(submit({kind:'search'}))
+  await assert.rejects(submit({kind:'search',searchConfirmed:true,text:'a'.repeat(201)}))
+  await assert.rejects(submit({kind:'work',phoneHome:true}))
+  port.trustedPhone=true
+  req.revision=history().revision
+  await assert.rejects(submit({kind:'work',permission:'assist'}))
+  assert.equal(calls.length,0)
+  await submit({kind:'work',permission:'auto',permissionConfirmed:true})
+  await done()
+  assert.equal(history().phone.policy.current,'auto')
+  const active=store.get(c.id)
+  active.options={...active.options,mode:'read'}
+  store.save(active)
+  assert.deepEqual(history().phone.policy.choices,['read'])
+  await assert.rejects(port.submit({...start(history().selection),kind:'work',permission:'auto',permissionConfirmed:true}))
+})
+
+test('phone file approvals are scoped to the granted document and revoked when access is lowered',{timeout:6000},async t=>{
+  const answers=[]
+  const {port,history,start,done,c,jobs}=fixture(t,async ctx=>{
+    const q={callId:randomUUID(),tool:'Write',summary:ctx.prompt,patch:{before:null,after:'ok'}}
+    answers.push(await ctx.ask(q,ctx.controller.signal))
+  })
+  port.trustedPhone=true
+  async function work(file,permission,answer){
+    const choice=history().selection
+    await port.submit({...start(choice),kind:'work',text:file,permission,permissionConfirmed:true})
+    const v=history(),q=v.approval
+    if(answer!==undefined){
+      assert.equal(q?.file,file)
+      assert.equal(q.remember,true)
+      const response={op:'approval.respond',device:port.device,v:1,thread:c.id,project:port.project,
+        turn:v.turn,revision:v.revision,call:q.call,token:q.token,id:randomUUID(),yes:answer,remember:answer}
+      await port.submit(response)
+      await assert.rejects(port.submit({...response,id:randomUUID()}))
+    }else assert.equal(q,null)
+    await done()
+  }
+  await work('safe.txt','ask',true)
+  await work('safe.txt','ask')
+  await work('other.txt','ask',false)
+  await work('third.txt','assist')
+  assert.equal(jobs.phoneFiles.size,1)
+  jobs.clearPhoneGrants(undefined,c.id)
+  await work('safe.txt','ask',false)
+  assert.deepEqual(answers,[true,true,false,true,false])
+})
+
+test('phone-only chat remembers its own successful text, excludes workspace notes, and obeys pause',async t=>{
+  const notes=[]
+  const {port,history,start,done,c,store}=fixture(t,ctx=>{
+    notes.push(ctx.phoneNotes)
+    ctx.emit({type:'text',part:'reply',delta:'计划于周三复习'})
+  })
+  async function ask(text){
+    await port.submit({...start(history().selection),kind:'chat',text})
+    await done()
+  }
+  await ask('我在学德语口语')
+  await ask('上次的计划是什么')
+  assert.match(notes[1],/德语/)
+  assert.doesNotMatch(notes[1],/prior-local-text/)
+  assert.equal(store.get(c.id).notes[0].shared,'')
+  store.change({autoNotes:false})
+  await ask('下一步')
+  assert.equal(notes[2],'')
+})

@@ -60,7 +60,7 @@ function UpgradeAction({s,act,go}){
     {u.restart?tr('重新打开 TechCode'):u.installing?tr('正在安装…'):u.busy?tr('正在校验…'):u.ready?tr('安装已验证的更新'):tr('下载安装包')}
   </button></div>
 }
-export function Upgrade({s,close,act,confirm=false}){
+export function Upgrade({s,close,act,confirm=false,issue}){
   const u=s.update,[armed,A]=useState(confirm?u.v:'')
   const later=()=>{act('updateDefer');close()}
   const asking=!!armed&&armed===u.v&&u.ready
@@ -71,6 +71,7 @@ export function Upgrade({s,close,act,confirm=false}){
     {!u.idleSupported&&!u.restart&&<p>{tr('请在系统安装器中确认授权。取消后可以重试。')}</p>}
     {u.restart&&<p>{tr('更新已安装，请保存工作后重新打开 TechCode。')}</p>}
     {!asking&&<p>下载完成后可自行选择安装时间。</p>}
+    {issue&&issue!==u.error&&<p role="alert" className="warm" style={{whiteSpace:'pre-line'}}>{issue.split('\n').map(line=>tr(line)).join('\n')}</p>}
     {u.error&&<p className="warm">{tr(u.errorKind==='signature'?'此版本不是官方签名包，无法在应用内安装，请手动下载。':u.error)} <button className="inline link" onClick={()=>act('helpLink',{id:'releases'})}>{tr('手动下载')}<ArrowUpRight size={14}/></button></p>}
     <div className="actionrow"><button className="btn" autoFocus onClick={later}>稍后</button>
       {asking?<button className="btn primary" disabled={u.busy} onClick={()=>act('updateInstall',{version:u.v,confirmed:true})}>{u.installing?tr('正在安装…'):u.restart?tr('重新打开 TechCode'):tr('安装已验证的更新')}</button>:<UpgradeAction {...{s,act}} go={()=>A(u.v)}/>}</div>

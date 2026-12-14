@@ -3,6 +3,7 @@ import {chatLocal,endpointKey,localEndpoint,savedLocalProfile} from './local-pro
 import {inspectModel} from './local-transport.mjs'
 import {windowFor} from './context.mjs'
 import {digest} from './task-ledger.mjs'
+import {handoffTurns,mobileMode} from './phone-policy.mjs'
 import {startGoal} from './goals.mjs'
 
 const reject=()=>{throw Error('电脑上的模型或配对授权已改变，请重新核对。')}
@@ -131,7 +132,7 @@ export class MobileModels{
     const p=this.store.prefs,view=this.sessionView(grants),s={...p,...view}
     const last=chat.turns.at(-1)||{},options=active?last:chat.options||last
     const list=[],bindings=[]
-    let selection=null
+    let selection=null,computer=null
     for(const {id,name,token,verified,selectable} of this.connections(view)){
       if(!selectable)continue
       if(!grants.some(g=>g.token===token))continue
@@ -150,6 +151,7 @@ export class MobileModels{
         const {list:levels,value}=effortFor(s,id,model)
         const valid=[...new Set(levels.filter(l=>allowedLevels.has(l)))]
         if(!valid.length)continue
+        if(id===p.provider&&p.models[id]===model)computer={provider:id,model,effort:valid.includes(value)?value:valid[0]}
         const effort=chosen===model&&current&&valid.includes(options.effort)?options.effort:
           valid.includes(value)?value:valid[0]
         if(chosen===model&&(current||(!chat.id&&id===p.provider)))selection={provider:id,model,effort}
@@ -164,7 +166,7 @@ export class MobileModels{
       }
       if(models.length){bindings.push(token);list.push({id,name,models,...(!verified?{unverified:true}:{})})}
     }
-    const menu={providers:list,selection,binding:digest(bindings)}
+    const menu={providers:list,selection,computer,binding:digest(bindings)}
     if(!active&&device&&device===last.companion&&last.mobileDefault===defaultStamp(chat)){
       const prior={provider:chat.provider,model:last.model,effort:last.effort}
       // Preserve an explicit phone choice across turns until the desktop changes it.
@@ -180,7 +182,7 @@ export class MobileModels{
     const key=await this.vault.key(id,this.store.prefs.relay)
     return {provider:id,key}
   }
-  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{chatOnly=false,mediaInput=[]}={}){
+  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{chatOnly=false,chatSearch=false,mediaInput=[],phoneHome=false,handoff=false,phoneAccess,phoneTrusted=false}={}){
     const {provider,model}=choice,previous=c.turns.at(-1)||{}
     const destination=provider===c.provider?c.id:null
     let goal
@@ -194,19 +196,22 @@ export class MobileModels{
     }
     jobs.capacity(destination)
     const target=this.target(grants,c,choice,unlocked)
-    const workMode=c.options?.mode??previous.mobileWorkMode??previous.mode
-    const mode=!goal&&!chatOnly&&workMode==='review'?'review':'read'
+    const workMode=mobileMode(c)
+    const mode=!goal&&!chatOnly&&workMode==='review'&&phoneAccess!=='read'?'review':'read'
+    const transfer=handoff&&!destination&&c.id?handoffTurns(c):null
+    if(handoff&&!transfer?.length)reject()
     if(mediaInput.some(m=>m.image)){
       const entry=this.menu(grants,c,false).providers.find(p=>p.id===provider)?.models.find(m=>m.id===model)
       if(!entry?.vision)reject()
     }
     const extras={...target,goal,companion:device,mobileDefault:defaultStamp(destination?c:{}),access:'ask',team:null,policy:{writes:false},
-      ...(chatOnly?{chatOnly:true,mobileWorkMode:workMode}:{}),...(mediaInput.length?{mediaInput}:{}),
+      mobileWorkMode:workMode,phoneAccess:phoneAccess||'ask',phoneTrusted,
+      ...(chatOnly?{chatOnly:true,...(chatSearch?{chatSearch:true}:{})}:{}),...(mediaInput.length?{mediaInput}:{}),
       palette:previous.palette,lead:previous.lead||this.store.prefs.lead,compact:true}
     // Background begin leaves desktop navigation and its unsent draft alone.
-    // Provider boundaries are never crossed by copying a transcript.
+    // Only a separately confirmed handoff includes a bounded text snapshot.
     const chat=this.store.begin(prompt,[],extras,
-      {project:c.project,provider,mode,models:{[provider]:model},chat:destination,...(c.standalone?{standalone:true}:{})})
+      {project:c.project,provider,mode,models:{[provider]:model},chat:destination,phoneHome:!!(phoneHome||transfer&&c.phoneHome),...(transfer?{transfer:{turns:transfer,from:c.provider,title:c.title}}:{}),...(c.standalone?{standalone:true}:{})})
     jobs.enqueue(chat,provider==='local'?undefined:unlocked.key,mediaInput.length?{mediaInput}:{})
     return destination?undefined:{thread:chat.id}
   }

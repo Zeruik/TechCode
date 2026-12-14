@@ -34,7 +34,7 @@ export function sameFolder(store,entry){
 export function addPort(host,s,entry){
   const {store,jobs}=host
   const port=new TaskPort({store,jobs,ledger:store.ledger,root:entry.root,allowStandalone:entry.standalone,
-    control:s.control,device:s.device,mode:s.mode,
+    control:s.control,device:s.device,mode:s.mode,trustedPhone:s.trustedPhone===true,
     menu:(chat,active)=>host.models.menu(s.grants,chat,active,s.device),
     unlock:id=>host.models.unlock(s.grants,id),
     start:(...args)=>host.start(s.grants,...args),
@@ -52,11 +52,13 @@ const base=()=>({all:0,active:0,waiting:0,archive:0})
 export function listScopes(s,a){
   const scopeId=a.scopeId??'all'
   const page=Number.isSafeInteger(a.page)&&a.page>0?a.page:0
+  let phoneHome=s.control&&['all','standalone'].includes(scopeId)?{id:'draft',fresh:true,title:'手机端',phoneHome:true}:null
   const counts=base(),rows=[],projects=[{id:'all',name:'全部对话',count:0},{id:'standalone',name:'独立对话',count:0}]
   for(const port of s.ports.values()){
     if(!port.valid())continue
     const req={...a,op:'thread.list',device:s.device,page:0}
     const first=port.handle(req)
+    if(first.phoneHome&&(phoneHome&&port.standalone&&!first.phoneHome.fresh||scopeId===port.project))phoneHome=first.phoneHome
     const count=first.counts.all
     projects[0].count+=count
     if(port.standalone)projects[1].count+=count
@@ -72,7 +74,7 @@ export function listScopes(s,a){
   requireValid(project)
   if(a.op==='project.list')return projects
   rows.sort((a,b)=>(b.updated||0)-(a.updated||0)||a.id.localeCompare(b.id))
-  return {project,projects,scopeId,counts,control:s.control,canCreate:s.control,
+  return {project,phoneHome,projects,scopeId,counts,control:s.control,canCreate:s.control,
     total:counts[a.filter||'all']||0,rows:rows.slice(page*30,page*30+30)}
 }
 export function newDraft(host,s,a){
@@ -93,8 +95,11 @@ export function newDraft(host,s,a){
 export function secure(storage){
   return !!storage?.isEncryptionAvailable()&&storage.getSelectedStorageBackend?.()!=='basic_text'
 }
+// A send can overtake the acknowledgement for one in-flight save. Never
+// infer authorship from a common prefix. The write ID stays in memory only.
+const writers=new WeakMap()
 // Only the text is shared. No selected files, tools, access choices or model settings.
-export function syncDraft(host,port,a){
+export function syncDraft(host,port,a,device){
   requireValid(port.control&&port.valid()&&(a.thread==null||port.allowed(a.thread)))
   const thread=a.thread??null
   const id=digest([port.project,thread])
@@ -115,13 +120,21 @@ export function syncDraft(host,port,a){
     }
     host.texts.set(id,value)
   }
-  if(a.op==='draft.put'){
+  const consume=a.op==='draft.consume'
+  if(consume){
+    const pending=writers.get(value)
+    const matches=a.revision===value.revision||
+      (pending&&pending.device===device&&pending.base===a.revision&&pending.id===a.draftWrite)
+    if(!matches||a.text!=='')return
+  }
+  if(a.op==='draft.put'||consume){
     requireValid(typeof a.text==='string'&&a.text.length<=4000&&!hasSecret(a.text)&&redact(a.text)===a.text&&
       !/(?:password|密码|口令|authorization|api[_ -]?key|secret|密钥|cookie)\s*[:：=]/i.test(a.text))
-    if(a.text!==value.text){
-      if(a.revision!==value.revision)return {...value,conflict:true}
+    // Bump even an empty slot. A delayed first write must not restore a sent message.
+    if(a.text!==value.text||consume){
+      if(!consume&&a.revision!==value.revision)return {...value,conflict:true}
       const next={text:a.text,revision:random()}
-      if(disk){
+      if(disk&&(next.text||value.text)){
         fs.mkdirSync(dir,{recursive:true,mode:0o700})
         requireValid(!fs.lstatSync(dir).isSymbolicLink())
         if(next.text){
@@ -130,6 +143,8 @@ export function syncDraft(host,port,a){
           try{fs.renameSync(tmp,file)}finally{fs.rmSync(tmp,{force:true})}
         }else fs.rmSync(file,{force:true})
       }
+      if(!consume&&device&&typeof a.draftWrite==='string'&&/^[a-f0-9-]{36}$/i.test(a.draftWrite))
+        writers.set(next,{device,base:a.revision,id:a.draftWrite})
       host.texts.set(id,value=next)
       host.drafts??=new Map()
       const previous=host.drafts.has(id)

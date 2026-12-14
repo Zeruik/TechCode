@@ -28,7 +28,8 @@ function fixture({computer,web}={}){
   const ask=question=>new Promise(resolve=>pending.set(question,{
     question,answer:yes=>{pending.delete(question);resolve(yes)}
   }))
-  const jobs={get:id=>id===chat.id?entry:undefined}
+  const revoked=[]
+  const jobs={get:id=>id===chat.id?entry:undefined,clearPhoneGrants:(device,id)=>revoked.push({device,id})}
   const deps={store,jobs,path,fullConsent,ordinaryWrite,computer:computer||{},web:web||{revoke(){}},
     view:()=>store.prefs,state:()=>store.prefs,guard:fn=>fn(),modes:{read:true,review:true},
     catalog:{},localStamp:()=>undefined,scope:p=>p.chat,matches:(a,b)=>a===b}
@@ -37,9 +38,17 @@ function fixture({computer,web}={}){
   const context={chatId:chat.id,id:turn.id,provider:prefs.provider,model:turn.model,mode:'review',signal:AbortSignal.timeout(5000),
     computer,web,allowFull:()=>turn.access==='full'&&chat.options.access==='full',announce(){},auto(){},
     confirm:question=>ask({tool:computer?'Computer':'Browser',...question})}
-  return {mode,entry,store,linked,chat,turn,pending,ask,context,
+  return {mode,entry,store,linked,chat,turn,pending,ask,context,revoked,
     revoke:()=>action('revokeGrant',{id:chat.id,project})}
 }
+
+test('downgrading a running phone turn revokes saved and automatic approval for that conversation',async()=>{
+  const {mode,turn,revoked,chat}=fixture()
+  Object.assign(turn,{companion:'paired',phoneTrusted:true,phoneAccess:'auto'})
+  await mode('ask')
+  assert.equal(turn.phoneTrusted,false)
+  assert.deepEqual(revoked,[{device:undefined,id:chat.id}])
+})
 
 test('granting full access applies only eligible pending operations in this turn',async()=>{
   const {mode,ask,pending,linked}=fixture()

@@ -4,13 +4,14 @@ import {once} from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import {randomBytes,createCipheriv,createDecipheriv} from 'node:crypto'
+import {randomBytes,randomUUID,createCipheriv,createDecipheriv} from 'node:crypto'
 import {WebSocketServer} from 'ws'
 import {MobileModels} from '../src/mobile-models.mjs'
 import {CompanionHost} from '../src/companion-host.mjs'
 import {restoreUpgrade} from '../src/companion-resume.mjs'
 import {endpoint,random} from '../companion/channel.mjs'
-import {digest} from '../src/task-ledger.mjs'
+import {digest,TaskLedger} from '../src/task-ledger.mjs'
+import {draftSync} from '../src/draft-sync.mjs'
 
 const day=86400000
 // Session-only key, opaque authenticated fixture. No operating system
@@ -31,13 +32,13 @@ function storeFixture(){
     }
   }
 }
-async function fixture(t,{days=3,all=true,control=true,old=false,loose=false}={}){
+async function fixture(t,{days=3,all=true,control=true,old=false,loose=false,receipts=false,trustedPhone=false,unpaired=false}={}){
   const data=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'tc-lease-')))
   const [a,b,c]=['工作 A','B','Later'].map(name=>path.join(data,name))
   for(const root of [a,b,c])fs.mkdirSync(root)
   const stopped=[]
   const jobs={entries:new Map(),get(){},stop(id){stopped.push(id);this.entries.delete(id)}}
-  const store={prefs:{project:a,projects:[a,b],mode:'review'},ledger:{id:random()},history:new Map()}
+  const store={prefs:{project:a,projects:[a,b],mode:'review'},ledger:receipts?new TaskLedger(':memory:'):{id:random()},history:new Map()}
   for(const [id,root] of [['one',a],['two',b],['third',c]])store.history.set(id,{id,title:id,project:root})
   if(loose){
     store.prefs.projects=[]
@@ -50,16 +51,21 @@ async function fixture(t,{days=3,all=true,control=true,old=false,loose=false}={}
   const options={store,jobs,data,models,storage:storeFixture(),guard:run=>run()}
   const host=new CompanionHost(options),next=new CompanionHost(options)
   t.after(()=>{
-    host.stop();next.stop()
+    host.stop();next.stop();store.ledger?.close?.()
     fs.rmSync(data,{recursive:true,force:true})
   })
   let watches=0
   host.watch=()=>{watches++}
-  await host.pair({automatic:true,days,all,project:a})
+  await host.pair({automatic:true,days,all,project:a,trustedPhone})
   const s=host.session,phone=endpoint(),peer=phone.connect(s.key.pub,s.room,'phone')
+  if(unpaired)return {host,s,peer,phone}
   Object.assign(s,{state:'pending',peer:phone.pub,channel:s.key.connect(phone.pub,s.room,'host'),
-    device:digest(phone.pub),challenge:random(),supportsLease:!old})
-  host.confirm(peer.code)
+    device:digest(phone.pub),challenge:random(),supportsLease:!old,supportsProof:true})
+  const screen=host.confirm(peer.code)
+  assert.equal(screen.state,'proof')
+  assert(!s.confirmed&&!s.ports)
+  host.verifyPhone(s,{proofId:s.proof.id,challenge:s.challenge,code:screen.verificationCode})
+  assert(s.confirmed)
   const dispatch=(op,args={})=>host.dispatch(s,{v:1,op,device:s.device,...args})
   return {host,next,store,s,peer,phone,data,a,b,c,jobs,stopped,grants,dispatch,watches:()=>watches,
     resume:path.join(data,'mobile-upgrade-once.dat')}
@@ -260,6 +266,81 @@ test('An encrypted draft survives a verified update, stale writes cannot replace
   assert.equal(next.prepareUpgrade('2.10.2'),false)
 })
 
+for(const [op,thread] of [['thread.start',null],['turn.start','one'],['turn.queue','one'],['turn.steer','one']]){
+  test(op+' retires the acknowledged draft revision, even before the final debounce',async t=>{
+    const {host,s,dispatch,a,data}=await fixture(t)
+    const scope={project:s.port.project,thread}
+    if(thread)host.store.prefs.chat=thread
+    const saved=await dispatch('draft.put',{...scope,revision:'empty',text:'写一份'})
+    const editor=()=>host.desktopDraft({root:a,thread})
+    assert.equal(editor().text,'写一份')
+    s.port.submit=async()=>({accepted:true,thread:thread||'new'})
+    const sent=await dispatch(op,{...scope,draftRevision:saved.revision,text:'写一份春季报告'})
+    assert(sent.accepted)
+    assert.equal(editor().text,'')
+    assert.deepEqual(host.draftsList(),[])
+    assert.deepEqual(fs.readdirSync(path.join(data,'mobile-drafts')),[])
+    assert((await dispatch('draft.put',{...scope,revision:saved.revision,text:'写一份春季'})).conflict)
+    assert.equal(editor().text,'')
+  })
+}
+test('sending before a first draft write rejects a late write from the empty version',async t=>{
+  const {s,dispatch}=await fixture(t)
+  const scope={project:s.port.project,thread:null}
+  s.port.submit=async()=>({accepted:true,thread:'new'})
+  await dispatch('thread.start',{...scope,draftRevision:'empty',text:'新的报告'})
+  const late=await dispatch('draft.put',{...scope,revision:'empty',text:'新的'})
+  assert(late.conflict)
+  assert.equal(late.text,'')
+})
+
+test('a later desktop edit, even identical to the submitted message, is not the phone draft',async t=>{
+  const {host,s,dispatch,a}=await fixture(t)
+  const scope={project:s.port.project,thread:null},text='写一份春季报告'
+  const before=await dispatch('draft.put',{...scope,revision:'empty',text:'初稿'})
+  const draftWrite=randomUUID()
+  const writing=await dispatch('draft.put',{...scope,revision:before.revision,draftWrite,text:'初稿加一行'})
+  const gate=Promise.withResolvers()
+  s.port.submit=()=>gate.promise
+  const sending=dispatch('thread.start',{...scope,draftRevision:before.revision,draftWrite,text})
+  const desktop=host.desktopDraft({root:a,thread:null,revision:writing.revision,text,draftWrite})
+  gate.resolve({accepted:true,thread:'new'})
+  assert((await sending).accepted)
+  const now=await dispatch('draft.get',scope)
+  assert.equal(now.text,text)
+  assert.equal(now.revision,desktop.revision)
+  assert.equal(host.draftsList().length,1)
+})
+
+test('stale or unrelated write IDs, refused sends and non-send actions preserve the draft',async t=>{
+  const {s,dispatch,host}=await fixture(t)
+  const scope={project:s.port.project,thread:'one'}
+  const saved=await dispatch('draft.put',{...scope,revision:'empty',draftWrite:randomUUID(),text:'工作区文字'})
+  const args={...scope,draftRevision:saved.revision,text:'工作区文字已修改'}
+  s.port.submit=async()=>{throw Error('rejected')}
+  await assert.rejects(dispatch('turn.start',args))
+  s.port.submit=async()=>({accepted:true})
+  await dispatch('turn.interrupt',args)
+  await dispatch('turn.start',{...args,draftRevision:'empty',draftWrite:randomUUID()})
+  await dispatch('turn.start',{...scope,text:args.text})
+  assert.deepEqual(await dispatch('draft.get',scope),saved)
+  await dispatch('turn.start',{...scope,text:saved.text})
+  assert.equal((await dispatch('draft.get',scope)).text,'','legacy exact match')
+  const cleared=[]
+  host.jobs.clearPhoneGrants=id=>cleared.push(id)
+  host.stop()
+  assert.deepEqual(cleared,[s.device])
+  await assert.rejects(dispatch('draft.put',{...scope,revision:'empty',text:'撤销后'}))
+})
+
+test('trusted phone scope needs an explicit boolean and an authorized connection',async t=>{
+  for(const [trustedPhone,control,expected] of [[true,true,true],[true,false,false],['true',true,false],[false,true,false]]){
+    const {s}=await fixture(t,{trustedPhone,control})
+    assert.equal(s.trustedPhone,expected)
+    assert([...s.ports.values()].every(port=>port.trustedPhone===expected))
+  }
+})
+
 async function relay(t){
   const server=new WebSocketServer({host:'127.0.0.1',port:0})
   await once(server,'listening')
@@ -267,6 +348,175 @@ async function relay(t){
   return {server,origin:'http://127.0.0.1:'+server.address().port}
 }
 const wait=(ws,event)=>once(ws,event,{signal:AbortSignal.timeout(3500)})
+async function newPair(t,legacy=false){
+  const {host,s,peer}=await fixture(t,{unpaired:true})
+  const {server,origin}=await relay(t)
+  const connected=wait(server,'connection')
+  s.origin=origin
+  host.connect(s)
+  const [socket]=await connected
+  const reply=send=>{
+    const response=wait(socket,'message')
+    send()
+    return response.then(([frame])=>peer.open(new Uint8Array(frame)))
+  }
+  const challenge=random()
+  const hello=()=>reply(()=>socket.send(peer.seal({op:'hello',leaseVersion:1,challenge,...(legacy?{}:{pairVersion:1})})))
+  const first=await hello()
+  if(legacy)return {host,s,first}
+  assert.deepEqual(first,{paired:false,pairVersion:1,challenge})
+  assert(!host.status().verificationCode)
+  assert(!s.ports&&!s.ticket&&!s.confirmed)
+  const accepted=[]
+  const approval=await reply(()=>host.confirm(peer.code,r=>accepted.push(r.state)))
+  assert.equal(approval.paired,false)
+  assert.deepEqual(Object.keys(approval.proof).sort(),['attemptsLeft','id','remainingMs'])
+  assert(approval.proof.remainingMs>290000&&approval.proof.remainingMs<=300000)
+  assert.equal(approval.proof.attemptsLeft,5)
+  assert(!approval.ticket&&!approval.code&&!s.ports&&!s.confirmed&&!s.ticket&&!s.leaseUntil)
+  const code=host.status().verificationCode
+  assert(/^\d{4}$/.test(code))
+  const wrong=code==='0000'?'0001':'0000'
+  const attempt=(code,extra={})=>peer.seal({op:'pair.verify',proofId:approval.proof.id,challenge,code,...extra})
+  const send=bytes=>reply(()=>socket.send(bytes))
+  return {host,s,peer,socket,hello,accepted,attempt,code,wrong,send}
+}
+
+test('new pairing needs both approvals, ignores stale challenges and replay, then consumes the proof once',async t=>{
+  const {host,s,peer,socket,hello,accepted,attempt,code,wrong,send}=await newPair(t)
+  const expiry=s.end
+  assert.throws(()=>host.confirm(peer.code))
+  await assert.rejects(host.dispatch(s,{v:1,op:'project.list'}))
+  socket.send(peer.seal({op:'project.list',request:random(),v:1}))
+  socket.send(attempt(code,{challenge:random()}))
+  socket.send(attempt(code,{proofId:random()}))
+  assert.equal((await hello()).proof.attemptsLeft,5)
+  const failed=attempt(wrong)
+  assert.equal((await send(failed)).proof.attemptsLeft,4)
+  socket.send(failed)
+  assert.equal((await hello()).proof.attemptsLeft,4)
+  assert(!s.ports&&!s.confirmed&&!s.ticket&&!s.leaseUntil)
+  assert.equal(s.end,expiry)
+  assert.deepEqual(accepted,[])
+  const valid=attempt(code)
+  const online=await send(valid)
+  assert(online.paired&&online.ticket&&online.until)
+  assert.deepEqual(accepted,['online'])
+  assert(!s.proof&&!host.status().verificationCode)
+  assert(s.confirmed&&s.ports.size>0)
+  socket.send(valid)
+  socket.send(attempt(code))
+  assert((await hello()).paired)
+  assert.deepEqual(accepted,['online'])
+})
+
+test('five wrong codes revoke the invitation, close the channel and invalidate the unused correct code',async t=>{
+  const {host,s,attempt,wrong,code,send,accepted}=await newPair(t)
+  const id=s.proof.id
+  for(let left=4;left>0;left--){
+    const response=await send(attempt(wrong))
+    assert.equal(response.proof.attemptsLeft,left)
+    assert.equal(host.status().attemptsLeft,left)
+  }
+  const closed=await send(attempt(wrong))
+  assert.deepEqual(closed,{revoked:true,reason:'attempts'})
+  assert.equal(host.status().issue,'attempts')
+  assert(!s.proof&&!s.ports&&!s.confirmed&&!s.ticket&&!host.session)
+  host.verifyPhone(s,{proofId:id,code,challenge:s.challenge})
+  assert.deepEqual(accepted,[])
+})
+
+test('expired or cancelled approvals and old phones cannot authorize a new connection',async t=>{
+  const legacy=await newPair(t,true)
+  assert.deepEqual(legacy.first,{revoked:true,reason:'upgradePhone'})
+  assert(!legacy.host.session&&!legacy.s.ticket&&!legacy.s.ports)
+  const cancelled=await newPair(t)
+  const stopped=await cancelled.send(cancelled.peer.seal({op:'disconnect'}))
+  assert(stopped.revoked)
+  assert(!cancelled.s.proof&&!cancelled.host.session)
+  const {host,s,code,accepted}=await newPair(t)
+  t.mock.method(Date,'now',()=>s.end)
+  host.verifyPhone(s,{proofId:s.proof.id,code,challenge:s.challenge})
+  assert(!host.session&&!s.proof&&!s.ports&&!s.ticket)
+  assert.equal(host.status().issue,'expired')
+  assert.deepEqual(accepted,[])
+})
+
+test('loopback: a delayed save reply and lost send receipt settle once across reconnection',async t=>{
+  const {host,s,peer,store,a}=await fixture(t,{receipts:true})
+  const {server,origin}=await relay(t)
+  const scope={thread:null,project:s.port.project}
+  const selection={provider:'local',model:'fixture',effort:'none'}
+  host.models.menu=()=>({providers:[{id:'local',models:[{id:'fixture',levels:['none']}]}],selection})
+  const prompts=[]
+  host.start=(_grants,_chat,text)=>{
+    prompts.push(text)
+    store.history.set('new',{id:'new',project:a})
+    return {thread:'new'}
+  }
+  s.origin=origin
+  let socket
+  const exchange=async packet=>{
+    const response=wait(socket,'message')
+    socket.send(peer.seal(packet))
+    return new Uint8Array((await response)[0])
+  }
+  const connect=async()=>{
+    const connected=wait(server,'connection')
+    host.connect(s)
+    socket=(await connected)[0]
+    const challenge=random()
+    assert.equal(peer.open(await exchange({op:'hello',leaseVersion:1,opening:true,challenge})).challenge,challenge)
+  }
+  const call=async(op,args={})=>{
+    const response=peer.open(await exchange({op,request:random(),v:1,...scope,...args}))
+    assert(!response.error,response.error)
+    return response.data
+  }
+  await connect()
+  const draft=await call('thread.draft')
+  assert.equal(draft.phone.draftReceipts,true)
+  let local='',desktop=''
+  const held=Promise.withResolvers(),written=Promise.withResolvers()
+  const phone=draftSync({read:()=>call('draft.get'),local:()=>local,notify(){},apply:text=>local=text,writeId:randomUUID,
+    put:async(text,revision,draftWrite)=>{
+      const reply=await call('draft.put',{text,revision,draftWrite})
+      written.resolve()
+      await held.promise
+      return reply
+    }})
+  const cache={}
+  const editor=()=>draftSync({cache,local:()=>desktop,apply:text=>desktop=text,notify(){},
+    read:()=>host.desktopDraft({root:a}),put:()=>assert.fail('must not rewrite the old draft')})
+  let pc=editor()
+  t.after(()=>{pc.stop(false);phone.stop(false);held.resolve()})
+  await phone.poll()
+  local='写一份'
+  const saving=phone.poll()
+  await written.promise
+  await pc.poll()
+  assert.equal(desktop,local)
+  pc.stop(false)
+  local='重新起草一份报告'
+  const send={id:randomUUID(),...phone.receipt(),selection,text:local,revision:draft.revision}
+  assert(send.draftWrite)
+  // Deliberately discard the send reply before opening the encrypted frame.
+  await exchange({op:'thread.start',request:random(),v:1,...scope,...send})
+  phone.stop(false)
+  held.resolve();await saving
+  host.pause('lock-screen');host.resume('unlock-screen')
+  await connect()
+  assert.deepEqual(await call('operation.status',{id:send.id}),{accepted:true,thread:'new'})
+  assert.deepEqual(prompts,[send.text])
+  pc=editor()
+  await pc.poll()
+  assert.equal(desktop,'')
+  const restored=host.desktopDraft({root:a,revision:cache.base.revision,text:send.text})
+  assert((await call('thread.start',send)).duplicate)
+  assert.equal((await call('draft.get')).revision,restored.revision)
+  assert.deepEqual(prompts,[send.text])
+})
+
 test('A real loopback socket after update answers the NEW mobile challenge and preserves both replay counters',async t=>{
   const {host,next,s,peer,resume}=await fixture(t,{days:7})
   const oldPhone=peer.seal({op:'hello',challenge:random()})
