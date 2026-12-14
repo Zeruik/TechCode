@@ -1,6 +1,6 @@
 # TechCode 手机接力 · 原生 App 预览版
 
-[官网](https://zeruik.top/) · [桌面 2.11.0](https://github.com/Zeruik/TechCode/releases/tag/v2.11.0) · [Android 预览版 2.11.0](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.0) · [English quick start](#english-quick-start)
+[官网](https://zeruik.top/) · [桌面 2.11.1](https://github.com/Zeruik/TechCode/releases/tag/v2.11.1) · [Android 预览版 2.11.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.1) · [English quick start](#english-quick-start)
 
 **先更新电脑和手机，再配对。** 电脑负责运行模型和处理文件，手机用来查看进度、发送任务和核对结果。连接手机无需注册账号、向公网开放端口或登录网站。手机与电脑主动连接同一中继，每次配对使用独立的加密通道。
 
@@ -8,10 +8,10 @@
 
 ## 安装与首次使用
 
-- **首次安装或升级旧手机版**　用手机点 [下载 Android 2.11.0 APK](https://github.com/Zeruik/TechCode/releases/download/mobile-v2.11.0/TechCode-Mobile-2.11.0-android.apk)，核对[预览版发布页](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.0)的 SHA-256 后打开。支持 arm64-v8a 和 x86_64。已有官方版本时按系统提示覆盖安装，**不要先卸载**。如果系统提示签名冲突或摘要不符，请停止并检查来源。
-- **为什么需要手动安装一次？** [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) 的更新入口只能跳转到发布页，安装包也缺少相机权限声明（`android.permission.CAMERA`）。重装同一版本或修改系统设置都无法开启扫码。已在用 2.10.2 时可直接在 App 内更新。装好后，打开手机「设置」，顶部应显示「TechCode · 2.11.0」。
+- **首次安装或升级旧手机版**　用手机点 [下载 Android 2.11.1 APK](https://github.com/Zeruik/TechCode/releases/download/mobile-v2.11.1/TechCode-Mobile-2.11.1-android.apk)，核对[预览版发布页](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.1)的 SHA-256 后打开。支持 arm64-v8a 和 x86_64。已有官方版本时按系统提示覆盖安装，**不要先卸载**。如果系统提示签名冲突或摘要不符，请停止并检查来源。
+- **为什么需要手动安装一次？** [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) 的更新入口只能跳转到发布页，安装包也缺少相机权限声明（`android.permission.CAMERA`）。重装同一版本或修改系统设置都无法开启扫码。已在用 2.10.2 时可直接在 App 内更新。装好后，打开手机「设置」，顶部应显示「TechCode · 2.11.1」。
 - **iPhone**　目前没有公开安装包。官网提供介绍和下载指引，不提供网页登录或远程控制。
-- **电脑单独更新**　在「帮助与版权 → 检查更新」升级。两端均需 2.11.0 或更高版本才能新配对。已连接手机不会阻止安装。若有草稿、正在运行的任务或终端，先按界面提示保存或处理。
+- **电脑单独更新**　在「帮助与版权 → 检查更新」升级。新配对至少需要 2.11.0，发送大文件请把两端都更新到 2.11.1。已连接手机不会阻止安装。若有草稿、正在运行的任务或终端，先按界面提示保存或处理。
 - **新用户**　先在电脑「模型连接」配置服务。若只想查看进度，可以不勾选任何模型。首次试用可建一个空的「接力项目」，配对时只共享该项目。
 
 ## 安卓应用内更新
@@ -32,7 +32,7 @@
 3. **选择是否允许发任务。** 默认仅查看。勾选电脑的本地模型或已配置 API 后，手机可发任务，共享对话的**未发送文字草稿**也会双向同步。「刷新」重新读取连接，「全选」包括所有可选 API。保存过的连接可能没有可用模型或额度。请先核对费用和共享范围。
 4. 在「允许重连」选「本次连接」、3 天或 7 天。配对名留空可自动生成，也可填 6–24 位英文字母、数字或连字符，首位不能是连字符。请勿使用真实姓名、邮箱或账号。点击「生成配对码」。
 5. **两分钟内在手机选一种方式连接。**
-   - **扫码**　在 Android 2.11.0 点「扫码连接电脑」，按系统提示允许相机，用后置相机对准电脑上的二维码。扫码后直接核对 6 位数字，无需输入 8 位码。
+   - **扫码**　在 Android 2.11.1 点「扫码连接电脑」，按系统提示允许相机，用后置相机对准电脑上的二维码。扫码后直接核对 6 位数字，无需输入 8 位码。
    - **配对名**　无需相机。点「用配对名连接」，输入电脑显示的名称，点「向电脑请求连接」。电脑收到申请后才会出现「显示配对码」。确认申请来自自己，在电脑点这个按钮，把显示的 8 位码填回手机，包括开头的 0，再点「核对配对码」。申请期间请让 App 保持在前台。
 6. **在两端核对 6 位数字。** 完全一致时，在电脑点「数字一致，允许连接」。陌生请求或不一致的数字应立即拒绝或撤销。请勿分享配对名、二维码、配对数字或截图。
 7. **在手机上输入新出现的 4 位确认码。** 电脑点同意时尚未开放数据。请保留开头的 0，5 分钟内在自己的手机完成输入。连续输错 5 次、超时或取消后请重新生成邀请。已有有效的重连授权无需反复输码。
@@ -65,16 +65,15 @@
 
 只有文字随草稿同步。附件、模型选择、工具和权限设置不随草稿同步。电脑有可用系统安全存储时会加密保存同步草稿，否则仅在内存保留。手机端断开不会删除已经同步到电脑的文字。清理时请在电脑检查「草稿」，清空对应内容并核对状态。
 
-**手机发附件**　在空闲的对话中添加文件，并写下希望模型做什么。每次限一份，发送大小不超过 1 MiB（1,048,576 字节）。手机在运行中的同一配对里暂存一份待发附件。断线后恢复到原对话、授权和任务状态未变时，先核对文件和页码，再点发送。切换对话、退出应用、撤销授权或原任务变化后需重选。若发送结果不明，先点「查回执」或到电脑核对，避免重复执行。文件名最多 128 个字符，提取后的文字最多 400,000 个字符。PDF 解析、文档结构和模型上下文可能更早达到限制，过长请拆分。
-| Word | DOC、DOCX 正文。请在电脑核对排版和图片。 |
-| Excel | XLS、XLSX 可提取的单元格文字和数值。公式请先在电脑重新计算并保存。 |
-| 演示文稿 | PPTX 文字，请在电脑核对版式。 |
+**手机发附件**　在空闲的对话中添加文件，并写下希望模型做什么。每次限一份。PDF 最大 64 MiB，Office 文档最大 16 MiB，照片和文本最大 1 MiB。传输大文件时请保持前台，等电脑确认。切回 App 会先检查原连接，系统回收应用或网络中断时仍可能需要重连。手机在运行中的同一配对里暂存一份待发附件。断线后恢复到原对话、授权和任务状态未变时，先核对文件和页码，再点发送。切换对话、退出应用、撤销授权或原任务变化后需重选。若发送结果不明，先点「查回执」或到电脑核对，避免重复执行。文件名最多 128 个字符，提取后的文字最多 400,000 个字符。PDF 解析、文档结构和模型上下文可能更早达到限制，过长请拆分。
 | 内容 | 发送前确认 |
 | --- | --- |
 | 相册照片 | App 缩小图片并转 JPEG，长边不超过 1,536 像素。模型须声明支持图片输入。 |
 | 文本 | 仅 UTF-8 编码的 TXT、MD、MARKDOWN、CSV、TSV、JSON、LOG 或 RST。 |
-| Word | 支持 DOCX 正文。请在电脑核对排版和图片。 |
-| PDF | 明确选择页码或整份。单页可输入 1–300，文档总页数不超过 300。多页或整份须为 50 页以内的文档。示例 `2,4-6` 选第 2、4、5、6 页。无可提取文字的扫描件请先做文字识别。 |
+| Word | DOC、DOCX 正文。请在电脑核对排版和图片。 |
+| Excel | XLS、XLSX 可提取的单元格文字和数值。公式请先在电脑重新计算并保存。 |
+| 演示文稿 | PPTX 文字，请在电脑核对版式。 |
+| PDF | 明确选择页码或整份。文档最多 300 页，一次可选最多 50 页。整份限 50 页以内。示例 `2,4-6` 选第 2、4、5、6 页。无可提取文字的扫描件请先做文字识别。 |
 
 点发送后，手机才通过加密通道把文档原件或压缩照片传给电脑。电脑在内存中解析文档，在对话中保留提取的正文、所选页文字或压缩照片。页码限制针对本次附件。此前已发送的历史和工具对项目原件、其他副本的权限需分别检查。请查阅 [PDF 选页与附件验证](210-pdf-and-phone-verification.md) 及 [电脑端分章 Word 指南](210-word-verification.md)。
 
@@ -122,13 +121,13 @@
 
 [Your first desktop project](quick-start.md#english-walkthrough) · [Android updates](#android-in-app-updates) · [Pairing troubleshooting](#pairing-troubleshooting) · [Reconnect and update](#reconnect-and-update)
 
-> **First install or upgrading from [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1)?** On your phone, [download the 2.11.0 APK](https://github.com/Zeruik/TechCode/releases/download/mobile-v2.11.0/TechCode-Mobile-2.11.0-android.apk) and check its SHA-256 against the [Android preview release](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.0). Install over the existing app without uninstalling it. Stop if the hash or signing identity differs. Version 2.10.1 only links to a release page and lacks the `android.permission.CAMERA` declaration. Update both clients before pairing.
+> **First install or upgrading from [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1)?** On your phone, [download the 2.11.1 APK](https://github.com/Zeruik/TechCode/releases/download/mobile-v2.11.1/TechCode-Mobile-2.11.1-android.apk) and check its SHA-256 against the [Android preview release](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.1). Install over the existing app without uninstalling it. Stop if the hash or signing identity differs. Version 2.10.1 only links to a release page and lacks the `android.permission.CAMERA` declaration. Update both clients before pairing.
 
-1. Use [Desktop 2.11.0](https://github.com/Zeruik/TechCode/releases/tag/v2.11.0) with Android preview 2.11.0. Check the version at the top of **设置** (Settings) on your phone. The two apps receive independent patches. Android supports arm64-v8a and x86_64. There is no public iPhone package or web control panel. Pairing needs no account or inbound port.
+1. Use [Desktop 2.11.1](https://github.com/Zeruik/TechCode/releases/tag/v2.11.1) with Android preview 2.11.1. Check the version at the top of **设置** (Settings) on your phone. The two apps receive independent patches. Android supports arm64-v8a and x86_64. There is no public iPhone package or web control panel. Pairing needs no account or inbound port.
 2. Click the phone icon in the desktop sidebar and keep **Automatic**. The default scope includes projects available at pairing time, independent chats and archives. New projects stay out of scope. Choose **Single project** to limit the phone to one project. Opening the panel alone shares nothing.
 3. Leave model connections unchecked for read-only access. Check a local model or configured API to allow tasks and two-way text draft sync. **Select all** includes all available paid connections. Check your provider, quota and scope first.
 4. Choose this connection only, three days or seven days. Leave the pairing name blank to generate one or enter 6–24 letters, digits or hyphens, without a leading hyphen. Avoid real names or account identifiers. Generate an invitation and use it within two minutes.
-5. On Android 2.11.0, tap **扫码连接电脑**, allow camera access when prompted and scan the QR code with the rear camera. Alternatively, choose **用配对名连接** (pair by name) without using the camera. Enter the name and tap **向电脑请求连接** (request connection). Keep the phone app in the foreground. When your computer receives your request, click **Show pairing code**. Enter all eight digits on the phone, including any leading zero, and tap **核对配对码** (verify). **Both methods end with a six-digit check.** Click **Codes match, connect** on the computer only if the numbers on both devices match. Reject unexpected requests. The computer now displays **four new digits**. Enter them on your own phone within five minutes. Five wrong attempts cancel the request. Neither scanning nor clicking Allow on the desktop grants access by itself.
+5. On Android 2.11.1, tap **扫码连接电脑**, allow camera access when prompted and scan the QR code with the rear camera. Alternatively, choose **用配对名连接** (pair by name) without using the camera. Enter the name and tap **向电脑请求连接** (request connection). Keep the phone app in the foreground. When your computer receives your request, click **Show pairing code**. Enter all eight digits on the phone, including any leading zero, and tap **核对配对码** (verify). **Both methods end with a six-digit check.** Click **Codes match, connect** on the computer only if the numbers on both devices match. Reject unexpected requests. The computer now displays **four new digits**. Enter them on your own phone within five minutes. Five wrong attempts cancel the request. Neither scanning nor clicking Allow on the desktop grants access by itself.
 6. Choose a project or independent chat. Search titles, check progress, filter waiting tasks or read archives. Each history page contains up to four turn excerpts with the recorded model, reasoning level, mode and attachment names. Your phone's selection leaves the desktop window in place.
 
 ### Android in-app updates
@@ -162,11 +161,11 @@ Starting with Android 2.10.2, get future updates directly in the phone app. It c
 
 **Your text may appear on the other device before you press Send.** When task submission is enabled, shared text drafts sync both ways by default, up to 4,000 characters each. Use **Drafts** in the desktop sidebar, including for a new conversation. Resolve concurrent edits by selecting which draft to keep. Wait for the synced indicator before switching. Do not enter secrets. The desktop encrypts saved synchronized drafts when secure system storage is available. Otherwise, it keeps them in memory only. Disconnecting the phone does not delete text already synced to the computer. Clear it there and check the status.
 
-Draft sync excludes attachments, model settings, permissions and tools. Send one attachment up to 1 MiB with a new message. The app can retain an unsent attachment in memory after reconnecting to the same unchanged conversation. Review the file and PDF pages before sending. Changing conversations, quitting the app, revocation or a changed task discards it. Check the receipt before retrying if delivery is uncertain. Steer and queue take text only. File names have a 128-character limit. Extracted text has a 400,000-character ceiling. PDF extraction, document structure and model context can impose smaller limits.
+Draft sync excludes attachments, model settings, permissions and tools. Send one attachment per new message. Both apps need 2.11.1 for large files. PDFs can be up to 64 MiB, Office files up to 16 MiB and photos or text up to 1 MiB. Stay in the foreground while sending. Android checks the existing connection on return and reconnects when necessary. The app can retain an unsent attachment in memory after reconnecting to the same unchanged conversation. Review the file and PDF pages before sending. Changing conversations, quitting the app, revocation or a changed task discards it. Check the receipt before retrying if delivery is uncertain. Steer and queue take text only. File names have a 128-character limit. Extracted text has a 400,000-character ceiling. PDF extraction, document structure and model context can impose smaller limits.
 
 - Photos are resized to a maximum long edge of 1,536 pixels and converted to JPEG. Select a model with image support.
 - Choose a DOC, DOCX, XLS, XLSX or PPTX for local text extraction or UTF-8 TXT, MD, MARKDOWN, CSV, TSV, JSON, LOG and RST.
-- For PDFs choose a single page, a range such as `2,4-6`, or the whole document. A single page is available for documents of up to 300 pages. Multiple pages or the entire PDF require a document of up to 50 pages. Scans need text recognition first. [Page selection and tests](210-pdf-and-phone-verification.md#english-quick-guide) · [Desktop Word guide](210-word-verification.md#quick-start)
+- For PDFs choose a single page, a range such as `2,4-6`, or the whole document. Select up to 50 pages from a document of up to 300 pages. Whole documents can have up to 50 pages. Scans need text recognition first. [Page selection and tests](210-pdf-and-phone-verification.md#english-quick-guide) · [Desktop Word guide](210-word-verification.md#quick-start)
 
 The computer receives the original document or compressed photo over the encrypted channel only on send. It extracts text locally. The conversation can retain the selected text, document body or compressed photo. PDF selection applies to this attachment. Earlier context, other copies and separate tool permissions still matter.
 

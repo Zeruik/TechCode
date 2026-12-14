@@ -198,7 +198,7 @@ export function MobileLink(){
         {link.control&&<small>共享对话的文字草稿会双向同步。请勿输入密钥等敏感内容。</small>}
         {link.leaseUntil>0&&<small>{tr('允许重连至')} {new Date(link.leaseUntil).toLocaleString(document.documentElement.lang)}</small>}
       </div>
-      {link.state==='offline'?<p>连接中断，正在重试…</p>:link.state==='online'?<p className="relaySummary"><Check size={15}/>手机已连接</p>:link.state==='proof'?<div className="relayRequest" role="status">
+      {link.background?<p className="relaySummary">手机在后台，等待返回</p>:link.state==='offline'?<p>连接中断，正在重试…</p>:link.state==='online'?<p className="relaySummary"><Check size={15}/>手机已连接</p>:link.state==='proof'?<div className="relayRequest" role="status">
         <b>请在自己的手机上输入四位确认码</b>
         <strong data-pair-proof="" translate="no" dir="ltr">{link.verificationCode}</strong>
         <small>{tr('尚未授权。请勿转发。剩余 {seconds} 秒，可尝试 {attempts} 次。')

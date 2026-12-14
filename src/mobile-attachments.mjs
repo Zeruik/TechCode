@@ -4,7 +4,9 @@ import {checkMedia,scopePdfs,parsePdfScope} from './attachments.mjs'
 
 // Staged on the paired port only. Do not persist chunks, mobile URIs or original
 // document bytes. Store.begin saves the validated preview on accepted turns.
-export const chunkSize=16384, byteLimit=1024*1024
+export const chunkSize=16384, byteLimit=1024*1024, largeChunk=196608
+export const officeLimit=16*byteLimit, pdfLimit=64*byteLimit
+const idleMs=5*60000, lifetimeMs=30*60000
 const fingerprint=a=>JSON.stringify([a.device,a.project,a.thread??null,a.turn??null,a.revision,a.id])
 const ensure=ok=>{if(!ok)throw Error('Invalid phone attachment')}
 const ext=name=>/\.(?:txt|md|markdown|csv|tsv|json|log|rst)$/i.test(name)?'text':
@@ -60,23 +62,33 @@ function officeText(data,ext,signal){
     worker.once('exit',stop)
   })
 }
-async function extract({name,kind,content,bytes,pdfScope},readPdf,signal){
-  const data=Buffer.from(content,'base64')
-  ensure(data.length===bytes&&data.toString('base64')===content)
+function selected(scope){
+  if(scope==='all')return
+  const pages=scope.split(',').flatMap(group=>{
+    const [first,last=first]=group.split('-').map(Number)
+    return Array.from({length:last-first+1},(_,i)=>first+i)
+  })
+  if(pages.length>50)throw Object.assign(Error(),{pdfIssue:'pages'})
+  return pages.length===1?pages[0]:pages
+}
+async function extract({name,kind,data,pdfScope},hash,readPdf,signal){
   if(kind==='image'){
     boundedPhoto(data)
-    return checkMedia([{name,image:content}])
+    return checkMedia([{name,image:data.toString('base64')}])
   }
-  if(/\.pdf$/i.test(name)){
+  if(pdfScope){
     ensure(data.subarray(0,5).toString()==='%PDF-'&&readPdf)
-    const text=await readPdf(Uint8Array.from(data),/^\d+$/.test(pdfScope)?Number(pdfScope):undefined,signal)
-    return scopePdfs(checkMedia([{name,text,pdfHash:checksum(data),pdfScope}]))
+    const text=await readPdf(new Uint8Array(data.buffer,data.byteOffset,data.length),selected(pdfScope),signal)
+    return scopePdfs(checkMedia([{name,text,pdfHash:hash,pdfScope}]))
   }
   const text=kind==='document'?await officeText(data,name.split('.').at(-1).toLowerCase(),signal):
     new TextDecoder('utf-8',{fatal:true}).decode(data)
   return checkMedia([{name,text}])
 }
 
+// One active buffer per paired device, shared across project ports. Keep
+// only the preview and block hashes once parsing is complete. All offsets
+// refer to the decoded original, never to a concatenated base64 string.
 export class PhoneUploads{
   constructor(readPdf){this.readPdf=readPdf}
   clear(){
@@ -92,36 +104,55 @@ export class PhoneUploads{
     const {name,bytes,kind,chunk,index}=a
     ensure(typeof a.id==='string'&&/^[a-f0-9-]{36}$/i.test(a.id))
     ensure(typeof name==='string'&&name.length<=128&&kind&&ext(name)===kind)
-    ensure(/\.pdf$/i.test(name)||a.pdfScope==null)
-    ensure(Number.isSafeInteger(bytes)&&bytes>0&&bytes<=byteLimit)
-    ensure(Number.isSafeInteger(index)&&index>=0&&typeof chunk==='string'&&chunk.length>0)
-    const total=Math.ceil(bytes/3)*4,remaining=total-index*chunkSize
-    ensure(chunk.length===Math.min(chunkSize,remaining)&&/^[a-zA-Z0-9+/]+={0,2}$/.test(chunk))
+    const pdf=/\.pdf$/iu.test(name)
+    ensure(pdf||a.pdfScope==null)
+    const limit=pdf?pdfLimit:kind==='document'?officeLimit:byteLimit
+    ensure(Number.isSafeInteger(bytes)&&bytes>0&&bytes<=limit)
+    ensure(a.big===undefined||a.big===true&&bytes>byteLimit)
+    const size=a.big?largeChunk:chunkSize
+    const total=Math.ceil(bytes/3)*4,offset=index*(size/4*3)
+    ensure(Number.isSafeInteger(index)&&index>=0&&offset<bytes&&typeof chunk==='string')
+    ensure(chunk.length===Math.min(size,total-index*size)&&/^[a-zA-Z0-9+/]+={0,2}$/.test(chunk))
+    const decoded=Buffer.from(chunk,'base64')
+    ensure(decoded.length===Math.min(bytes-offset,size/4*3)&&decoded.toString('base64')===chunk)
     const key=fingerprint(a)
-    const pdfScope=/\.pdf$/iu.test(name)?parsePdfScope(a.pdfScope):undefined
-    if(!index){
+    const pdfScope=pdf?parsePdfScope(a.pdfScope):undefined
+    if(!index&&this.file?.key!==key){
       checkMedia([{name,text:'check'}])
+      if(pdfScope)try{selected(pdfScope)}catch{return {issue:'pages'}}
       this.clear()
-      this.file={key,name,kind,bytes,pdfScope,content:'',next:0,controller:new AbortController()}
-      this.timer=setTimeout(()=>this.clear(),120000)
-      this.timer.unref?.()
+      this.file={key,name,kind,bytes,size,pdfScope,data:Buffer.alloc(bytes),hashes:[],
+        until:Date.now()+lifetimeMs,controller:new AbortController()}
     }
     const f=this.file
-    ensure(f&&f.key===key&&f.next===index&&name===f.name&&kind===f.kind&&bytes===f.bytes&&f.pdfScope===pdfScope&&!f.finished)
-    f.content+=chunk
-    f.next++
-    if(f.content.length!==total)return {next:f.next}
-    f.finished=true
+    ensure(f&&f.key===key&&name===f.name&&kind===f.kind&&size===f.size&&bytes===f.bytes&&f.pdfScope===pdfScope)
+    ensure(Date.now()<f.until&&index<=f.hashes.length)
+    const hash=checksum(decoded)
+    if(index<f.hashes.length){
+      ensure(f.hashes[index]===hash)
+      return offset+decoded.length===bytes?f.result:{next:index+1}
+    }
+    decoded.copy(f.data,offset)
+    f.hashes.push(hash)
+    clearTimeout(this.timer)
+    this.timer=setTimeout(()=>this.clear(),Math.min(idleMs,f.until-Date.now()))
+    this.timer.unref?.()
+    if(offset+decoded.length!==bytes)return {next:index+1}
+    f.result=this.finish(f)
+    return f.result
+  }
+  async finish(f){
     try{
-      const media=await extract(f,this.readPdf,f.controller.signal)
+      const hash=checksum(f.data)
+      const media=await extract(f,hash,this.readPdf,f.controller.signal)
       ensure(f===this.file&&!f.controller.signal.aborted)
-      f.upload=checksum(JSON.stringify([key,name,kind,pdfScope,f.content]))
-      f.content=''
+      f.upload=checksum(JSON.stringify([f.key,f.name,f.kind,f.pdfScope,hash]))
+      f.data=null
       f.media=media
-      return {next:f.next,upload:f.upload}
-    }catch{
+      return {next:f.hashes.length,upload:f.upload}
+    }catch(err){
       if(f===this.file)this.clear()
-      return {issue:'unreadable'}
+      return {issue:['pages','text','encrypted'].includes(err?.pdfIssue)?err.pdfIssue:'unreadable'}
     }
   }
   take(a){

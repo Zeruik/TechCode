@@ -137,8 +137,8 @@ function slides(data,append){
   }
 }
 function extract({data,ext}){
-  ensure(data instanceof Uint8Array&&data.length>0&&data.length<=1024*1024)
-  const bytes=Buffer.from(data)
+  ensure(data instanceof Uint8Array&&data.length>0&&data.length<=16*1024*1024)
+  const bytes=Buffer.from(data.buffer,data.byteOffset,data.byteLength)
   if(ext==='doc'||ext==='xls'){
     ensure(bytes.subarray(0,8).toString('hex')==='d0cf11e0a1b11ae1')
     if(ext==='doc')return word(bytes).replace(/\r/g,'\n')

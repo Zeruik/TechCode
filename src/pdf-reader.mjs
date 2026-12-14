@@ -67,11 +67,19 @@ export function readPdf(data,page,signal){
     wc.ipc.once('document-text',(event,result)=>{
       if(event.senderFrame!==wc.mainFrame||wc.getURL()!==entry)return finish(Error(errors.invalid))
       if(result?.error||typeof result?.text!=='string'||result.text.length>130000)
-        return finish(Error(Object.hasOwn(errors,result?.error)?errors[result.error]:errors.invalid))
+        return finish(Object.assign(Error(Object.hasOwn(errors,result?.error)?errors[result.error]:errors.invalid),
+          {pdfIssue:({size:'pages',page:'pages',unreadable:'text',encrypted:'encrypted'})[result?.error]}))
       finish(null,result.text)
     })
     wc.loadURL(entry).then(()=>{
-      if(!finished&&!wc.isDestroyed()&&wc.getURL()===entry)wc.send('document-bytes',{data,page})
+      if(finished||wc.isDestroyed()||wc.getURL()!==entry)return
+      // Bridge a single ArrayBuffer. Crossing contextBridge with a typed
+      // array can otherwise copy millions of indexed properties. Never
+      // include neighbouring bytes from a pooled Buffer or a subarray.
+      const exact=data instanceof ArrayBuffer?data:
+        data.buffer instanceof ArrayBuffer&&data.byteOffset===0&&data.byteLength===data.buffer.byteLength?
+          data.buffer:Uint8Array.from(data).buffer
+      wc.send('document-bytes',{data:exact,page})
     }).catch(()=>finish(Error(errors.invalid)))
   })
 }

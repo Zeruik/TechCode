@@ -58,7 +58,7 @@ export function wordParagraphs(file){
   return wordParagraphsFromBytes(fs.readFileSync(file))
 }
 export function wordParagraphsFromBytes(bytes){
-  if(!(bytes instanceof Uint8Array)||bytes.length>12_000_000)throw invalid()
+  if(!(bytes instanceof Uint8Array)||bytes.length>16*1024*1024)throw invalid()
   try{
     let found=false,hasNumbers=false
     const parts=unzipSync(bytes,{filter:entry=>{

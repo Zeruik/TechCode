@@ -39,6 +39,10 @@ export function addPort(host,s,entry){
     unlock:id=>host.models.unlock(s.grants,id),
     start:(...args)=>host.start(s.grants,...args),
     valid:()=>host.active(s)&&s.confirmed&&sameFolder(store,entry)})
+  // One in-memory attachment per connection, even for many shared roots.
+  // Its key also binds to the original project, thread, turn and revision.
+  s.uploads??=port.uploads
+  port.uploads=s.uploads
   port.folder=entry
   s.ports.set(port.project,port)
   return port

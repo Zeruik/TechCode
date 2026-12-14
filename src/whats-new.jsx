@@ -13,21 +13,21 @@ export function WhatsNew({close,go}){
   return <Dialog title="本次更新" styleName="whatsNew" close={close}>
     <div className="featureScroll" tabIndex={0}>
       <div className="featureIntro">
-        <div><span>TechCode · {highlightsVersion}</span><h3>手机接力，接着聊</h3></div>
+        <div><span>TechCode · {highlightsVersion}</span><h3>手机接力更顺手</h3></div>
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
       <ul>
-        <Feature icon={Smartphone} title="多一步确认，防止误连">
-          扫码或用配对名连接。核对两端数字后，请在 5 分钟内把电脑新显示的 4 位码填入手机。
+        <Feature icon={Smartphone} title="从手机发送大文件">
+          PDF 最大 64 MB，Word 和 Excel 最大 16 MB。可指定页码，分块加密传输。
         </Feature>
-        <Feature icon={FileSearch} title="手机端专用对话">
-          接着聊、排队发送或交接近期文字。查天气时选「联网」，核对本次查询后再发送。
+        <Feature icon={FileSearch} title="切回手机更快">
+          优先复用原连接。断线后核对状态，不重复发送消息。
         </Feature>
-        <Feature icon={FilePenLine} title="从手机发送文档">
-          从手机选择 Word、Excel 或 PDF，交给电脑提取文字。PDF 可指定页码。
+        <Feature icon={FilePenLine} title="输入框留在原位">
+          手机对话中的「更多」在原位展开，减少键盘跳动。
         </Feature>
       </ul>
-      <p>首次连接前，请将电脑和手机都更新到 2.11.0 或更高版本。</p>
+      <p>发送大文件前，请将两端都升级到 2.11.1 或更高版本。</p>
     </div>
     <footer><button type="button" className="link" onClick={()=>go({type:'pref',tab:'accounts'})}><Smartphone size={15} aria-hidden="true"/>设置手机接力</button>
       <button type="button" className="btn primary" onClick={close} autoFocus><Check size={16} aria-hidden="true"/>知道了</button>

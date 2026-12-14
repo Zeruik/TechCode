@@ -2,6 +2,12 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.11.1
+
+- 手机接力支持最大 64 MiB 的 PDF 和 16 MiB 的 Office 文档。选好 PDF 页码，电脑分块接收并提取所选文字。大文件请两端一起更新。
+- 切回 Android 优先核实原连接。对话里的「更多」原位展开，减少软键盘收起和输入框跳动。
+- Update both apps to send PDFs up to 64 MiB or Office files up to 16 MiB. Android checks the existing connection on return and keeps the composer in place when opening More.
+
 ## 2.11.0
 
 - 手机接力在扫码和配对名两条路径增加电脑显示、手机填写的四位确认码。两端均需更新。

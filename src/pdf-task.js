@@ -5,10 +5,12 @@ window.documentReader.once(async(data,number)=>{
     disableAutoFetch:true,useWasm:false,maxImageSize:25000000})
   try{
     const doc=await task.promise
-    if(number>doc.numPages)return {error:'page'}
     if(!number&&doc.numPages>50)return {error:'size'}
+    const pages=Array.isArray(number)?number:number?[number]:Array.from({length:doc.numPages},(_,i)=>i+1)
+    if(!pages.length||pages.length>50)return {error:'size'}
+    if(pages.some(i=>!Number.isInteger(i)||i<1||i>doc.numPages))return {error:'page'}
     let text=''
-    for(let i=number||1;i<=(number||doc.numPages);i++){
+    for(const i of pages){
       const page=await doc.getPage(i)
       const stream=page.streamTextContent().getReader()
       let body=''
@@ -22,6 +24,7 @@ window.documentReader.once(async(data,number)=>{
           }
         }
       }finally{await stream.cancel().catch(()=>{});page.cleanup()}
+      if(number&&!body.trim())return {error:'unreadable'}
       if(body.trim())text+='[PDF '+i+' / '+doc.numPages+']\n'+body.replace(/^\[PDF(?=\s)/gmu,'［PDF')+'\n'
     }
     return text?{text}:{error:'unreadable'}

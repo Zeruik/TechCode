@@ -21,7 +21,13 @@ export function endpoint(secret=nacl.box.keyPair()){
       const nonce=nacl.randomBytes(24)
       const packet=new TextEncoder().encode(JSON.stringify([room,side,++sent,data]))
       const cipher=nacl.box.after(packet,nonce,key)
-      return new Uint8Array([...secret.publicKey,...nonce,...cipher])
+      // Keep large encrypted chunks in a single packed buffer. Spreading
+      // each byte into a temporary JS array is costly on mobile devices.
+      const frame=new Uint8Array(56+cipher.length)
+      frame.set(secret.publicKey)
+      frame.set(nonce,32)
+      frame.set(cipher,56)
+      return frame
     },open(packet){
       if(packet.length>256*1024||hex(packet.subarray(0,32))!==peer)throw Error('Invalid peer')
       const raw=nacl.box.open.after(packet.subarray(56),packet.subarray(32,56),key)

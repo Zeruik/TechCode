@@ -99,7 +99,7 @@ export class CompanionHost{
     }
     if(reads.has(a.op)){
       const data=port.handle(a)
-      if(s.control&&['thread.draft','thread.history'].includes(a.op))data.phone={...data.phone,drafts:true,draftReceipts:true}
+      if(s.control&&['thread.draft','thread.history'].includes(a.op))data.phone={...data.phone,drafts:true,draftReceipts:true,largeFiles:s.origin===sharedRelay?'fast':true}
       return data
     }
     const result=await port.submit(a,current)
@@ -124,7 +124,7 @@ export class CompanionHost{
       this.stop()
       return {state:'off',blocked:this.blocked,issue:this.issue,connections:this.models.connections()}
     }
-    return {state:s.state,automatic:s.automatic,origin:s.origin,root:s.root,code:s.confirmed||s.proof?null:s.channel?.code,
+    return {state:s.state,background:s.confirmed&&s.background===true&&s.socket?.readyState===1,automatic:s.automatic,origin:s.origin,root:s.root,code:s.confirmed||s.proof?null:s.channel?.code,
       ...(s.state==='proof'&&s.proof?{verificationCode:s.proof.code,attemptsLeft:s.proof.left}:{}),
       all:s.all,name:s.name,nameRequest:s.nameRequest,pin:s.pin,nameError:s.nameError,leaseUntil:s.leaseUntil,
       qr:s.channel?null:s.qr,expires:s.end,control:s.control,allowed:s.grants.map(g=>g.name),connected:s.socket?.readyState===1}
@@ -302,12 +302,13 @@ export class CompanionHost{
       s.retry=setTimeout(()=>this.connect(s),2000)
     })
     ws.on('message',async(frame,binary)=>{
-      if(!binary||!this.active(s)||s.socket!==ws||frame.length>20000)return
+      if(!binary||!this.active(s)||s.socket!==ws||frame.length>204800||frame.length>20000&&!s.confirmed)return
       try{
         const pub=hex(frame.subarray(0,32))
         const channel=s.channel||s.key.connect(pub,s.room,'host')
         const a=channel.open(frame)
         s.seen=Date.now()
+        if(frame.length>20000&&(a.op!=='attachment.add'||a.big!==true))return
         if(a.op==='disconnect'&&s.channel)return this.stop()
         if(a.op==='pair.verify'&&s.channel)return this.verifyPhone(s,a)
         if(a.op==='hello'){
@@ -321,6 +322,7 @@ export class CompanionHost{
             if(typeof a.challenge!=='string'||!/^[a-f0-9]{64}$/.test(a.challenge))return
             s.challenge=a.challenge
           }
+          if(s.confirmed)s.background=a.background===true
           s.state=s.confirmed?'online':s.proof?'proof':'pending'
           this.handshake(s,a.opening===true);return
         }
@@ -330,7 +332,10 @@ export class CompanionHost{
         const current=()=>this.active(s)&&s.socket===ws&&ws.readyState===1
         const dispatch=()=>this.dispatch(s,{...args,device:s.device},current)
         try{
-          const data=await (reads.has(a.op)?dispatch():this.guard(dispatch))
+          // Staging chunks does not mutate a conversation. Validate the live port
+          // on every chunk, but do not hold the global UI lock while parsing.
+          const staging=a.op==='attachment.add'||a.op==='attachment.cancel'
+          const data=await (reads.has(a.op)||staging?dispatch():this.guard(dispatch))
           if(current())this.send(s,{request,data})
         }catch{if(current())this.send(s,{request,error:'操作已失效或超出授权，请刷新核对。'})}
       }catch{/* Reject malformed, duplicate and unauthenticated packets. */}
