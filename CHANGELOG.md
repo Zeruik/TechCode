@@ -2,6 +2,15 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 2.10.1
+
+- **桌面配对**　电脑选「自动连接」后，手机可扫码或凭配对名发起申请。电脑收到申请才显示「显示配对码」按钮。拒绝申请后仍可扫码，再次使用配对名需重新生成邀请。[配对帮助](https://zeruik.top/#pairing-help)
+- **指定 PDF 页**　通过应用内搜索、重试或继续目标时，保留附件的选页范围。范围冲突时提示重新选择。终端和其他应用访问独立原件仍按各自权限处理。[验证范围](docs/210-pdf-and-phone-verification.md)
+- **分章写 Word**　重复段落只重写出错的编号，保留同批其他有效内容。重试前核对已保存的草稿，改动或丢失时停止。合并另行确认。[续写示例](docs/210-word-verification.md)
+- **Android**　复用已发布的 2.10.1 手机预览版。修复系统文件选择器短暂断线后原对话附件丢失的问题。
+
+The desktop patch adds pairing instructions, keeps PDF page selections during search and recovery, and repairs duplicate Word paragraphs without regenerating valid entries. Retry checks the saved draft before continuing. Confirm the final merge separately. Android 2.10.1 was released independently and does not need to be reinstalled.
+
 ## 2.10.0
 
 - **配对与重连**　自动连接可扫码，或凭配对名发起请求。电脑批准后才显示 8 位配对码，两种方式最后都要核对 6 位数字。可选本次、3 天或 7 天。多日连接支持手机重开后重连。电脑需运行并解锁，锁屏或睡眠会中断手机任务。官方应用内升级满足条件时可在 15 分钟内尝试恢复。手动断开、退出电脑端、撤销或到期后需重新配对。

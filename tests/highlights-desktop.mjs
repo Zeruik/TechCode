@@ -18,7 +18,7 @@ for(const [i,[language]] of languages.entries()){
   const project=path.join(base,'Project'),data=path.join(base,'TechCode')
   fs.mkdirSync(project)
   const profile=new Store(data,project)
-  profile.change({autoModels:false,autoTitles:false,language,theme:i%2?'dark':'light',seenHighlights:'2.9.3'})
+  profile.change({autoModels:false,autoTitles:false,language,theme:i%2?'dark':'light',seenHighlights:'2.10.0'})
   profile.ledger?.close()
   const app=await _electron.launch({
     executablePath:path.resolve(dev?'node_modules/electron/dist/electron.exe':'out/TechCode/TechCode.exe'),
@@ -44,7 +44,9 @@ for(const [i,[language]] of languages.entries()){
         features:rects.length,canSee}
     })
     setLocale(language)
-    assert.equal(info.title,tr('在手机上接着聊'))
+    assert.equal(info.title,tr('手机配对与文档续写'))
+    assert.deepEqual(await dialog.locator('.releaseFeature b').allInnerTexts(),
+      ['按提示获取配对码','PDF 保留选页范围','分章续写 Word 文档'].map(key=>tr(key)))
     assert.equal(await dialog.locator('.featureIntro span').innerText(),'TechCode · '+highlightsVersion)
     assert.equal(await dialog.locator('footer .link').innerText(),tr('设置手机接力'))
     console.log(language,JSON.stringify(info))

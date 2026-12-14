@@ -1,6 +1,6 @@
 # TechCode 手机接力 · 原生 App 预览版
 
-[官网](https://zeruik.top/) · [桌面 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) · [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) · [English quick start](#english-quick-start)
+[官网](https://zeruik.top/) · [桌面 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/v2.10.1) · [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) · [English quick start](#english-quick-start)
 
 **先更新电脑和手机，再配对。** 电脑负责运行模型和处理文件，手机用来查看进度、发送任务和核对结果。连接手机无需注册账号、向公网开放端口或登录网站。手机与电脑主动连接同一中继，每次配对使用独立的加密通道。
 
@@ -83,7 +83,7 @@
 
 ## English quick start
 
-1. Update both [desktop 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) and the [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1). Match the APK to its SHA-256 file before installing. Android supports arm64-v8a and x86_64. There is no public iPhone package or web control panel. Pairing needs no account or inbound port.
+1. Update both [desktop 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/v2.10.1) and the [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1). Match the APK to its SHA-256 file before installing. Android supports arm64-v8a and x86_64. There is no public iPhone package or web control panel. Pairing needs no account or inbound port.
 2. Click the phone icon in the desktop sidebar and keep **Automatic**. The default scope includes projects available at pairing time, independent chats and archives. New projects stay out of scope. Choose **Single project** to limit the phone to one project. Opening the panel alone shares nothing.
 3. Leave model connections unchecked for read-only access. Check a local model or configured API to allow tasks and two-way text draft sync. **Select all** includes all available paid connections. Check your provider, quota and scope first.
 4. Choose this connection only, three days or seven days. Leave the pairing name blank to generate one or enter 6–24 letters, digits or hyphens, without a leading hyphen. Avoid real names or account identifiers. Generate an invitation and use it within two minutes.

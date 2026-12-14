@@ -12,9 +12,11 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 输入 `/goal`，填写目标和验收条件。可限定自动继续次数，也可选择「持续模式」。持续模式按实际进度推进，遇到阻碍、重复操作、不确定的写入或需要验收时暂停。云模型可能持续产生费用。退出后手动继续，验收前会复查记录的文件。被修改的成果需要重新核对。
 
-## 2.10.0 · 从手机接着做
+## 2.10.1 · 从手机接着做
 
-[桌面版 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) · [Android 预览版 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) · [配对与权限指南](docs/companion-2.9.md) · [桌面核心许可范围](LICENSE.scope.md)
+[桌面版 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/v2.10.1) · [Android 预览版 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) · [配对与权限指南](docs/companion-2.9.md) · [桌面核心许可范围](LICENSE.scope.md)
+
+本次桌面补丁补充了配对名操作提示，修复 PDF 在搜索与续做时的选页问题，并改进长 Word 重试与去重。桌面版与 Android 版的前两位版本号保持一致，最后一位按各自修复进度更新。已安装 Android 2.10.1 的用户无需重装手机端。
 
 1. 在电脑左下角点手机图标，保留「自动连接」。先核对共享范围。默认包括配对时已有的项目、独立对话和归档，可缩小到单个项目。以后新建的项目不会自动加入。默认只读，勾选模型连接后才可发任务。
 2. 选「本次连接」、3 天或 7 天，点「生成配对码」。两分钟内用 Android App 扫码，或在手机输入配对名，在电脑点「显示配对码」，再把 8 位数字填到手机。两种方式都要核对两端的 6 位数字，一致才在电脑确认。无需登录官网。iPhone 版暂未开放下载。
