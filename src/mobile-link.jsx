@@ -11,8 +11,11 @@ function Invitation({link,busy,run}){
   const request=link.nameRequest, pin=link.pin
   if(!remaining)return <p role="alert">配对码已过期，请重新生成。</p>
   return <div className="relayInvite">
-    {link.automatic&&<div className="relayInvitationName">
-      {link.nameError?<p role="alert">配对名暂不可用。可扫码连接或更换配对名。</p>:link.name&&<>
+    <div className="relayInvitationName">
+      {!link.automatic?<small>专属中继仅支持扫码。要用配对名，请在生成邀请前选择「自动连接」。</small>
+        :link.nameError==='declined'?<small role="status">已拒绝申请，二维码仍有效。要再次使用配对名，请点「断开并撤销」，再生成新邀请。</small>
+        :link.nameError?<p role="alert">配对名暂不可用。可扫码连接或更换配对名。</p>
+        :!link.name?<small role="status">正在等待配对名，也可以直接扫码。</small>:<>
         <span className="fine">配对名</span>
         <b translate="no" dir="ltr">{link.name}</b>
         {pin?<div className="relayRequest" role="status">
@@ -25,9 +28,9 @@ function Invitation({link,busy,run}){
             <button className="btn" disabled={busy} onClick={()=>run('mobileRejectName')}>拒绝</button>
             <button className="btn primary" disabled={busy} onClick={()=>run('mobileAllowName')}>显示配对码</button>
           </div>
-        </div>:<small>在手机输入配对名，或直接扫码。</small>}
+        </div>:<small>在手机点「用配对名连接」，输入上方名称并发起申请。收到申请后，点「显示配对码」查看 8 位码。</small>}
       </>}
-    </div>}
+    </div>
     {link.qr&&<div className="pairQr" dangerouslySetInnerHTML={{__html:link.qr}}/>}
     <small className="fine">{tr('用 TechCode 手机 App 扫码，二维码两分钟内有效。')} · {remaining} s</small>
   </div>

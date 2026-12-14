@@ -44,7 +44,7 @@ try{
         if(a.requestId!==mock.status.nameRequest)return {error:'Stale request'}
         mock.decisions.push([op,a])
         if(op==='mobileAllowName')mock.status.pin='00000001'
-        else mock.status.name=''
+        else {mock.status.name='';mock.status.nameError='declined'}
         mock.status.nameRequest=''
       }else if(op==='mobileRevoke')mock.status=off()
       else if(op==='mobileConfirm'&&a.code===mock.status.code)mock.status={...mock.status,state:'online',leaseUntil:Date.now()+86400000*3}
@@ -79,9 +79,13 @@ try{
   await panel.getByText('office-19',{exact:true}).waitFor()
   assert.equal(await panel.locator('.pairQr svg').count(),1)
   assert.equal(await panel.locator('.relayRequest strong').count(),0)
+  await panel.getByText(/用配对名连接.*8 位码/).waitFor()
+  assert.equal(await button('显示配对码',panel).count(),0)
   await update({nameRequest:'first'})
   await button('拒绝',panel).click()
   await panel.locator('.relayRequest').waitFor({state:'hidden'})
+  await panel.getByText(/已拒绝申请，二维码仍有效/).waitFor()
+  await fit()
   assert.equal(await panel.locator('.pairQr svg').count(),1)
   assert.equal(await panel.locator('.relayRequest strong').count(),0)
   await revoke()
@@ -109,11 +113,22 @@ try{
     [true,3,'office-19',undefined,true],[false,7,'','sample',false]
   ])
   await open()
+  await update({name:null})
+  await panel.getByText(/正在等待配对名/).waitFor()
   await update({name:null,nameError:'unavailable'})
   await panel.getByText(/配对名暂不可用/).waitFor()
   assert.equal(await panel.locator('.pairQr svg').count(),1)
   await revoke()
   await name.waitFor()
+  await panel.locator('.relayChoice[aria-expanded]').click()
+  await panel.locator('.relayMode').getByRole('button',{name:'专属中继'}).click()
+  await panel.locator('.relayAdvanced input:not([type="checkbox"])').fill('https://example.invalid')
+  await open()
+  await panel.getByText(/专属中继仅支持扫码/).waitFor()
+  assert.equal(await panel.locator('.pairQr svg').count(),1)
+  assert.equal(await panel.locator('.relayInvitationName > b,.relayRequest').count(),0)
+  await fit()
+  await revoke()
   await win.evaluate(b=>b.webContents.ipc.removeHandler('local-app'))
   console.log('Mobile Link desktop UI with stubbed IPC: scope, days, QR fallback, denial, PIN, final confirmation and revocation OK')
 }finally{await app.close()}

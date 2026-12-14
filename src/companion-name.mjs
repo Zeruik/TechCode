@@ -40,7 +40,10 @@ export function openName(host,s,name,invite){
 export function decideName(host,s,id,allowed){
   if(!host.active(s)||!s.nameRequest||s.nameRequest!==id||s.channel||s.knock?.readyState!==1)
     throw Error('这次申请已结束，请重新配对。')
-  if(!allowed)endName(s)
+  if(!allowed){
+    endName(s)
+    s.nameError='declined'
+  }
   else{
     s.nameRequest=null
     s.pin=String(randomInt(100000000)).padStart(8,'0')
