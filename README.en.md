@@ -4,21 +4,35 @@
 
 TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit project files in Monaco, let a lead agent delegate work and check its outputs, and browse reference material inside the app. Connect local Ollama, cloud models or a compatible relay. Tool use and vision depend on the model you choose, and skills do not grant extra permissions over files or browser actions. See the [model and speech guide](docs/models.md) and [browser privacy guide](docs/browser.md#english).
 
-![Editor and project chat](docs/code.png)
+**New to TechCode?** The [first project walkthrough](docs/quick-start.md#english-walkthrough) takes you from an empty folder to an approved file you can open and verify.
 
-## 2.10.1 · Pick up a task on your phone
+| What you want to do | Where to start |
+| --- | --- |
+| Install TechCode and connect a model | [Choose a package](#install) · [Local models and cloud APIs](docs/models.md) |
+| Read one PDF page or resume a Word draft | [Document exercises](docs/quick-start.md#document-exercises) · [Chapter plans](docs/210-word-verification.md#quick-start) |
+| Update or connect a phone | [Android updates](docs/companion-2.9.md#android-in-app-updates) · [Scan or pair by name](docs/companion-2.9.md#english-quick-start) · [Troubleshooting](docs/companion-2.9.md#pairing-troubleshooting) |
+| Manage projects, permissions and updates | [Chats and projects](#chats-and-projects) · [Permissions and private data](#permissions-and-private-data) · [Updates](#updates) |
 
-[Desktop 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/v2.10.1) · [Android preview 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
+![What's new in TechCode Desktop 2.10.1](docs/desktop-2101.png)
 
-This desktop patch explains pairing by name, preserves PDF page choices during searches and resumed tasks, and improves retries for long Word documents. Desktop and Android share a major and minor version. Each can receive patches independently. If you already have Android 2.10.1, keep it installed.
+<a id="2101--pick-up-a-task-on-your-phone"></a>
+## Desktop 2.10.1 and Android 2.10.2 · Pick up a task on your phone
+
+[Desktop 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/v2.10.1) · [Android preview 2.10.2](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.2) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
+
+Both apps are in the 2.10 series and receive separate patches. Desktop 2.10.1 explains pairing by name, preserves PDF page choices during searches and resumed tasks, and improves retries for long Word documents.
+
+> **First install or upgrading from [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1)?** On your phone, [download the Android 2.10.2 APK](https://github.com/Zeruik/TechCode/releases/download/mobile-v2.10.2/TechCode-Mobile-2.10.2-android.apk). Check its SHA-256 against the release page and follow the Android prompts. Install over the existing app without uninstalling it. The 2.10.1 APK lacks the camera permission declaration. Pair by name until you upgrade.
+
+**Future Android updates**　Starting with 2.10.2, tap **检查更新** (Check for updates) at the top of the home screen or Settings. Download directly in the app over unmetered Wi-Fi by default. Pause, resume, cancel or retry there. Once verification passes, tap **安装更新** (Install update) and confirm in Android. You can do this without visiting GitHub. [Update and permission guide](docs/companion-2.9.md#android-in-app-updates)
 
 1. Click the phone icon in the desktop sidebar and keep **Automatic**. Review the scope before pairing. It includes existing projects, independent chats and archives by default. You can narrow it to one project. New projects stay out of scope. Access starts read-only. Select a model connection to allow tasks.
-2. Choose this connection only, three days or seven days. Generate an invitation. Within two minutes, scan it in the Android app or enter the pairing name. For name pairing, approve the request on the computer and enter the eight digits it displays on your phone. For both methods, compare the six digits on both screens before confirming on the computer. No website login is required. There is no public iPhone download yet.
+2. Choose this connection only, three days or seven days and generate an invitation. Within two minutes, tap **扫码连接电脑** on the phone, allow camera access when prompted and scan the code. Alternatively, tap **用配对名连接**, enter the pairing name and request a connection. **Show pairing code** appears on your computer once it receives the request. Verify that you sent it, then enter the eight-digit code on the phone. With either method, compare the six digits on both screens before confirming on the computer. No website login is required. There is no public iPhone download yet.
 3. Switch projects, find a conversation and choose a model and reasoning level. Chat mode disables computer tools. Work mode uses the granted scope and requires review of each ordinary text edit. Attach one photo or document up to 1 MiB per message. Credentials stay on the computer. Cloud providers receive necessary context and selected attachment content and may charge for use.
 
 **Unsent text can appear on the other device.** When you grant permission to send tasks, shared text drafts sync both ways by default. Open **Drafts** in the desktop sidebar to find them. Attachments transfer only on send. Keep credentials and personal details out of drafts.
 
-**Reconnecting requires a running, unlocked computer.** With a three- or seven-day grant, reopen the phone app to reconnect before expiry. Locking or sleeping pauses the link and interrupts phone tasks. An eligible in-app desktop update can restore the connection if the expected version starts within 15 minutes. Pair again after manually disconnecting, quitting the desktop app, revoking access or reaching expiry.
+**Reconnecting requires a running, unlocked computer.** After a brief time in the background, the phone checks an uncertain link with the same computer first. System restrictions can still drop the connection. Check the receipt and avoid resubmitting any task with an unknown outcome. With a three- or seven-day grant, reopen the app to try reconnecting before expiry. Locking or sleeping pauses the link and interrupts phone tasks. An eligible in-app desktop update can restore the connection if the expected version starts within 15 minutes. Pair again after manually disconnecting, quitting the desktop app, revoking access or reaching expiry.
 
 ## Choose PDF pages and resume Word chapters
 
@@ -117,6 +131,8 @@ Daily usage separates lead and worker input, output and cache counts by date and
 Suggestions use local keywords and usage history. You must explicitly attach a recommended skill. This workflow changes your saved instructions only. It does not train models, rewrite the app or run code.
 
 ## Editor and tools
+
+![Editor and project chat](docs/code.png)
 
 | Feature | Behavior |
 | --- | --- |
