@@ -65,6 +65,13 @@ export function preview(root,name,limit=240000){
   const stat=fs.statSync(full)
   if(!stat.isFile()||stat.size>limit)throw Error('文件过大或不是普通文件，无法预览。')
   const content=fs.readFileSync(full,'utf8')
+  // An uncompressed PDF may be entirely ASCII, even under a different suffix.
+  // The text tools lack page boundaries; only the scoped PDF reader may open it.
+  if(/\.pdf$/iu.test(full)||/%PDF-\d\.\d(?=\s|$)/u.test(content.slice(0,1024))){
+    const error=Error('PDF 不能按原始文本读取或修改，请用 Read 核对已选页码。')
+    error.code='PDF_NOT_TEXT'
+    throw error
+  }
   if(content.includes('\0')||/\ufffd/.test(content))throw Error('预览支持 UTF-8 文本文件。')
   return content
 }

@@ -45,7 +45,8 @@ export function editorHint(tab){
 }
 function toPair(t){
   const origin=t.originProject?'历史工作目录中的记录，请重新核实文件。\n':''
-  const media=t.media?.length?'\n该轮附件名称（未再次发送内容）'+JSON.stringify(t.media.map(m=>m.name)):''
+  const media=t.media?.length?'\n该轮附件名称（未再次发送内容）'+JSON.stringify(t.media.map(m=>
+    m.pdfScope?{name:m.name,scope:m.pdfScope==='all'?'整份':'第 '+m.pdfScope+' 页'}:m.name)):''
   const question=[origin+editorHint(t.editor)+t.prompt+media,...(t.inserts||[]).filter(e=>e.used).map(e=>editorHint(e.editor)+e.text)].join('\n')
   const text=t.items.filter(x=>x.kind==='text').map(x=>x.content).join('\n')
   const files=[...new Set(t.items.filter(x=>x.kind==='tool'&&x.patch&&x.done&&!x.failed).map(x=>x.summary))]

@@ -54,3 +54,14 @@
 Choose **Select pages** on each PDF, enter a range such as **2,4-6** or choose **Entire document**, review the extracted text, and apply. A page hint in the prompt never grants permission. Reattaching a saved preview retains its original selection. Add the original file again to expand the range. Independent file and terminal permissions still apply.
 
 On mobile, chat mode has no tools. Work mode uses the desktop project's existing permissions. Choose one photo or document up to 1 MiB. The paired computer extracts the text locally before passing the selected content to your chosen model.
+
+## 2026-12-14 后续验证 · 页码和项目工具
+
+工作树基线 450b4a9，最终 Windows 隔离应用的 main.mjs SHA-256 为 `ef7203cb936f27bf64398af8963524e08b696cffe61e3fc7a3c2e8eee0a9d5ed`。通过界面点击并捕获本机回环模型接口收到的实际请求。没有向云模型发出资料。
+
+- P1。仅给附件选择第 2 页后，旧版首发能限页，但普通文本搜索可从未压缩 PDF 和改名文本副本读到第 1、3 页。排队读取和重启继续目标也可能丢失范围。修复后，文本搜索跳过 PDF，普通文本读取、编辑和项目规则加载阻止把 PDF 原始内容作为文字。项目 Read 先验证路径权限，再用文件摘要、对应附件和历史选页复核。选页冲突、同名原件内容变化、历史记录不一致时要求重新选页。主任务的选择不会把原件访问权授予子任务。
+- P2。无绑定项目 PDF 偶发报解析失败。独立阅读视图在页面就绪前被回收。现在持有视图至提取结束。受控触发回收，旧逻辑 0/3，新逻辑 3/3，常规四次启动共 12 次读取通过。
+- 最终桌面回归。第一组 9 次请求涵盖不同措辞、重新添加、模拟断线、编辑重试、两份文件分别限制为第 2 页与第 1、3 页，以及明确整份。一次并行构建中的点击等待超时，在相同构建和原超时设置下独立重跑成功。第二组 13 次请求涵盖搜索、改名副本、排队、暂停、重启和继续目标，均未包含第 1、3 页的旁页标记。桌面 Node 全部测试 451/451 通过。
+- 以上限于应用的 PDF 预览、文本搜索和读取链路。已有权限可独立访问原件的终端、外部程序、其他项目或工具需另行管理。此证据未覆盖手机实机、云模型、正式安装或全部第三方工具。
+
+When a scoped PDF changes or its selection cannot be verified, attach the original again and explicitly select the pages. Text search skips raw PDF data. Terminal and external application permissions remain independent.

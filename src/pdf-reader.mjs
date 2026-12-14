@@ -55,7 +55,9 @@ export function readPdf(data,page,signal){
       finished=true
       signal.removeEventListener('abort',cancel)
       clearTimeout(timeout)
-      if(!wc.isDestroyed())wc.close()
+      // This view has no parent window. Keep its owner alive in the timeout
+      // closure until parsing finishes, or GC can destroy a still-loading page.
+      if(!wc.isDestroyed())view.webContents.close()
       if(err)reject(err)
       else resolve(value)
     }

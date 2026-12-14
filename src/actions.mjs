@@ -123,7 +123,7 @@ export async function plugins({services=[],mcpServers={},project,signal},opened,
 async function scan(root,dir,args,grep,signal,absolute=false){
   const pattern=grep?args.glob||'**/*':args.pattern,result=[],stack=[dir]
   if(typeof args.pattern!=='string'||!args.pattern||args.pattern.length>500)throw Error('请提供搜索条件。')
-  let checked=0
+  let checked=0,skippedPdf=false
   while(stack.length&&checked<12000&&result.length<300){
     signal.throwIfAborted()
     const full=stack.pop()
@@ -142,10 +142,36 @@ async function scan(root,dir,args,grep,signal,absolute=false){
           for(let i=0;i<lines.length&&result.length<300;i++)if(lines[i].includes(args.pattern))result.push(relative+':'+(i+1)+' '+clip(lines[i],700))
         }
       }
-    }catch{}
+    }catch(error){if(error?.code==='PDF_NOT_TEXT')skippedPdf=true}
   }
   if(stack.length)result.push('已限制结果数量，请缩小范围。')
+  if(skippedPdf)result.push('已跳过 PDF 原始文本，请用 Read 核对已选页码。')
   return clip(result.join('\n')||'未找到匹配文件。')
+}
+// Queued prompts and goal resumes intentionally carry no previous attachment
+// bodies. After ordinary path authorization, bind an actual disk PDF to its
+// earlier selection by digest. Neither its name nor history grants file access.
+function priorPdf(c,name,hash){
+  let saved,knownName=false,exactName=false
+  for(const turn of c.turns||[])for(const m of turn.media||[]){
+    if(!/\.pdf$/iu.test(m.name))continue
+    const sameName=m.name.normalize('NFC').toLowerCase()===name
+    if(sameName)knownName=true
+    if(m.pdfHash!==hash)continue
+    if(sameName)exactName=true
+    if(c.worker||c.timer)throw Error('历史 PDF 限定为主任务读取，子任务不可重新打开原件。')
+    if(turn.originProject||!m.pdfScope||saved&&saved.item.pdfScope!==m.pdfScope)
+      throw Error('历史 PDF 的项目或页码范围有冲突，请重新添加原件并选择页码。')
+    saved={turn:turn.id,item:m}
+  }
+  // Distinct PDFs may have the same name in separate turns. Use their own
+  // verified records, but never fall back to another file's broader selection.
+  if(knownName&&!exactName)throw Error('项目 PDF 与历史同名附件不一致，请重新添加原件并选择页码。')
+  if(!saved)return null
+  const doc=c.priorPdf?.(saved.turn,saved.item.id)
+  if(!doc||doc.pdfHash!==hash||doc.name!==saved.item.name||doc.pdfScope!==saved.item.pdfScope)
+    throw Error('无法核对历史 PDF 的页码，请重新添加原件并选择页码。')
+  return doc
 }
 // File tools always re-check the path and previous contents after an approval.
 export async function execute(c,call,exec){
@@ -276,33 +302,30 @@ export async function execute(c,call,exec){
   checkExpanded()
   if(tool==='Read'){
     c.announce(summary)
-    if(isPDF&&bound.length){
-      const matches=bound.filter(m=>m.name.normalize('NFC').toLowerCase()===path.basename(full).normalize('NFC').toLowerCase())
-      if(fs.existsSync(full)){
-        const stat=fs.statSync(full)
-        if(!stat.isFile()||stat.size>28*1024*1024)throw Error('请选择本轮已添加的 PDF 附件。')
-        const hash=createHash('sha256').update(fs.readFileSync(full)).digest('hex')
-        const same=bound.filter(m=>m.pdfHash===hash)
-        if(matches.length&&(!same.length||!matches.includes(same[0])))throw Error('磁盘文件与本轮附件无法核对一致。仅查看附件请用 Read 的 attachment:'+matches[0].name+'。')
-        if(same.length){
-          if(c.worker||c.timer)throw Error('本轮 PDF 限定为主任务读取，子任务不可重新打开原件。')
-          return readPDF(same)
-        }
-      }
-    }
-    if(isPDF&&c.readPdf){
-      const page=pdfPage(c.prompt,args.page)
+    if(isPDF){
       const snapshot=()=>{
         checkExpanded()
         inside(base,full)
         const st=fs.statSync(full)
         if(!st.isFile()||st.size>28*1024*1024)throw Error('PDF 需要是 28 MB 以内的普通文件。')
         const data=fs.readFileSync(full)
-        if(!data.subarray(0,1024).includes('%PDF-'))throw Error('无法识别 PDF。请检查文件内容。')
         return {data,hash:createHash('sha256').update(data).digest('hex')}
       }
       c.signal.throwIfAborted()
       const {data,hash}=snapshot()
+      const name=path.basename(full).normalize('NFC').toLowerCase()
+      const matches=bound.filter(m=>m.name.normalize('NFC').toLowerCase()===name)
+      const same=bound.filter(m=>m.pdfHash===hash)
+      if(matches.length&&(!same.length||!matches.includes(same[0])))throw Error('磁盘文件与本轮附件无法核对一致。仅查看附件请用 Read 的 attachment:'+matches[0].name+'。')
+      if(same.length){
+        if(c.worker||c.timer)throw Error('本轮 PDF 限定为主任务读取，子任务不可重新打开原件。')
+        return readPDF(same)
+      }
+      const prior=priorPdf(c,name,hash)
+      if(prior)return readPDF([prior],true)
+      if(!c.readPdf)throw Error('PDF 读取器不可用，请添加 PDF 附件并选择页码。')
+      if(!data.subarray(0,1024).includes('%PDF-'))throw Error('无法识别 PDF。请检查文件内容。')
+      const page=pdfPage(c.prompt,args.page)
       const text=await c.readPdf(data,page,c.signal)
       c.signal.throwIfAborted()
       if(snapshot().hash!==hash)throw Error('PDF 在读取时已改变。请重新核对。')
@@ -312,7 +335,6 @@ export async function execute(c,call,exec){
       if(c.worker&&expanded)c.onWorkerRead?.(full)
       return value
     }
-    if(isPDF)throw Error('PDF 读取器不可用，请添加 PDF 附件并选择页码。')
     const text=/\.docx$/iu.test(full)?wordParagraphs(full).join('\n'):preview(base,full,2400000)
     if(hasSecret(text))throw Error('文件含有可能的密钥，已阻止读取。')
     if(c.worker&&expanded)c.onWorkerRead?.(full)

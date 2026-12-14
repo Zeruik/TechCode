@@ -8,7 +8,7 @@ import {marker,suggestionStream,cleanBlocks} from './suggestions.mjs'
 import {basics,execute,plugins,gitBash} from './actions.mjs'
 import {directControl,parseControl} from './direct-control.mjs'
 import {modelStep} from './gateway.mjs'
-import {inside,fileKey,externalRoot} from './paths.mjs'
+import {inside,fileKey,externalRoot,preview} from './paths.mjs'
 import {agentName,workerName,pickFace,leadFor,avatars,version} from './team.mjs'
 import {providers,hasSecret,redact,validateModel} from './providers.mjs'
 import {Slots} from './slots.mjs'
@@ -33,11 +33,8 @@ function projectRules(project){
   if(typeof project!=='string'||!project)return ''
   const parts=[]
   for(const rel of RULE_FILES){
-    const file=path.join(project,rel)
     try{
-      const st=fs.lstatSync(file)
-      if(!st.isFile()||st.size>65536)continue
-      const text=fs.readFileSync(file,'utf8')
+      const text=preview(project,rel,65536)
       if(hasSecret(text))continue
       parts.push('### '+rel+'\n'+text.slice(0,20000))
     }catch{}

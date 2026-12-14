@@ -234,6 +234,7 @@ export class Jobs{
       const openApps=t.companion?[]:recentApps()
       if(!t.companion)refreshApps().catch(()=>{})
       return agent({...chat,chatId:chat.id,...t,...attachments,openApps,enableWordSections:true,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
+        priorPdf:(turn,item)=>this.store.mediaPreview(chat.id,turn,item),
         hasInserts:()=>pending().length>0,steer:()=>{
           const active=pending()
           active.forEach(x=>x.used=true)
