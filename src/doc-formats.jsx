@@ -1,4 +1,5 @@
 import {logic} from './logic-runtime.mjs'
+import {officeParts} from './preview-worker.mjs'
 import {redact} from './providers.mjs'
 const utf=raw=>new TextDecoder().decode(raw)
 function xml(raw){
@@ -176,7 +177,7 @@ function tableSample(input){
   }
   return quote?'':out
 }
-export function decode(ext,bytes,interactive=false){
+export function decode(ext,bytes,interactive=false,signal){
   if(/^(png|jpg|jpeg|webp|gif)$/.test(ext))return {picture:image(bytes,ext==='jpg'?'jpeg':ext),note:'图片'}
   const videoType={mp4:'video/mp4',webm:'video/webm',ogv:'video/ogg',mov:'video/quicktime'}[ext]
   if(typeof videoType==='string')return {video:new Blob([bytes],{type:videoType}),note:'视频'}
@@ -188,49 +189,42 @@ export function decode(ext,bytes,interactive=false){
   }}],note:'表格 · UTF-8'}
   if(ext==='md')return {markdown:redact(utf(bytes).slice(0,200000)),note:'Markdown · 最多显示 20 万字符'}
   if(ext==='pdf')return {bytes,note:'PDF · 只读'}
-  return new Promise((resolve,reject)=>{
-    const worker=new Worker('./worker-office.js')
-    const timer=setTimeout(()=>{worker.terminate();reject(Error('预览超时。'))},12000)
-    worker.onmessage=({data:{error,data,legacy}})=>{
-      worker.terminate();clearTimeout(timer)
-      try{
-        if(error)throw Error('文件过大、加密或格式不支持。')
-        if(ext==='docx')resolve(docx(data))
-        else if(ext==='doc')resolve({blocks:redact(legacy).split('\r').slice(0,5000).map((v,i)=><p key={i}>{v}</p>),note:'Word 97–2003 · 正文预览'})
-        else if(ext==='xlsx')resolve(xlsx(data))
-        else if(ext==='pptx'){
-          const manifest=data['ppt/presentation.xml']
-          const relationships=data['ppt/_rels/presentation.xml.rels']||data['ppt/presentation.xml.rels']
-          if(!manifest||!relationships)throw Error('幻灯片目录不完整。')
-          const targets=rels(relationships)
-          const keys=all(xml(manifest),'sldId').slice(0,240).map(el=>{
-            const id=el.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')||el.getAttribute('r:id')
-            const target=targets.get(id)||''
-            const name=target.startsWith('/ppt/')?target.slice(1):'ppt/'+target
-            if(!/^ppt\/slides\/[^/\\]+\.xml$/i.test(name)||!data[name])throw Error('幻灯片目录不完整。')
-            return name
-          })
-          const slides=keys.map((key,index)=>{
-            const shapes=[],byObject=new Map()
-            for(const para of all(xml(data[key]),'p')){
-              const line=text(para)
-              if(!line)continue
-              let owner=para.parentElement
-              while(owner?.parentElement&&!['sp','graphicFrame','cxnSp'].includes(owner.localName))owner=owner.parentElement
-              let shape=byObject.get(owner)
-              if(!shape){
-                const info=all(owner,'cNvPr')[0],placeholder=all(owner,'ph')[0]
-                shape={id:info?.getAttribute('id'),name:info?.getAttribute('name')||'',role:placeholder?.getAttribute('type')||'',lines:[]}
-                shapes.push(shape);byObject.set(owner,shape)
-              }
-              shape.lines.push(line)
-            }
-            return {page:index+1,key,shapes}
-          })
-          resolve({slides,blocks:slides.flatMap(({key,page,shapes})=>[null,<div key={key}><b>{page} / {slides.length}</b>{shapes.map((shape,j)=><div key={shape.id||j}>{shape.lines.map((line,k)=><p key={k}>{line}</p>)}</div>)}</div>]),note:'幻灯片 · 文字预览'})
-        }else throw Error('此格式无法预览。')
-      }catch(e){reject(e)}
-    }
-    worker.postMessage({ext,bytes})
+  return officeParts(ext,bytes,signal).then(({error,data,legacy})=>{
+    signal?.throwIfAborted()
+    if(error)throw Error('文件过大、加密或格式不支持。')
+    if(ext==='docx')return docx(data)
+    else if(ext==='doc')return {blocks:redact(legacy).split('\r').slice(0,5000).map((v,i)=><p key={i}>{v}</p>),note:'Word 97–2003 · 正文预览'}
+    else if(ext==='xlsx')return xlsx(data)
+    else if(ext==='pptx'){
+      const manifest=data['ppt/presentation.xml']
+      const relationships=data['ppt/_rels/presentation.xml.rels']||data['ppt/presentation.xml.rels']
+      if(!manifest||!relationships)throw Error('幻灯片目录不完整。')
+      const targets=rels(relationships)
+      const keys=all(xml(manifest),'sldId').slice(0,240).map(el=>{
+        const id=el.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')||el.getAttribute('r:id')
+        const target=targets.get(id)||''
+        const name=target.startsWith('/ppt/')?target.slice(1):'ppt/'+target
+        if(!/^ppt\/slides\/[^/\\]+\.xml$/i.test(name)||!data[name])throw Error('幻灯片目录不完整。')
+        return name
+      })
+      const slides=keys.map((key,index)=>{
+        const shapes=[],byObject=new Map()
+        for(const para of all(xml(data[key]),'p')){
+          const line=text(para)
+          if(!line)continue
+          let owner=para.parentElement
+          while(owner?.parentElement&&!['sp','graphicFrame','cxnSp'].includes(owner.localName))owner=owner.parentElement
+          let shape=byObject.get(owner)
+          if(!shape){
+            const info=all(owner,'cNvPr')[0],placeholder=all(owner,'ph')[0]
+            shape={id:info?.getAttribute('id'),name:info?.getAttribute('name')||'',role:placeholder?.getAttribute('type')||'',lines:[]}
+            shapes.push(shape);byObject.set(owner,shape)
+          }
+          shape.lines.push(line)
+        }
+        return {page:index+1,key,shapes}
+      })
+      return {slides,blocks:slides.flatMap(({key,page,shapes})=>[null,<div key={key}><b>{page} / {slides.length}</b>{shapes.map((shape,j)=><div key={shape.id||j}>{shape.lines.map((line,k)=><p key={k}>{line}</p>)}</div>)}</div>]),note:'幻灯片 · 文字预览'}
+    }else throw Error('此格式无法预览。')
   })
 }

@@ -124,6 +124,7 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
   useEffect(()=>{R(null);P(null)},[scope])
   useEffect(()=>{
     let live=true
+    const reads=new AbortController()
     V(null)
     const load=async()=>{
       if(reading){
@@ -132,10 +133,10 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
         return {layout}
       }
       const bytes=await call('doc',{project,name})
-      if(live)return decode(name.split('.').pop().toLowerCase(),bytes,true)
+      if(live)return decode(name.split('.').pop().toLowerCase(),bytes,true,reads.signal)
     }
     load().then(view=>live&&V({ticket,view})).catch(e=>live&&V({ticket,error:/[\u3400-\u9fff]/.test(e.message)?e.message:'无法读取文件。'}))
-    return ()=>{live=false}
+    return ()=>{live=false;reads.abort()}
   },[ticket])
   const position=view?.layout?.view
   const showPage=page=>P({scope,page,source:position.source})
