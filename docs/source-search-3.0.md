@@ -1,8 +1,8 @@
 # 本地查找来源 / Find sources locally
 
-在当前对话打开「本地查找来源」，勾选要读的目录。默认用输入的子串查找。勾选「包含常用近义词」可跨中英文找少量术语。选择结果后核对原文和版本，再决定是否引用。关闭检索会丢弃本次检索的引用标识。原文改动、项目改变或撤销授权后需要重查。未搜完时应按部分结果处理。
+在项目对话的「记忆与上下文」里展开「查找来源」，勾选要读的目录。默认用输入的子串查找。勾选「包含常用近义词」可跨中英文找少量术语。选择结果后核对原文和版本，再决定是否引用。关闭检索会丢弃本次检索的引用标识。原文改动、项目改变或撤销授权后需要重查。未搜完时应按部分结果处理。
 
-Open Find sources locally in the conversation and choose the folders to read. Search uses substrings by default. The optional glossary covers a small set of Chinese and English terms. Inspect the matching line and version before quoting. Closing the view invalidates the search references. Search again after changing a source, project or permission. A partial result can omit valid matches.
+Open the memory panel in a project conversation and expand Find sources and choose the folders to read. Search uses substrings by default. The optional glossary covers a small set of Chinese and English terms. Inspect the matching line and version before quoting. Closing the view invalidates the search references. Search again after changing a source, project or permission. A partial result can omit valid matches.
 
 ## 可复现实验 / Reproducible example
 
