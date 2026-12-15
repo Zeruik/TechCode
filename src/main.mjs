@@ -866,6 +866,7 @@ async function action(op,a={}){
       }
       case 'follow':jobs.follow(a.id,a.turn,a.kind,a.text,a.item,editorContext(p.project,a.editor),a.omitMemory===true);break
       case 'voice':
+        audio.quiet()
         store.change({voice:voiceOptions({...store.prefs.voice,...a})});break
       case 'schedule':{
         const current=view()
@@ -1247,7 +1248,7 @@ async function action(op,a={}){
       }
       case 'removeKey':
         if(!Object.hasOwn(providers,a.id)||a.id==='local')throw Error()
-        checkKeyIdle(a.id);audio.voices.delete(a.id);vault.remove(a.id,a.relay||p.relay);catalog.invalidate(a.id);break
+        checkKeyIdle(a.id);audio.forget(a.id);vault.remove(a.id,a.relay||p.relay);catalog.invalidate(a.id);break
       case 'save':{
         const relay=a.id==='relay'?relayURL(a.relay):undefined
         const model=!a.use&&!a.model?.trim()&&relay?'':validateModel(a.id,a.model?.trim())
@@ -1255,7 +1256,7 @@ async function action(op,a={}){
         if(relay&&!saved&&!a.key?.trim())throw Error('请填写此平台的 API 密钥。')
         if(a.key?.trim()||saved&&typeof a.remember==='boolean'&&(saved==='stored')!==a.remember){
           checkKeyIdle(a.id)
-          audio.voices.delete(a.id)
+          audio.forget(a.id)
           await vault.set(a.id,a.key?.trim()||await vault.key(a.id,relay),a.remember!==false,relay)
           catalog.invalidate(a.id)
         }
@@ -1452,6 +1453,13 @@ async function start(){
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
   audio=new AudioService(vault,request,url=>win.webContents.session.resolveProxy(url))
+  const unwatch=audio.watchPower(powerMonitor,()=>{
+    pet.record=false
+    for(const target of [win,pet.quick]){
+      if(target&&!target.isDestroyed()&&!target.webContents.isDestroyed())target.webContents.send('change',{type:'quiet'})
+    }
+  })
+  win.once('closed',unwatch)
   const mic=wc=>wc&&[win.webContents,pet.quick?.webContents].includes(wc)&&audio.microphone(wc.id)
   win.webContents.session.setPermissionCheckHandler((wc,type,origin,d)=>type==='media'&&d.mediaType==='audio'&&mic(wc))
   win.webContents.session.setPermissionRequestHandler((wc,type,reply,d)=>reply(!!(type==='media'&&d.mediaTypes?.length===1&&d.mediaTypes[0]==='audio'&&mic(wc))))
@@ -1485,6 +1493,7 @@ async function start(){
   })
   let savingBrowser=false,browserSaved=false
   app.on('before-quit',e=>{
+    audio.quiet()
     if(updates.installing){e.preventDefault();win.show();return}
     if(ctrl||!dirty&&!jobs.running&&!shells.sessions.size&&!toolWindows?.tasks().length){
       if(web.personalSession&&!browserSaved){

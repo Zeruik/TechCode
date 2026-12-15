@@ -114,15 +114,44 @@ export async function speak(id,voice,key,text,request,signal,proxy,WS=WebSocket)
 }
 export class AudioService{
   constructor(vault,request,proxy){
-    Object.assign(this,{vault,request,proxy});this.pending=new Map();this.voices=new Map()
+    Object.assign(this,{vault,request,proxy});this.pending=new Map();this.voices=new Map();this.holds=new Set()
   }
   microphone(id){
     const entry=this.pending.get(id)
-    return !!entry&&entry.kind==='start'&&Date.now()-entry.time<30000
+    return !this.holds.size&&!!entry&&entry.kind==='start'&&Date.now()-entry.time<30000
   }
-  cancel(id){this.pending.get(id)?.ctl.abort();this.pending.delete(id)}
+  cancel(id,token){
+    const entry=this.pending.get(id)
+    if(!entry || (token!==undefined && token!==entry.token))return false
+    this.pending.delete(id)
+    entry.ctl.abort()
+    return true
+  }
+  forget(provider){
+    this.voices.delete(provider)
+    if([...this.pending.values()].some(item=>item.provider===provider))this.quiet()
+  }
+  quiet(){
+    for(const id of [...this.pending.keys()])this.cancel(id)
+    this.onQuiet?.()
+  }
+  watchPower(power,onQuiet){
+    this.onQuiet=onQuiet
+    const hold=reason=>{this.holds.add(reason);this.quiet()}
+    // Resume does not imply unlock and unlocking is not a new recording consent.
+    const events={
+      'lock-screen':()=>hold('locked'),'unlock-screen':()=>this.holds.delete('locked'),
+      suspend:()=>hold('suspended'),resume:()=>this.holds.delete('suspended')
+    }
+    for(const [k,v] of Object.entries(events))power.on(k,v)
+    if(power.getSystemIdleState?.(1)==='locked')hold('locked')
+    return ()=>{for(const [k,v] of Object.entries(events))power.removeListener(k,v);this.onQuiet=null}
+  }
   async handle(id,kind,a,config){
-    if(kind==='cancel'){this.cancel(id);return true}
+    const token=a.token??''
+    if(typeof token!=='string'||token.length>100)throw Error('录音授权已过期。')
+    if(kind==='cancel'){this.cancel(id,token);return true}
+    if(this.holds.size)throw Error('录音授权已过期。')
     const {asr:input,tts,voice}=voiceOptions(config)
     if(kind==='voices'){
       if(a.provider!==tts||!dynamicVoices.includes(tts))throw Error('未知服务商。')
@@ -136,10 +165,10 @@ export class AudioService{
     const provider=kind==='speak'?tts:input
     if(!['start','speak','asr'].includes(kind)||provider!==a.provider||!Object.hasOwn(voices,provider))throw Error('语音设置已变更，请重新选择服务商。')
     const entry=this.pending.get(id)
-    if(kind==='asr'&&(!entry||entry.kind!=='start'||entry.provider!==provider||Date.now()-entry.time>155000))throw Error('录音授权已过期。')
+    if(kind==='asr'&&(!entry||entry.token!==token||entry.kind!=='start'||entry.provider!==provider||Date.now()-entry.time>155000))throw Error('录音授权已过期。')
     this.cancel(id)
     const ctl=new AbortController(),signal=AbortSignal.any([ctl.signal,AbortSignal.timeout(150000)])
-    this.pending.set(id,{kind,ctl,provider,time:Date.now()})
+    this.pending.set(id,{kind,ctl,provider,token,time:Date.now()})
     if(kind==='start'){
       if(!this.vault.status()[provider]){this.cancel(id);throw Error('请先配置语音服务商的密钥。')}
       return true
@@ -147,8 +176,10 @@ export class AudioService{
     try{
       const key=await this.vault.key(provider)
       signal.throwIfAborted()
-      return kind==='asr'?await asr(provider,key,a.data,this.request,signal):
+      const result=kind==='asr'?await asr(provider,key,a.data,this.request,signal):
         await speak(provider,voice,key,a.text,this.request,signal,this.proxy)
+      signal.throwIfAborted()
+      return result
     }finally{if(this.pending.get(id)?.ctl===ctl)this.pending.delete(id)}
   }
 }

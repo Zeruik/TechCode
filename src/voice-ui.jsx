@@ -4,8 +4,9 @@ import {I,call,IconBtn} from './widgets.jsx'
 import {voices,dynamicVoices,wave,voiceOptions,readable} from './audio.mjs'
 import {providers} from './providers.mjs'
 const rpc=(kind,a={})=>call('audio',{kind,...a})
-let active
-function own(fn){active?.();active=fn}
+import {VoiceFocus,watchTracks,stopTracks} from './voice-focus.mjs'
+const focus=new VoiceFocus()
+focus.watch(window.desktop,document,window)
 export function VoiceSettings({s,act,connect}){
   const v=voiceOptions(s.voice)
   const change=x=>act('voice',x)
@@ -25,7 +26,7 @@ export function VoiceSettings({s,act,connect}){
     <h3>语音输入</h3><div className="box">
       <div className="lineChoice"><span>转写服务</span><select aria-label="语音输入服务商" value={v.asr} onChange={e=>change({asr:e.target.value})}>
         <option value="">未启用</option>{vendors}</select></div>
-      <p className="fine">点击麦克风后开始录音，最长 2 分钟。结束后发送给所选平台，识别结果只进入草稿。取消不上传。</p>
+      <p className="fine">单次录音最多 2 分钟。结束后交给所选平台转写，只填入草稿。录音中取消或锁屏会丢弃本段，已送出的请求无法收回。</p>
     </div>
     <div className="sectionTop"><h3>点击朗读</h3></div>
     <div className="box"><div className="lineChoice"><span>合成服务</span><select aria-label="朗读服务商" value={v.tts} onChange={e=>change({tts:e.target.value,voice:''})}>
@@ -52,47 +53,62 @@ export function MicButton({s,append,configure,notify,trigger}){
   function stop(){
     const t=ref.current
     if(!t)return
-    ref.current=null;t.stream?.getTracks().forEach(x=>x.stop())
-    clearTimeout(t.timeout);S('')
-    if(active===t.cancel){active=null;rpc('cancel').catch(()=>{})}
+    ref.current=null
+    clearTimeout(t.timeout)
+    t.unwatch?.()
+    if(t.rec)t.rec.ondataavailable=t.rec.onstop=t.rec.onerror=null
+    t.pieces.length=0
+    stopTracks(t.stream)
+    t.release()
+    rpc('cancel',{token:t.token}).catch(()=>{})
+    S('')
   }
-  useEffect(()=>{
-    const off=window.desktop.listen(e=>{if(e.type==='quiet')stop()})
-    return ()=>{off();stop()}
-  },[provider,s.scope?.chat,s.scope?.project,s.scope?.model])
+  useEffect(()=>stop,[provider,s.scope?.chat,s.scope?.project,s.scope?.model,s.chat,s.project,s.model])
   async function record(){
     if(!provider){configure();return}
+    if(document.hidden)return
     if(ref.current){
-      if(ref.current.rec?.state==='recording')ref.current.rec.stop()
+      ref.current.finish?.()
       return
     }
-    own(stop)
-    const t=ref.current={cancel:stop}
-    const valid=()=>ref.current===t
+    const t=ref.current={token:crypto.randomUUID(),release:focus.enter(stop),pieces:[]}
+    const valid=()=>ref.current===t&&!document.hidden
     S('wait')
     try{
-      await rpc('start',{provider})
+      await rpc('start',{provider,token:t.token})
       if(!valid())return
       t.stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false})
-      if(!valid()){t.stream.getTracks().forEach(x=>x.stop());return}
+      if(!valid()){stopTracks(t.stream);return}
+      const lost=()=>{if(ref.current===t){stop();notify('无法录音，请检查麦克风。')}}
+      t.unwatch=watchTracks(t.stream,lost)
+      if(!valid())return
       const rec=t.rec=new MediaRecorder(t.stream)
-      const pieces=[]
-      rec.ondataavailable=e=>pieces.push(e.data)
-      rec.onerror=()=>{if(valid()){notify('无法录音，请检查麦克风。');stop()}}
+      rec.ondataavailable=e=>{if(valid())t.pieces.push(e.data)}
+      rec.onerror=lost
       rec.onstop=async()=>{
-        clearTimeout(t.timeout);t.stream.getTracks().forEach(x=>x.stop())
-        if(!valid())return
+        clearTimeout(t.timeout)
+        t.unwatch()
+        stopTracks(t.stream)
+        if(!valid()||!t.requested)return lost()
         S('wait')
         try{
-          const data=await encode(new Blob(pieces,{type:rec.mimeType}))
-          if(!valid())return
-          const text=await rpc('asr',{provider,data})
-          if(valid())add.current(text)
+          const data=await encode(new Blob(t.pieces,{type:rec.mimeType}))
+          t.pieces.length=0
+          try{
+            if(!valid())return
+            const text=await rpc('asr',{provider,data,token:t.token})
+            if(valid())add.current(text)
+          }finally{data.fill(0)}
         }catch(e){if(valid())notify(e.message||'无法识别这段录音。')}
-        finally{if(valid())stop()}
+        finally{if(ref.current===t)stop()}
+      }
+      t.finish=()=>{
+        if(!valid()||rec.state!=='recording')return
+        t.requested=true
+        rec.stop()
       }
       rec.start();S('on')
-      t.timeout=setTimeout(()=>{if(rec.state==='recording')rec.stop()},120000)
+      t.timeout=setTimeout(t.finish,120000)
     }catch(e){
       if(valid()){notify(/[\u4e00-\u9fff]/.test(e.message)?e.message:'无法访问麦克风，请在 Windows 中启用录音权限。');stop()}
     }
@@ -109,22 +125,30 @@ export function Speak({text,s,notify}){
     const t=ref.current
     if(!t)return
     ref.current=null;t.ctx?.close();t.end?.();S(false)
-    if(active===t.cancel){active=null;speechSynthesis.cancel();rpc('cancel').catch(()=>{})}
+    if(t.release())speechSynthesis.cancel()
+    rpc('cancel',{token:t.token}).catch(()=>{})
   }
-  useEffect(()=>{
-    speechSynthesis.getVoices()
-    const off=window.desktop.listen(e=>{if(e.type==='quiet')stop()})
-    return ()=>{off();stop()}
-  },[provider])
+  useEffect(()=>stop,[provider,s.voice?.voice,s.scope?.chat,s.scope?.project,s.chat,s.project])
   async function play(){
     if(on){stop();return}
-    own(stop);S(true)
-    const t=ref.current={cancel:stop}
+    if(document.hidden)return
+    S(true)
+    const t=ref.current={token:crypto.randomUUID(),release:focus.enter(stop)}
     try{
       for(const part of readable(text).match(/[\s\S]{1,900}/gu)||[]){
         if(t!==ref.current)break
         if(provider==='system'){
-          const voices=speechSynthesis.getVoices().filter(v=>v.localService)
+          let voices=speechSynthesis.getVoices().filter(v=>v.localService)
+          if(!voices.length){
+            await new Promise(resolve=>{
+              const ready=()=>{clearTimeout(timer);speechSynthesis.removeEventListener('voiceschanged',ready);resolve()}
+              const timer=setTimeout(ready,1200)
+              t.end=ready
+              speechSynthesis.addEventListener('voiceschanged',ready)
+            })
+            if(t!==ref.current)break
+            voices=speechSynthesis.getVoices().filter(v=>v.localService)
+          }
           const voice=voices.find(v=>v.lang?.startsWith((s.language||'zh').slice(0,2)))||voices[0]
           if(!voice)throw Error('没有检测到本机音色，可在设置中选择云端朗读。')
           await new Promise((resolve,reject)=>{
@@ -134,7 +158,7 @@ export function Speak({text,s,notify}){
           })
         }else{
           t.ctx??=new AudioContext()
-          const bytes=await rpc('speak',{provider,text:part})
+          const bytes=await rpc('speak',{provider,text:part,token:t.token})
           if(t!==ref.current)break
           const b=await t.ctx.decodeAudioData(bytes.buffer)
           if(t!==ref.current)break
