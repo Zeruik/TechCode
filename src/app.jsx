@@ -1,7 +1,8 @@
 import {DraftLink} from './desktop-drafts.jsx'
 import {composerBlocks} from './install-gate.mjs'
 import {activateLogic,logic} from './logic-runtime.mjs'
-import {useEffect,useState,useRef,useLayoutEffect,useReducer} from 'react'
+import {useEffect,useState,useRef,useLayoutEffect,useReducer,useMemo} from 'react'
+import {composerKey,composerSlots,composerFields,blankComposer} from './composer-slot.mjs'
 import {useWallpaper} from './wallpapers.jsx'
 import {Commands} from './commands.jsx'
 import {newShell,terminalPool,TerminalPane} from './tty.jsx'
@@ -260,8 +261,11 @@ function SearchDialog({s,close,act,workspace}){
 }
 
 function App(){
-  const [s,S]=useReducer(reconcileWindowState,undefined),[draft,D]=useState(''),[files,F]=useState([])
-  const [omitMemory,hideTurn]=useState(false)
+  const [s,S]=useReducer(reconcileWindowState,undefined)
+  const [drafts,writeSlot]=useReducer(composerSlots,null,()=>new Map())
+  const draftKey=composerKey(s),entry=drafts.get(draftKey)||blankComposer
+  const {draft,files,chosen,omitMemory}=entry
+  const {D,F,C,hideTurn}=useMemo(()=>composerFields(writeSlot,draftKey),[draftKey])
   const patchRevision=useRef()
   if(patchRevision.current!==s?.logicView?.revision){
     patchRevision.current=s?.logicView?.revision
@@ -271,9 +275,9 @@ function App(){
   const [drawer,setDrawer]=useState(false)
   const [compact,compactNav]=useState(false)
   const [modal,M]=useState(null),[pop,P]=useState(null),[toast,T]=useState(''),[bootErr,B]=useState('')
-  const area=useRef(),timer=useRef(),ignoreEnter=useRef(false),sending=useRef(false)
-  const [sendPending,setSendPending]=useState(false)
-  const [chosen,C]=useState([]),drafts=useRef(new Map()),chatRef=useRef()
+  const area=useRef(),timer=useRef(),ignoreEnter=useRef(false),sending=useRef(new Set())
+  const [outbox,setOutbox]=useState([]),sendPending=outbox.length>0,submitting=outbox.includes(draftKey)
+  const chatRef=useRef()
   // Keep unfinished answers only in renderer memory while the request is pending.
   const replies=useRef(new Map())
   useEffect(()=>{
@@ -334,15 +338,7 @@ function App(){
   }
   const picked=useRef(null)
   const locked=['running','queued'].includes(s?.current?.turns.at(-1)?.status)
-  const draftKey=s?(s.chat||s.project+'/'+s.provider+(s.provider==='relay'?s.relay:'')):null
   chatRef.current=s?.chat
-  useLayoutEffect(()=>{
-    const v=drafts.current.get(draftKey)
-    D(v?.draft||'');F(v?.files||[]);C(v?.chosen||[]);hideTurn(!!v?.omitMemory)
-  },[draftKey])
-  useEffect(()=>{
-    if(draftKey)drafts.current.set(draftKey,{draft,files,chosen,omitMemory})
-  },[draftKey,draft,files,chosen,omitMemory])
   useWallpaper(s)
   useLayoutEffect(()=>{document.documentElement.dataset.repairs=repairLabels(s)},[s?.repairView,s?.version])
   useLayoutEffect(()=>{
@@ -365,7 +361,7 @@ function App(){
   const uploads=useMedia({key:draftKey,project:s?.project,chat:s?.chat,files,F,locked,notify,M:showMedia,focus,draft})
   const {media,add}=uploads
   useLayoutEffect(()=>{
-    const other=[...drafts.current.entries()].some(([k,v])=>k!==draftKey&&(v.draft?.trim()||v.files?.length||v.chosen?.length))
+    const other=[...drafts.entries()].some(([k,v])=>k!==draftKey&&(v.draft?.trim()||v.files?.length||v.chosen?.length))
     const issues=composerBlocks({ready:!!s,other,dirty:unsaved,draft:!!draft.trim(),files:files.length,chosen:chosen.length,
       attachment:uploads.hasDraft,loading:uploads.busy,sending:sendPending})
     const data=document.documentElement.dataset
@@ -381,12 +377,20 @@ function App(){
       if(op==='attach')add(data)
       if(op==='theme')S(prev=>({...prev,theme:data}))
       if(data.history){
-        if(op==='group'&&a.id){drafts.current.delete(a.id);uploads.clear(a.id);F([]);C([]);hideTurn(false)}
-        if((op==='send'&&!keepComposer)||(op==='new'&&!s.chat)){drafts.current.delete(draftKey);uploads.clear(draftKey);D('');hideTurn(false);F([]);C([])}
+        if(op==='group'&&a.id){writeSlot({type:'move',key:a.id});uploads.clear(a.id)}
+        if((op==='send'&&!keepComposer)||(op==='follow'&&['queue','insert'].includes(a.kind))){
+          const nextKey=op==='send'&&!s.chat?data.chat:null
+          writeSlot({type:'accepted',key:draftKey,sent:entry,nextKey})
+          uploads.accepted(nextKey)
+        }
+        if(op==='new'&&!s.chat&&draftKey===composerKey(data)){
+          writeSlot({type:'accepted',key:draftKey,sent:entry})
+          uploads.accepted()
+        }
         if(op==='workspaceFile')picked.current={project:data.project,name:data.openFile}
         S(data)
         if(code&&['project','workspaceChat','open'].includes(op))showPane('agent')
-        if(['send','open','project','new','workspaceChat'].includes(op)||s.project!==data.project)focus()
+        if(['open','project','new','workspaceChat'].includes(op)||op==='send'&&[s.chat,data.chat].includes(chatRef.current))focus()
         if(op==='select'&&s.provider!==data.provider&&s.current)notify('服务商已切换 · 在新对话中继续')
       }
       return data
@@ -395,10 +399,18 @@ function App(){
       else notify(e.message)
     }
   }
+  async function deliver(op,args,keep=false){
+    // Enter and clicks may arrive before React has committed the busy state.
+    if(sending.current.has(draftKey))return
+    sending.current.add(draftKey)
+    setOutbox([...sending.current])
+    try{return await act(op,args,keep)}
+    finally{sending.current.delete(draftKey);setOutbox([...sending.current])}
+  }
   async function follow(kind){
     if(!draft.trim())return
     if(uploads.busy||media.length||files.length||chosen.length){notify('排队和插入仅支持文字，请先移除附件。');return}
-    if(await act('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,omitMemory,editor:code?activeTab.current:undefined})){D('');hideTurn(false)}
+    return deliver('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,omitMemory,editor:code?activeTab.current:undefined})
   }
   async function send(goal){
     const command=!goal?.text&&!locked&&/^\/(persistent|持续(?:模式)?|goal|目标)(?:\s+([\s\S]*))?$/i.exec(draft.trim())
@@ -409,15 +421,13 @@ function App(){
     const resume=!!goal?.previous
     // Only send the text visible in the goal editor. Never append the old draft.
     const prompt=goal?.text||draft.trim()
-    if(!prompt||sending.current||uploads.busy)return
+    if(!prompt||sending.current.has(draftKey)||uploads.busy)return
     if(locked)return resume?undefined:follow('queue')
     if(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider]){connect(s.provider);return}
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
     const selected=resume?[]:uploads.payload()
     if(!selected)return
-    sending.current=true;setSendPending(true)
-    try{return await act('send',{...scope(s),omitMemory:!resume&&omitMemory,computer:resume?undefined:s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,extensions:resume?[]:chosen.map(x=>x.id)},resume)}
-    finally{sending.current=false;setSendPending(false)}
+    return deliver('send',{...scope(s),omitMemory:!resume&&omitMemory,computer:resume?undefined:s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,extensions:resume?[]:chosen.map(x=>x.id)},resume)
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{
@@ -576,7 +586,7 @@ function App(){
       <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.omitMemory&&tr('不计入记忆')+' · '}{q.text}</span>
       {locked&&<IconBtn icon={CornerUpRight} size={14} label="插入" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'promote',item:q.id,text:q.text})}/>}
       <IconBtn icon={Pencil} label="编辑" size={14} onClick={()=>M({type:'queueEdit',id:s.chat,turn:current.turns.at(-1).id,item:q.id,text:q.text})}/>
-      <IconBtn icon={ListPlus} label="取回消息" size={14} onClick={async()=>{if(await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})){if(q.omitMemory)hideTurn(true);D(v=>[v,q.text].filter(Boolean).join('\n'));focus()}}}/>
+      <IconBtn icon={ListPlus} label="取回消息" size={14} onClick={async()=>{if(await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})){if(q.omitMemory)hideTurn(true);D(v=>[v,q.text].filter(Boolean).join('\n'));if(chatRef.current===s.chat)focus()}}}/>
       <IconBtn icon={X} size={14} label="取消消息" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})}/>
     </div>)}</details>}
     {locked&&s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act} replies={replies.current}
@@ -590,7 +600,7 @@ function App(){
         {!!chosen.length&&<div className="fileTags">{chosen.map(x=><span className="fileTag warm" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span><IconBtn icon={X} size={13} label={'移除 '+x.name} onClick={()=>C(chosen.filter(v=>v.id!==x.id))}/></span>)}</div>}
         {omitMemory&&<div className="fileTags"><button className="fileTag warm" onClick={()=>hideTurn(false)}
           title="保留聊天记录，跳过自动摘要和后续模型上下文"><I icon={ShieldHalf} size={14}/>本轮不计入记忆<I icon={X} size={13}/></button></div>}
-        <DraftLink key={draftKey} root={s.project} thread={s.chat} value={draft} edit={D} omitMemory={omitMemory} hide={hideTurn}/>
+        <DraftLink key={draftKey} root={s.project} thread={s.chat} owner={writeSlot} value={draft} edit={D} omitMemory={omitMemory} hide={hideTurn}/>
         <textarea onPaste={uploads.paste} ref={area} value={draft} rows={1} onChange={e=>D(e.target.value)}
           aria-label="输入任务" maxLength={64000} spellCheck={false}
           placeholder={suggestion?tr('按 Tab 填入')+' · '+suggestion:locked?'写补充指令，可插入当前任务或排队发送…':current?'继续提问或补充要求…':'描述你想完成的任务，或添加文件作为参考…'}
@@ -598,7 +608,7 @@ function App(){
           onKeyDown={e=>{
             if(e.defaultPrevented||e.nativeEvent.isComposing||ignoreEnter.current||e.keyCode===229||e.shiftKey)return
             if(e.key==='Tab'&&suggestion&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();D(suggestion)}
-            if(e.key==='Enter'){e.preventDefault();send()}
+            if(e.key==='Enter'){e.preventDefault();if(!e.repeat)send()}
           }}/>
         <div className="toolsbar">
           {locked?<IconBtn icon={ShieldHalf} size={18} label="本轮不计入记忆" aria-pressed={omitMemory}
@@ -607,8 +617,8 @@ function App(){
           <button className="control permission" title="任务权限" onClick={menu('mode')}><I icon={level[1]}/>{level[2]}{grants.length>0&&' +'+grants.length}<I icon={ChevronDown} size={13}/></button>
           <div className="spacer"/>
           {locked&&draft.trim()?<>
-            <button className="control" title="当前工具结束后应用新指令" onClick={()=>follow('insert')}><I icon={CornerUpRight}/>插入</button>
-            <button className="control" title="排到下一轮 · Enter" onClick={()=>follow('queue')}><I icon={ListPlus}/>排队</button>
+            <button className="control" title="当前工具结束后应用新指令" disabled={submitting} onClick={()=>follow('insert')}><I icon={CornerUpRight}/>插入</button>
+            <button className="control" title="排到下一轮 · Enter" disabled={submitting} onClick={()=>follow('queue')}><I icon={ListPlus}/>排队</button>
           </>:<>
           <button className="control effort" aria-label="思考模式" title="思考模式" disabled={locked} onClick={menu('effort')}>
             <I icon={Brain} size={16}/><span className="levelTitle">思考 · </span>{effortLabels[effort.value]||effort.value}<I icon={ChevronDown} size={13}/></button>
@@ -617,7 +627,7 @@ function App(){
           </>}
           <MicButton key={draftKey+model} s={s} append={text=>D(d=>d+text)} configure={()=>settings('voice')} notify={notify}/>
           {locked?<button className="send" aria-label={s.pending.length?'终止本轮':'停止任务'} title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:s.chat})}><Square size={12} fill="currentColor"/></button>:
-            <button className="send" aria-label="发送" title="发送 · Enter" disabled={!draft.trim()||uploads.busy} onClick={send}><ArrowUp size={20} strokeWidth={2.4}/></button>}
+            <button className="send" aria-label="发送" title="发送 · Enter" aria-busy={submitting} disabled={submitting||!draft.trim()||uploads.busy} onClick={send}>{submitting?<LoaderCircle size={17} className="spin"/>:<ArrowUp size={20} strokeWidth={2.4}/>}</button>}
         </div>
       </div>
       <div className="context">
@@ -867,7 +877,7 @@ function App(){
         <button type="button" className="btn danger" style={{borderColor:'var(--red)'}} onClick={async()=>{
           const {id,token}=modal.target
           closeModal()
-          if(await act('manage',{type:'delete',id,token})){drafts.current.delete(id);uploads.clear(id);notify('已移到回收站')}
+          if(await act('manage',{type:'delete',id,token})){writeSlot({type:'drop',key:id});uploads.clear(id);notify('已移到回收站')}
         }}><I icon={Trash2} size={15}/>移到回收站</button>
       </div>
     </Dialog>}

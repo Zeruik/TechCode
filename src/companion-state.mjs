@@ -105,6 +105,7 @@ export function reconcileWindowState(previous,change){
   }
   let next=typeof change==='function'?change(previous):change
   if(!next||next===previous)return next
+  if(previous?.snapshotSeq>next.snapshotSeq)return previous
   if(previous?.computerRevision>next.computerRevision)
     next={...next,computerRevision:previous.computerRevision,computerActive:previous.computerActive}
   if(previous?.latestTurn?.taskSeq>next.taskSeq){

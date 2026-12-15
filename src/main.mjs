@@ -194,7 +194,7 @@ async function planRun(p,a){
     return {index:chosenEntry(parts,data.entries)}
   }finally{runChoice=null}
 }
-let taskSeq=0
+let taskSeq=0,snapshotSeq=0
 const emit=obj=>{
   if(obj.type==='finished'){
     const work=companion?.session?.work
@@ -226,7 +226,7 @@ function state(){
   const rows=[...store.history.values()]
   const connection=computer.state()
   const currentView=view()
-  return {...currentView,taskSeq,mobileDrafts:companion?.draftsList()||[],notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
+  return {...currentView,taskSeq,snapshotSeq:++snapshotSeq,mobileDrafts:companion?.draftsList()||[],notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
     ...connection,archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
     pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }

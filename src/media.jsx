@@ -1,4 +1,5 @@
 import {useRef,useState,useMemo,useEffect} from 'react'
+import {consumeList} from './composer-slot.mjs'
 import {ShieldHalf,Paperclip,Folder,MessagesSquare,Monitor,Puzzle,Globe,ArrowUpRight,ChevronRight,X,FileText,Image,LoaderCircle} from 'lucide-react'
 import {checkMedia,checkSecrets,sites,invalid,tooBig,maxLetters,picture,office,noVision,attachmentBlocks,isPdf,pdfInfo,parsePdfScope,scopePdfs,pdfPage} from './attachments.mjs'
 import {tr} from './i18n.mjs'
@@ -189,6 +190,7 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus,draft})
       scopePdfs([{...m,pdfScope}])
       change(media.map(item=>item===m?{...item,pdfScope}:item))
     },
+    accepted:nextKey=>D(old=>consumeList(old,key,media,nextKey)),
     clear:k=>{if(current.current.key===k)current.current={key:k};change([],k)},
     remove:m=>change(media.filter(x=>x!==m)),
     drop:e=>{if(e.dataTransfer.files.length){e.preventDefault();apply(Array.from(e.dataTransfer.files))}}}

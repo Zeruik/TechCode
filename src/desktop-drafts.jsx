@@ -8,7 +8,7 @@ const mirrors=new WeakMap()
 
 // A keyed editor is remounted for each destination. Late IPC replies cannot
 // edit the next thread. The attachment and model pickers remain local.
-export function DraftLink({root,thread,value,edit,omitMemory,hide}){
+export function DraftLink({root,thread,value,edit,owner=edit,omitMemory,hide}){
   const [state,set]=useState('')
   const ref=useRef(),hidden=useRef(omitMemory),local=useRef(value),linked=useRef(false)
   useLayoutEffect(()=>{
@@ -24,10 +24,10 @@ export function DraftLink({root,thread,value,edit,omitMemory,hide}){
         return reply
       })
     }
-    // The parent restores this editor's local draft in a layout effect.
+    // Keep the mirror registry stable while the destination's edit callback changes.
     const timer=setTimeout(()=>{
-      if(!mirrors.has(edit))mirrors.set(edit,new Map())
-      const slots=mirrors.get(edit),key=JSON.stringify([root,thread??null])
+      if(!mirrors.has(owner))mirrors.set(owner,new Map())
+      const slots=mirrors.get(owner),key=JSON.stringify([root,thread??null])
       const saved=slots.get(key)
       const cache=saved?.base?.text===local.current&&!!saved.base.omitMemory===!!hidden.current?saved:{}
       slots.set(key,cache)
@@ -39,7 +39,7 @@ export function DraftLink({root,thread,value,edit,omitMemory,hide}){
       sync.poll()
     },80)
     return ()=>{clearTimeout(timer);ref.current?.stop(false);ref.current=null}
-  },[root,thread,edit,hide])
+  },[root,thread,owner,edit,hide])
   if(!state||state==='saved'&&!value)return null
   return <div data-draft-sync={state} className="fine" style={{display:'flex',gap:10,padding:'3px 8px',alignItems:'center'}} role="status">
     {state==='conflict'?<>两端草稿不同
