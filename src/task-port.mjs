@@ -85,7 +85,7 @@ export class TaskPort{
   }
   scope(){
     // Pair-scoped labels let both endpoints compare the grant without forwarding a hostname or path.
-    return {host:digest(['host',this.ledger.id,this.device]).slice(0,8),device:digest(this.device).slice(0,8),
+    return {host:this.hostCode||digest(['host',this.ledger.id,this.device]).slice(0,8),device:digest(this.device).slice(0,8),
       project:this.standalone?'独立对话':safe(this.store.prefs.projectTitles?.[this.root]?.title||path.basename(this.root),80),
       all:!!this.all,until:this.lease?.until||null}
   }

@@ -48,6 +48,7 @@ export function addPort(host,s,entry){
   port.uploads=s.uploads
   port.folder=entry
   port.all=s.all===true
+  if(s.key?.pub)port.hostCode=s.key.pub.slice(-8)
   port.lease=s.work
   port.reviews=host.reviews
   s.ports.set(port.project,port)
