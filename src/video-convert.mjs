@@ -2,6 +2,7 @@
 // network source, plugin, tag passthrough or executable edit instructions.
 import {Input, Output, Conversion, MP4, QTFF, WEBM, BlobSource, BufferSource,
   BufferTarget, WebMOutputFormat, VideoSampleSink, AudioSampleSink} from 'mediabunny'
+import {soundClock} from './sound-marks.mjs'
 import {checkCut,checkTimeline,identify,readList,maxClip,seconds} from './video-edits.mjs'
 
 function image(sample) {
@@ -105,4 +106,42 @@ export async function transcode(file,plan,update) {
     const summary=await validate(target.buffer,{first,last:image(lastFrame),width,height,sound,times,length})
     return {bytes:new Uint8Array(target.buffer),summary}
   } finally {lastFrame?.close();input.dispose()}
+}
+
+// A range is always explicit. A seek may decode the enclosing codec packet,
+// but only the chosen samples contribute to a result. Do not collapse gaps.
+export async function scanTrack(file,plan) {
+  const origin=await identify(file,plan.source.durationUs)
+  const {startUs,endUs}=readList(plan,origin)
+  const {start,end}=checkCut(plan)
+  const clock=soundClock(startUs,endUs)
+  const input=new Input({formats:[MP4,QTFF,WEBM],source:new BlobSource(file)})
+  try{
+    const videos=await input.getVideoTracks(), audio=await input.getAudioTracks()
+    if(videos.length!==1||audio.length>1||Math.abs(await videos[0].getFirstTimestamp())>.04||
+       Math.abs(await videos[0].computeDuration()-seconds(origin.durationUs))>.085)throw Error()
+    if(!audio.length)return {noTrack:true}
+    const track=audio[0]
+    if(!(await track.canDecode())||await track.getNumberOfChannels()>2)throw Error()
+    let total=0
+    const sink=new AudioSampleSink(track)
+    for await(const sample of sink.samples(Math.max(0,start-.12),end)){
+      try{
+        const {timestamp,sampleRate:rate,numberOfChannels:channels,numberOfFrames:n}=sample
+        if(++total>8500||!Number.isFinite(timestamp)||!Number.isInteger(rate)||rate<8000||rate>96000||
+           !Number.isInteger(n)||n<1||n>rate*2||![1,2].includes(channels))throw Error()
+        const offset=Math.max(0,Math.ceil((start-timestamp)*rate))
+        const frames=Math.min(n,Math.ceil((end-timestamp)*rate))-offset
+        if(frames<=0)continue
+        const planes=Array.from({length:channels},(_,channel)=>{
+          const data=new Float32Array(frames)
+          sample.copyTo(data,{planeIndex:channel,frameOffset:offset,frameCount:frames,format:'f32-planar'})
+          return data
+        })
+        try{clock.push({at:timestamp+offset/rate,rate,frames,planes})}
+        finally{for(const data of planes)data.fill(0)}
+      }finally{sample.close()}
+    }
+    return clock.finish()
+  }finally{input.dispose()}
 }
