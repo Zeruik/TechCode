@@ -21,6 +21,8 @@
 | 图片不能选，或移动后会遮挡其他内容 | 尝试更小的距离。组合对象、母版和无法单独定位的对象请在办公软件中处理。 |
 | 同事改过标题，图片仍是原来的 | 先保存并关闭办公软件。在电脑上按新底稿预览，重新核对移动范围和副本名。 |
 | 图片本身已改，或页面写着「底稿已改变」 | 不要沿用之前的确认。取消旧预览，从最新底稿重新选。 |
+| 提示「办公软件正在编辑底稿」 | 这次没有另存。在电脑保存并关闭对应文件，再点手机的「重新核对」。如底稿有变化，需要从电脑共享新预览。 |
+| 提示「电脑已撤销本次共享」 | 旧确认立即失效。需要继续时，在电脑重新选定范围并共享。 |
 | 手机不再显示审阅卡 | 检查配对、工作对话、项目权限和共享有效期。需要时在电脑重新共享。 |
 | 显示「结果待核对」 | 先检查输出文件。核对前不要重复发起修改。 |
 
@@ -35,5 +37,7 @@ Use a small disposable PPTX in a test project with two slides. On slide 2, place
 3. Open **工作 · 意图锁** on Android. Enter **right 5 mm**, then tap **预览差异**. Review the old and proposed values. In the illustrated example, only X on object `#257/7` goes from 40 to 45 mm. No output file is created yet.
 4. Adjust the move, decline it, or choose **确认并另存** to approve a new copy. If the original changed, check a fresh preview before proceeding. If the picture itself changed, start over with the correct object.
 5. Reopen the verified copy. Inspect the title, picture size, crop and other slides in an office application. Keep the original. If the connection drops before you see a receipt, **check the desktop first**. The operation might already have written a file.
+
+If another editor holds the source file, close that editor and recheck the preview. If the original changed, create a fresh preview on the desktop. A revoked sharing session requires a new grant. A missing write receipt is a separate case. Inspect the destination before attempting another action.
 
 Unsupported objects may remain read-only. Grouped pictures, master elements and ambiguous targets may require a presentation editor. After changing a supported spreadsheet formula, recalculate in the spreadsheet application and check the dependent cells.

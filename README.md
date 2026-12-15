@@ -23,7 +23,7 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 截图来自 Windows 候选和 Android 模拟器，使用合成演示稿。请在[官网查看可安装版本](https://zeruik.top/#download)。
 
-[动手试意图锁](docs/review-3.0.md) · [看懂工作图](docs/task-map-3.0.md) · [跨端连接](docs/connection-3.0.md) · [用 Excel 核对幻灯片](docs/linked-cells-3.0.md) · [记忆与清除](docs/memory-3.0.md)
+[动手试意图锁](docs/review-3.0.md) · [看懂工作图](docs/task-map-3.0.md) · [跨端连接](docs/connection-3.0.md) · [用 Excel 核对幻灯片](docs/linked-cells-3.0.md) · [记忆与清除](docs/memory-3.0.md) · [Windows 快应用](docs/quick-apps-3.0.md)
 
 [版本规则与发布验证](docs/versioning.md)
 
