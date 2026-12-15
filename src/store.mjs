@@ -122,6 +122,9 @@ function interruptChat(c,at){
 }
 
 export class Store{
+  // Search handles are local to this process. A restored value does not
+  // restore the grant from a panel that was opened before the change.
+  lookupEpoch=0
   constructor(dir,firstProject){
     this.file=path.join(dir,'preferences.json')
     this.loose=firstProject
@@ -246,6 +249,7 @@ export class Store{
     if(this.unavailable.has(c.id))throw Error('这份对话暂时不可用，请先检查本地记录。')
     applyNoteBlocks(c,this.prefs)
     const before=this.history.get(c.id)
+    if(before&&(before.project!==c.project||!!before.standalone!==!!c.standalone||!!before.archived!==!!c.archived))this.lookupEpoch++
     if(before&&(before.project!==c.project||!!before.standalone!==!!c.standalone||c.archived&&!before.archived))
       invalidateForks(this,c.id)
     const {citations,...record}=storeFork(c)
@@ -256,6 +260,9 @@ export class Store{
     if(this.prefs.forkKeys?.[c.id])this.onSourceChange?.(c.id)
   }
   change(data){
+    if(['project','chat','standalone','folders','projects','autoNotes','memories','noteBlocks'].some(
+      name=>Object.hasOwn(data,name)&&data[name]!==this.prefs[name]
+    ))this.lookupEpoch++
     const prefs={...this.prefs,...data}
     if(data.projects&&prefs.replyStyles){
       prefs.replyStyles=Object.fromEntries(Object.entries(prefs.replyStyles).filter(([root])=>data.projects.includes(root)))

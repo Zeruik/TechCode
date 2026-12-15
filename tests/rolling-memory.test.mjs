@@ -1,6 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {updateNotes,effectiveNotes} from '../src/rolling-memory.mjs'
+test('a previously loaded chat cannot reintroduce a note after a local erase',()=>{
+  const t={id:'marked',prompt:'任务代号蓝鹭',end:1,status:'done',items:[]}
+  const chat={id:'draft',project:'p',turns:[t]}
+  updateNotes(chat,t,{})
+  const store={prefs:{},history:new Map([[chat.id,chat]]),notes:new Map([[chat.id,chat.notes]])}
+  assert.match(effectiveNotes(store,chat).chatMemory,/蓝鹭/)
+  store.prefs.noteBlocks={draft:{marked:'shared'}}
+  assert.match(effectiveNotes(store,chat).chatMemory,/蓝鹭/)
+  assert.doesNotMatch(effectiveNotes(store,chat).shared,/蓝鹭/)
+  store.prefs.noteBlocks.draft.marked='all'
+  assert.doesNotMatch(JSON.stringify(effectiveNotes(store,chat)),/蓝鹭/)
+})
 test('completed turns share task context only within their active project and respect manual budgets',()=>{
   const chat={project:'a',id:'1',memory:'Private'}
   const turn={prompt:'项目代号青松，请只回复收到',status:'done',id:'turn',end:1,items:[{kind:'text',content:'private reply'}]}

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {LocalLookup} from '../src/local-lookup.mjs'
+import {Store} from '../src/store.mjs'
 
 function sample(t){
   const mount=fs.mkdtempSync(path.join(os.tmpdir(),'tc-search-'))
@@ -28,6 +29,59 @@ function sample(t){
   const args={id:view.id,query:'蓝鲸',roots:view.roots.map(r=>r.id),memory:true,pdf:true}
   return {lookup,store,a,b,c,view,args,start}
 }
+test('earlier PDF refs expire as the attachment moves out of the latest eight',async t=>{
+  const {lookup,store,args}=sample(t)
+  const hit=(await lookup.search({...args,memory:false,roots:[]})).rows[0]
+  assert.equal(hit.kind,'pdf')
+  const chat=store.get()
+  store.get=()=>chat
+  for(let i=0;i<8;i++){
+    chat.turns.push({id:'next'+i,media:[{...chat.turns[0].media[0],id:'pdf'+i}]})
+  }
+  const read=store.mediaPreview,seen=[]
+  store.mediaPreview=(chat,turn,id)=>{seen.push(id);return read(chat,turn,id)}
+  await assert.rejects(lookup.check({id:args.id,hit:hit.id}),/检索范围已变化/)
+  assert.deepEqual(seen,[],'out-of-range previews must not even be reopened')
+  chat.turns.pop()
+  await assert.rejects(lookup.check({id:args.id,hit:hit.id}),'an expired ref stays dead even after removing the newest attachment')
+  chat.turns.push({id:'next7',media:[{...chat.turns[0].media[0],id:'pdf7'}]})
+  const fresh=await lookup.search({...args,memory:false,roots:[]})
+  assert.equal(fresh.rows.length,8)
+  assert.ok(fresh.rows.every(r=>r.source!==hit.source))
+  assert.ok(!seen.includes('m1'))
+})
+test('restoring the same manual note or switching away and back cannot revive a real open picker',async t=>{
+  const {a}=sample(t)
+  const db=new Store(path.join(path.dirname(a),'state'),a)
+  db.select('local','unittest')
+  db.project(a)
+  const lookup=new LocalLookup(db)
+  const open=()=>lookup.open({chat:db.prefs.chat,project:a})
+  const contents={[a]:'测试记忆标记'}
+  db.change({memories:contents})
+  const first=open()
+  const {rows}=await lookup.search({id:first.id,query:'测试记忆',memory:true})
+  assert.equal(rows.length,1)
+  db.change({memories:{}})
+  db.change({memories:contents})
+  await assert.rejects(lookup.check({id:first.id,hit:rows[0].id}))
+  const second=open()
+  db.change({autoNotes:false})
+  db.change({autoNotes:true})
+  await assert.rejects(lookup.search({id:second.id,query:'测试',memory:true}))
+  const next=open()
+  db.change({theme:'dark'})
+  assert.equal((await lookup.search({id:next.id,query:'测试记忆',memory:true})).rows.length,1)
+})
+test('clearing a project note invalidates the previous lookup rather than letting a restore re-enable its hit',async t=>{
+  const {lookup,store,args,a}=sample(t)
+  const before=store.prefs.memories[a]
+  const row=(await lookup.search(args)).rows.find(r=>r.excerpt.includes('总约定'))
+  store.change({memories:{[a]:''}})
+  await assert.rejects(lookup.check({id:args.id,hit:row.id}))
+  store.change({memories:{[a]:before}})
+  await assert.rejects(lookup.check({id:args.id,hit:row.id}))
+})
 test('desktop only. identical names, allowed notes and page two have separate, traceable results',async t=>{
   const {view,lookup,store,args,start}=sample(t)
   assert.equal(view.roots.length,2)

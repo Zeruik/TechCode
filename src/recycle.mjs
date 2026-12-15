@@ -151,6 +151,7 @@ export class Recycle{
     }
     try{s.ledger?.remove.run(id)}catch{s.ledgerFailed=true}
     s.notes?.delete(id);s.history.delete(id);s.skillUses.delete(id)
+    if(Number.isSafeInteger(s.lookupEpoch))s.lookupEpoch++
     if(owned===expected)this.cleanup(chat,refs,ticket,expected)
     return ticket
   }

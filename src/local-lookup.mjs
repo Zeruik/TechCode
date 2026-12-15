@@ -40,7 +40,7 @@ function rootsOf(p,a){
 }
 function stamp(store,a){
   const p=store.prefs,roots=rootsOf(p,a)
-  return hash([p.project,p.chat,p.projects,p.autoNotes!==false,p.noteBlocks,roots,p.sourceIds?.[p.project]])
+  return hash([store.lookupEpoch,p.memories?.[p.project],p.project,p.chat,p.projects,p.autoNotes!==false,p.noteBlocks,roots,p.sourceIds?.[p.project]])
 }
 const valid=f=>/^[^.~][^\\/]*\.(?:md|markdown|txt)$/iu.test(f)&&safe(f)
 const maxFile=512*1024,maxScan=24*1024*1024
@@ -91,8 +91,10 @@ function pdfs(store,s,only){
     for(const item of turn.media||[]){
       if(!item.pdfHash||!item.previewHash||!item.pdfScope||hidden.has(item.pdfHash)||!safe(item.name))continue
       const source=hash([s.projectId,c.id,turn.id,item.id])
-      if(only&&source!==only)continue
+      // A recheck is subject to the same eight-attachment window. Never
+      // open a preview which has fallen out of the currently advertised set.
       if(++scanned>8)return {rows,partial:true}
+      if(only&&source!==only)continue
       try{
         const preview=store.mediaPreview(c.id,turn.id,item.id)
         match(item.pdfScope===preview.pdfScope&&preview.pdfHash===item.pdfHash&&preview.name===item.name)
@@ -277,6 +279,16 @@ export class LocalLookup {
     const s=this.current(id,this.session?.rev),rev=s.rev
     const ref=s.hits.get(hit)
     match(ref)
+    try{return await this.#readHit(s,rev,hit,ref)}
+    catch(error){
+      // Even if the user restores the old bytes or an older attachment
+      // becomes visible again, a failed result needs a new search.
+      if(s.hits.get(hit)===ref)s.hits.delete(hit)
+      throw error
+    }
+  }
+  async #readHit(s,rev,hit,ref){
+    const {id}=s
     let fresh
     if(ref.kind==='file'){
       const root=s.roots.find(r=>r.id===ref.root)
