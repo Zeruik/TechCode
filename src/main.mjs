@@ -45,6 +45,8 @@ import {voiceOptions} from './audio.mjs'
 import {Companion,from} from './companion.mjs'
 import {Timeline,Shells,presets,findIn} from './workbench.mjs'
 import {runSetup,runtimes,executable,sourceWorkspace} from './run-profile.mjs'
+import {modelStep} from './gateway.mjs'
+import {assistedRuns,runChoices,chosenEntry} from './run-assist.mjs'
 import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {Titles,manualTitle,projectTitle,reserve} from './titles.mjs'
@@ -155,8 +157,41 @@ const repairs=new RepairDesk({version:app.getVersion(),isolated,settings:()=>sto
   }})
 const updates=new Updates(dir,app.getVersion(),event=>emit(event),net,{target:installedTarget()})
 const timeline=new Timeline(dir,e=>emit(e))
-const shells=new Shells(app.isPackaged,e=>{if(win&&!win.isDestroyed())win.webContents.send('change',e)})
+const shells=new Shells(app.isPackaged,e=>{if(win&&!win.isDestroyed())win.webContents.send('change',e)},file=>dirtyFiles.has(dirtyKey(file)))
 const request=(url,opts)=>net.fetch(url,{...opts,bypassCustomProtocolHandlers:true})
+let runChoice
+async function planRun(p,a){
+  if(a.cancel){
+    if(runChoice?.id===a.cancel)runChoice.controller.abort()
+    return
+  }
+  const {project,provider,relay,localService}=p
+  const model=p.models[provider],profile=provider==='local'?localStamp(p):provider==='relay'?relay:null
+  const data=assistedRuns(project,a.name,{selected:p.runtimes?.[project]})
+  if(!a.choose)return {...data,provider,model,profile}
+  const same=()=>{
+    const c=store.prefs
+    if(c.project!==project||c.provider!==provider||c.models[provider]!==model||
+      provider==='local'&&localStamp(c)!==profile||provider==='relay'&&c.relay!==profile||
+      provider!==a.provider||model!==a.model||profile!==a.profile)throw Error('项目或模型已切换，请重新审核。')
+  }
+  same()
+  if(data.entries.length<2||data.entries.map(r=>r.version).join()!==a.versions)throw Error('文件或运行环境已变化，请重新检查后确认。')
+  if(provider==='local'&&!catalog.view().local.includes(model))throw Error('没有可用的本机模型。')
+  if(runChoice)throw Error('请稍候再试。')
+  const controller=new AbortController(),signal=AbortSignal.any([controller.signal,AbortSignal.timeout(45000)])
+  runChoice={id:a.choose,controller}
+  try{
+    const key=await vault.key(provider,relay)
+    same();signal.throwIfAborted()
+    const {value:effort}=effortFor({...p,...catalog.view()})
+    const parts=await modelStep({model,system:'Pick the best runnable application entry from the local inventory. Prefer a standard main entry with available runtime and no unresolved dependencies. Return just its numeric index, or 0 if ambiguous.',tools:[],max_tokens:192,
+      messages:[{role:'user',content:[{type:'text',text:JSON.stringify(runChoices(data.entries))}]}]},
+      {provider,model,relay,localService,effort,key,request,reasoning:new Map(),signal},()=>{})
+    signal.throwIfAborted();same()
+    return {index:chosenEntry(parts,data.entries)}
+  }finally{runChoice=null}
+}
 let taskSeq=0
 const emit=obj=>{
   if(obj.type==='finished'){
@@ -547,7 +582,7 @@ async function action(op,a={}){
       dirty=+a.count||0;return true
     case 'tty':case 'runSetup':case 'presets':case 'timeline':case 'searchFiles':
       if(a.project!==p.project)throw Error('项目已改变，请重新打开。')
-      if(op==='runSetup')return runSetup(p.project,a.name,{selected:p.runtimes?.[p.project]})
+      if(op==='runSetup')return a.assist?planRun(p,a):runSetup(p.project,a.name,{selected:p.runtimes?.[p.project]})
       if(op==='tty')return shells.handle(p.project,a,p.runtimes?.[p.project])
       if(op==='presets')return presets(p.project,a.name)
       if(op==='searchFiles')return findIn(p.project,a)
@@ -1395,7 +1430,7 @@ async function start(){
     if(items.length)Menu.buildFromTemplate(items).popup({window:win})
   })
   win.webContents.on('did-start-navigation',()=>patchDesk.cancel())
-  win.webContents.on('render-process-gone',()=>{companion.stop();patchDesk.cancel();shells.close();jobs.stopAll().finally(()=>win.reload())})
+  win.webContents.on('render-process-gone',()=>{runChoice?.controller.abort();companion.stop();patchDesk.cancel();shells.close();jobs.stopAll().finally(()=>win.reload())})
   // Reloading replaces the xterm buffers. Never leave unreachable PTYs running.
   win.webContents.on('did-navigate',()=>shells.close())
   ipcMain.handle('local-app',async(event,op,args)=>{
@@ -1443,7 +1478,7 @@ async function start(){
     if(pet.stay)pet.background()
     else setImmediate(()=>app.quit())
   })
-  win.on('closed',()=>{companion.stop();accounts.close();repairs.cancel();patchDesk.cancel();evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
+  win.on('closed',()=>{runChoice?.controller.abort();companion.stop();accounts.close();repairs.cancel();patchDesk.cancel();evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
   win.once('ready-to-show',()=>{
     if(process.argv.includes('--start-hidden'))return
     win.show()

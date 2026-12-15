@@ -7,7 +7,7 @@ import {newShell,Console,terminalPool} from './tty.jsx'
 import '../node_modules/@vscode/codicons/dist/codicon.css'
 import {Files,Folder,ChevronRight,ChevronDown,CodeXml,Blocks,ExternalLink,FolderOpen,FileCode2,X,Plus,Save,RotateCw,Paperclip,Search,ArrowUpRight,FolderTree,WrapText,Braces} from 'lucide-react'
 import {IconBtn,call,Dialog,basename,projectName} from './widgets.jsx'
-import {RunDialog} from './run-dialog.jsx'
+import {RunDialog,AssistRun} from './run-dialog.jsx'
 import {CodeExtensions} from './editor-market.jsx'
 const openTitleMenu=node=>{if(node&&!node.matches(':popover-open'))node.showPopover()}
 function MicrosoftExtensions({info,close,act,project,refresh}){
@@ -168,9 +168,11 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
     term.shell=term.shells.length;term.shells.push(newShell(project,command,target));panel('终端');redraw()
   }
   const terminal=()=>term.shells.length?panel('终端'):tty()
-  const launch=async mode=>{
+  const [runName,setRunName]=useState('')
+  const launch=async(mode,file=f?.name||'')=>{
     if(rev){notify('请先退出对比，打开要运行的文件。');return}
-    if(f?.dirty){notify('请先保存当前文件，再运行或编译。');return}
+    if(b.tabs.some(tab=>tab.name===file&&tab.dirty)){notify('请先保存当前文件，再运行或编译。');return}
+    setRunName(file)
     M(mode)
   }
   useEffect(()=>{refresh()},[project])
@@ -215,7 +217,7 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
     选择:[['全选',editor('editor.action.selectAll'),'Ctrl A'],['添加下一个匹配项',editor('editor.action.addSelectionToNextFindMatch'),'Ctrl D']],
     查看:[['命令面板',()=>M('cmd'),'Ctrl Shift P'],['切换侧栏',left,'Ctrl B'],['切换底部面板',lower,'Ctrl J'],['切换右侧栏',aux],['更改记录',changes],['浏览器',()=>act('browser')],['TechCode 扩展',ext],['切换深浅主题',()=>H(theme==='dark'?'light':'dark')]],
     转到:[['转到文件',()=>M('pick'),'Ctrl P'],['转到行',editor('editor.action.gotoLine'),'Ctrl G'],['转到符号',editor('editor.action.quickOutline'),'Ctrl Shift O']],
-    运行:[['运行文件或项目',()=>launch('run'),'F5'],['编译或检查',()=>launch('build'),'Ctrl Shift B']],
+    运行:[['让 AI 运行',()=>launch('assist')],['运行文件或项目',()=>launch('run'),'F5'],['编译或检查',()=>launch('build'),'Ctrl Shift B']],
     终端:[['新建终端',()=>tty()],['显示终端',terminal,'Ctrl \u0060']],
     帮助:[['帮助与版权',helper],['检查更新',helper],['定时任务',()=>dialog({type:'timed'})],['设置',()=>dialog({type:'pref'}),'Ctrl ,']]
   }
@@ -290,6 +292,7 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
             <FileIcon name={t.name}/><span className="truncate">{basename(t.name)}<small>{t.source} · {fmt(t.time)}</small></span></button>)}
             {!rows.length&&<div className="quiet">首次保存后即可查看对比</div>}</div><small className="quiet">本机保留最近 500 次，最多 96 MB</small></>}
         {side==='运行与编译'&&<div className="runList">
+          <button onClick={()=>launch('assist')}><Glyph name="sparkle"/> 让 AI 运行</button>
           <button onClick={()=>launch('run')}><Glyph name="play"/> 运行　 F5</button>
           <button onClick={()=>launch('build')}><Glyph name="tools"/> 编译或检查</button>
           <button onClick={terminal}><Glyph name="terminal"/> 打开终端</button>
@@ -308,6 +311,7 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
             {rev&&<div className="sel"><Glyph name="diff"/> 对比 · {basename(rev.name)}<Btn icon="close" label="退出对比" onClick={()=>V(null)}/></div>}
           </div>
           <Btn icon="play" label="运行文件或项目" onClick={()=>launch('run')}/>
+          <Btn icon="sparkle" label="让 AI 运行" onClick={()=>launch('assist')}/>
           <Btn icon="tools" label="编译或检查" onClick={()=>launch('build')}/>
           <Btn icon="layout-sidebar-right" label="Agent 侧栏" onClick={()=>showPane(pane==='agent'?'':'agent')}/>
           <Btn icon="ellipsis" label="编辑器命令" onClick={()=>M('cmd')}/>
@@ -340,7 +344,7 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
                 <Btn label="结束此终端" icon="trash" onClick={()=>{shell.close();term.shells.splice(term.shell,1);term.shell=Math.max(0,term.shell-1);if(!term.shells.length)panel('');redraw()}}/></>}
               <Btn label="新建终端" icon="add" onClick={()=>tty()}/><Btn label="收起底部面板" icon="close" onClick={()=>panel('')}/>
             </header>
-            {bottom==='终端'&&shell?<Console session={shell} notify={notify} theme={theme}/>:<div className="issues">{errors.length?errors.map((e,i)=><button key={i} onClick={()=>{ctrl.current.setPosition({lineNumber:e.startLineNumber,column:e.startColumn});ctrl.current.revealLineInCenter(e.startLineNumber);ctrl.current.focus()}}>{e.message}　[{e.startLineNumber}, {e.startColumn}]</button>):'当前文件未报告问题。'}</div>}
+            {bottom==='终端'&&shell?<Console session={shell} retry={name=>launch('assist',name)} notify={notify} theme={theme}/>:<div className="issues">{errors.length?errors.map((e,i)=><button key={i} onClick={()=>{ctrl.current.setPosition({lineNumber:e.startLineNumber,column:e.startColumn});ctrl.current.revealLineInCenter(e.startLineNumber);ctrl.current.focus()}}>{e.message}　[{e.startLineNumber}, {e.startColumn}]</button>):'当前文件未报告问题。'}</div>}
           </div></>}
       </section>
 
@@ -381,7 +385,9 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
       <button title="任务队列" onClick={()=>dialog({type:'queue'})}><Glyph name={s.pool.some(x=>x.status==='approval')?'bell-dot':'bell'}/></button>
     </footer>
     {['cmd','pick'].includes(modal)&&<Picker {...{commands,project,open,mode:modal,close}}/>}
-    {['build','run'].includes(modal)&&<RunDialog key={project+modal} name={f?.name||''} {...{project,mode:modal,act,close,locked}}
+    {modal==='assist'&&<AssistRun {...{project,act,close}} name={runName} manual={()=>M('run')}
+      onRun={(cmd,target)=>{close();tty(cmd,target)}}/>}
+    {['build','run'].includes(modal)&&<RunDialog key={project+modal} name={runName} {...{project,mode:modal,act,close,locked}}
       onRun={(cmd,target)=>{close();tty(cmd,target)}} onPick={()=>act('workspaceFile',{project})}
       diagnose={note=>{close();diagnose(note)}}/>}
     {modal==='file'&&<Dialog title="新建文件" close={close}><form onSubmit={e=>{e.preventDefault();open(e.target.file.value,true)}}>

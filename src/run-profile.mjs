@@ -33,6 +33,7 @@ export function sourceWorkspace(file,recent=[]){
 // constructed from literal tokens, shown first, and run only on the final click.
 export function executable(file){
   if(!local(file)||!path.isAbsolute(file)||win&&!/\.(?:exe|cmd|bat)$/i.test(file))return false
+  if(win&&/[\\/]Microsoft[\\/]WindowsApps[\\/](?:python(?:3(?:\.\d+)?)?|py)\.exe$/i.test(file))return false
   try{
     const stat=fs.statSync(file)
     return stat.isFile()&&stat.size>0&&(win||!!(stat.mode&0o111))
@@ -108,11 +109,9 @@ export function runSetup(project,file='',{user=userConfig(),search=process.env.P
       tools[id]??=[]
       addTool(id,selected[id],'TechCode')
       if(id==='python'){
-        for(const k of ['python.defaultInterpreterPath','python.pythonPath']){
-          addTool(id,settings[k],'.vscode/settings.json')
-          addTool(id,userSettings[k],'User/settings.json')
-        }
+        for(const k of ['python.defaultInterpreterPath','python.pythonPath'])addTool(id,settings[k],'.vscode/settings.json')
         for(const d of ['.venv','venv'])addTool(id,d,d)
+        for(const k of ['python.defaultInterpreterPath','python.pythonPath'])addTool(id,userSettings[k],'User/settings.json')
       }
       if(['tsx','tsc'].includes(id))addTool(id,path.join('node_modules','.bin',id+(win?'.cmd':'')),'node_modules')
       if(['gcc','g++','clang','clang++','cl'].includes(id)){

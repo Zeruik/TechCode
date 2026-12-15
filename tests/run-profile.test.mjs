@@ -5,6 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 import {runSetup,shellArgs} from '../src/run-profile.mjs'
 import {Shells} from '../src/workbench.mjs'
+import {assistedRuns,resolveRun,runChoices,chosenEntry} from '../src/run-assist.mjs'
 const win=process.platform==='win32',ext=win?'.exe':''
 function env(t){
   const base=fs.mkdtempSync(path.join(os.tmpdir(),'tc-runtime-')),p=path.join(base,'p'),u=path.join(base,'user'),bin=path.join(base,'bin')
@@ -82,4 +83,62 @@ test('C++ source uses a verified configured compiler and exposes VS Code cppbuil
   assert.equal(r.targets.run[0].executable,compiler)
   assert(r.targets.build.some(t=>t.label==='C/C++ build active file'&&t.executable===compiler))
   assert(!fs.existsSync(path.join(p,'demo.out')))
+})
+
+test('Assisted runs use the saved file as one literal argument, reject stale approval and prefer the local venv',t=>{
+  const {p,u,bin,put,exe}=env(t)
+  const local=exe(path.join(p,'.venv',win?'Scripts':'bin'),'python'),global=exe(bin,'python')
+  put(path.join(u,'settings.json'),{'python.defaultInterpreterPath':global})
+  const name=path.join('项目 文件',"name$space';.py"),options={user:u,search:bin}
+  put(path.join(p,name),'print(1)')
+  const preview=()=>assistedRuns(p,name,options).entries[0]
+  const row=preview()
+  assert.equal(row.executable,local)
+  assert.equal(row.origin,'.venv')
+  const resolve=(input=row,opts=options)=>resolveRun(p,{name,version:input.version},input.command,opts)
+  assert.deepEqual(resolve(),{file:local,args:['.'+path.sep+name]})
+  assert.throws(()=>resolve({...row,command:row.command+' --eval foo'}))
+  assert.throws(()=>resolve(row,{...options,dirty:()=>true}),/已变化/)
+  assert.throws(()=>resolve(row,{...options,selected:{python:global}}))
+  put(path.join(p,name),'print(2)')
+  assert.throws(()=>resolve(),/已变化/)
+  const second=preview()
+  put(path.join(p,'requirements.txt'),'test==1.1')
+  assert.throws(()=>resolve(second),/已变化/)
+  const last=preview()
+  assert.deepEqual(last.manifests,['requirements.txt'])
+  fs.unlinkSync(local)
+  assert.throws(()=>resolve(last),/已变化/)
+})
+test('Run recommendations see coarse types only. Raw suggestions, scripts and stale choices cannot execute',t=>{
+  const {p,u,bin,put,exe}=env(t)
+  const options={user:u,search:bin}
+  exe(bin,'node')
+  put(path.join(p,'package.json'),{scripts:{start:'node secret.js'},dependencies:{'sample-module':'^1.0.0'}})
+  put(path.join(p,'.vscode/tasks.json'),{tasks:[{label:'disallow',command:'node',args:['-e','throw Error()']}]})
+  for(const name of ['index.js','private-name.js','main.py','manual.ps1'])put(path.join(p,name),'private content')
+  const info=assistedRuns(p,'',options),rows=info.entries
+  assert.equal(rows.length,3)
+  const publicData=runChoices(rows),index=rows.findIndex(r=>r.name==='index.js')
+  assert(!/sample-module|secret|private|vscode|[\\/]/i.test(JSON.stringify(publicData)))
+  assert.equal(publicData[index].kind,'index')
+  assert.deepEqual(rows[index].absent,['sample-module'])
+  const suggest=text=>chosenEntry([{type:'text',text}],rows)
+  assert.equal(suggest(String(index+1)),index)
+  for(const raw of ['0','100','node app','1 --eval','1\n2',String(rows.findIndex(r=>!r.executable)+1)])assert.equal(suggest(raw),-1)
+  assert.equal(chosenEntry([{type:'tool_use'}],rows),-1)
+  assert.equal(assistedRuns(p,'manual.ps1',options).entries.length,0)
+  assert.equal(assistedRuns(p,'missing.py',options).entries.length,0)
+  assert.equal(assistedRuns(p,'main.py',options).entries[0].executable,null)
+  put(path.join(p,'node_modules','sample-module','package.json'),'{}')
+  assert.throws(()=>resolveRun(p,{name:'',version:rows[index].version},rows[index].command,options))
+})
+test('A requested stop must wait for the assistant process exit, and sends one kill at most',()=>{
+  let stopped=0
+  const shells=new Shells(false,()=>{}),proc={project:'here',assisted:true,kill:()=>stopped++}
+  shells.sessions.set('process',proc)
+  for(let i=0;i<4;i++)shells.handle('here',{id:'process',op:'stop'})
+  assert.equal(stopped,1)
+  assert.equal(shells.sessions.get('process'),proc)
+  assert.equal(proc.stopping,true)
 })

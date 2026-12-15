@@ -1,4 +1,4 @@
-import {useState,useEffect} from 'react'
+import {useState,useEffect,useRef} from 'react'
 import {FolderOpen,Terminal,Settings2,MessageCircleCode} from 'lucide-react'
 import {tr} from './i18n.mjs'
 import {Dialog} from './widgets.jsx'
@@ -63,6 +63,76 @@ export function RunDialog({project,name,mode,act,close,locked,onRun,onPick,diagn
       <span className="spacer"/><button className="btn" onClick={close}>取消</button>
       <button disabled={!cmd.trim()||matches&&row.tool&&!row.executable} className="btn primary"
         onClick={()=>onRun(cmd.trim(),matches?{name,mode}:undefined)}><Terminal size={15}/>在终端执行</button>
+    </div>
+  </Dialog>
+}
+
+// A model can rank numbered entry types, never supply commands or grant execution.
+export function AssistRun({project,name,act,close,onRun,manual}){
+  const [info,setInfo]=useState(),[choice,pick]=useState(-1)
+  const [thinking,ask]=useState(false),[suggestion,show]=useState(null)
+  const active=useRef(''),submitting=useRef(false)
+  useEffect(()=>{
+    let live=true
+    act('runSetup',{project,name,assist:true}).then(data=>{
+      if(!live)return
+      setInfo(data||null);pick(data?.entries.length===1?0:-1)
+    })
+    return()=>{
+      live=false
+      if(active.current)act('runSetup',{project,name,assist:true,cancel:active.current})
+      active.current=''
+    }
+  },[project,name])
+  const rows=info?.entries||[],row=rows[choice]
+  const choose=async()=>{
+    if(active.current||!info)return
+    ask(true)
+    const id=crypto.randomUUID()
+    active.current=id
+    const {provider,model,profile}=info
+    const result=await act('runSetup',{project,name,assist:true,choose:id,provider,model,profile,versions:rows.map(r=>r.version).join()})
+    if(active.current!==id)return
+    active.current='';ask(false)
+    const index=result?.index??-1
+    show(index)
+    if(index>=0)pick(index)
+  }
+  function run(){
+    if(!row?.executable||submitting.current||thinking)return
+    submitting.current=true
+    onRun(row.command,{mode:'assist',name,entry:row.name,version:row.version})
+  }
+  return <Dialog title="让 AI 运行" close={close} styleName="runDialog">
+    <div className="runBody">
+      <div className="runRoot"><div><small>工作目录</small><code>{project}</code></div></div>
+      {rows.length>0?<label className="runField"><b>运行目标</b>
+        <select value={choice} disabled={thinking} onChange={e=>pick(+e.target.value)}>
+          {choice<0&&<option value={-1}>选择文件</option>}
+          {rows.map((r,i)=><option key={r.version} value={i}>{r.name} · {r.tool}</option>)}
+        </select>
+      </label>:<p className="fine">{tr(info===undefined?'正在读取…':info?.missing?'文件已移动。':'请打开已保存的 Python 或 JavaScript 文件。其他项目可用 F5。')}</p>}
+      {rows.length>1&&info.model&&<div className="entryAdvice">
+        <button className="btn" disabled={thinking} onClick={choose}><MessageCircleCode size={15}/>{tr(thinking?'正在分析…':'让 AI 选择入口')}</button>
+        <small>{info.provider} · {info.model} · {tr('只发送入口类型和环境状态，云端可能计费。')}</small>
+        {suggestion!==null&&<small role="status">{suggestion<0?tr('请手动选择。'):tr('建议')+' · '+rows[suggestion].name}</small>}
+      </div>}
+      {row&&<>
+        <div className="runField"><b>运行环境</b>
+          <code>{row.executable?row.origin+' · '+row.executable:tr('未检测到')+' · '+row.tool}</code>
+          {!!row.manifests.length&&<small>{row.manifests.join(' · ')}</small>}
+          {!!row.absent.length&&<small className="warm">{tr('本地未核实的依赖')} · {row.absent.join(' · ')}</small>}
+        </div>
+        {row.executable?<div className="runField"><b>执行命令</b><code className="exactLaunch">{row.command}</code></div>:
+          <p className="warm">用 F5 选择解释器，或请 Agent 检查环境。</p>}
+        <p className="fine">以当前账户运行。请先核对命令、项目脚本和工具来源。</p>
+      </>}
+    </div>
+    <div className="runFooter">
+      <button className="btn" onClick={manual}>运行文件或项目</button>
+      <span className="spacer"/>
+      <button className="btn" onClick={close}>取消</button>
+      <button className="btn primary" disabled={!row?.executable||thinking} onClick={run}><Terminal size={15}/>确认运行</button>
     </div>
   </Dialog>
 }

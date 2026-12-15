@@ -1,5 +1,6 @@
 import {logic} from './logic-runtime.mjs'
 import {runSetup,executable,shellArgs} from './run-profile.mjs'
+import {resolveRun} from './run-assist.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
@@ -67,7 +68,7 @@ export function presets(project,file){
 }
 export class Shells{
   sessions=new Map()
-  constructor(packaged,send){this.packaged=packaged;this.send=send}
+  constructor(packaged,send,dirty=()=>false){this.packaged=packaged;this.send=send;this.dirty=dirty}
   close(){
     const active=[...this.sessions.values()]
     this.sessions.clear()
@@ -76,13 +77,19 @@ export class Shells{
   handle(project,{op,id,data,cols=80,rows=25,command='',target},selected) {
     const p=this.sessions.get(id)
     if(p&&p.project!==project)throw Error('项目已改变，请重新打开。')
-    if(op==='stop'){p?.kill();this.sessions.delete(id);return true}
+    if(op==='stop'){
+      if(p?.assisted){
+        if(!p.stopping){p.stopping=true;try{p.kill()}catch(e){p.stopping=false;throw e}}
+      }else{p?.kill();this.sessions.delete(id)}
+      return true
+    }
     if(op==='data'){if(p&&typeof data==='string'&&data.length<=80000)p.write(data);return true}
     cols=Math.max(2,Math.min(500,cols|0));rows=Math.max(2,Math.min(240,rows|0))
     if(op==='resize'){p?.resize(cols,rows);return true}
     if(op!=='new'||p||!id||typeof command!=='string'||command.length>1900||hasSecret(command))throw Error('请检查终端命令。')
     if(this.sessions.size>=8)throw Error('已有 8 个终端，请先终止不再使用的会话。')
-    if(target){
+    const launch=target?.mode==='assist'?resolveRun(project,target,command,{selected,dirty:this.dirty}):null
+    if(target&&!launch){
       const {targets,missing}=runSetup(project,target.name,{selected})
       if(missing||!['run','build'].includes(target.mode)||!targets[target.mode].some(o=>o.command===command&&(!o.tool||o.executable)))
         throw Error('请重新选择运行环境。')
@@ -95,11 +102,16 @@ export class Shells{
     const args=override?shellArgs(override):!win?(command?['-c',command+'\nexec /bin/bash -i']:['-i']):['-NoLogo','-NoProfile','-NoExit']
     if(command&&win)args.push('-EncodedCommand',Buffer.from(command,'utf16le').toString('base64'))
     const pty=createRequire(import.meta.url)(this.packaged?path.join(process.resourcesPath,'terminal/lib/index.js'):'node-pty')
-    const proc=pty.spawn(ps,args,{name:'xterm-256color',cols,rows,env,cwd,useConpty:true,useConptyDll:false})
+    const proc=pty.spawn(launch?.file||ps,launch?.args||args,{name:'xterm-256color',cols,rows,env,cwd,useConpty:true,useConptyDll:false})
+    if(launch)proc.assisted=true
     proc.project=project
     this.sessions.set(id,proc)
     proc.onData(data=>this.send({type:'tty',data,id}))
-    proc.onExit(({exitCode})=>{if(this.sessions.get(id)===proc){this.sessions.delete(id);this.send({type:'tty',exitCode,id})}})
+    proc.onExit(({exitCode})=>{
+      if(this.sessions.get(id)!==proc)return
+      this.sessions.delete(id)
+      this.send({type:'tty',exitCode,id,...(proc.stopping?{stopped:true}:{})})
+    })
     return true
   }
 }

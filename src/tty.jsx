@@ -1,4 +1,4 @@
-import {useLayoutEffect,useRef,useState} from 'react'
+import {useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -19,10 +19,31 @@ export function newShell(project,command='',target){
   const id=crypto.randomUUID(),node=document.createElement('div')
   node.style.height='100%'
   const post=(op,opts={})=>call('tty',{project,id,op,...opts})
+  const assisted=target?.mode==='assist',listeners=new Set()
+  let status={label:'正在启动'},started=false,closed=false
+  const set=value=>{status=value;for(const f of listeners)f()}
+  const start=()=>{
+    if(started)return
+    started=true
+    if(assisted)terminal.writeln(tr('工作目录')+' · '+project.replace(/[\0-\x1f]/g,' '))
+    if(command)terminal.writeln(command.replace(/[\0-\x1f]/g,' '))
+    return post('new',{command,target,cols:terminal.cols,rows:terminal.rows}).then(()=>{
+      if(!status.final&&!status.pending)set({label:'运行中'})
+    }).catch(e=>{
+      if(closed)return
+      terminal.writeln(e.message)
+      set({label:'未能启动',reason:e.message,final:true})
+      return e.message
+    })
+  }
   const off=window.desktop.listen(e=>{
     if(e.type!=='tty'||e.id!==id)return
     if(e.data!==undefined)terminal.write(e.data)
-    else terminal.writeln('\r\n'+tr('进程已退出')+' · '+e.exitCode)
+    else {
+      const label=e.stopped?'已停止':'进程已退出',code=Number.isInteger(e.exitCode)&&!e.stopped?e.exitCode:null
+      terminal.writeln('\r\n'+tr(label)+(code!=null?' · '+code:''))
+      set({label,code,final:true})
+    }
   })
   terminal.onData(data=>post('data',{data}).catch(()=>{}))
   terminal.onResize(size=>post('resize',size).catch(()=>{}))
@@ -33,17 +54,42 @@ export function newShell(project,command='',target){
     }
     return true
   })
-  return {id,terminal,fit,node,post,command,target,close(){off();post('stop').catch(()=>{});terminal.dispose()}}
+  const session={id,project,terminal,fit,node,post,command,target,start,assisted,
+    snapshot:()=>status,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},
+    stop:async notify=>{
+      if(status.pending||status.final)return
+      set({label:'停止中',pending:true})
+      try{await post('stop')}catch(e){if(!status.final)set({label:'运行中'});notify(e.message)}
+    },
+    close(){closed=true;off();listeners.clear();post('stop').catch(()=>{});terminal.dispose()}}
+  // A confirmed launch belongs to this click, not a future panel mount.
+  if(assisted)start()
+  return session
 }
-export function Console({session,notify,theme}){
+function RunStatus({session,notify,retry}){
+  const state=useSyncExternalStore(session.subscribe,session.snapshot)
+  const [open,show]=useState(false)
+  return <><div className="programStatus">
+    <button className="truncate" aria-label={tr('执行命令')} aria-expanded={open} title={session.command}
+      onClick={()=>show(!open)}>{open?'▾':'▸'} {session.target.entry}</button>
+    <span className="spacer"/>
+    <b className={state.code||state.reason?'warm':''} role="status">{tr(state.label)}{state.code!=null?' · '+state.code:''}</b>
+    {!state.final?<button disabled={state.pending} onClick={()=>session.stop(notify)}>停止</button>:
+      retry&&<button onClick={()=>retry(session.target.entry)}>重试</button>}
+  </div>
+  {open&&<div className="programReceipt" tabIndex={0}>
+    <code>{tr('工作目录')} · {session.project}</code><code>{session.command}</code>
+    {state.reason&&<small>{state.reason}</small>}
+  </div>}</>
+}
+export function Console({session,notify,theme,retry}){
   const ref=useRef()
   useLayoutEffect(()=>{
-    const {terminal,fit,node,post,command}=session
+    const {terminal,fit,node}=session
     ref.current.append(node)
     if(!session.opened){
       session.opened=true;terminal.open(node);fit.fit()
-      if(command)terminal.writeln(command.replace(/[\0-\x1f]/g,' '))
-      post('new',{command,target:session.target,cols:terminal.cols,rows:terminal.rows}).catch(e=>{terminal.writeln(e.message);notify(e.message)})
+      session.start()?.then(message=>{if(message)notify(message)})
     }
     const opaque=matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)')
     const root=document.documentElement
@@ -61,7 +107,7 @@ export function Console({session,notify,theme}){
     observer.observe(node);terminal.focus()
     return ()=>{observer.disconnect();watchWall.disconnect();opaque.removeEventListener('change',syncTheme);node.remove()}
   },[session,theme])
-  return <div className="terminalView" ref={ref}/>
+  return <>{session.assisted&&<RunStatus key={session.id} {...{session,notify,retry}}/>}<div className="terminalView" ref={ref}/></>
 }
 export function TerminalPane({s,notify,hide}){
   const pool=terminalPool(s.project)

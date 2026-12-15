@@ -79,6 +79,17 @@
 .runTools summary{cursor:pointer;overflow-wrap:anywhere}
 .runTools code{font-size:11px;color:var(--mute);overflow-wrap:anywhere;min-width:0;flex:1}
 .runFooter{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);flex-wrap:wrap}
+.runField code,.entryAdvice small{overflow-wrap:anywhere;font-size:12px;min-width:0}
+.entryAdvice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;color:var(--sub)}
+.entryAdvice small{flex:1 1 160px}
+.exactLaunch{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--hover);user-select:text}
+.programStatus{display:flex;align-items:center;flex:none;gap:8px;min-width:0;padding:3px 12px 4px 16px;font-size:12px;color:var(--sub)}
+.programStatus b,.programStatus button{white-space:nowrap;flex:none}
+.programReceipt{display:grid;gap:4px;padding:6px 16px;flex:none;max-height:35%;overflow:auto;overflow-wrap:anywhere;background:var(--hover);font-size:12px;user-select:text}
+.programStatus button:first-child{min-width:0;flex:0 1 auto;text-align:left;color:var(--sub);background:none}
+.programStatus button{border-radius:6px;color:var(--accent);padding:4px 9px;background:var(--hover)}
+.programStatus button:hover{background:var(--line)}
+.programStatus b{font-weight:500}
 .terminalPane{display:flex;flex-direction:column;width:100%;min-width:0;min-height:0;background:var(--bg);border-left:1px solid var(--line)}
 .terminalPane header{padding:5px 8px;border-bottom:1px solid var(--line);min-height:36px}.terminalPane header select{max-width:110px}
 .terminalPane header b{flex:1}.terminalPane .iconBtn{flex:none}
