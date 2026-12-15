@@ -8,6 +8,7 @@ import './desktop.css'
 
 export function ComputerPanel({s,act,close}){
   const [rows,R]=useState(null),[ids,I]=useState([]),[auto,A]=useState(true),[busy,B]=useState(false)
+  const [guide,G]=useState(true)
   const [query,Q]=useState(''),search=useRef(),list=useRef()
   const model=s.models[s.provider],vision=visionFor(s.provider,model,effortFor(s).meta)
   const [display,D]=useState(''),[catalog,C]=useState({apps:[],screens:[],ids:[]}),[hint,H]=useState('')
@@ -54,6 +55,13 @@ export function ComputerPanel({s,act,close}){
   return <Dialog title="连接应用窗口" styleName="choice appPicker" close={busy?()=>{}:close}>
     <div className="windowBody">
       <aside>
+        <div className="windowModes" role="group" aria-label={tr('连接模式')}>
+          <button type="button" disabled={busy} aria-pressed={guide} onClick={()=>{G(true);D('')}}>{tr('仅指引')}</button>
+          <button type="button" disabled={busy} aria-pressed={!guide} onClick={()=>G(false)}>{tr('允许操作')}</button>
+          <span className="raw truncate" title={model}>{model}</span>
+        </div>
+        {guide?<><p>{tr('仅标出所选窗口中的控件，由你点击。不截图、不输入。')}</p>
+          <p>{tr('控件名称会发给当前模型。')}{' '}{tr('请先隐藏私人信息。')}</p></>:<>
         <div className="windowGuide">
           <strong><MousePointerClick size={16} aria-hidden="true"/>{tr(vision?'控件优先':'仅控件，无截图')}</strong>
           <span className="truncate raw" title={model}>{model}</span>
@@ -65,9 +73,10 @@ export function ComputerPanel({s,act,close}){
           <code>{tr('勾选「Include」')}</code>{' '}<code>{tr('点击「刷新」')}</code>{' '}
           {tr('控件重名时不点击，复杂任务交给模型。')}
         </details>
+        </>}
       </aside>
       <div className="launchLine">
-        <label><Monitor size={15}/><select aria-label="共享范围" value={display} disabled={!vision||!rows||busy} onChange={e=>{I([]);D(e.target.value);Q('')}}>
+        <label><Monitor size={15}/><select aria-label="共享范围" value={display} disabled={guide||!vision||!rows||busy} onChange={e=>{I([]);D(e.target.value);Q('')}}>
           <option value="">仅所选窗口</option>
           {catalog.screens.map((m,i)=><option key={m.id} value={m.id}>整屏 · {m.id.split('\\').at(-1)}{m.primary?'（主屏）':''} · {m.width}×{m.height}</option>)}
         </select></label>
@@ -107,15 +116,15 @@ export function ComputerPanel({s,act,close}){
       </div>
     </div>
     <div className="windowStop"><ShieldCheck size={15} aria-hidden="true"/>{tr('停止共享窗口')}<kbd>Ctrl + Alt + F8</kbd></div>
-    <label className="windowAuto"><input type="checkbox" checked={auto} disabled={busy} onChange={e=>A(e.target.checked)}/>{s.access==='full'?'本轮自动批准所选范围内的常规操作':'本轮切换至完全访问后自动批准常规操作'} · 复制和保存仍询问</label>
+    {!guide&&<label className="windowAuto"><input type="checkbox" checked={auto} disabled={busy} onChange={e=>A(e.target.checked)}/>{s.access==='full'?'本轮自动批准所选范围内的常规操作':'本轮切换至完全访问后自动批准常规操作'} · 复制和保存仍询问</label>}
     <div className="actionrow">
       <button className="btn" disabled={busy||!rows} onClick={()=>refresh()}>刷新</button><span className="spacer"/>
       <button className="btn" disabled={busy} onClick={close}>取消</button>
       <button className="btn primary" disabled={busy||!ids.length||s.mode!=='review'} onClick={async()=>{
         B(true)
-        if(await act('computer',{kind:'select',id:ids[0],ids,auto,monitor:display||undefined,scope:scope(s)}))close()
+        if(await act('computer',{kind:'select',id:ids[0],ids,guide,auto:guide?s.access==='full':auto,monitor:display||undefined,scope:scope(s)}))close()
         else B(false)
-      }}>{display?'确认共享整屏':'连接应用窗口'}</button>
+      }}>{guide?tr('连接并指引'):display?'确认共享整屏':'连接应用窗口'}</button>
     </div>
   </Dialog>
 }
@@ -123,10 +132,10 @@ export function ComputerPanel({s,act,close}){
 export function WindowSession({session,stop}){
   const {phase,app,count,target,screen,stopKey}=session
   const text=phase==='ready'?tr('已连接'):phase==='waiting'?tr('等待确认'):
-    phase==='reading'?tr('正在读取窗口'):phase==='controlling'?tr('正在操作窗口'):tr('共享中')
+    phase==='guiding'?tr('仅指引'):phase==='reading'?tr('正在读取窗口'):phase==='controlling'?tr('正在操作窗口'):tr('共享中')
   return <div className="windowSession" data-phase={phase}>
     <Monitor size={15} aria-hidden="true"/>
-    <span>{text}</span>
+    <span>{session.guide&&phase!=='guiding'?tr('仅指引')+' · ':''}{text}</span>
     <span className="raw truncate" title={app}>{target>0&&count>1?target+'/'+count+' · ':''}{app}</span>
     {screen&&<span>{tr('整屏共享')}</span>}
     <button type="button" aria-label={tr('停止共享窗口')} title={tr('停止共享窗口')+' · '+stopKey} onClick={stop}>

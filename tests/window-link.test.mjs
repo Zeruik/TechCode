@@ -4,7 +4,7 @@ import {Computer,command,stopKey} from '../src/desktop.mjs'
 import {execute} from '../src/actions.mjs'
 
 const scope={chat:null,project:'mock',model:'test-model',provider:'local',mode:'review',access:'full'}
-async function prepare(auto=true,multi=false,vision=true){
+async function prepare(auto=true,multi=false,vision=true,guide=false){
   const ops=[],cancel=[],shortcuts=new Map()
   const helper={run:async args=>{
     ops.push(args)
@@ -16,7 +16,7 @@ async function prepare(auto=true,multi=false,vision=true){
     ()=>{},id=>cancel.push(id),()=>helper)
   const rows=await control.list()
   assert.equal(rows.length,multi?2:1)
-  await control.select({id:'fake',ids:multi?['fake','second']:undefined,auto},scope,()=>true,vision)
+  await control.select({id:'fake',guide,ids:multi?['fake','second']:undefined,auto},scope,()=>true,vision)
   const token=control.state().computerActive.token
   assert.throws(()=>control.verify(token,{...scope,chat:'other'}))
   assert.throws(()=>control.verify(token,scope,true))
@@ -25,6 +25,19 @@ async function prepare(auto=true,multi=false,vision=true){
   const c={mode:'review',model:scope.model,provider:scope.provider,id:'turn',chatId:'chat',allowFull:()=>true,signal:new AbortController().signal}
   return {ops,control,c,shortcuts,cancel}
 }
+test('guidance refuses input, focus, screenshots, hotkeys and window layout even with full access',async()=>{
+  const {control,c,ops,shortcuts,cancel}=await prepare(true,false,true,true)
+  const ask=()=>assert.fail('should not offer a blocked operation')
+  assert.equal(control.link.vision,false)
+  assert.equal(ops.find(op=>op.op==='arm').guide,true)
+  for(const command of [{op:'see'},{op:'focus'},{op:'activate',ref:1},{op:'type',text:'a'},
+    {op:'click',x:1,y:1},{op:'key',key:'Enter'},{op:'shortcut',key:'ctrl+s'},{op:'maximize'}])
+    await assert.rejects(control.control(c,command,ask),/连接模式/)
+  assert.deepEqual(ops.map(o=>o.op),['list','arm'])
+  shortcuts.get(stopKey)()
+  assert.deepEqual(cancel,['chat'])
+  assert(!control.link)
+})
 test('computer actions contain only bounded window-local arguments',()=>{
   for(const bad of [{op:'choose'},{op:'type',text:'bad\ntext'},{op:'key',key:'Win+R'},{op:'key',key:['Enter']},
     {op:'key',key:'constructor'},{op:'click',x:12.1,y:0},{op:'wheel',x:0,y:0,direction:'left'}])

@@ -18,7 +18,7 @@ function layoutSnapshot(value){
 export function command({op,x,y,toX,toY,key,text,direction,coordinates,ref,steps=1,dx,dy,width,height},frame){
   const coord=n=>Number.isInteger(n)&&n>=0&&n<1280
   if(op==='see'||op==='focus'||op==='inspect')return {op}
-  if(op==='activate'&&Number.isSafeInteger(ref)&&ref>0)return {op,ref}
+  if((op==='activate'||op==='indicate')&&Number.isSafeInteger(ref)&&ref>0)return {op,ref}
   if(op==='moveWindow'&&[dx,dy].every(n=>Number.isInteger(n)&&Math.abs(n)<=16384)&&(dx||dy))return {op,dx,dy}
   if(op==='resizeWindow'&&[width,height].every(n=>Number.isInteger(n)&&n>=100&&n<=8192)&&width*height<=18000000)return {op,width,height}
   if(op==='maximize'||op==='restore')return {op}
@@ -96,7 +96,7 @@ function visibleControls(items){
   }
   return refs
 }
-const names={rightClick:'右键单击',doubleClick:'双击',drag:'拖动',shortcut:'快捷键',moveWindow:'移动窗口',resizeWindow:'调整窗口大小',maximize:'最大化窗口',restore:'还原窗口',inspect:'读取所选窗口控件',activate:'点击控件并回读',focus:'切到前台',move:'显示鼠标位置',see:'发送所选窗口截图给当前模型',click:'点击',wheel:'滚动',key:'按键',type:'输入文字'}
+const names={indicate:'仅标出位置',rightClick:'右键单击',doubleClick:'双击',drag:'拖动',shortcut:'快捷键',moveWindow:'移动窗口',resizeWindow:'调整窗口大小',maximize:'最大化窗口',restore:'还原窗口',inspect:'读取所选窗口控件',activate:'点击控件并回读',focus:'切到前台',move:'显示鼠标位置',see:'发送所选窗口截图给当前模型',click:'点击',wheel:'滚动',key:'按键',type:'输入文字'}
 export class Computer {
   constructor(hotkeys,notify,abort,make=bridge){
     Object.assign(this,{hotkeys,abort,make,revision:0})
@@ -106,7 +106,7 @@ export class Computer {
     const d=this.link
     return {computerRevision:this.revision,computerEnabled:process.platform==='win32',computerActive:d?.app&&{
       app:d.target===0?d.app:d.windows?.[(d.target||1)-1]?.app||d.app,token:d.turn?null:d.token,
-      phase:d.phase||'ready',target:d.target??1,count:d.windows?.length||1,screen:!!d.monitor,
+      phase:d.phase||'ready',target:d.target??1,count:d.windows?.length||1,screen:!!d.monitor,guide:!!d.guide,
       stopKey:d.escape?'Esc':stopKey
     }}
   }
@@ -168,19 +168,20 @@ export class Computer {
     const d=this.link
     return !!(d?.auto&&d.chat&&d.turn&&question.tool==='Computer'&&question.computerAuto===true&&question.computerTurn===d.turn)
   }
-  async select({id,ids,auto,monitor},scope,check,vision=true,hostWindow){
+  async select({id,ids,auto,monitor,guide=false},scope,check,vision=true,hostWindow){
     const d=this.link,item=d?.rows?.find(row=>row.id===id)
     const selected=ids??[id]
     if(!Array.isArray(selected)||selected[0]!==id||selected.length>8||new Set(selected).size!==selected.length||selected.some(key=>!d?.rows?.some(row=>row.id===key)))throw Error(denied)
+    if(typeof guide!=='boolean'||guide&&monitor)throw Error('指引只可连接指定窗口。')
     if(!item||d.registered||!check()||scope.mode!=='review')throw Error(denied)
     if(monitor&&(!vision||!d.monitors?.some(m=>m.id===monitor)||selected.some(key=>d.rows.find(row=>row.id===key).monitor!==monitor)))throw Error('请选择同一显示器上的可见窗口，使用支持截图的模型。')
     const halt=()=>{if(this.link===d)this.stop(true)}
     try{d.registered=!!this.hotkeys.register(stopKey,halt)}catch{d.registered=false}
     if(!d.registered){this.stop();throw Error('请先释放快捷键 Ctrl+Alt+F8。')}
     try{
-      try{d.escape=!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
-      if(!await d.helper.run({op:'arm',id,escape:d.escape,...(monitor?{monitor}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
-      Object.assign(d,{scope,vision,auto:auto!==false,monitor,app:monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
+      try{d.escape=!guide&&!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
+      if(!await d.helper.run({op:'arm',id,guide,escape:d.escape,...(monitor?{monitor}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
+      Object.assign(d,{scope,guide,vision:!guide&&vision,auto:auto!==false,monitor,app:monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
       delete d.rows
       this.expiry(d,false)
       this.notify()
@@ -219,13 +220,15 @@ export class Computer {
   }
   async dispatch(c,args,ask,d,check){
     const cmd=command(args,d.frame)
+    const mark=cmd.op==='indicate'
+    if(d.guide&&cmd.op!=='inspect'&&!mark||!d.guide&&mark)throw Error('当前连接模式不允许此窗口操作。')
     const reading=cmd.op==='see'||cmd.op==='inspect'
     const target=args.window??d.window??1
     if(!Number.isInteger(target)||target<(cmd.op==='see'&&(d.windows.length>1||d.monitor)?0:1)||target>d.windows.length||(!reading&&target!==(d.window??1)))throw Error('请先查看所选目标窗口。')
     if(!d.vision&&['see','move','wheel','click','rightClick','doubleClick','drag','shortcut'].includes(cmd.op))throw Error('当前模型仅能使用控件，请用 inspect。')
     if(reading&&(d.windows.length>1||d.monitor))cmd.window=target
     const row=d.controls?.get(cmd.ref)
-    if(cmd.op==='activate'&&!row?.enabled)throw Error(stale)
+    if((cmd.op==='activate'||mark)&&!row?.enabled)throw Error(stale)
     if(cmd.op==='activate'&&row.actionable===false)throw Error('该控件当前不可点击，请先 focus 再 inspect。')
     const layout=layouts.has(cmd.op)
     if(layout){
@@ -233,10 +236,10 @@ export class Computer {
       cmd.observed=d.layout
     }
     const keyboard=cmd.op==='key'||cmd.op==='type'
-    const byControl=cmd.op==='activate'||d.controls&&(cmd.op==='focus'||keyboard&&d.edit)
+    const byControl=mark||cmd.op==='activate'||d.controls&&(cmd.op==='focus'||keyboard&&d.edit)
     if(!reading&&!byControl&&!layout&&(!d.frame||cmd.x>=d.frame.width||cmd.y>=d.frame.height||cmd.toX>=d.frame.width||cmd.toY>=d.frame.height))throw Error(d.vision?'请先获取所选窗口截图。':stale)
     const hasSideEffect=cmd.op==='shortcut'&&[67,83].includes(cmd.code)
-    const auto=!hasSideEffect&&d.auto&&!!c.allowFull?.()
+    const auto=mark||!hasSideEffect&&d.auto&&!!c.allowFull?.()
     const detail=row?'#'+row.ref+' '+row.role+' '+JSON.stringify(row.name):cmd.op==='key'||cmd.op==='shortcut'?args.key+(hasSideEffect?(cmd.code===67?'（将替换剪贴板）':'（可能覆盖当前文件）'):''):
       cmd.op==='moveWindow'?'Δ '+cmd.dx+', '+cmd.dy:cmd.op==='resizeWindow'?cmd.width+' × '+cmd.height:
       cmd.op==='drag'?'终点 '+cmd.toX+', '+cmd.toY:cmd.text
@@ -245,10 +248,10 @@ export class Computer {
       await ask([target?(d.windows.length>1?'窗口 '+target+' · ':'')+d.windows[target-1].app:d.windows.map(w=>w.app).join('、'),!target&&d.monitor?'发送整屏（包括其他可见内容）给当前模型 · '+d.monitor:names[cmd.op],detail,cmd.x!=null?cmd.x+', '+cmd.y:'',cmd.op==='wheel'?args.direction+' × '+(args.steps??1):''].filter(Boolean).join(' · '),undefined,auto,{computerAuto:!hasSideEffect&&d.auto,computerTurn:d.turn})
     }catch(e){if(this.link===d)this.stop();throw e}
     check()
-    if(auto&&!c.allowFull())throw Error(denied)
+    if(!mark&&auto&&!c.allowFull())throw Error(denied)
     // An input consumes its observation even if the target becomes unavailable.
     d.frame=null;d.controls=null;d.layout=null;d.edit=false
-    this.progress(d,reading?'reading':'controlling',target)
+    this.progress(d,mark?'guiding':reading?'reading':'controlling',target)
     check()
     const result=await d.helper.run(cmd)
     check()
@@ -257,6 +260,10 @@ export class Computer {
       throw Error(result.blocked)
     }
     this.expiry(d)
+    if(mark){
+      if(result?.indicated!==true)throw Error('未能核对指引位置。请重新读取窗口。')
+      return '已在所选窗口标出 #'+row.ref+'，没有点击。请用户自行操作。'
+    }
     if(layout){
       const actual=layoutSnapshot(result)
       if(!actual)throw Error('未确认窗口位置，请重新读取。')
@@ -271,7 +278,7 @@ export class Computer {
       d.partial=!!result.truncated||d.controls.size!==result.controls.length
       d.edit=!!result.foreground&&row?.role==='edit'
       const choices=d.windows.map((w,i)=>(i+1)+' '+w.app).join('、')
-      const hint=(!result.foreground?(result.hostForeground?'TechCode 在前台，仅可点未遮挡的独立按钮。':'后台窗口，先 focus 再 inspect。'):'')+(!d.controls.size||result.truncated?
+      const hint=d.guide?'仅用 indicate 标出目标编号，不执行点击。':(!result.foreground?(result.hostForeground?'TechCode 在前台，仅可点未遮挡的独立按钮。':'后台窗口，先 focus 再 inspect。'):'')+(!d.controls.size||result.truncated?
         (d.vision?'控件未完整识别，可用 see 查看。':'控件未完整识别，无法定位时请用户操作。'):'')
       const receipt=row?'已向 #'+row.ref+' 发送点击。请核对变化，未确认时勿重复点击。':''
       const rows=Array.from(d.controls.values(),r=>[r.ref,r.role,r.name,...(!r.enabled?['disabled']:r.actionable===false?['focus first']:[]),...(r.focused?['focused']:[]),

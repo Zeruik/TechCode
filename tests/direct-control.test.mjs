@@ -9,7 +9,7 @@ import {runAgent} from '../src/framework.mjs'
 
 // Only the native window boundary and local inference endpoint are fixtures.
 // Exercise the actual framework, tool checks, approval path and lease lifecycle.
-async function fixture(t,{multi=false,auto=false,initial=false,snapshot}={}){
+async function fixture(t,{guide=false,multi=false,auto=false,initial=false,snapshot}={}){
   const requests=[],ops=[],events=[],approvals=[],keys=new Map()
   const project=fs.mkdtempSync(path.join(os.tmpdir(),'tc-direct-'))
   t.after(()=>fs.rmdirSync(project))
@@ -30,6 +30,7 @@ async function fixture(t,{multi=false,auto=false,initial=false,snapshot}={}){
     if(cmd.op==='list')return ['a','b'].map(id=>({id,app:'Demo',label:'Sample'}))
     if(cmd.op==='arm')return true
     ops.push(cmd)
+    if(cmd.op==='indicate')return {indicated:true}
     if(cmd.op==='activate')checked=!checked
     const controls=[
       {role:'button',name:'继续',enabled:true,ref:++ref},
@@ -42,7 +43,7 @@ async function fixture(t,{multi=false,auto=false,initial=false,snapshot}={}){
   t.after(()=>computer.stop())
   const scope={project,chat:null,provider:'local',model,mode:'review',access:'full'}
   await computer.list()
-  await computer.select({id:'a',ids:multi?['a','b']:['a'],auto},scope,()=>true,false)
+  await computer.select({id:'a',guide,ids:multi?['a','b']:['a'],auto},scope,()=>true,false)
   computer.attach(computer.verify(computer.state().computerActive.token,scope),{id:'chat',turns:[{id:'turn'}]})
   const run=(prompt,options={})=>runAgent({
     ...scope,prompt,computer,controller:new AbortController(),chatId:'chat',id:'turn',
@@ -50,9 +51,29 @@ async function fixture(t,{multi=false,auto=false,initial=false,snapshot}={}){
     window:{size:64000},emit:e=>events.push(e),allowFull:()=>true,
     ask:async q=>{approvals.push(q);return true},...options
   })
-  return {run,requests,ops,events,approvals,stop:()=>keys.get(stopKey)(),
+  return {run,requests,ops,events,approvals,keys,computer,stop:()=>keys.get(stopKey)(),
     text:()=>events.filter(e=>e.type==='text').map(e=>e.delta).join('')}
 }
+
+test('guide mode can locate but never activate even the explicit shortcut',async t=>{
+  const f=await fixture(t,{guide:true})
+  assert.equal(f.keys.has('Escape'),false)
+  assert.ok(f.keys.has(stopKey))
+  assert.equal(f.computer.state().computerActive.guide,true)
+  await f.run('点击「继续」')
+  assert.deepEqual(f.ops.map(c=>c.op),['inspect','indicate'])
+  assert.equal(f.ops[1].ref,1)
+  assert.equal(f.approvals.length,1)
+  assert.equal(f.requests.length,0)
+  assert.match(f.text(),/由你点击/)
+})
+
+test('ambiguous or unconfirmed native highlights are not reported as actions',async t=>{
+  const f=await fixture(t,{guide:true,snapshot:(_,controls)=>({controls:[...controls,{...controls[0],ref:200}]})})
+  await assert.rejects(f.run('指一下「继续」'),/无法唯一/)
+  assert.deepEqual(f.ops.map(c=>c.op),['inspect'])
+  assert(!f.text())
+})
 
 test('single explicit click stays on device and uses the actual reference and both approvals',async t=>{
   const f=await fixture(t)

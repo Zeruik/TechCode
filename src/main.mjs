@@ -576,7 +576,7 @@ async function action(op,a={}){
       if(a.kind!=='select'||jobs.get(p.chat)||!win.isVisible())throw Error()
       const expected=scope(view())
       const vision=visionFor(expected.provider,expected.model,effortFor(view()).meta)
-      await computer.select(a,expected,()=>matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
+      await computer.select({...a,guide:a.guide!==false},expected,()=>matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
       return state()
     }
     case 'editDirty':

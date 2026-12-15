@@ -72,7 +72,8 @@ public class WindowLink : Form {
   int process;
   bool frame;
   Bitmap badge;
-  bool escape;
+  bool escape,guide;
+  Rectangle indicated=Rectangle.Empty;
   static void stopBadge(Graphics g,int width,string scope,bool escape){
     // Draw the current emergency key only. An unregistered key must never
     // be advertised as a way to revoke access to a selected window.
@@ -108,8 +109,14 @@ public class WindowLink : Form {
   protected override void OnPaint(PaintEventArgs e){
     Graphics g=e.Graphics;
     using(Pen border=new Pen(Color.Crimson,3)) g.DrawRectangle(border,1,1,Width-3,Height-3);
+    if(!indicated.IsEmpty){
+      Rectangle box=indicated;
+      box.Inflate(2,2);
+      using(Pen under=new Pen(Color.White,5))g.DrawRectangle(under,box);
+      using(Pen over=new Pen(Color.Crimson,3))g.DrawRectangle(over,box);
+    }
     int index=granted.FindIndex(w=>w.handle==h);
-    if(sharedScreen==null)stopBadge(g,Width,granted.Count>1&&index>=0?"共享窗口 "+(index+1)+"/"+granted.Count:"共享窗口",escape);
+    if(sharedScreen==null)stopBadge(g,Width,guide?"仅指引 · 手动点击":granted.Count>1&&index>=0?"共享窗口 "+(index+1)+"/"+granted.Count:"共享窗口",escape);
     using(Font f=new Font("Segoe UI",13,FontStyle.Bold,GraphicsUnit.Pixel)){
       if(pointer.X>=0){
         int x=pointer.X,y=pointer.Y;
@@ -265,6 +272,8 @@ public class WindowLink : Form {
     if(op=="arm"){
       require(h==IntPtr.Zero);
       escape=a.ContainsKey("escape")&&a["escape"] is bool&&(bool)a["escape"];
+      guide=a.ContainsKey("guide")&&a["guide"] is bool&&(bool)a["guide"];
+      require(!guide||(!escape&&!a.ContainsKey("monitor")));
       var w=entries[(string)a["id"]];
       require(pid(w.handle)==w.process&&title(w.handle)==w.label&&SetProp(w.handle,prop,nonce));
       granted.Add(w);
@@ -284,6 +293,8 @@ public class WindowLink : Form {
       return true;
     }
     require(h!=IntPtr.Zero);
+    if(guide&&op!="inspect"&&op!="indicate"||!guide&&op=="indicate")
+      return new {blocked="所选模式不允许此操作。"};
     if(op=="key")require((int)a["code"]!=27);
     if(sharedScreen!=null){
       verifyDisplayWindows();
@@ -291,7 +302,7 @@ public class WindowLink : Form {
         return new {blocked="整屏共享期间不调整窗口布局。请改为只连接窗口。"};
     }
     if(op=="moveWindow"||op=="resizeWindow"||op=="restore"||op=="maximize")return layoutCommand(a,op);
-    if(op=="inspect"||op=="activate"||controlView!=null&&(op=="focus"||op=="key"||op=="type"))
+    if(op=="inspect"||op=="indicate"||op=="activate"||controlView!=null&&(op=="focus"||op=="key"||op=="type"))
       return controlCommand(a,op);
     controlView=null;
     if(op=="see"){

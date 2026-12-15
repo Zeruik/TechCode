@@ -11,6 +11,7 @@ assert.equal(process.platform,'win32')
 const base=fs.mkdtempSync(path.resolve('qa/win-share-')),project=path.join(base,'Project'),data=path.join(base,'TechCode')
 const block=process.argv.includes('--elevated')
 const cancel=process.argv.includes('--cancel')
+const guide=process.argv.includes('--guide')
 const dev=process.argv.includes('--dev')
 fs.mkdirSync(project)
 const profile=new Store(data,project)
@@ -21,7 +22,7 @@ fs.writeFileSync(path.join(data,'update-state.json'),'{"auto":false,"autoDownloa
 const app=await _electron.launch({
   executablePath:path.resolve(dev?'node_modules/electron/dist/electron.exe':'out/TechCode/TechCode.exe'),
   args:[...(dev?[path.resolve('build/app')]:[]),'--start-hidden'],
-  env:{...process.env,USERPROFILE:base,LOCALAPPDATA:base,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1'}})
+  env:{...process.env,APPDATA:base,HOME:base,USERPROFILE:base,LOCALAPPDATA:base,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1'}})
 let target
 const keys=()=>app.evaluate(({globalShortcut:g})=>[g.isRegistered('Escape'),g.isRegistered('Ctrl+Alt+F8')])
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
@@ -51,12 +52,18 @@ try{
     await own.waitFor()
     assert.equal(await own.count(),1)
     await own.click()
-    await dialog.getByRole('button',{name:'连接应用窗口',exact:true}).click()
+    assert.equal(await dialog.getByRole('button',{name:'仅指引',exact:true}).getAttribute('aria-pressed'),'true')
+    if(guide)await dialog.getByRole('button',{name:'连接并指引',exact:true}).click()
+    else{
+      await dialog.getByRole('button',{name:'允许操作',exact:true}).click()
+      await dialog.getByRole('button',{name:'连接应用窗口',exact:true}).click()
+    }
     stage='armed'
     const panel=w.locator('.windowSession')
     await panel.waitFor()
     const actual=await keys()
     assert(actual[1])
+    if(guide)assert(!actual[0])
     assert.equal(await panel.locator('kbd').textContent(),actual[0]?'Esc':'Ctrl+Alt+F8')
     await (await app.browserWindow(w)).evaluate(x=>{x.show();x.focus()})
     await w.locator('.composer textarea').fill('点击「Increment」')
@@ -66,29 +73,34 @@ try{
     await approve.waitFor({timeout:6500})
     await w.locator('.windowSession[data-phase="waiting"]').waitFor({timeout:3000})
     assert.equal((await target.state()).clicks,0)
-    await panel.screenshot({path:'qa/window-status-'+(cancel?'dark':'light')+'.png'})
+    await panel.screenshot({path:'qa/window-status-'+(guide?'guided':cancel?'dark':'light')+'.png'})
     if(cancel){
       await panel.getByRole('button',{name:'停止共享窗口'}).click()
     }else{
       stage='inspect'
       await approve.click()
-      for(let i=0;i<32;i++){
-        const label=await w.getByRole('region',{name:'等待确认'}).innerText({timeout:160}).catch(()=>'')
-        if(label.includes('Increment')&&/点击控件/.test(label)){stage='activate';break}
-        await wait(65)
+      if(guide){
+        await w.locator('.windowSession[data-phase="guiding"]').waitFor({timeout:4500})
+        await w.getByText(/已标出「Increment」的位置/).waitFor({timeout:5600})
+      }else{
+        for(let i=0;i<32;i++){
+          const label=await w.getByRole('region',{name:'等待确认'}).innerText({timeout:160}).catch(()=>'')
+          if(label.includes('Increment')&&/点击控件/.test(label)){stage='activate';break}
+          await wait(65)
+        }
+        assert.equal(stage,'activate')
+        await approve.click()
       }
-      assert.equal(stage,'activate')
-      await approve.click()
     }
     stage='revoked'
     await panel.waitFor({state:'hidden'})
     await wait(400)
     const state=await target.state()
-    assert.equal(state.clicks,cancel?0:1)
+    assert.equal(state.clicks,cancel||guide?0:1)
     assert.equal(state.rejected,0)
     assert(state.clean)
     assert.deepEqual(await keys(),[false,false])
-    console.log(JSON.stringify({escapeBound:actual[0],buttonStopped:cancel,clicks:state.clicks,keysReleased:true}))
+    console.log(JSON.stringify({guide,escapeBound:actual[0],buttonStopped:cancel,clicks:state.clicks,keysReleased:true}))
   }
 }catch(error){
   console.log('Stopped at '+stage+' '+error.name+' '+(error.code||'')+' '+error.stack.split('\n').find(s=>s.includes('desktop-session-windows.'))?.split('windows.mjs:').pop())

@@ -364,7 +364,7 @@ export const controlSource=String.raw`
       if(v==null||(!v.front&&!v.host)||!matchesView(v,Bounds,true))
         return new {blocked="控件已过期或前台窗口、焦点已变化，请先 focus 并重新 inspect。"};
       Target t=null;
-      if(op=="activate"){
+      if(op=="activate"||op=="indicate"){
         if(!v.items.TryGetValue((int)a["ref"],out t)||!t.enabled)
           return new {blocked="控件编号无效、已过期或控件不可用，请重新 inspect。"};
       }else{
@@ -373,7 +373,7 @@ export const controlSource=String.raw`
           return new {blocked="没有已确认的输入焦点，请先激活可输入控件并核实焦点。"};
       }
       validating=v;
-      bool allowHost=op=="activate"&&independentButton(t);
+      bool allowHost=(op=="activate"||op=="indicate")&&independentButton(t);
       if(!allowHost&&(!v.front||v.changed))return new {blocked="此控件需要目标窗口始终位于前台，请切换后重新检查。"};
       stage="refresh";
       var fresh=scan(v.client);
@@ -398,6 +398,22 @@ export const controlSource=String.raw`
         if(allowHost)checkButton(t);
         stage="final";
         require(matchesView(v,bounds(h),allowHost)&&WindowFromPoint(center)==focus);
+        if(op=="indicate"){
+          // Static, non-activating marker. Never focus the control or send input.
+          require(guide&&v.client.Contains(t.box)&&!t.box.IsEmpty);
+          if(hideOverlay){Show();SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53);hideOverlay=false;}
+          indicated=new Rectangle(t.box.X-Left,t.box.Y-Top,t.box.Width,t.box.Height);
+          try{
+            Refresh();
+            var clock=Stopwatch.StartNew();
+            while(clock.ElapsedMilliseconds<1450){
+              if(!matchesView(v,bounds(h),allowHost)||!insideWindow(t.child,h,process)||
+                !IsWindowEnabled(t.child)||childBounds(t.child)!=t.outer||!IsWindowVisible(Handle))break;
+              settle(30);
+            }
+            return new {indicated=clock.ElapsedMilliseconds>=300};
+          }finally{indicated=Rectangle.Empty;Invalidate();}
+        }
         if(op=="activate"){
           if(nativeClick){
             // Send a single bounded, directed BM_CLICK. On success the native
