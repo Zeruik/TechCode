@@ -1,5 +1,6 @@
 import {highlightsVersion} from '../src/release-info.mjs'
 import {localizePlugin} from './localize.mjs'
+import {languagePlugin} from './language-pack.mjs'
 import * as esbuild from 'esbuild'
 import * as fs from 'node:fs'
 import path from 'node:path'
@@ -29,7 +30,7 @@ for(const f of art)fs.copyFileSync('assets/'+f,root+'/'+f)
 for(const id of ['pet','quick'])fs.writeFileSync(root+'/'+id+'.html',fs.readFileSync('src/companion.html','utf8').replaceAll('ROLE',id))
 for(const [k,f] of Object.entries({local:'ollama',openai:'openai',deepseek:'deepseek-color'}))
   fs.copyFileSync('node_modules/@lobehub/icons-static-svg/icons/'+f+'.svg',root+'/'+k+'.svg')
-const common={plugins:[localizePlugin],bundle:true,metafile:true,logLevel:'info',legalComments:'eof',charset:'utf8'}
+const common={plugins:[localizePlugin,languagePlugin()],bundle:true,metafile:true,logLevel:'info',legalComments:'eof',charset:'utf8'}
 const vs='node_modules/monaco-editor/esm/vs/'
 for(const [id,file] of editorPacks)fs.copyFileSync(vs+'nls/lang/'+id+'.js',root+'/'+file)
 // Monaco 0.58.0 ships an empty pt-BR table. Use VS Code's MIT translations

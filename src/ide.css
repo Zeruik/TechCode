@@ -202,10 +202,16 @@
 .sidebar nav{grid-template-columns:minmax(0,1fr)}
 .sidebar nav>button{height:auto;min-height:34px;white-space:normal;line-height:1.35;text-align:start}
 .sidebar nav>button kbd{white-space:nowrap}
+.sidefoot{container:side-footer / inline-size}
 .sidefoot .btnSettings{gap:6px}
 .sidefoot .engine{padding-inline:4px;gap:5px}
+@container side-footer (width < 260px){
+  html:not(:lang(zh)) .sidefoot .btnSettings{font-size:0;gap:0;justify-content:center;min-width:30px;min-height:32px;padding:0}
+}
+@container side-footer (width < 184px){
+  .sidefoot .engine{font-size:0;gap:0;padding-inline:6px}
+}
 @media(max-width:1000px){
-  html:not(:lang(zh)) .sidefoot .engine{font-size:0;gap:0;padding-inline:6px}
   html:not(:lang(zh)) .sidebar nav>button{gap:6px;padding-inline:6px}
 }
 .sidebar .noChat{margin-left:34px}

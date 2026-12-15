@@ -160,7 +160,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       {!collapsed.projects&&projectRows('projects')}
     </div>
     <div className="sidefoot">
-      <button className="btnSettings" onClick={()=>modal({type:'pref'})}><I icon={Settings}/>设置</button>
+      <button className="btnSettings" title={tr('设置')} onClick={()=>modal({type:'pref'})}><I icon={Settings}/>设置</button>
       <IconBtn icon={Smartphone} label="手机接力" onClick={()=>modal({type:'pref',tab:'accounts'})}/>
       <IconBtn icon={CircleHelp} label="帮助与版权" className={s.update?.available?'liveWeb':''} onClick={()=>modal({type:'help'})}/>
       <IconBtn icon={ChartColumn} label="用量统计" onClick={()=>modal({type:'pref',tab:'usage'})}/>
