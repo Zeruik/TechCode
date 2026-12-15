@@ -3,6 +3,7 @@ import {Smartphone,RefreshCw,ShieldCheck,FolderPlus,Settings2,ChevronDown,QrCode
 import {call} from './widgets.jsx'
 import {tr} from './i18n.mjs'
 import {preferredRelay} from './mobile-preference.mjs'
+import {validRelay} from './link-wire.mjs'
 
 const validName=/^[a-z0-9][a-z0-9-]{5,23}$/
 
@@ -51,7 +52,7 @@ export function MobileLink(){
   const automatic=!custom
   const legacyLease=link.automatic&&days>0&&link.state==='online'&&!link.leaseUntil
   const address=origin.trim().replace(/\/$/,'')
-  const blocked=badName?'配对名需 6–24 位，只用英文字母、数字和连字符，首位不能是连字符。':!shareAll&&!project?'请选择一个项目，或新建接力项目。':custom&&!address?'请填写专属地址，或切换为自动连接。':''
+  const blocked=badName?'配对名需 6–24 位，只用英文字母、数字和连字符，首位不能是连字符。':!shareAll&&!project?'请选择一个项目，或新建接力项目。':custom&&!address?'请填写专属地址，或切换为自动连接。':custom&&!validRelay(address)?'仅填写 Workers HTTPS 地址，使用默认端口 443，无需填写端口或路径。':''
   useEffect(()=>{
     let here=true
     call('init').then(s=>{
@@ -195,6 +196,7 @@ export function MobileLink(){
       {(!badName&&(blocked||link.blocked||link.issue))&&<p role="alert">{blocked?tr(blocked):link.issue==='busy'?'连接请求过多，请稍后重试。':link.issue==='expired'?'配对码已过期，请重新生成。':
         link.issue==='attempts'?'四位确认码已连续输错 5 次，本次配对已取消。请重新生成。':
         link.issue==='upgradePhone'?'手机应用不支持四位确认码。请先更新手机端，再重新配对。':
+        link.issue==='linkVersion'?'接力协议不兼容。请更新电脑和手机，再重新配对。':
         custom?'中继拒绝连接，请核对部署地址与电脑公钥。':'无法建立通道，请检查电脑时间和网络。'}</p>}
       <div className="relaySubmit">
         <div className="relaySummary"><ShieldCheck size={16}/><small>{shareAll?tr('全部项目'):tr('单个项目')} · {enabled.length?<>{tr('已选')} {enabled.length} / {usable.length} · {trustedPhone?'手机可管理文档审批':tr('普通文件写入需确认')}</>:tr('仅查看')}</small></div>
@@ -203,6 +205,7 @@ export function MobileLink(){
       <div className="relayCurrent">
         <b className="pathLine">{link.all?tr('全部项目')+' · '+tr('独立对话'):link.root||project}</b>
         <small>{link.automatic?tr('自动连接'):link.origin} · {link.control?tr('可用连接 · ')+link.allowed?.join('、'):tr('只读')}</small>
+        {link.state==='online'&&<small>{tr('手机端')} {link.peerInfo?'v'+link.peerInfo.app:'· '+tr('未提供')} · {link.peerInfo&&tr('接力协议')+' '+link.peerInfo.wire+' · '}WSS 443</small>}
         {link.control&&<small>共享对话的文字草稿会双向同步。请勿输入密钥等敏感内容。</small>}
         {link.leaseUntil>0&&<small>{tr('允许重连至')} {new Date(link.leaseUntil).toLocaleString(document.documentElement.lang)}</small>}
       </div>

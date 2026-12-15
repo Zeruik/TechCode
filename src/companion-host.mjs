@@ -11,16 +11,16 @@ import fs from 'node:fs'
 import {randomInt} from 'node:crypto'
 import {inside} from './paths.mjs'
 import {clipPacer} from './phone-clips.mjs'
+import {validRelay,peerInfo,wire} from './link-wire.mjs'
 
 const reads=new Set(['device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview','video.read','operation.status','turn.answer','draft.get'])
 const pairWindow=120000, proofWindow=300000, ticketLifetime=3600000
 export const sharedRelay='https://techcode-connect.baiyuhx04.workers.dev'
 
 export function relayOrigin(value,testing){
-  const url=new URL(value)
-  if(url.origin!==value||!(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(value)||
-     testing&&/^http:\/\/127\.0\.0\.1:\d+$/.test(value)))throw Error('请输入自己的 Workers HTTPS 地址。')
-  return url.origin
+  if(!validRelay(value)&&!(testing&&/^http:\/\/127\.0\.0\.1:\d+$/.test(value)&&new URL(value).origin===value))
+    throw Error('请输入自己的 Workers HTTPS 地址。')
+  return value
 }
 export class CompanionHost{
   constructor(options){Object.assign(this,options);loadDrafts(this)}
@@ -134,6 +134,7 @@ export class CompanionHost{
       return {state:'off',blocked:this.blocked,issue:this.issue,connections:this.models.connections()}
     }
     return {state:s.state,background:s.confirmed&&s.background===true&&s.socket?.readyState===1,automatic:s.automatic,origin:s.origin,root:s.root,code:s.confirmed||s.proof?null:s.channel?.code,
+      ...(s.confirmed?{peerInfo:s.peerInfo||null}:{}),
       ...(s.state==='proof'&&s.proof?{verificationCode:s.proof.code,attemptsLeft:s.proof.left}:{}),
       all:s.all,name:s.name,nameRequest:s.nameRequest,pin:s.pin,nameError:s.nameError,leaseUntil:s.leaseUntil,work:s.work?.panel(),
       qr:s.channel?null:s.qr,expires:s.end,control:s.control,allowed:s.grants.map(g=>g.name),connected:s.socket?.readyState===1}
@@ -271,9 +272,10 @@ export class CompanionHost{
   // device can obtain its next ticket, inside an encrypted hello response.
   handshake(s,rejoined=false){
     if(!this.active(s))return
+    const info=s.peerInfo&&this.appVersion?{link:{wire,app:this.appVersion}}:{}
     if(!s.confirmed){
       const proof=s.proof
-      return this.send(s,{paired:false,pairVersion:1,challenge:s.challenge,
+      return this.send(s,{paired:false,pairVersion:1,challenge:s.challenge,...info,
         ...(proof?{proof:{id:proof.id,attemptsLeft:proof.left,remainingMs:Math.max(0,s.end-Date.now())}}:{})})
     }
     if(!s.ticket||s.renewAt<=Date.now()||rejoined&&s.lastIssue+1000<=Date.now()){
@@ -283,7 +285,7 @@ export class CompanionHost{
       s.lastIssue=Date.now()
       s.renewAt=end-ticketLifetime/2
     }
-    this.send(s,{paired:true,ticket:s.ticket,...(s.supportsProof?{pairVersion:1,challenge:s.challenge}:{}),
+    this.send(s,{paired:true,ticket:s.ticket,...info,...(s.supportsProof?{pairVersion:1,challenge:s.challenge}:{}),
       ...(s.leaseUntil?{until:s.leaseUntil,challenge:s.challenge}:{})})
   }
   send(s,obj){
@@ -336,6 +338,8 @@ export class CompanionHost{
             if(typeof a.challenge!=='string'||!/^[a-f0-9]{64}$/.test(a.challenge))return
             s.challenge=a.challenge
           }
+          try{s.peerInfo=peerInfo(a.link,s.peerInfo)}
+          catch{this.issue='linkVersion';return this.stop(false,'linkVersion')}
           if(s.confirmed)s.background=a.background===true
           s.state=s.confirmed?'online':s.proof?'proof':'pending'
           this.handshake(s,a.opening===true);return

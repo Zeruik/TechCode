@@ -9,9 +9,20 @@ import {setTimeout as sleep} from 'node:timers/promises'
 import QRCode from 'qrcode'
 import WebSocket from 'ws'
 import {CompanionHost} from '../src/companion-host.mjs'
+import {peerInfo,validRelay} from '../src/link-wire.mjs'
 import {endpoint,random} from '../companion/channel.mjs'
 
 const minute=60000
+test('dedicated relay accepts the same host lengths and default TLS port as a native invitation',()=>{
+  assert.ok(validRelay('https://'+('a'.repeat(63))+'.example.workers.dev'))
+  for(const bad of ['https://'+('a'.repeat(64))+'.example.workers.dev','http://name.example.workers.dev',
+    'https://-name.example.workers.dev','https://a.b.workers.dev:8043','https://a.b.workers.dev/link',
+    'https://a.b.workers.dev?x','https://test@a.b.workers.dev','https://a.b.workers.dev\n'])assert.ok(!validRelay(bad))
+  assert.equal(peerInfo(undefined,null),null)
+  assert.deepEqual(peerInfo({wire:1,app:'3.0.0',permissions:'full'}),{wire:1,app:'3.0.0'})
+  assert.throws(()=>peerInfo(undefined,{wire:1,app:'3.0.0'}))
+  for(const bad of [{wire:2,app:'3.0.0'},{wire:1,app:'3.0.0\nEXTRA'},[],null])assert.throws(()=>peerInfo(bad))
+})
 const relayDir=process.env.TECHCODE_RELAY_TEST_HOME
 const req=createRequire(relayDir?path.resolve(relayDir,'companion/package.json'):import.meta.url)
 let runtime
@@ -137,6 +148,31 @@ test('Native workerd link serves no pages, rejects unsigned, expired and cross-o
   pc.close()
   assert.equal((await closed)[0],4000)
   assert.equal(await upgrade(phone),409)
+})
+
+test('version exchange stays encrypted and incompatible peers get no confirmation or grant',runtimeTest,async t=>{
+  const {host,project}=desktop(t)
+  host.appVersion='3.0.0'
+  const {origin,open}=await relay(t,host)
+  await host.pair({project,origin})
+  const s=host.session
+  await once(s.socket,'open')
+  const mobile=endpoint().connect(s.key.pub,s.room,'phone')
+  const phone=await open(host.identity().ticket(origin,s.room,'phone',Date.now()+minute))
+  const hello=async link=>{
+    const response=once(phone,'message')
+    phone.send(mobile.seal({op:'hello',pairVersion:1,challenge:random(),link}))
+    const [packet]=await response
+    assert.equal(packet.includes('3.0.0'),false)
+    return mobile.open(packet)
+  }
+  const result=await hello({wire:1,app:'3.0.1'})
+  assert.equal(result.paired,false)
+  assert.deepEqual(result.link,{wire:1,app:'3.0.0'})
+  assert.equal(host.status().peerInfo,undefined)
+  assert.deepEqual(await hello({wire:2,app:'3.0.1'}),{revoked:true,reason:'linkVersion'})
+  assert.equal(host.session,null)
+  assert.equal(host.status().issue,'linkVersion')
 })
 
 test('Actual WebSockets survive admission expiry, refresh both tickets, reconnect and cannot rejoin after desktop exit',runtimeTest,async t=>{

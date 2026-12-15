@@ -1302,7 +1302,7 @@ async function start(){
     busy:(ctx,r)=>!!jobs.get(ctx.thread)||[r.name,r.output].some(name=>dirtyFiles.has(dirtyKey(path.resolve(ctx.root,name)))),
     thumbnail:(bytes,detail)=>slideThumbnail(bytes,nativeImage,detail)
   })
-  companion=new CompanionHost({store,jobs,reviews:reviewDesk,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
+  companion=new CompanionHost({appVersion:app.getVersion(),store,jobs,reviews:reviewDesk,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
     draftsChanged:()=>setImmediate(()=>{if(win&&!win.isDestroyed())emit({type:'reload'})}),
     notify:()=>{if(win&&!win.isDestroyed()&&!win.isFocused())win.flashFrame(true)},
     start:(grants,c,prompt,device,prior,choice,unlocked,extras)=>{
