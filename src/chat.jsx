@@ -44,7 +44,7 @@ function ExecutionReceipt({turn:t}){
   return <details className="executionReceipt">
     <summary aria-label={t.companion?'手机发起 · 执行凭证':'执行凭证'}><ChevronRight size={12}/><span>展开详情</span><span>收起详情</span></summary>
     <div>
-      {directLookup(t)?<span>{directLookup(t)} · 未调用模型</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
+      {directLookup(t)?<span>{directLookup(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
       <span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>
       {t.tokens&&<span>输入 {t.tokens.input.toLocaleString()} · 输出 {t.tokens.output.toLocaleString()} Token</span>}
       {count.length>0&&<span>工具成功 {count.filter(i=>i.done&&!i.failed&&!i.denied).length} / {count.length}{failed?' · 失败或拒绝 '+failed:''}</span>}
