@@ -13,7 +13,17 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 | Update or connect a phone | [Android updates](docs/companion-2.9.md#android-in-app-updates) · [Scan or pair by name](docs/companion-2.9.md#english-quick-start) · [Troubleshooting](docs/companion-2.9.md#pairing-troubleshooting) |
 | Manage projects, permissions and updates | [Chats and projects](#chats-and-projects) · [Permissions and private data](#permissions-and-private-data) · [Updates](#updates) |
 
-![What's new in TechCode Desktop 2.10.1](docs/desktop-2101.png)
+## 3.0.0 candidate · One change across two devices
+
+**“Move the landscape on slide 2 five millimetres to the right. Keep the title.”** Select the picture on the desktop. Review the change from 40 to 45 mm on Android. The desktop saves a copy after approval and reopens it for verification. If someone changes the original, review the new version first.
+
+| Choose slide 2 | Review on Android | Reopen the desktop copy |
+| --- | --- | --- |
+| ![Two pictures with the same name on a slide](docs/desktop-select.webp) | ![Android shows the proposed move for object 257/7](docs/android-diff.webp) | ![The reopened copy has X at 45 mm](docs/desktop-reopen.webp) |
+
+These screens show a synthetic deck on a Windows candidate and an Android emulator. Find [available builds on the website](https://zeruik.top/#download).
+
+[Try object review](docs/review-3.0.md#english-walkthrough) · [Read the task map](docs/task-map-3.0.md) · [Pair a device](docs/connection-3.0.md) · [Check a slide against Excel](docs/linked-cells-3.0.md) · [Manage memory](docs/memory-3.0.md)
 
 <a id="2101--pick-up-a-task-on-your-phone"></a>
 ## 2.11.2 · Phone handoff and scheduled forecasts
@@ -22,13 +32,13 @@ Stop a run and send another message in the same conversation. Previous queued me
 
 In Work mode with a local model, try “每天早上 8 点，在本对话发当天上海天气”. Confirm on the computer to schedule a daily Shanghai forecast for 08:00 computer time. Runs are skipped while the computer is asleep, TechCode is closed or the conversation is busy.
 
-## Desktop 2.11.1 and Android 2.11.1 · Send large PDFs from Android
+## Send large PDFs from Android
 
-[Desktop 2.11.1](https://github.com/Zeruik/TechCode/releases/tag/v2.11.1) · [Android preview 2.11.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.1) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
+[Stable desktop release](https://github.com/Zeruik/TechCode/releases/latest) · [Android downloads](https://zeruik.top/#download) · [Pairing and permissions](docs/companion-2.9.md#english-quick-start) · [Desktop license scope](LICENSE.scope.md)
 
-Update **both apps to 2.11.1** to send large files. Android 2.10.2 or later can check for updates in the app. Returning to the app checks the current connection first. More now expands in place. The dedicated 手机端 conversation keeps its history and optional local notes on the computer.
+Update **both apps to 2.11.1 or later** to send large files. Android 2.10.2 or later can check for updates in the app. Returning to the app checks the current connection first. More now expands in place. The dedicated 手机端 conversation keeps its history and optional local notes on the computer.
 
-> **First install or upgrading from [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1)?** On your phone, [download the Android 2.11.1 APK](https://github.com/Zeruik/TechCode/releases/download/mobile-v2.11.1/TechCode-Mobile-2.11.1-android.apk). Check its SHA-256 against the release page and follow the Android prompts. Install over the existing app without uninstalling it. The 2.10.1 APK lacks the camera permission declaration. Update both apps before pairing.
+> **First install or upgrading from [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1)?** On your phone, [download the Android APK from the website](https://zeruik.top/#download). Check its SHA-256 against the release page and follow the Android prompts. Install over the existing app without uninstalling it. The 2.10.1 APK lacks the camera permission declaration. Update both apps before pairing.
 
 **Future Android updates**　Starting with 2.10.2, tap **检查更新** (Check for updates) at the top of the home screen or Settings. Download directly in the app over unmetered Wi-Fi by default. Pause, resume, cancel or retry there. Once verification passes, tap **安装更新** (Install update) and confirm in Android. You can do this without visiting GitHub. [Update and permission guide](docs/companion-2.9.md#android-in-app-updates)
 
@@ -156,7 +166,7 @@ Suggestions use local keywords and usage history. You must explicitly attach a r
 
 - **Temporary tabs** clear session data at exit. Each lead-agent action needs confirmation by default. In full access, **Allow this site for this turn** permits reading, clicking, filling and submitting on the current tab's HTTPS origin, even with the panel hidden. Switching tabs, leaving the origin or finishing the turn revokes access. You can also revoke it manually. Page scripts can still send requests to other sites.
 - **Personal tabs** keep site data locally and block the AI browser tool. Open one in browser settings. You can save one encrypted login per HTTPS origin. Click to fill it only on the matching host and port in a supported form. Complete login and verification yourself. Clearing the personal session and deleting passwords are separate actions.
-- **Windows app control** starts with **＋ → Connect app window** before sending. Run both apps without administrator privileges and choose one or more windows. A text model can use supported controls. A vision model can also use screenshots and coordinates. Hide private information first. The lead model receives screenshots of the outlined window on request for this turn. Confirm each screenshot, click or keystroke, or explicitly opt in to skip confirmations in full access. Use the stop control or **Ctrl + Alt + F8**. **Esc** is available during sharing only when it appears in the indicator. Some apps ignore input. Third-party desktop plugins are outside this window restriction.
+- **Windows app control** works with standard privileges. Select **＋ → Connect app window** and check which windows you are sharing. Version 3.0 starts in **Guide only**, which reads control labels without taking screenshots or sending input. With **Allow control**, a vision model can request screenshots. Hide private details first. Stop from the status strip or with **Ctrl + Alt + F8**. Esc is available when shown. Third-party plugins have separate access rules. [Windows controls](docs/windows-controls.md#english-quick-start)
 
 ### Task permissions
 

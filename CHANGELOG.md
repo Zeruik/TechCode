@@ -2,6 +2,24 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 3.0.0 · 革新 / Candidate
+
+- 在电脑选择演示文稿的一张图片，手机核对修改范围、移动距离和副本，再确认另存。原稿变化后需重新核对。[操作示例](docs/review-3.0.md)
+- 工作图分别标出收到回执、已验证和结果待核对。切换模型时可以先看交接轮数和回执数量，原始工具记录和操作授权留在原对话。
+- Windows 的窗口连接默认仅指引。需要代操作时，可以明确选择允许操作。
+- Review an individual slide object on Android and save a verified copy on the desktop. If the source changes, review it again. [Walkthrough](docs/review-3.0.md#english-walkthrough)
+- Follow the task map to distinguish a tool receipt from a verified output. Review the handoff scope before switching providers. Previous approvals stay with the original thread.
+- Windows starts in Guide only. Choose Allow control to authorize input for selected windows.
+
+## 2.11.2
+
+- 手机停止任务后可在原对话继续发消息。旧队列保留为暂停，可以逐条取回、插队或继续。修改暂停中的定时任务后仍保持暂停。
+- 在手机工作对话提出定时天气计划，电脑确认后才创建。电脑需保持运行，且天气来源可用。
+- Send again in the same thread after stopping. Retrieve, promote or resume queued messages explicitly. Editing a paused schedule keeps it paused.
+- Propose a scheduled forecast from a mobile work thread. Creation requires desktop approval. The desktop must be running and the forecast source available.
+
+[Desktop 2.11.2](https://github.com/Zeruik/TechCode/releases/tag/v2.11.2) · [Android 2.11.2](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.2)
+
 ## 2.11.1
 
 - 手机接力支持最大 64 MiB 的 PDF 和 16 MiB 的 Office 文档。选好 PDF 页码，电脑分块接收并提取所选文字。大文件请两端一起更新。

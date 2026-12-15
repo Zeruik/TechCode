@@ -8,7 +8,7 @@
 
 ## 安装与连接
 
-1. 从 [桌面版 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/v2.10.1) 选择对应系统和架构的安装包，核对同一版本的 `SHA256SUMS.txt`。Windows x64 选 `TechCode-2.10.1-x64-Setup.exe`。已有旧版可点「帮助与版权 → 检查更新」。升级前备份工作资料和自选项目。
+1. 从 [桌面稳定版](https://github.com/Zeruik/TechCode/releases/latest) 选择对应系统和架构的安装包，核对同一版本的 `SHA256SUMS.txt`。Windows x64 选以 `-x64-Setup.exe` 结尾的安装包。已有旧版可点「帮助与版权 → 检查更新」。升级前备份工作资料和自选项目。
 2. 打开「模型连接」。选择一种方式即可。
    - **本机 Ollama**　先启动已有的 Ollama 服务，确认至少有一个已下载的模型。选「本地模型」，选择 Ollama，点「刷新列表」。选中支持工具调用的模型，再点「使用此模型」。
    - **已有云端 API**　在对应服务商的连接设置中填写自己的密钥，点「保存并验证」，再选模型。云端可能收费。请勿把密钥粘贴到聊天、文件或手机草稿。[模型连接说明](models.md)
@@ -49,9 +49,9 @@ PDF 选页限制应用内这份附件的读取范围。终端和其他程序仍�
 
 ## 用手机接手
 
-**电脑与手机分别更新。** 使用桌面 2.10.1 和 [Android 预览版 2.10.2](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.2)。版本号前两位相同，修订号可以不同。iPhone 暂无公开安装包。
+**电脑与手机分别更新。** 在[官网下载页](https://zeruik.top/#download)核对电脑与 Android 的版本和兼容说明。两端的修订号可以不同。iPhone 暂无公开安装包。
 
-- **首次安装或从 [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) 升级**　在手机[下载 2.10.2 APK](https://github.com/Zeruik/TechCode/releases/download/mobile-v2.10.2/TechCode-Mobile-2.10.2-android.apk)，核对发布页 SHA-256，按系统提示安装。已有旧版时直接覆盖，不要卸载。2.10.1 缺少相机权限声明，升级前请用配对名。
+- **首次安装或从 [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) 升级**　在手机[从官网下载 Android APK](https://zeruik.top/#download)，核对发布页 SHA-256，按系统提示安装。已有旧版时直接覆盖，不要卸载。2.10.1 缺少相机权限声明，升级前请用配对名。
 - **下次手机升级**　在首页右上角或「设置」顶部点「检查更新」，直接在 App 内下载。默认只用非计费 Wi-Fi，支持暂停、继续、取消和失败后重试。校验通过后点「安装更新」，在 Android 系统窗口确认。[手机端更新细节](companion-2.9.md#安卓应用内更新)
 
 1. 电脑左下角点手机图标，保留「自动连接」，选「单个项目」及刚才的测试目录。首次只看进度可不选模型。点「生成配对码」。
@@ -69,7 +69,7 @@ PDF 选页限制应用内这份附件的读取范围。终端和其他程序仍�
 | 只收到一段文字，没有文件 | 检查是否选了纯聊天、只读权限或不支持工具的模型，再看执行记录。只批准预期的修改。 |
 | 电脑显示了 8 位码，手机还在等待 | 保持联网。如果仍无输入框，点「取消并重新配对」，在电脑「断开并撤销」后生成新邀请。请勿使用旧码。[更多排查](companion-2.9.md#排查连接) |
 | 电脑看不到配对名 | 专属中继或被拒绝的邀请可能只剩扫码入口。在电脑「断开并撤销」，切到「自动连接」重新生成邀请。 |
-| 更新后想恢复旧版 | 另存新增成果并退出，使用[桌面版 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) 和对应的升级前备份。 |
+| 更新后想恢复旧版 | 另存新增成果并退出，从[历史版本](https://github.com/Zeruik/TechCode/releases)选择此前使用的版本，在独立目录还原相应备份。不要让旧版直接写回新数据。 |
 
 在电脑对话界面按 **F1** 可以搜索使用指南。[提交问题](https://github.com/Zeruik/TechCode/issues)前，请移除项目路径、配对信息、私人内容和凭据。
 
@@ -79,7 +79,7 @@ PDF 选页限制应用内这份附件的读取范围。终端和其他程序仍�
 
 Start with a blank folder and a short observation log. The goal is to open a real file and check it against the original observations.
 
-1. Choose the matching [Desktop 2.10.1 installer](https://github.com/Zeruik/TechCode/releases/tag/v2.10.1) and compare its hash with the same release’s `SHA256SUMS.txt`. Existing users can back up their work and use **Help & copyright → Check for updates**. To switch the desktop interface to English, open **设置 → 常规 → 界面语言**.
+1. Choose the matching [desktop installer](https://github.com/Zeruik/TechCode/releases/latest) and compare its hash with the same release’s `SHA256SUMS.txt`. Existing users can back up their work and use **Help & copyright → Check for updates**. To switch the desktop interface to English, open **设置 → 常规 → 界面语言**.
 2. In **Model connections**, choose **Local model** and refresh the list after starting Ollama with a downloaded model. Select a model with tool support and click **Use this model**. You can also use a configured cloud provider. Enter credentials only in the provider settings. Cloud requests may cost money.
 3. Open an empty project folder, start a chat and choose **Read only**. Send the request below.
 
@@ -98,9 +98,9 @@ Check the destination and text, then select **Allow once**. Open `observations.t
 
 ### Connect your phone
 
-Use Desktop 2.10.1 with [Android preview 2.10.2](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.2). Both are in the 2.10 series and receive separate patches. There is no public iPhone package yet.
+Check [available desktop and Android downloads](https://zeruik.top/#download) for compatible versions. Each app can receive separate patches. There is no public iPhone package yet.
 
-- **First install or upgrading from [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1)?** [Download the 2.10.2 APK](https://github.com/Zeruik/TechCode/releases/download/mobile-v2.10.2/TechCode-Mobile-2.10.2-android.apk) on your phone, compare its SHA-256 with the release page and install over the old app. Do not uninstall first. Version 2.10.1 lacks the camera permission declaration. Pair by name until you upgrade.
+- **First install or upgrading from [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1)?** [download the Android APK from the website](https://zeruik.top/#download) on your phone, compare its SHA-256 with the release page and install over the old app. Do not uninstall first. Version 2.10.1 lacks the camera permission declaration. Pair by name until you upgrade.
 - **Future updates**　Tap **检查更新** (Check for updates) on the home screen or in Settings. The app downloads over unmetered Wi-Fi by default. You can pause, resume, cancel or retry. After verification, tap **安装更新** (Install update) and confirm in Android. [Android updates](companion-2.9.md#android-in-app-updates)
 
 1. Click the phone icon on your computer, keep **Automatic** and share only your test project. Leave models unchecked for read-only access. Click **Generate pairing code**.
@@ -115,6 +115,6 @@ If you enable tasks, unsent text drafts can sync both ways. When you return to t
 - **A reply but no file** — Check tool support, work mode, write permissions and pending approvals. Inspect the task log before trying again.
 - **No pairing name** — Revoke the invitation, choose **Automatic** and generate a new one. [Pairing troubleshooting](companion-2.9.md#pairing-troubleshooting)
 - **No field for the eight digits** — If the phone keeps waiting, tap **取消并重新配对** (Cancel and pair again). Revoke the invitation on the computer and generate a fresh one. Discard the old code.
-- **Need to roll back?** Save new work separately, quit the app and restore [Desktop 2.10.0](https://github.com/Zeruik/TechCode/releases/tag/v2.10.0) with its matching backup.
+- **Need to roll back?** Save new work separately and quit the app. Choose your previous build from [release history](https://github.com/Zeruik/TechCode/releases) and restore the corresponding backup in a separate folder. Keep newer data out of the older build.
 
 Press **F1** in desktop chat for help. Remove private paths, chat content, pairing details and credentials before [filing an issue](https://github.com/Zeruik/TechCode/issues).

@@ -1,6 +1,8 @@
 # TechCode 手机接力 · 原生 App 预览版
 
-[官网](https://zeruik.top/) · [桌面 2.11.1](https://github.com/Zeruik/TechCode/releases/tag/v2.11.1) · [Android 预览版 2.11.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.1) · [English quick start](#english-quick-start)
+[官网](https://zeruik.top/) · [桌面稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [Android 下载](https://zeruik.top/#download) · [English quick start](#english-quick-start)
+
+本页介绍 2.x 配对和更新。3.0 候选用户还可以查看[两端版本和连接权限](connection-3.0.md)与[意图锁示例](review-3.0.md)。
 
 **先更新电脑和手机，再配对。** 电脑负责运行模型和处理文件，手机用来查看进度、发送任务和核对结果。连接手机无需注册账号、向公网开放端口或登录网站。手机与电脑主动连接同一中继，每次配对使用独立的加密通道。
 
@@ -8,10 +10,10 @@
 
 ## 安装与首次使用
 
-- **首次安装或升级旧手机版**　用手机点 [下载 Android 2.11.1 APK](https://github.com/Zeruik/TechCode/releases/download/mobile-v2.11.1/TechCode-Mobile-2.11.1-android.apk)，核对[预览版发布页](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.1)的 SHA-256 后打开。支持 arm64-v8a 和 x86_64。已有官方版本时按系统提示覆盖安装，**不要先卸载**。如果系统提示签名冲突或摘要不符，请停止并检查来源。
+- **首次安装或升级旧手机版**　用手机点 [从官网下载 Android APK](https://zeruik.top/#download)，核对[对应版本发布页](https://github.com/Zeruik/TechCode/releases)的 SHA-256 后打开。支持 arm64-v8a 和 x86_64。已有官方版本时按系统提示覆盖安装，**不要先卸载**。如果系统提示签名冲突或摘要不符，请停止并检查来源。
 - **为什么需要手动安装一次？** [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) 的更新入口只能跳转到发布页，安装包也缺少相机权限声明（`android.permission.CAMERA`）。重装同一版本或修改系统设置都无法开启扫码。已在用 2.10.2 时可直接在 App 内更新。装好后，打开手机「设置」，顶部应显示「TechCode · 2.11.1」。
 - **iPhone**　目前没有公开安装包。官网提供介绍和下载指引，不提供网页登录或远程控制。
-- **电脑单独更新**　在「帮助与版权 → 检查更新」升级。新配对至少需要 2.11.0，发送大文件请把两端都更新到 2.11.1。已连接手机不会阻止安装。若有草稿、正在运行的任务或终端，先按界面提示保存或处理。
+- **电脑单独更新**　在「帮助与版权 → 检查更新」升级。新配对至少需要 2.11.0，发送大文件请把两端都更新到 2.11.1 或以上版本。已连接手机不会阻止安装。若有草稿、正在运行的任务或终端，先按界面提示保存或处理。
 - **新用户**　先在电脑「模型连接」配置服务。若只想查看进度，可以不勾选任何模型。首次试用可建一个空的「接力项目」，配对时只共享该项目。
 
 ## 安卓应用内更新
@@ -121,9 +123,9 @@
 
 [Your first desktop project](quick-start.md#english-walkthrough) · [Android updates](#android-in-app-updates) · [Pairing troubleshooting](#pairing-troubleshooting) · [Reconnect and update](#reconnect-and-update)
 
-> **First install or upgrading from [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1)?** On your phone, [download the 2.11.1 APK](https://github.com/Zeruik/TechCode/releases/download/mobile-v2.11.1/TechCode-Mobile-2.11.1-android.apk) and check its SHA-256 against the [Android preview release](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.11.1). Install over the existing app without uninstalling it. Stop if the hash or signing identity differs. Version 2.10.1 only links to a release page and lacks the `android.permission.CAMERA` declaration. Update both clients before pairing.
+> **First install or upgrading from [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1)?** On your phone, [download the Android APK from the website](https://zeruik.top/#download) and check its SHA-256 against the [matching Android release](https://github.com/Zeruik/TechCode/releases). Install over the existing app without uninstalling it. Stop if the hash or signing identity differs. Version 2.10.1 only links to a release page and lacks the `android.permission.CAMERA` declaration. Update both clients before pairing.
 
-1. Use [Desktop 2.11.1](https://github.com/Zeruik/TechCode/releases/tag/v2.11.1) with Android preview 2.11.1. Check the version at the top of **设置** (Settings) on your phone. The two apps receive independent patches. Android supports arm64-v8a and x86_64. There is no public iPhone package or web control panel. Pairing needs no account or inbound port.
+1. Check the [desktop and Android versions](https://zeruik.top/#download) first. See [connections in 3.0](connection-3.0.md) for newer builds. Check the version at the top of **设置** (Settings) on your phone. The two apps receive independent patches. Android supports arm64-v8a and x86_64. There is no public iPhone package or web control panel. Pairing needs no account or inbound port.
 2. Click the phone icon in the desktop sidebar and keep **Automatic**. The default scope includes projects available at pairing time, independent chats and archives. New projects stay out of scope. Choose **Single project** to limit the phone to one project. Opening the panel alone shares nothing.
 3. Leave model connections unchecked for read-only access. Check a local model or configured API to allow tasks and two-way text draft sync. **Select all** includes all available paid connections. Check your provider, quota and scope first.
 4. Choose this connection only, three days or seven days. Leave the pairing name blank to generate one or enter 6–24 letters, digits or hyphens, without a leading hyphen. Avoid real names or account identifiers. Generate an invitation and use it within two minutes.
@@ -161,7 +163,7 @@ Starting with Android 2.10.2, get future updates directly in the phone app. It c
 
 **Your text may appear on the other device before you press Send.** When task submission is enabled, shared text drafts sync both ways by default, up to 4,000 characters each. Use **Drafts** in the desktop sidebar, including for a new conversation. Resolve concurrent edits by selecting which draft to keep. Wait for the synced indicator before switching. Do not enter secrets. The desktop encrypts saved synchronized drafts when secure system storage is available. Otherwise, it keeps them in memory only. Disconnecting the phone does not delete text already synced to the computer. Clear it there and check the status.
 
-Draft sync excludes attachments, model settings, permissions and tools. Send one attachment per new message. Both apps need 2.11.1 for large files. PDFs can be up to 64 MiB, Office files up to 16 MiB and photos or text up to 1 MiB. Stay in the foreground while sending. Android checks the existing connection on return and reconnects when necessary. The app can retain an unsent attachment in memory after reconnecting to the same unchanged conversation. Review the file and PDF pages before sending. Changing conversations, quitting the app, revocation or a changed task discards it. Check the receipt before retrying if delivery is uncertain. Steer and queue take text only. File names have a 128-character limit. Extracted text has a 400,000-character ceiling. PDF extraction, document structure and model context can impose smaller limits.
+Draft sync excludes attachments, model settings, permissions and tools. Send one attachment per new message. Both apps need 2.11.1 or later for large files. PDFs can be up to 64 MiB, Office files up to 16 MiB and photos or text up to 1 MiB. Stay in the foreground while sending. Android checks the existing connection on return and reconnects when necessary. The app can retain an unsent attachment in memory after reconnecting to the same unchanged conversation. Review the file and PDF pages before sending. Changing conversations, quitting the app, revocation or a changed task discards it. Check the receipt before retrying if delivery is uncertain. Steer and queue take text only. File names have a 128-character limit. Extracted text has a 400,000-character ceiling. PDF extraction, document structure and model context can impose smaller limits.
 
 - Photos are resized to a maximum long edge of 1,536 pixels and converted to JPEG. Select a model with image support.
 - Choose a DOC, DOCX, XLS, XLSX or PPTX for local text extraction or UTF-8 TXT, MD, MARKDOWN, CSV, TSV, JSON, LOG and RST.
