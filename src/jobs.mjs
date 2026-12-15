@@ -7,6 +7,7 @@ import {recordGoalFiles} from './goal-receipts.mjs'
 import {prepareWrite} from './write-evidence.mjs'
 import path from 'node:path'
 import fs from 'node:fs'
+import {atStart} from './expression.mjs'
 import {runAgent} from './framework.mjs'
 import {Slots} from './slots.mjs'
 import {redact,hasSecret} from './providers.mjs'
@@ -469,6 +470,7 @@ export class Scheduler{
         phoneLive:t.companion?()=>!!this.mobileAllowed?.(chat):undefined,
         phoneNotes:t.companion&&t.chatOnly&&!t.chatSearch?phoneNotes(chat,this.store.prefs):undefined,
         persona:t.companion?undefined:this.store.prefs.persona,
+        deliveryStyle:atStart(this.store.prefs,chat),
         readOnly:()=>t.plan||t.mode==='read'||(!t.timer&&chat.options?.mode==='read'),
         allowFull:()=>!t.companion&&t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
         allowAssist:()=>!t.companion&&t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,

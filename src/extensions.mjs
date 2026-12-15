@@ -1,3 +1,4 @@
+import {reservedExpression} from './expression.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -114,7 +115,7 @@ export function discover(project,extras=[],home=os.homedir(),shared){
     const match=/^---[^\S\r\n]*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/.exec(body)
     if(match)try{front=yaml(match[1],{maxAliasCount:0,logLevel:'silent'})||{}}catch{}
     const name=front.name||path.basename(path.dirname(file))
-    const reason=sensitive(body)?'可能包含密钥，已停用':/[\0\ufffd\u202a-\u202e\u2066-\u2069]/.test(body)?'技能含疑似凭据、隐藏字符或无效文本，不能审核。':body.length>56000?'技能文档过长，暂不加载':''
+    const reason=reservedExpression(clean(name))?'与内置表达设置重名，请更换技能名。':sensitive(body)?'可能包含密钥，已停用':/[\0\ufffd\u202a-\u202e\u2066-\u2069]/.test(body)?'技能含疑似凭据、隐藏字符或无效文本，不能审核。':body.length>56000?'技能文档过长，暂不加载':''
     add({kind:'skill',source,file,name,description:reason||clean(front.description,280),reason,body:reason?'':body},hash(body))
   }
   function skillDir(p,source,depth=2){

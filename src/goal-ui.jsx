@@ -3,6 +3,7 @@ import {Target,Infinity as InfinityIcon,Repeat,FileCheck2,Play,Pause,Check,Folde
 import {Dialog,projectName,IconBtn} from './widgets.jsx'
 import {tr,language} from './i18n.mjs'
 import './goal.css'
+import {styles as replyStyles} from './expression.mjs'
 const status={active:'推进中',review:'待验收',paused:'已暂停',done:'已验收'}
 const pauses={duplicate:'同一操作已有成功回执',checked:'只读核对结束，请确认下一步',budget:'本次自动继续次数已用完',denied:'操作未获授权',blocked:'需要补充条件',uncertain:'上一步结果待核对',stopped:'已手动暂停',restart:'重启后已暂停',stalled:'多次未取得新进展',changed:'成果文件已变更',incomplete:'未收到验收记录',error:'执行遇到问题'}
 const time=ms=>Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')
@@ -88,6 +89,16 @@ export function FolderDialog({s,project,act,close}){
   return <Dialog title="项目设置" styleName="goalDialog" close={close}>
     <div className="goalBody">
       <h3>{projectName(s,project)}</h3>
+      {s.projects?.includes(project)&&<>
+        <b>{tr('表达方式')}</b>
+        {s.plainLanguage!==false?<div className="seg" style={{display:'flex',flexWrap:'wrap'}} role="group" aria-label={tr('表达方式')}>
+          {Object.entries(replyStyles).map(([style,label])=>{
+            const active=(s.replyStyles?.[project]||'brief')===style
+            return <button type="button" key={style} aria-pressed={active} className={active?'current':''}
+              onClick={()=>act('expression',{project,style})}>{tr(label)}</button>
+          })}
+        </div>:<p className="fine">{tr('请先在设置中开启「说人话」。')}</p>}
+      </>}
       <b>主目录</b><code>{project}</code>
       <b>关联目录</b>
       {folders.map(f=><div className="linkedFolder" key={f}><Folder size={16}/><span>{f}</span>

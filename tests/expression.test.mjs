@@ -1,0 +1,81 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import os from 'node:os'
+import path from 'node:path'
+import fs from 'node:fs'
+import {atStart,expressionChange,responseGuidance,feedback,expressionName} from '../src/expression.mjs'
+import {discover,selectExtensions} from '../src/extensions.mjs'
+import {onDemand} from '../src/extension-review.mjs'
+
+const source=fs.readFileSync(new URL('../assets/builtin/techcode-plain-language/SKILL.md',import.meta.url),'utf8')
+const rules=['ZH','EN'].map(k=>source.split(/\r?\n/).find(l=>l.startsWith(k+' ')).slice(3))
+
+test('brief style is on by default, updated for the next run only, and scoped to the named project',()=>{
+  const chat={project:'docs'}
+  let p={projects:['docs','code']}
+  assert.equal(atStart(p,chat),'brief')
+  p={...p,...expressionChange(p,{project:'docs',style:'handoff'})}
+  assert.equal(atStart(p,{project:'code'}),'brief')
+  assert.equal(atStart(p,{...chat,standalone:true}),'brief')
+  const start=atStart(p,chat)
+  p=JSON.parse(JSON.stringify({...p,...expressionChange(p,{enabled:false})}))
+  assert.equal(atStart(p,chat),null)
+  assert.equal(start,'handoff')
+  p={...p,...expressionChange(p,{enabled:true})}
+  assert.equal(atStart(p,chat),'handoff')
+  assert.throws(()=>expressionChange(p,{enabled:'false'}))
+  assert.throws(()=>expressionChange(p,{enabled:true,style:'formal',project:'docs'}))
+  assert.throws(()=>expressionChange(p,{project:'other',style:'brief'}))
+  assert.throws(()=>expressionChange(p,{project:'docs',style:'__proto__'}))
+  assert.equal(atStart(p,{project:'toString'}),'brief')
+})
+
+test('guidance selects only fixed local language, task and tone phrases',()=>{
+  const cn={deliveryStyle:'handoff',prompt:'进度怎样？SensitiveMarker'}
+  const en={deliveryStyle:'formal',prompt:'Give a status update on SensitiveMarker'}
+  for(const c of [cn,en]){
+    const s=responseGuidance(c,rules)
+    assert.ok(s.length&&s.length<275)
+    assert.doesNotMatch(s,/SensitiveMarker/)
+    assert.equal(responseGuidance({...c,provider:'deepseek'},rules),responseGuidance({...c,provider:'local'},rules))
+    for(const patch of [{deliveryStyle:null},{deliveryStyle:'invalid'},{worker:{}},{timer:true},{textTeam:true},{chatSearch:true},
+      {goal:{verifyOnly:true}},{wordRequest:{}},{prompt:'只输出代码'},{prompt:'return only JSON'},{prompt:'Repeat this verbatim'}])
+      assert.equal(responseGuidance({...c,...patch},rules),'')
+  }
+  assert.match(responseGuidance(cn,rules),/还.*确认。交接/)
+  assert.match(responseGuidance(en,rules),/checking.*formal/)
+  assert.match(responseGuidance({...cn,prompt:'起草一封邮件'},rules),/收件人/)
+  assert.match(responseGuidance({...en,prompt:'you were wrong'},rules),/disagree/)
+})
+
+test('a local or project skill cannot shadow the built-in communication layer',t=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tc-guidance-'))
+  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}))
+  for(const title of [expressionName,'TeCHcode_PLAIN_Language']){
+    const file=path.join(tmp,'project','.techcode','skills','copy','SKILL.md')
+    fs.mkdirSync(path.dirname(file),{recursive:true})
+    fs.writeFileSync(file,'---\nname: '+title+'\n---\nPRIVATE_TEST\n')
+    const rows=discover(path.join(tmp,'project'),[],path.join(tmp,'home'),path.join(tmp,'shared'))
+    const match=rows.find(x=>x.name===title)
+    assert.match(match.reason,/重名/)
+    assert.equal(match.body,'')
+    assert.equal(onDemand({enabledSkills:[match.id]},match),false)
+    assert.throws(()=>selectExtensions(rows,[match.id],'read'))
+  }
+})
+
+test('new tool receipts contain counts only, never infer success from text or announce the same tool twice',()=>{
+  const next=feedback(),items=[
+    {id:'a',kind:'tool',done:true,summary:'PRIVATE',failed:true},
+    {id:'b',kind:'tool',done:true,denied:true,failed:true},
+    {id:'c',kind:'tool',done:false},
+    {id:'d',kind:'text',done:true,content:'已全部完成'}
+  ]
+  assert.equal(next(items),'\n新增工具回执（成功／失败／拒绝） 0/1/1。')
+  assert.equal(next(items),'')
+  items[2].done=true
+  assert.equal(next(items,true),'\nNew tool receipts (success / failure / denied): 1/0/0.')
+  assert.equal(next([...items,...items]),'')
+  const other=feedback()
+  assert.match(other(items),/1\/1\/1/)
+})

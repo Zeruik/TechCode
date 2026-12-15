@@ -1,3 +1,4 @@
+import {responseGuidance,feedback} from './expression.mjs'
 import {localCheckEnabled} from './local-checks.mjs'
 import {wordCriteria} from './word-criteria.mjs'
 import {report,watchGoal,goalContext} from './goals.mjs'
@@ -379,7 +380,9 @@ async function loop(c,messages){
     const initialControls=controlsOnly?[{name:'Computer',description:'先检查指定窗口。op 只能填 inspect，window 为从 1 开始的窗口编号。',input_schema:{
       type:'object',properties:{op:{type:'string',enum:['inspect']},window:{type:'integer',minimum:1,maximum:c.computer.link.windows.length}},
       required:['op','window'],additionalProperties:false}}]:null
-    const baseIdentity=controlHint||identity(c)+webHint
+    const tone=controlsOnly||staged?'':responseGuidance(c)
+    const newReceipts=feedback()
+    const baseIdentity=controlHint||identity(c)+webHint+tone
     let focus=c.chatOnly||research||staged||expectedFileTool(c)?null:focusedMcp(c,declarations,messages,baseIdentity)
     const baseline=estimate(focus?[focus]:declarations)+estimate(baseIdentity)
     if(c.worker&&c.compact!==false){
@@ -423,7 +426,8 @@ async function loop(c,messages){
       if(first&&i>=3)throw Error('模型未能完成有效分派。请检查任务范围和协作设置。')
       const officeTip=wantsSlides?'只传 file_path 和 slides 两个字段。slides 必须是数组，每页形如 {\"title\":\"标题\",\"bullets\":[\"要点一\",\"要点二\"]}。遵循用户指定的页数、标题顺序和文件名。':staged?'调用不带参数的 CreateOffice，应用已绑定用户提供的分章顺序和目标文件。':expected==='CreateOffice'?'参数示例 {"file_path":"decks/demo.pptx","slides":[{"title":"第一页","bullets":["要点一","要点二"]}]}；Word 用 paragraphs 字符串数组，例如 {"file_path":"会议纪要.docx","paragraphs":["核对通过。"]}；Excel 用 rows 二维数组。用户给出要写入的具体原文时，逐字复制，包括中文句号等标点和原有换行，不要润色、删减或增添；路径必须是项目内不存在的相对路径。':''
       const system=controlsOnly?controlHint:c.textTeam?baseIdentity+(first?' 现在调用 Delegate，使用 tasks 数组，每项仅填 name 和 task，完全按用户给定的文字任务。':''):staged?'本轮只处理用户明确提交的 Word 分章合并。'+officeTip:
-        identity(c)+(c.wordRequest?.guidance||'')+(xiumiDraft?'\n秀米本地制稿：用 Write 创建 UTF-8 Markdown 草稿，默认文件名 xiumi-draft.md。包含独立标题、摘要和分节正文。用户未给主题时用可编辑的示例主题，不编造来源。生成后读回或根据工具回执交付路径。':'')+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')
+        identity(c)+(c.wordRequest?.guidance||'')+(xiumiDraft?'\n秀米本地制稿：用 Write 创建 UTF-8 Markdown 草稿，默认文件名 xiumi-draft.md。包含独立标题、摘要和分节正文。用户未给主题时用可编辑的示例主题，不编造来源。生成后读回或根据工具回执交付路径。':'')+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')+
+        (tone?tone+newReceipts(c.items,!/[\u3400-\u9fff]/.test(c.prompt)):'')
       const offered=!c.worker&&c.goal&&c.goal.state!=='active'?[]:initialControls&&i===0?initialControls:first?declarations.filter(d=>d.name===(locateFirst?'Glob':'Delegate')):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:declarations
       const active=canLearn(c)?offered:offered.filter(tool=>tool.name!=='Remember')
       emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false,rolling),part}})

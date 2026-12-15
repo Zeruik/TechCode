@@ -1,3 +1,4 @@
+import {expressionChange} from './expression.mjs'
 import {importPickedFiles} from './picked-files.mjs'
 import {proposeApi} from './logic-api.mjs'
 import {startGoal} from './goals.mjs'
@@ -902,6 +903,8 @@ async function action(op,a={}){
       case 'language':
         if(!languages.some(([id])=>id===a.id))throw Error()
         store.change({language:a.id});setLocale(a.id);pet.update({type:'language'});break
+      case 'expression':
+        store.change(expressionChange(p,a));break
       case 'autoTitles':
         store.change({autoTitles:!!a.value})
         if(!a.value)titles.cancel()

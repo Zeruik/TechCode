@@ -172,6 +172,11 @@ export function Preferences({s,tabTo,close,theme,connect,notify,act}){
       <label className="toggle petToggle"><input type="checkbox" checked={s.pet.stay} onChange={e=>act('pet',{stay:e.target.checked})}/>关闭窗口后保留托盘和后台任务</label>
       <p className="fine">右键桌宠或托盘图标可打开或退出 TechCode。主窗口也支持 Ctrl + Q。</p>
     </div>
+    <div className="fieldTitle">{tr('表达方式')}</div>
+    <div className="box">
+      <label className="toggle"><input type="checkbox" checked={s.plainLanguage!==false} onChange={e=>act('expression',{enabled:e.target.checked})}/>{tr('说人话')}</label>
+      <p className="fine">{tr('从下一轮起，简明说明进展和待核对项。无需额外请求。可在项目设置中选择语气。')}</p>
+    </div>
     <div className="fieldTitle">任务和模型</div>
     <div className="box">
       <Parallel s={s} act={act}/>

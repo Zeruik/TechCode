@@ -1,0 +1,64 @@
+// First-party response guidance. No tools, authority or inspection of
+// previous chats. Never use model prose to label an execution successful.
+export const expressionName='techcode-plain-language'
+export const styles={brief:'简洁协作',handoff:'工程交接',formal:'正式说明'}
+const kind=value=>typeof value==='string'&&Object.hasOwn(styles,value)
+export function atStart(prefs,chat){
+  if(prefs.plainLanguage===false)return null
+  const style=!chat.standalone&&prefs.replyStyles?.[chat.project]
+  return kind(style)?style:'brief'
+}
+export function expressionChange(prefs,a){
+  if(Object.hasOwn(a,'enabled')){
+    if(typeof a.enabled!=='boolean'||a.style!==undefined||a.project!==undefined)throw Error('请选择表达方式。')
+    return {plainLanguage:a.enabled}
+  }
+  if(!kind(a.style)||typeof a.project!=='string'||!prefs.projects.includes(a.project))throw Error('请选择表达方式。')
+  const replyStyles={...prefs.replyStyles}
+  if(a.style==='brief')delete replyStyles[a.project]
+  else replyStyles[a.project]=a.style
+  return {replyStyles}
+}
+export const reservedExpression=value=>typeof value==='string'&&
+  value.normalize('NFKC').trim().toLowerCase().replace(/[\s_]+/g,'-')===expressionName
+const channels=[
+  [/纠正|说错|不对吧|incorrect|you were wrong|correction/i,'指出错处和依据，别顺着错误假设说。','Name the error and the evidence, even if you disagree.'],
+  [/发给|给客户|给老师|公告|公开信|草拟|邮件|client|e-?mail|public statement|letter to/i,'按收件人写，私聊口吻和内部进度不要带进成稿。','Write for the recipient. Keep private context and work notes out of the draft.'],
+  [/进度|现在怎样|好[了没]|做完没|怎么样了|到哪|status update|progress|done yet/i,'说清还有哪一步没确认。','Identify what still needs checking.'],
+  [/故障|异常|报错|报警|怎么失败|error|failed|incident/i,'说明影响和可逆的排查步骤。','State the impact and a reversible diagnostic step.'],
+  [/一步一步|新手|教我|入门|tutorial|step by step|beginner/i,'从第一步开始，每步告诉读者应看到什么。','Give one step at a time and the expected result.']
+]
+const project={
+  handoff:['交接时写清依据、风险和接手动作。','Hand off evidence, risks and next actions.'],
+  formal:['使用正式、克制的说明语气。','Use measured, formal language.']
+}
+const compiled=typeof TECHCODE_EXPRESSION==='undefined'?null:TECHCODE_EXPRESSION
+export function responseGuidance(c,rules=compiled){
+  if(!rules||!kind(c.deliveryStyle)||c.timer||c.worker||c.textTeam||c.goal?.verifyOnly||c.xiumiDraft||
+    c.chatSearch||c.wordRequest||c.computer?.link?.windows?.length||typeof c.prompt!=='string')return ''
+  const ask=c.prompt.slice(0,900)
+  if(/(?:只|仅|原样|照抄|逐字)(?:需|要|能)?(?:输出|回复|返回|回答|复述|抄写)|(?:json|xml|csv)\b|verbatim|reply only|exactly|only output|return only/i.test(ask))return ''
+  const lang=/[\u3400-\u9fff]/.test(ask)?0:1
+  const hint=channels.find(([re])=>re.test(ask))?.[lang+1]
+  return '\n'+[rules[lang],hint,project[c.deliveryStyle]?.[lang]].filter(Boolean).join(lang?' ':'')
+}
+
+// One tracker per loop. Only consume executor metadata from this run.
+// Repeated observations of a completed call are not new work.
+export function feedback(){
+  const seen=new Set()
+  return function next(items,en=false){
+    if(!Array.isArray(items))return ''
+    let ok=0,failed=0,denied=0
+    for(const i of items){
+      if(i.kind!=='tool'||!i.done||!i.id||seen.has(i.id))continue
+      seen.add(i.id)
+      if(i.denied)denied++
+      else if(i.failed)failed++
+      else ok++
+    }
+    if(!ok&&!failed&&!denied)return ''
+    return en?'\nNew tool receipts (success / failure / denied): '+[ok,failed,denied].join('/')+'.':
+      '\n新增工具回执（成功／失败／拒绝） '+[ok,failed,denied].join('/')+'。'
+  }
+}

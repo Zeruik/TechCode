@@ -41,8 +41,14 @@ fs.appendFileSync(root+'/'+editorPacks.get('pt-br'),'\nglobalThis._VSCODE_NLS_ME
 for(const [k,v] of [['pdf','pdf'],['worker-pdf','pdf.worker']])fs.copyFileSync('node_modules/pdfjs-dist/build/'+v+'.min.mjs',root+'/'+k+'.js')
 const workers={'worker-office':'src/office-worker.mjs','worker-editor':vs+'editor/editor.worker.js',...Object.fromEntries(['ts','json','css','html'].map(k=>['worker-'+k,vs+'languages/features/'+(k==='ts'?'typescript':k)+'/'+k+'.worker.js']))}
 const skillDocs=["techcode-environment","techcode-research","techcode-github","techcode-documents","techcode-extensions","techcode-xiumi-article","techcode-text-stats","techcode-json-check","techcode-web-verify","techcode-file-compare"].map(id=>fs.readFileSync('assets/builtin/'+id+'/SKILL.md','utf8'))
+const guide=fs.readFileSync('assets/builtin/techcode-plain-language/SKILL.md','utf8')
+const expression=['ZH','EN'].map(tag=>{
+  const lines=guide.split(/\r?\n/).filter(s=>s.startsWith(tag+' '))
+  if(lines.length!==1||lines[0].length<16||lines[0].length>180)throw Error('Invalid expression guide '+tag)
+  return lines[0].slice(3)
+})
 const results=await Promise.all([
-  esbuild.build({...common,entryPoints:['src/main.mjs'],define:{TECHCODE_SKILLS:JSON.stringify(skillDocs)},alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
+  esbuild.build({...common,entryPoints:['src/main.mjs'],define:{TECHCODE_EXPRESSION:JSON.stringify(expression),TECHCODE_SKILLS:JSON.stringify(skillDocs)},alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
     banner:{js:"import {createRequire as _cr} from 'node:module';const require=_cr(import.meta.url);"}}),
   esbuild.build({...common,entryPoints:{ui:'src/app.jsx',quick:'src/quick.jsx',pet:'src/pet.jsx',monaco:'src/monaco.mjs',...workers},outdir:root,loader:{'.ttf':'dataurl'},jsx:'automatic',target:'chrome135',minify:true,
     define:{'process.env.NODE_ENV':'"production"'}}),
