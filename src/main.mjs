@@ -25,6 +25,7 @@ import {discover,selectExtensions,publicRows,bundledSkills} from './extensions.m
 import {ExtensionReview,reviewItems,keyFor,trustKey,onDemand} from './extension-review.mjs'
 import {inside,listing,preview,safeProject,protectData} from './paths.mjs'
 import {ReviewDesk} from './review-desk.mjs'
+import {inspectWrites} from './write-evidence.mjs'
 import {slideThumbnail} from './preview-image.mjs'
 import {providers,modes,hasSecret,relayURL,validateModel,redact,effortFor} from './providers.mjs'
 import {historyFor,occupancy,windowFor} from './context.mjs'
@@ -699,6 +700,12 @@ async function action(op,a={}){
     case 'showUnavailable':{
       if(store.unavailable.size&&win.isFocused())shell.showItemInFolder(store.dir([...store.unavailable][0]))
       return true
+    }
+    case 'inspectWrites':{
+      if(!matches(scope(view()),a)||!p.chat||jobs.get(p.chat))throw Error('项目、模型、权限或对话已改变，请核对后重发。')
+      const current=store.get(p.chat)
+      if(!current||current.archived||current.project!==p.project)throw Error('请回到原项目的执行记录。')
+      return inspectWrites(p.project,current.turns.find(t=>t.id===a.turn),file=>dirtyFiles.has(dirtyKey(file)))
     }
     case 'reviewDesk':{
       if((a.thread||null)!==(p.chat||null)||a.project!==p.project)throw Error('请回到指定对话并重新选择文件。')

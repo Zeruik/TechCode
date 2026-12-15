@@ -1,0 +1,31 @@
+.workMap {
+  --surface:color-mix(in srgb,var(--card) 87%,transparent);
+  color:var(--fg);background:var(--surface);font-size:12.5px;
+  margin:6px 0 10px;border-radius:12px;max-width:min(100%,550px);width:fit-content
+}
+.workMap[open]{width:100%;padding-bottom:9px}
+.workMap summary{display:flex;align-items:center;gap:7px;flex-wrap:wrap;cursor:pointer;list-style:none;padding:7px 10px}
+.workMap summary b{font-weight:550}
+.workMap summary .joinIcon{color:var(--accent)}
+.workMap summary:hover b,.workMap summary:focus-visible b{color:var(--accent)}
+.workMap summary:focus-visible{outline:2px solid var(--accent);border-radius:9px}
+.workMap[open] summary svg:first-child{transform:rotate(90deg)}
+.workMap summary .mapWhy,.workMap .mapFoot{color:var(--mute)}
+.workMap .mapFoot{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:4px 12px 0;font-size:12px}
+.workMap ol{list-style:none;margin:2px 10px;padding:2px 0;max-height:min(34vh,330px);overflow:auto;overscroll-behavior:contain}
+.workMap li{position:relative;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 9px;padding:5px 6px 5px 10px;overflow-wrap:anywhere;border-inline-start:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+.workMap li:nth-child(odd){background:color-mix(in srgb,var(--fg) 3%,transparent)}
+.workMap li code{font-size:11px;color:var(--mute)}
+.workMap .mapName{flex:1 0 36%}
+.workMap li[data-level="1"]{margin-inline-start:12px}
+.workMap li[data-level="2"]{margin-inline-start:24px}
+.workMap .mapWarn{font-weight:600;color:var(--accent)}
+.workMap p{margin:0;padding:2px 12px;line-height:1.6;color:var(--mute)}
+.executionReceipt .workMap{margin:0}
+@media(forced-colors:active){.workMap{border:1px solid CanvasText}.workMap li{border-color:CanvasText}}
+
+.inspectWrite{margin:8px 0;font-size:13px;color:var(--fg);max-width:600px;overflow-wrap:anywhere}
+.inspectWrite>div{margin-top:6px;padding:8px 11px;border-radius:10px;background:color-mix(in srgb,var(--card) 87%,transparent)}
+.inspectWrite>div>div{display:flex;flex-wrap:wrap;gap:5px 12px;justify-content:space-between;margin:5px 0}
+.inspectWrite b{font-weight:550}
+.inspectWrite small{color:var(--mute);font-size:12px}

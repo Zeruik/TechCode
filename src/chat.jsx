@@ -13,6 +13,28 @@ import {language,tr} from './i18n.mjs'
 import {scope} from './companion-state.mjs'
 import {activeAgent,agentKey} from './agent-history.mjs'
 import {wordReviewPages} from './word-review.mjs'
+import {ProgressMap} from './work-map.jsx'
+
+function WriteCheck({turn,s,locked,notify}){
+  const [proof,result]=useState(null),[busy,setBusy]=useState(false)
+  const check=async()=>{
+    setBusy(true)
+    try{result(await call('inspectWrites',{...scope(s),turn:turn.id}))}
+    catch(error){result(null);notify(error.message)}
+    finally{setBusy(false)}
+  }
+  return <section className="inspectWrite">
+    <button type="button" className="btn" disabled={busy||locked} onClick={check}><I size={14} icon={Search}/>{tr('只读核对文件')}</button>
+    {proof&&<div role="status">
+      <small>{tr('最后更新')} {new Date(proof.at).toLocaleTimeString(language())} · {tr('仅比较本项目的文本文件，不会重新执行。')}</small>
+      {proof.checked.map(row=><div key={row.id}>
+        <span>{turn.items.find(i=>i.id===row.id&&i.kind==='tool')?.summary}</span>
+        <b>{row.state==='match'?tr('与写入内容一致'):row.state==='changed'?tr('核验未通过'):tr('待核实')}</b>
+      </div>)}
+      {!proof.checked.length&&<p>{tr('待核实')}</p>}
+    </div>}
+  </section>
+}
 
 function ExecutionReceipt({turn:t}){
   const count=(t.items||[]).filter(i=>i.kind==='tool')
@@ -26,6 +48,7 @@ function ExecutionReceipt({turn:t}){
       {t.tokens&&<span>输入 {t.tokens.input.toLocaleString()} · 输出 {t.tokens.output.toLocaleString()} Token</span>}
       {count.length>0&&<span>工具成功 {count.filter(i=>i.done&&!i.failed&&!i.denied).length} / {count.length}{failed?' · 失败或拒绝 '+failed:''}</span>}
       {signed.map(f=><span key={f.file}>写后核验 · {f.file} · {f.bytes} B<br/>SHA-256 <code>{f.sha256}</code></span>)}
+      <ProgressMap turn={t} manual/>
     </div>
   </details>
 }
@@ -257,6 +280,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
     {t.inserts?.map(item=><div className="steer" key={item.id}><small>{item.used?'已插入':running?'等待插入':'未执行'}</small> {item.editor?.name&&<small title={item.editor.name}>{basename(item.editor.name)}</small>} {item.text}</div>)}
     {t.attempts?.length>0&&<details className="runLog"><summary>{tr('之前的尝试')} · {t.attempts.length}</summary>
       {t.attempts.map(a=><section key={a.id}><b>{a.prompt}</b><Activity t={{...a,workers:[]}} running={false}/>{a.workers?.map(w=><details key={w.round||w.name}><summary>{w.name} · {w.task}</summary><p>{w.result}</p></details>)}{a.error&&<p>{a.error}</p>}</section>)}</details>}
+    <ProgressMap turn={t}/>
     <Activity t={t} running={running} showAgents={showAgents} peek={!t.originProject||t.originProject===s.project?peek:null}/>
     {(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name)}
       media={t.items.filter(i=>i.tool==='CreateOffice'&&i.done&&!i.failed&&i.patch).map(i=>({id:i.id,name:i.summary,verifiedParagraphs:i.verifiedParagraphs}))}/>}
@@ -266,6 +290,8 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
     {t.status==='error'&&<div className="notice bad"><I icon={CircleAlert}/>{t.error}</div>}
     {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>已停止任务</p>}
     {t.runNeedsReview&&<div className="notice bad"><I icon={CircleAlert}/>操作结果待核对。请先检查文件或目标应用，再决定是否重试。</div>}
+    {!running&&['error','stopped'].includes(t.status)&&!t.borrowed&&t.items.some(i=>i.writeIntent)&&
+      <WriteCheck key={s.project} turn={t} s={s} notify={notify} locked={locked}/>}
     {running?<div className="working"><span aria-hidden="true" className={queued||pending||job?.status==='stopping'?'dot':'pulseDot'}/>{work}<Elapsed since={t.start||t.at}/></div>:
       <div className="turnFoot">{reply&&<CopyBtn text={reply} label="复制回复"/>}
         {reply&&<Speak text={reply} s={s} notify={notify}/>}
@@ -276,12 +302,12 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
         {!t.borrowed&&!t.omitMemory&&learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
         {t.tokens&&<small title={'输入 '+t.tokens.input+' · 输出 '+t.tokens.output}>{(t.tokens.input+t.tokens.output).toLocaleString()} Token</small>}
         {files.size>0&&<span className="inline"><I icon={FileDiff} size={15}/>已写入 {files.size} 个文件</span>}
-        {['error','stopped'].includes(t.status)&&<>
+        {['error','stopped'].includes(t.status)&&!t.runNeedsReview&&<>
           <button className="link" disabled={locked} onClick={()=>retry(undefined)}><I icon={RotateCcw} size={14}/>{wordDraft&&!t.runNeedsReview?tr('核对并续写'):tr('重试')}</button>
           <button className="link" disabled={locked} onClick={()=>setRevision(t.prompt)}><I icon={SquarePen} size={14}/>{tr('编辑')}</button></>}
       </div>}
     {!running&&t.end&&(t.requests||t.companion||t.artifacts?.length>0)&&<ExecutionReceipt turn={t}/>}
-    {revision!==null&&<form className="retryEditor" onSubmit={e=>{e.preventDefault();retry(revision.trim())}}>
+    {!t.runNeedsReview&&revision!==null&&<form className="retryEditor" onSubmit={e=>{e.preventDefault();retry(revision.trim())}}>
       <textarea autoFocus aria-label={tr('编辑原消息')} maxLength={64000} value={revision} onChange={e=>setRevision(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setRevision(null)}}/>
       <div className="actionrow"><button type="button" className="btn" onClick={()=>setRevision(null)}>{tr('取消')}</button><button className="btn primary" disabled={locked||!revision.trim()}>{tr('保存并重试')}</button></div>
     </form>}

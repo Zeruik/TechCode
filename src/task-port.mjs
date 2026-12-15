@@ -4,6 +4,7 @@ import path from 'node:path'
 import {safe,writable,phoneNotes,phonePolicy,mobileMode,mayRemember} from './phone-policy.mjs'
 import {digest} from './task-ledger.mjs'
 import {runSummary} from './run-state.mjs'
+import {workMap} from './work-map.mjs'
 import {hasSecret} from './providers.mjs'
 import {permitted} from './mobile-models.mjs'
 import {inside} from './paths.mjs'
@@ -233,7 +234,7 @@ export class TaskPort{
           ...(m.kind==='binary'?{video:this.clips.describe(this,chat,t,m)}:{}),
           ...(m.pdfScope?{pdfScope:safe(m.pdfScope,128)}:{})})),
         receipt:receipt(t,t.sourceProvider||chat.provider),outcome:outcome(t.status,t.goal?.state,t.accepted),
-        goal:goalCard(t.goal),at:amount(t.at),
+        goal:goalCard(t.goal),at:amount(t.at),workMap:workMap(t,{limit:16}),
         ...answerSlice(t),
         error:safe(t.error,250),workers:(t.workers||[]).slice(-10).map(w=>[safe(w.name,30),w.status]),
         tools:(t.items||[]).filter(i=>i.kind==='tool').slice(-12).map(i=>[safe(i.tool,40),i.denied?'拒绝':i.failed?'失败':i.done?'完成':t.end?'已中断':'进行中']),

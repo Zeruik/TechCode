@@ -570,6 +570,7 @@ async function loop(c,messages){
             text=r?.text?'用户自填答复 · '+r.text+'\n这不是权限批准。':
               r?.choice!=null?(r.auto?'未收到回复，按安全可逆建议继续 · ':'用户选择 · ')+options[r.choice]+'。这不是权限批准。':'用户跳过此问题，请勿假定已获授权。'
           }else text=await execute({...c,createOnly:quickDraft,step:part,announce,wordVerified:count=>{verifiedParagraphs=count},officeWritten:receipt=>{office=receipt},auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
+            prepareWrite:(name,after)=>emit({type:'writeIntent',callId,name,after}),
             confirm:q=>c.ask({tool,callId,...q},signal)},args!==call.input?{...call,input:args}:call,tools.get(tool).exec)
           if(c.wordDraftWrites&&['Write','Edit'].includes(tool)){
             const full=inside(c.project,args.file_path)

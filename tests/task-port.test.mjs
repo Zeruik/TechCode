@@ -10,6 +10,8 @@ import {WorkLease} from '../src/work-lease.mjs'
 import {TaskPort} from '../src/task-port.mjs'
 import {relayOrigin} from '../src/companion-host.mjs'
 import {execute} from '../src/actions.mjs'
+import {createRun,advanceRun} from '../src/run-state.mjs'
+import {workMap} from '../src/work-map.mjs'
 
 test('Companion binds packets to both keys, channel, direction and increasing counter',()=>{
   const a=endpoint(),b=endpoint(),room=random()
@@ -46,6 +48,23 @@ function fixture(t){
   const req=()=>({turn:turn.id,revision:call('thread.history').revision,id:randomUUID()})
   return {port,c,turn,file,store,call,req,jobs,root}
 }
+
+test('phone and desktop see the same verified action IDs without tool arguments',t=>{
+  const {call,turn}=fixture(t)
+  createRun(turn)
+  advanceRun(turn,'start','request')
+  turn.items=[
+    {id:'internalRead',kind:'tool',tool:'Read',summary:'internal-file',text:'internal-result',done:true},
+    {id:'internalEdit',kind:'tool',tool:'Edit',summary:'internal-file',patch:{after:'internal-body'},done:true}]
+  advanceRun(turn,'verify','result')
+  advanceRun(turn,'pass','verified')
+  const first=call('thread.history').items.at(-1)
+  assert.deepEqual(first.workMap,workMap(turn))
+  assert.equal(first.workMap.nodes.at(-1).state,'received')
+  assert.doesNotMatch(JSON.stringify(first.workMap),/internal/)
+  assert.equal(first.execution.run,turn.id)
+  assert.throws(()=>call('thread.history',{thread:'b'}))
+})
 test('a phone cannot grant its own task access or reuse a consent after content, model or thread changes',t=>{
   const {port,c,turn,call,req}=fixture(t)
   const selection={provider:'local',model:'mock',effort:'none'}

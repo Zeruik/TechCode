@@ -411,6 +411,7 @@ export class Store{
     const turn=chat?.turns.find(t=>t.id===id)
     if(!turn||!['error','stopped'].includes(turn.status))throw Error('这条消息的状态已改变，请刷新后重试。')
     if(turn.originProject&&turn.originProject!==chat.project)throw Error('项目位置已改变，请核对附件后重新发送。')
+    if(turn.runNeedsReview)throw Error('操作结果待核对。请先检查文件或目标应用，再决定是否重试。')
     return turn
   }
   retryInput(chat,id,prompt){
@@ -443,6 +444,9 @@ export class Store{
     }
     if(c.archived)throw Error('请先恢复已归档的对话。')
     if(provider!==c.provider||project!==c.project)throw Error('请新建对话，项目和服务商之间不会自动共享历史。')
+    if(c.turns.at(-1)?.runNeedsReview&&!extras.goal?.verifyOnly&&
+       /^(?:请)?(?:继续|接着|接上次|恢复|重试|再试一次|resume|continue|retry)(?:上次|任务|执行|上一轮)?[。.!！\s]*$/iu.test(prompt.trim()))
+      throw Error('操作结果待核对。请先检查文件或目标应用，再决定是否重试。')
     if(provider==='relay'){
       const relay=relayURL(background?extras.relay:this.prefs.relay)
       if(chat&&c.turns.at(-1)?.relay!==relay)throw Error('接口已更改，请新建对话。')

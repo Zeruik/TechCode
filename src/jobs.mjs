@@ -4,6 +4,7 @@ import {updateNotes,effectiveNotes} from './rolling-memory.mjs'
 import {digest} from './task-ledger.mjs'
 import {finishGoal} from './goals.mjs'
 import {recordGoalFiles} from './goal-receipts.mjs'
+import {prepareWrite} from './write-evidence.mjs'
 import path from 'node:path'
 import fs from 'node:fs'
 import {runAgent} from './framework.mjs'
@@ -175,6 +176,14 @@ export class Jobs{
         if(e.round)child(e)?.trace.push({kind:'tool',id:e.callId})
         if(mayAffect(e.tool))this.store.save(chat)
       }
+      else if(e.type==='writeIntent'){
+        const item=find(e.callId)
+        const intent=prepareWrite(chat.project,t,item,e.name,e.after)
+        if(intent){
+          item.writeIntent=intent
+          this.store.save(chat)
+        }
+      }
       else if(e.type==='toolResult'){
         const item=find(e.callId)
         if(item){
@@ -225,6 +234,8 @@ export class Jobs{
       const pending={answer,question}
       if(!this.pending.size)advanceRun(t,'wait','review')
       this.pending.set(id,pending)
+      const awaiting=find(id)
+      if(awaiting)awaiting.askedAt=Date.now()
       if(question.tool==='AskUser'){
         const arm=()=>{
           if(question.until)deadline=setTimeout(()=>answer({choice:0,auto:true}),Math.max(0,question.until-Date.now()))
@@ -305,7 +316,7 @@ export class Jobs{
           t.artifacts=[...writes.values()].map(i=>{
             const verified=writtenTextMatches(chat.project,i)
             const extra=verified?{sha256:createHash('sha256').update(i.patch.after).digest('hex'),bytes:Buffer.byteLength(i.patch.after)}:{}
-            return {file:i.summary,hash:digest(i.patch.after),verified,...extra}
+            return {file:i.summary,callId:i.id,hash:digest(i.patch.after),verified,...extra}
           })
           if(t.status==='done'&&t.artifacts.some(x=>!x.verified)){
             t.status='error';t.error='部分写入的文件已变化或无法读回，请核对结果后再继续。'

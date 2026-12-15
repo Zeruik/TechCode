@@ -164,6 +164,7 @@ async function act(c,name,input,flags={}){
   }
   try{
     const text=await execute({...c,...flags,announce,officeWritten:r=>{office=r},wordVerified:n=>{verifiedParagraphs=n},
+      prepareWrite:(name,after)=>c.emit({type:'writeIntent',callId,name,after}),
       confirm:q=>c.ask({tool:name,callId,...q},c.signal),auto:(patch,assisted)=>c.emit({type:'automatic',callId,patch,assisted})},
       {name,input})
     if(flags.proof&&wordDraftReceipt(c,input.file_path)!==flags.proof)throw Error(mismatch)

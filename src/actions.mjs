@@ -381,6 +381,10 @@ export async function execute(c,call,exec){
   const assisted=mode==='review'&&!c.worker&&!c.timer&&!c.plan&&simple&&c.allowAssist?.()&&assistNote(tool,summary,patch)
   const workerFile=c.worker&&c.writeSet?.has(fileKey(full))&&c.allowExpanded?.()
   await ask(summary,patch,assisted?'assist':trusted||!!expanded&&workerFile||mode==='review'&&(c.allowWrite?.()||workerFile)&&ordinaryWrite(summary,patch))
+  // Persist the approved target before the first filesystem mutation. The
+  // journal is synchronous, then all mutable guards run again.
+  c.prepareWrite?.(summary,after)
+  signal.throwIfAborted();checkAccess()
   checkBuffer();checkExpanded()
   if(c.expectedDraft!==undefined&&c.hasInserts?.())throw Error('收到新要求，本批尚未写入。请核对已保存的章节。')
   inside(base,full,true)
