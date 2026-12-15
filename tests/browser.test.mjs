@@ -68,7 +68,8 @@ test('returning home immediately invalidates pending agent approvals and the old
   c.allowFull=()=>true
   const events=[]
   Object.assign(web.wc,{getZoomFactor:()=>1,isDestroyed:()=>false,sendInputEvent:event=>events.push(event.type),
-    executeJavaScriptInIsolatedWorld:async(_,scripts)=>scripts[0].code==='globalThis.tcClickReceipt'||{point:{x:12,y:19}}})
+    executeJavaScriptInIsolatedWorld:async(_,scripts)=>scripts[0].code==='globalThis.tcClickReceipt'||
+      (scripts[0].code.includes('"prepare":true')?{ready:true}:{point:{x:12,y:19}})})
   await web.control(c,{op:'click',ref:1},(_s,_p,auto)=>assert.equal(auto,false))
   assert.deepEqual(events,['mouseMove','mouseDown','mouseUp'])
   web.revoke('chat')

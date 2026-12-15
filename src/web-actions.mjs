@@ -15,20 +15,20 @@ export function checkedUrl(text){
 // Serialized into a Chromium isolated world. No user- or model-supplied code.
 // The visible pointer is built with DOM calls only (no innerHTML or <style>), so
 // strict Trusted Types or CSP policies on the visited page cannot block it.
-export async function webPage({op,ref,text,mark,at,keyboard}){
+export async function webPage({op,ref,text,mark,at,keyboard,prepare}){
   if(location.href!==at)throw Error('位置已变更')
   const visible=e=>e?.isConnected&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
   if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],#challenge-running,#cf-challenge-running,iframe[src*="captcha"],iframe[src*="challenges.cloudflare.com"],[id*="captcha"],[class*="captcha"]')].some(visible)){
     globalThis.tcRefs=null
     return {manual:true}
   }
-  const safe=e=>!e.disabled&&!e.isContentEditable&&e.type!=='password'&&e.type!=='file'&&
+  const safe=e=>!e.disabled&&!e.matches(':disabled')&&!e.closest('[inert],[aria-disabled=true]')&&!e.isContentEditable&&e.type!=='password'&&e.type!=='file'&&
     !/captcha|verify|验证|password|passwd|auth|otp|secret|token|one-time|cc-|信用卡|密码|口令|密钥/i.test([e.autocomplete,e.name,e.id,e.placeholder,e.getAttribute('aria-label')].join(' '))
   const label=e=>{
     const canRead=!e.matches('input,textarea')&&!e.querySelector('input,textarea,[contenteditable]')
     return (e.tagName+' '+(canRead&&e.innerText?.trim()||e.getAttribute('aria-label')||e.placeholder||e.name||e.type||'控件')).slice(0,100)
   }
-  const sig=e=>[label(e),e.type,e.name,e.href,e.formAction,e.form?.action].join(' ')
+  const sig=e=>[label(e),e.id,e.type,e.name,e.href,e.autocomplete,e.readOnly,e.formAction,e.form?.action,e.form?.method,e.form?.target].join(' ')
   // A visible pointer makes browser automation legible: show the target, move the
   // cursor there, and play a click ripple. Purely cosmetic; never blocks errors.
   const overlay=async(e,ripple)=>{
@@ -69,7 +69,15 @@ export async function webPage({op,ref,text,mark,at,keyboard}){
   const controlsNow=()=>[...document.querySelectorAll('a[href],button,[role=button],textarea,input')].filter(e=>visible(e)&&safe(e)).slice(0,120)
   if(op==='read'){
     const list=controlsNow()
-    globalThis.tcRefs={list,hash:list.map(sig),mark}
+    // Only keep an interaction counter. Never snapshot a field's value or
+    // any keystrokes. Real page input invalidates older element references.
+    if(globalThis.tcInteraction===undefined){
+      globalThis.tcInteraction=0
+      const changed=event=>{if(event.isTrusted)globalThis.tcInteraction++}
+      for(const name of ['pointerdown','keydown','beforeinput','input','change','compositionstart'])
+        window.addEventListener(name,changed,{capture:true,passive:true})
+    }
+    globalThis.tcRefs={list,hash:list.map(sig),mark,interaction:globalThis.tcInteraction}
     const link=e=>e.href||(e.hasAttribute('formaction')?e.formAction:e.form?.action)
     const controls=list.map((e,i)=>({ref:i+1,label:label(e),link:link(e)?.slice(0,400),navigation:e.tagName==='A'&&!!e.href}))
     // Only visible text nodes. Exclude editable text, form contents, script and styles.
@@ -81,18 +89,30 @@ export async function webPage({op,ref,text,mark,at,keyboard}){
     }
     return {title:document.title.slice(0,160),controls,body}
   }
-  if(op==='scroll'){await overlay(null,false);window.scrollBy(0,text==='up'?-innerHeight:innerHeight);return true}
+  if(op==='scroll'){
+    if(prepare){await overlay(null,false);return {ready:true}}
+    window.scrollBy(0,text==='up'?-innerHeight:innerHeight);return true
+  }
   const state=globalThis.tcRefs,e=state?.list[ref-1]
-  if(!state||state.mark!==mark||!visible(e)||!safe(e)||sig(e)!==state.hash[ref-1])throw Error('控件已改变')
-  globalThis.tcRefs=null
-  if(op==='click'){
+  if(!state||state.interaction!==globalThis.tcInteraction||state.mark!==mark||!visible(e)||!safe(e)||sig(e)!==state.hash[ref-1])throw Error('控件已改变')
+  const fillable=()=>!e.readOnly&&(e.tagName==='TEXTAREA'||e.tagName==='INPUT'&&['search','text','url'].includes(e.type))
+  if(prepare){
+    if(op==='fill'&&!fillable())throw Error('不可填写')
     e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
-    await overlay(e,true)
+    await overlay(e,op==='click')
+    return {ready:true}
+  }
+  globalThis.tcRefs=null
+  function point(){
     if(location.href!==at||!visible(e)||!safe(e)||sig(e)!==state.hash[ref-1])throw Error('控件已改变')
     const r=e.getBoundingClientRect()
     const x=Math.floor((Math.max(0,r.left)+Math.min(innerWidth,r.right))/2)
     const y=Math.floor((Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2)
     if(!e.contains(document.elementFromPoint(x,y)))throw Error('控件被遮挡')
+    return {x,y}
+  }
+  if(op==='click'){
+    const {x,y}=point()
     globalThis.tcClickReceipt=new Promise(resolve=>{
       const finish=ok=>{clearTimeout(timer);window.removeEventListener('click',received,true);resolve(ok)}
       const received=event=>{if(event.isTrusted)finish(e.contains(event.target))}
@@ -100,11 +120,18 @@ export async function webPage({op,ref,text,mark,at,keyboard}){
       window.addEventListener('click',received,true)
     })
     const keyTarget=keyboard&&(e.tagName==='BUTTON'||e.tagName==='A'&&e.hasAttribute('href')||e.tagName==='INPUT'&&['button','submit'].includes(e.type))
-    if(keyTarget)e.focus({preventScroll:true})
-    return {point:{x,y},keyboard:!!keyTarget&&document.activeElement===e}
+    if(keyTarget){
+      e.focus({preventScroll:true})
+      if(document.activeElement!==e)throw Error('输入焦点已改变')
+      point()
+    }
+    return {point:{x,y},keyboard:!!keyTarget}
   }
-  if(op==='fill'&&!e.readOnly&&(e.tagName==='TEXTAREA'||e.tagName==='INPUT'&&['search','text','url'].includes(e.type))){
-    e.scrollIntoView({block:'center'});await overlay(e,false);e.focus()
+  if(op==='fill'&&fillable()){
+    point()
+    e.focus({preventScroll:true})
+    if(document.activeElement!==e||!fillable())throw Error('输入焦点已改变')
+    point()
     const proto=e.tagName==='INPUT'?HTMLInputElement.prototype:HTMLTextAreaElement.prototype
     Object.getOwnPropertyDescriptor(proto,'value').set.call(e,text)
     e.dispatchEvent(new Event('input',{bubbles:true}))
@@ -112,7 +139,7 @@ export async function webPage({op,ref,text,mark,at,keyboard}){
     await new Promise(resolve=>setTimeout(resolve,32))
     if(location.href!==at||!visible(e)||!safe(e)||e.value!==text)throw Error('填写结果与请求不一致')
     const updated=controlsNow()
-    const same=updated.length===state.list.length&&updated.every((node,i)=>node===state.list[i]&&sig(node)===state.hash[i])
+    const same=state.interaction===globalThis.tcInteraction&&updated.length===state.list.length&&updated.every((node,i)=>node===state.list[i]&&sig(node)===state.hash[i])
     if(same)globalThis.tcRefs=state
     return {verified:true,sameControls:same}
   }

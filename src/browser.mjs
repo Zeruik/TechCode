@@ -531,8 +531,20 @@ export class WebPanel{
           await channel.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true})
         }
         const mark=pointed?previous.mark:randomUUID()
-        const code='('+webPage.toString()+')('+JSON.stringify({op,ref:index,text,mark,at,keyboard:explicit&&!tab.view.getVisible()})+')'
-        const result=await Promise.race([wc.executeJavaScriptInIsolatedWorld(911,[{code}],op==='click'),stopped])
+        // Highlighting can outlive a stop, page navigation or revoked
+        // permission. Do not include the payload or mutate a field before
+        // rechecking the owner and snapshot on the host after that delay.
+        const pageAction=prepare=>{
+          limit.throwIfAborted()
+          if(!selected()||tab.manual||tab.personal||tab.generation!==revision||tab.snapshot!==previous||
+            tab.pending||address()!==at||full&&!c.allowFull())throw Error('网页状态已改变。')
+          const input={op,ref:index,text:prepare?'':text,mark,at,prepare,keyboard:explicit&&!tab.view.getVisible()}
+          const code='('+webPage.toString()+')('+JSON.stringify(input)+')'
+          return Promise.race([wc.executeJavaScriptInIsolatedWorld(911,[{code}],!prepare&&op==='click'),stopped])
+        }
+        const ready=(pointed||op==='scroll')&&await pageAction(true)
+        if((pointed||op==='scroll')&&!ready?.manual&&ready?.ready!==true)throw Error('网页状态已改变。')
+        const result=ready?.manual?ready:await pageAction(false)
         if(result?.manual===true){
           this.handoff.pause(tab,'manual')
           return this.handoff.wait(tab,c)
