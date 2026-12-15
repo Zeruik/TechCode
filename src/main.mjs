@@ -156,6 +156,10 @@ const shells=new Shells(app.isPackaged,e=>{if(win&&!win.isDestroyed())win.webCon
 const request=(url,opts)=>net.fetch(url,{...opts,bypassCustomProtocolHandlers:true})
 let taskSeq=0
 const emit=obj=>{
+  if(obj.type==='finished'){
+    const work=companion?.session?.work
+    if(work?.row?.state==='running'&&work.row.thread===obj.id)work.end('finished')
+  }
   if(obj.type==='turn')obj={...obj,taskSeq:++taskSeq}
   if(obj.type==='finished')web.revoke(obj.id)
   if(obj.type==='finished'&&computer.link?.chat===obj.id)computer.stop()
@@ -168,7 +172,7 @@ const emit=obj=>{
 import {effectiveNotes} from './rolling-memory.mjs'
 function view(){
   const active=jobs.get(store.prefs.chat)
-  return {...store.prefs,current:active?.chat||store.get(store.prefs.chat),
+  return {...store.prefs,current:active?.chat||store.get(store.prefs.chat),phoneWork:companion?.session?.work?.panel()||null,
     engine,...catalog.view(),pending:active?.job?.requests||[],pool:jobs.summary(),used:jobs.slots.used}
 }
 function state(){
@@ -320,6 +324,7 @@ async function installVerified(idle,expected){
 // prompts. Stopping window sharing here must not abort unrelated chat work.
 function revokeLiveAccess(id,readOnly=false){
   if(!id)return
+  if(companion?.session?.work?.row?.thread===id)companion.session.work.end()
   const link=computer.link
   if(link&&(link.turn?link.chat:link.scope?.chat)===id)computer.stop()
   web.revoke(id)
@@ -375,6 +380,13 @@ async function action(op,a={}){
   switch(op){
     case 'mobileIdentity':return companion.identity().publicId
     case 'mobileStatus':return companion.status()
+    case 'mobileWorkDecision':{
+      const s=companion.session
+      if(!s?.work||!companion.active(s)||!s.confirmed||!s.control)throw Error('请重新核对手机连接。')
+      if(a.revoke===true)s.work.revoke(a.id)
+      else s.work.decide(a.id,a.allow)
+      return state()
+    }
     case 'mobileRefresh':{
       if(companion.status().state!=='off')throw Error('请先断开连接，再刷新模型列表。')
       const services=['local',...Object.entries(catalog.view().saved).filter(([,saved])=>saved).map(([id])=>id)]

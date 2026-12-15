@@ -365,6 +365,7 @@ export class Scheduler{
   }
   approvedPhoneFile(chat,t,q){
     if(!mayRemember(chat,t,q)||!this.mobileAllowed?.(chat))return false
+    if(t.workPermit)return true
     const grant=this.phoneFiles.get(chat.id)
     if(grant?.key===phoneIdentity(chat,t)&&grant.files.has(q.summary))return true
     if(t.phoneAccess==='auto')return true
@@ -417,6 +418,7 @@ export class Scheduler{
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,workerSlots:this.workerSlots,
         allowExpanded:extended,
         phoneApproval:q=>this.approvedPhoneFile(chat,t,q),
+        phoneLive:t.companion?()=>!!this.mobileAllowed?.(chat):undefined,
         phoneNotes:t.companion&&t.chatOnly&&!t.chatSearch?phoneNotes(chat,this.store.prefs):undefined,
         persona:t.companion?undefined:this.store.prefs.persona,
         readOnly:()=>t.plan||t.mode==='read'||(!t.timer&&chat.options?.mode==='read'),
@@ -495,6 +497,7 @@ export class Scheduler{
   }
   followBound(id,last,kind,text,item,editor,device){
     const e=this.get(id),c=e?.chat||this.store.get(id),t=c.turns.at(-1)
+    if(t.workPermit&&e&&kind!=='remove')throw Error('本次授权仅限原任务。请先停止或等待结束。')
     if(t.chatSearch&&(['insert','promote'].includes(kind)||device&&kind==='queue'))throw Error('联网查询不能中途插入新关键词，请等查询结束。')
     if(!device&&t.companion&&e&&kind!=='remove')throw Error('手机任务进行中，请在手机上追加要求，或停止后再从电脑发送。')
     if(device&&t.companion!==device)throw Error('当前设备不能修改此任务。')

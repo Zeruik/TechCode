@@ -41,7 +41,7 @@ export function MobileLink(){
   const [identity,I]=useState(''),[saved,S]=useState(''),[remember,R]=useState(true),[custom,customize]=useState(false)
   const [busy,B]=useState(''),[selected,A]=useState([]),[expanded,expand]=useState(false)
   const [trustedPhone,trustPhone]=useState(false)
-  const [shareAll,share]=useState(true),[days,setDays]=useState(0),[nameInput,setNameInput]=useState(''),[ready,prepared]=useState(false)
+  const [shareAll,share]=useState(false),[days,setDays]=useState(0),[nameInput,setNameInput]=useState(''),[ready,prepared]=useState(false)
   const revision=useRef(0),inFlight=useRef(false),panel=useRef()
   const name=nameInput.trim().toLowerCase()
   const badName=!custom&&!!name&&!validName.test(name)
@@ -96,7 +96,10 @@ export function MobileLink(){
       }else if(op==='mobileForget'){
         await call(op);S('');O('');R(false);customize(false)
       }else if(op==='mobileIdentity')I(await call(op))
-      else if(op==='mobileAllowName'||op==='mobileRejectName'){
+      else if(op==='mobileWorkDecision'){
+        await call(op,{id:link.work.id,revoke:true})
+        L(await call('mobileStatus'))
+      }else if(op==='mobileAllowName'||op==='mobileRejectName'){
         await call(op,{requestId:link.nameRequest})
         L(await call('mobileStatus'))
       }else{
@@ -112,6 +115,11 @@ export function MobileLink(){
     catch(e){E(e.message)}finally{revision.current++;inFlight.current=false;B('')}
   }
   return <section className="accountBox" data-service="companion" ref={panel}>
+    {link?.work&&<div className="relayRequest">
+      <b>{link.work.project} · {link.work.model}</b>
+      {link.work.state==='requested'?<small>关闭设置以核对手机的申请。</small>:
+        <button className="btn" onClick={()=>run('mobileWorkDecision')}>撤销本次手机授权</button>}
+    </div>}
     <div className="split"><h3><Smartphone size={17}/> 手机接力 · Beta</h3>
       {link.state!=='off'?<button className="btn danger" disabled={!!busy} onClick={()=>run('mobileRevoke')}>断开并撤销</button>
         :<button className="link relayChoice" aria-expanded={expanded} onClick={()=>expand(v=>!v)}><Settings2 size={14}/>{custom?'专属中继':'自动连接'}<ChevronDown size={14}/></button>}</div>

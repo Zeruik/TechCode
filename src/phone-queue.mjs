@@ -15,9 +15,10 @@ export function queueState(port,chat,entry,menu){
   const selection=menu?.selection
   const stale=menu&&(!selection||selection.provider!==chat.provider||selection.model!==last.model||selection.effort!==last.effort)
   const reason=!usable?'请在电脑确认对话和发言权限。':!entry?'':!mine?'只能操作这台手机发起的任务。':
+    last.workPermit?'本次授权仅限原任务。请先停止或等待结束。':
     stopping?'正在停止，请稍候。':stale?'请先在电脑核对模型授权。':last.chatSearch?'联网查询不能中途插入或排队。':''
-  const canSteer=!!entry&&!reason&&!locked&&(last.inserts?.length||0)<24
-  const canQueue=!!entry&&!reason&&!locked&&!queuePaused&&items.length<24
+  const canSteer=!!entry&&!reason&&!locked&&!last.workPermit&&(last.inserts?.length||0)<24
+  const canQueue=!!entry&&!reason&&!locked&&!queuePaused&&!last.workPermit&&items.length<24
   const draftable=row=>usable&&owned(row)&&row.text.length<=4000&&!!row.text.trim()&&safe(row.text,4000)===row.text&&!hasSecret(row.text)
   const first=items[0]?.route
   const canResumeQueue=!!(!entry&&queuePaused&&menu&&first&&['chat','work'].includes(first.kind)&&

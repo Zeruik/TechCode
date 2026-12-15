@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import {endpoint,random} from '../companion/channel.mjs'
 import {digest,TaskLedger} from '../src/task-ledger.mjs'
+import {WorkLease} from '../src/work-lease.mjs'
 import {TaskPort} from '../src/task-port.mjs'
 import {relayOrigin} from '../src/companion-host.mjs'
 import {execute} from '../src/actions.mjs'
@@ -45,6 +46,76 @@ function fixture(t){
   const req=()=>({turn:turn.id,revision:call('thread.history').revision,id:randomUUID()})
   return {port,c,turn,file,store,call,req,jobs,root}
 }
+test('a phone cannot grant its own task access or reuse a consent after content, model or thread changes',t=>{
+  const {port,c,turn,call,req}=fixture(t)
+  const selection={provider:'local',model:'mock',effort:'none'}
+  port.menu=()=>({selection,providers:[{id:'local',models:['mock','other'].map(id=>({id,levels:['none']}))}]})
+  port.trustedPhone=true
+  let now=5000,runs=0,permit
+  const stopped=[]
+  port.lease=new WorkLease({now:()=>now,stop:(thread,id)=>stopped.push([thread,id])})
+  t.after(()=>port.lease.end())
+  c.options={mode:'review'}
+  const make=()=>({...req(),text:'Edit this ordinary note',selection,kind:'work',permission:'ask'})
+  assert.throws(()=>call('turn.start',{...make(),permit:randomUUID()}))
+  assert.equal(call('work.request',make()).accepted,true)
+  const card=port.lease.panel()
+  assert.equal(card.state,'requested')
+  assert.equal(call('thread.history').phone.work.id,card.id)
+  assert.ok(!JSON.stringify(call('thread.history').phone.work).includes('ordinary note'))
+  assert.throws(()=>call('work.approve',{...req(),permit:card.id}))
+  assert.throws(()=>call('turn.start',{...make(),permit:card.id}))
+  port.lease.decide(card.id,true)
+  assert.throws(()=>port.lease.decide(card.id,true))
+  port.start=(_c,_text,_device,_prior,_choice,_key,opts)=>{runs++;permit=opts.workPermit}
+  const submit=overrides=>call('turn.start',{...make(),permit:card.id,...overrides})
+  for(const bad of [{text:'A different task'},{kind:'chat'},{selection:{...selection,model:'other'}},
+    {permission:'read'},{thread:'b'},{device:'other'},{revision:'stale'}])assert.throws(()=>submit(bad))
+  assert.equal(runs,0)
+  const id=randomUUID()
+  assert.ok(submit({id}).accepted)
+  assert.ok(submit({id}).duplicate)
+  assert.throws(()=>submit({}))
+  assert.equal(runs,1)
+  assert.equal(permit.id,card.id)
+  c.turns.push({...turn,workPermit:permit,model:'mock'})
+  assert.equal(port.lease.permits(port,c),true)
+  c.options.mode='read'
+  assert.equal(port.lease.permits(port,c),false)
+  c.options.mode='review'
+  now=permit.expires
+  assert.equal(port.lease.permits(port,c),false)
+  assert.equal(port.lease.panel(),null)
+  assert.deepEqual(stopped,[['a',card.id]])
+})
+test('read-only pairing, early revocation and denial prevent later work approval',t=>{
+  const {port,c,call,req}=fixture(t)
+  let now=100
+  const lease=port.lease=new WorkLease({now:()=>now,until:50000})
+  t.after(()=>lease.end())
+  const selection={provider:'local',model:'mock',effort:'none'}
+  port.menu=()=>({selection,providers:[{id:'local',models:[{id:'mock',levels:['none']}]}]})
+  const request=()=>call('work.request',{...req(),kind:'work',selection,text:'local'})
+  c.options={mode:'review'}
+  assert.throws(request)
+  port.trustedPhone=true;c.options.mode='read'
+  assert.throws(request)
+  c.options.mode='review'
+  request()
+  const id=lease.panel().id
+  call('work.revoke',{...req(),permit:id})
+  assert.throws(()=>lease.decide(id,true))
+  request()
+  const denied=lease.panel().id
+  lease.decide(denied,false)
+  assert.equal(call('thread.history').phone.work.state,'denied')
+  assert.throws(()=>lease.decide(denied,true))
+  request()
+  const row=lease.panel()
+  assert.equal(row.expires,50000)
+  now=50000
+  assert.throws(()=>lease.decide(row.id,true))
+})
 test('Task port limits project, turn, protocol, device, access and event replay',t=>{
   const {port,c,turn,store,call,req}=fixture(t)
   const l=port.ledger

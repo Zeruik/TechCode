@@ -59,6 +59,8 @@ export class CompanionHost{
     if(!s?.confirmed||!s.leaseUntil)return this.stop()
     s.paused??=new Set()
     s.paused.add(event)
+    s.work?.end()
+    this.jobs.clearPhoneGrants?.(s.device)
     clearTimeout(s.retry);clearInterval(s.pulse)
     s.socket?.terminate();s.socket=null
     s.state='offline'
@@ -126,13 +128,14 @@ export class CompanionHost{
     }
     return {state:s.state,background:s.confirmed&&s.background===true&&s.socket?.readyState===1,automatic:s.automatic,origin:s.origin,root:s.root,code:s.confirmed||s.proof?null:s.channel?.code,
       ...(s.state==='proof'&&s.proof?{verificationCode:s.proof.code,attemptsLeft:s.proof.left}:{}),
-      all:s.all,name:s.name,nameRequest:s.nameRequest,pin:s.pin,nameError:s.nameError,leaseUntil:s.leaseUntil,
+      all:s.all,name:s.name,nameRequest:s.nameRequest,pin:s.pin,nameError:s.nameError,leaseUntil:s.leaseUntil,work:s.work?.panel(),
       qr:s.channel?null:s.qr,expires:s.end,control:s.control,allowed:s.grants.map(g=>g.name),connected:s.socket?.readyState===1}
   }
   stop(upgrading=false,reason){
     const s=this.session
     if(!s)return
     this.session=null
+    s.work?.end()
     s.proof=null
     endName(s)
     for(const port of s.ports?.values()||[])port.uploads.clear()
@@ -152,6 +155,7 @@ export class CompanionHost{
   accepts(chat){
     const s=this.session,t=chat.turns.at(-1)
     if(!this.active(s)||!s.confirmed||s.device!==t.companion)return false
+    if(t.workPermit&&!s.work?.permits([...s.ports.values()].find(p=>p.root===chat.project&&p.standalone===!!chat.standalone),chat))return false
     if(s.ports?![...s.ports.values()].some(p=>p.root===chat.project&&p.standalone===!!chat.standalone&&p.valid()):chat.project!==s.root)return false
     const choice=this.models.menu(s.grants,chat,true).selection
     return choice?.provider===chat.provider&&choice.model===t.model&&choice.effort===t.effort

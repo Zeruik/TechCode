@@ -3,6 +3,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import {inside} from './paths.mjs'
 import {TaskPort} from './task-port.mjs'
+import {WorkLease} from './work-lease.mjs'
 import {digest} from './task-ledger.mjs'
 import {hasSecret,redact} from './providers.mjs'
 import {random} from '../companion/channel.mjs'
@@ -46,10 +47,19 @@ export function addPort(host,s,entry){
   s.uploads??=port.uploads
   port.uploads=s.uploads
   port.folder=entry
+  port.lease=s.work
   s.ports.set(port.project,port)
   return port
 }
 export function bindPorts(host,s){
+  s.work?.end()
+  s.work=new WorkLease({until:s.leaseUntil,notify:attention=>{
+    if(attention)host.notify?.()
+    host.draftsChanged?.()
+  },stop:(id,permit)=>{
+    const row=host.jobs.get(id)
+    if(row?.chat.turns.at(-1)?.workPermit?.id===permit)host.jobs.stop(id)
+  }})
   s.ports=new Map()
   for(const entry of s.entries)addPort(host,s,entry)
   s.port=s.ports.values().next().value

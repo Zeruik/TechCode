@@ -6,6 +6,7 @@ import {useWallpaper} from './wallpapers.jsx'
 import {Commands} from './commands.jsx'
 import {newShell,terminalPool,TerminalPane} from './tty.jsx'
 import {ExitDialog} from './exit-dialog.jsx'
+import {WorkRequest} from './work-request.jsx'
 import {ShieldHalf, Smartphone, Target as GoalIcon} from 'lucide-react'
 import {GoalBadge,GoalDialog,FolderDialog} from './goal-ui.jsx'
 import {createRoot} from 'react-dom/client'
@@ -631,6 +632,7 @@ function App(){
         <I icon={ChevronRight} size={13}/>
         <b className="truncate">{current?.title||'新对话'}</b>
         <div className="spacer"/>
+        {s.phoneWork&&s.phoneWork.state!=='requested'&&<IconBtn icon={Smartphone} label="撤销本次手机授权" className="sel" onClick={()=>act('mobileWorkDecision',{id:s.phoneWork.id,revoke:true})}/>}
         {s.pool.length>0&&<button title={s.pool.find(j=>j.id===s.chat)?.reason||tr('任务队列')} className={'queueFlag '+(approvals.length?'warm':'')} onClick={()=>M({type:'queue'})}><I icon={approvals.length?ShieldCheck:ListChecks} size={15}/>{approvals.length?approvals.length+' 项待确认':s.pool.length+' 个任务'}</button>}
         <IconBtn icon={PawPrint} label="打开快捷对话" onClick={()=>act('quick')}/>
         {agentButton}
@@ -646,6 +648,7 @@ function App(){
         {panel&&<Panel key={project} s={s} peek={peek} add={add} close={()=>R(false)} act={act}/>}
       </div>
     </main></>}
+    {!modal&&!pop&&s.phoneWork?.state==='requested'&&<WorkRequest key={s.phoneWork.id} row={s.phoneWork} act={act}/>}
     {pop&&<Pop item={pop} close={()=>P(null)}>
       {["attachments","sites"].includes(pop.type)&&<AddMenu {...{s,act,P,M,pop,uploads}}/>}
       {pop.type==='model'&&(pop.pick?<ModelList s={s} id={pop.pick} choose={changeModel} back={()=>P({...pop,pick:null})}/>:<>

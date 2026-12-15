@@ -181,6 +181,7 @@ export async function execute(c,call,exec){
   const raw=JSON.stringify(args)
   if(raw.length>900000||hasSecret(raw)||/[\u202a-\u202e\u2066-\u2069]/.test(raw))throw Error('参数过大或包含敏感内容，已阻止操作。')
   const checkAccess=()=>{if(c.readOnly?.()&&!['Read','Grep','Glob','Environment','Discover','UseSkill'].includes(tool))throw Error('此模式不允许该操作。')}
+  if(c.companion&&c.phoneLive&&!c.phoneLive())throw Error('手机授权已结束。')
   checkAccess()
   const ask=async(summary,patch,auto=false,details)=>{
     checkAccess()
@@ -380,6 +381,7 @@ export async function execute(c,call,exec){
   if(c.expectedDraft!==undefined&&c.hasInserts?.())throw Error('收到新要求，本批尚未写入。请核对已保存的章节。')
   inside(base,full,true)
   if(read()!==before)throw Error('文件在等待期间被修改，请重新读取并确认。')
+  if(c.companion&&c.phoneLive&&!c.phoneLive())throw Error('手机授权已结束，未写入。')
   fs.mkdirSync(path.dirname(full),{recursive:true})
   const temp=inside(base,path.join(path.dirname(full),'.techcode-'+randomUUID()+'.tmp'),true)
   fs.writeFileSync(temp,after,{flag:'wx'})

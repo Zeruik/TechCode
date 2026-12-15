@@ -1,0 +1,8 @@
+.workRequest { width: min(460px, 92vw); overflow-wrap:anywhere }
+.workRequest .workScope {display:grid; gap:5px; line-height:1.5}
+.workRequest strong,.workRequest footer {display:flex; align-items:center; gap:8px}
+.workRequest strong svg {color:var(--accent); flex:none}
+.workRequest small {color:var(--sub); font-variant-numeric:tabular-nums}
+.workRequest blockquote {white-space:pre-wrap;max-height:30vh;overflow:auto;margin:15px 0;padding:12px 16px;border-radius:12px;background:color-mix(in srgb,currentColor 6%,transparent)}
+.workRequest footer {justify-content:flex-end;margin-top:18px}
+.workRequest p {font-size:13px;line-height:1.65;margin:0}

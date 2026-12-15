@@ -86,6 +86,7 @@ export class TaskPort{
       memory:this.store.prefs.autoNotes!==false,notes:phoneNotes(chat,this.store.prefs).length}
   }
   input(a,chat){
+    if(a.permit!==undefined)check(a.op==='turn.start'&&!!this.lease)
     const chatSearch=a.kind==='search'
     check(a.kind===undefined||a.kind==='chat'||a.kind==='work'||chatSearch)
     if(chatSearch)check(a.searchConfirmed===true&&!a.upload&&a.text.trim().length<=200)
@@ -98,7 +99,9 @@ export class TaskPort{
     const phoneHome=a.phoneHome===true
     if(phoneHome)check(!chat.id&&a.op==='thread.start'&&!this.home())
     const mediaInput=this.uploads.take(a)
-    return {phoneHome,chatOnly:chatSearch||a.kind==='chat',chatSearch,handoff,mediaInput,phoneAccess,phoneTrusted:this.trustedPhone&&!handoff}
+    const workPermit=a.permit===undefined?undefined:this.lease.claim(this,chat,a)
+    return {phoneHome,chatOnly:chatSearch||a.kind==='chat',chatSearch,handoff,mediaInput,phoneAccess,phoneTrusted:this.trustedPhone&&!handoff,
+      ...(workPermit?{workPermit}:{})}
   }
   upload(a,revision,canStart){
     check(this.control&&a.revision===revision&&canStart)
@@ -136,7 +139,7 @@ export class TaskPort{
       return ledger.list(a.cursor,id=>this.allowed(id))
     }
     const uploading=['attachment.add','attachment.cancel'].includes(a.op)
-    if(!['thread.start','turn.start'].includes(a.op))check(a.upload===undefined&&(!a.kind||uploading))
+    if(!['thread.start','turn.start'].includes(a.op))check(a.upload===undefined&&(!a.kind||uploading||a.op==='work.request'&&a.kind==='work'))
     if(a.resumeQueue!==undefined)check(a.op==='turn.start'&&typeof a.resumeQueue==='string'&&!!a.resumeQueue)
     const page=Number.isSafeInteger(a.page)&&a.page>=0?a.page:0
     if(a.op==='thread.list'){
@@ -204,6 +207,7 @@ export class TaskPort{
       {id:goal.id,text:safe(goal.text,400),step:safe(goal.steps.at(-1).evidence,300)}:null
     if(a.op==='thread.history'){
       const phone=this.capabilities(chat)
+      if(this.lease&&this.control)phone.work=this.lease.describe(this,chat)
       phone.policy.running=e&&mine&&!queue.stopping?(last.chatOnly||last.mode==='read'||mobileMode(chat)==='read'?'read':last.phoneAccess||'ask'):null
       const end=Math.max(0,chat.turns.length-page*4)
       const items=chat.turns.slice(Math.max(end-4,0),end).map(t=>({
@@ -246,7 +250,17 @@ export class TaskPort{
     }
     check(this.control&&!chat.archived)
     return ledger.once(this.device,a.id,a,()=>{
+      if(a.op==='work.revoke'){
+        check(this.lease&&typeof a.permit==='string')
+        this.lease.revoke(a.permit,this,chat.id)
+        return
+      }
       check(a.turn===last.id&&(a.op==='turn.interrupt'||a.revision===revision))
+      if(a.op==='work.request'){
+        check(canStart&&this.lease&&a.permit===undefined&&!chat.followups?.length)
+        this.lease.request(this,chat,menu,a)
+        return
+      }
       if(a.op==='turn.interrupt'){check(e&&mine);jobs.stop(chat.id);return}
       if(a.op==='turn.promote'||a.op==='turn.recall'){
         check(!a.selection&&!a.handoff&&!a.permission&&a.text===undefined&&typeof a.queueId==='string')
@@ -298,7 +312,9 @@ export class TaskPort{
       const choice=a.selection===undefined?menu?.selection:a.selection
       if(menu)check(permitted(menu,choice)&&(choice.provider==='local'||(a.cloudConfirmed===true&&unlocked?.provider===choice.provider)))
       else check(!a.selection)
-      return this.start(chat,a.text.trim(),this.device,undefined,choice,unlocked,this.input(a,chat))
+      const input=this.input(a,chat)
+      try{return this.start(chat,a.text.trim(),this.device,undefined,choice,unlocked,input)}
+      catch(e){if(input.workPermit)this.lease.end();throw e}
     })
   }
 }
