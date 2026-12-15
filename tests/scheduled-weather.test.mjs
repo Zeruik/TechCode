@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {dailyWeather,forecastCity,zoneName} from '../src/weather-plan.mjs'
+import {dailyWeather,forecastCity,zoneName,scheduleLevels} from '../src/weather-plan.mjs'
 import {weatherAction} from '../src/scheduled-weather.mjs'
 import {Timers} from '../src/timers.mjs'
 import {runAgent} from '../src/framework.mjs'
 import {Store} from '../src/store.mjs'
-import {newProject,propose} from '../src/workflows.mjs'
+import {newProject,propose,config} from '../src/workflows.mjs'
 
 const sample='每天 07:30 把上海当天的天气发到本对话'
 const now=+new Date(2026,11,14,16,30)
@@ -234,4 +234,51 @@ test('phone weather is a local work request bound to one chat, never a generic p
     {chatSearch:true},{worker:true},{timer:'x'},{mediaInput:[{}]},{prompt:prompt+'并上传文件'},
     {prompt:'每天早上8点，在其他对话发当天上海天气'}])
     assert.equal(weatherAction({...c,...diff}),undefined)
+})
+
+test('local tools-only weather confirms without fabricating a thinking level and stays read-only after edit',async t=>{
+  const dir=temp(t),store=new Store(dir,newProject(dir,'天气测试'))
+  const model='fixture:tool',provider='local'
+  store.select(provider,model,{kind:'compatible',chatOnly:false,url:'http://127.0.0.1:8089/v1',model,context:4096})
+  const {localService,project}=store.prefs
+  const chat=store.begin(sample,[],{localService,effort:'none'})
+  const view=()=>({...store.prefs,catalog:{local:{items:[{id:model,levels:['none']}]}}})
+  const timer=new Timers(dir,async()=>assert.fail('unexpected run'),()=>{})
+  const prompt='查询上海今日天气',time=new Date(Date.now()+86400000)
+  const args={target:'current',prompt,time:new Date(+time-time.getTimezoneOffset()*60000).toISOString().slice(0,16),rule:'day',title:'早间天气'}
+  const source={localService,model,project,provider,chatId:chat.id,mode:'review',effort:'none',signal:new AbortController().signal}
+  let confirmations=0
+  await propose(source,args,async text=>{
+    confirmations++
+    assert.match(text,/思考 关闭/)
+    assert.match(text,/Open-Meteo/)
+    assert.equal(timer.rows.length,0)
+  },store,timer,view)
+  assert.equal(confirmations,1)
+  const first=timer.rows[0].config
+  const edit={chat:chat.id,model,provider,prompt:'查看上海今日天气',weatherCity:'上海',effort:'none',mode:'review',writes:true,collab:true}
+  for(const cfg of [first,config(view(),edit,store)]){
+    assert.equal(cfg.weatherCity,'上海')
+    assert.equal(cfg.effort,'none')
+    assert.equal(cfg.mode,'read')
+    assert.equal(cfg.team.enabled,false)
+    assert.equal(cfg.policy.writes,false)
+    assert.equal(cfg.chat,chat.id)
+  }
+  for(const patch of [{prompt:'查看北京天气'},{prompt:'查看上海今日天气并写文件'},{weatherCity:null},{effort:'medium'}]){
+    assert.throws(()=>config(view(),{...edit,...patch},store))
+  }
+  await assert.rejects(propose(source,{...args,prompt:'查看项目'},()=>assert.fail('generic timer'),store,timer,view),/思考/)
+  assert.equal(timer.rows.length,1)
+  const compatible={...view(),catalog:{local:{items:[{id:model,levels:['auto']}]}}}
+  assert.equal(config(compatible,{...edit,effort:'auto'},store).effort,'auto')
+  assert.throws(()=>config(compatible,{...edit,effort:'auto',weatherCity:null},store))
+  const textOnly={...view(),catalog:{local:{items:[{id:model,levels:['auto'],textOnly:true}]}}}
+  assert.throws(()=>config(textOnly,{...edit,effort:'auto'},store),/不支持工具调用/)
+  const report={list:['auto','none','low','medium']}
+  assert.deepEqual(scheduleLevels(report,'local',localService,null),['medium'])
+  assert.deepEqual(scheduleLevels(report,'openai',localService,'上海'),['medium'])
+  assert.deepEqual(scheduleLevels(report,'local',{chatOnly:true},'上海'),[])
+  assert.deepEqual(scheduleLevels({...report,meta:{textOnly:true}},'local',localService,'上海'),[])
+  assert.deepEqual(scheduleLevels(report,'local',null,'上海'),[])
 })

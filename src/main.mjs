@@ -39,7 +39,7 @@ import {version,avatars,agentName,policyFor,taskOptions,teamKey,validateTeam} fr
 import {Metrics} from './metrics.mjs'
 import {config,propose,accept,newProject,shareRows} from './workflows.mjs'
 import {Timers} from './timers.mjs'
-import {forecastCity} from './weather-plan.mjs'
+import {forecastCity,scheduleLevels} from './weather-plan.mjs'
 import {AudioService} from './voice.mjs'
 import {voiceOptions} from './audio.mjs'
 import {Companion,from} from './companion.mjs'
@@ -237,7 +237,9 @@ async function timed(row){
     s.localService=localProfile(cfg.localService,model)
     s.catalog.local={items:await catalog.localData(s.localService,model)}
   }
-  if(!effortFor(s).list.includes(effort)||['none','minimal','low','auto'].includes(effort))throw Error('任务的思考档位已不可用。')
+  const levels=scheduleLevels(effortFor(s),provider,s.localService,cfg.weatherCity)
+  if(cfg.weatherCity&&provider==='local'&&!levels.length)throw Error('本机模型不支持工具调用。')
+  if(!levels.includes(effort))throw Error('任务的思考档位已不可用。')
   if(provider==='relay'&&cfg.relay!==s.relay)throw Error('接口已更改，请新建对话。')
   validateTeam(s,cfg.team)
   const key=await vault.key(provider,cfg.relay)
@@ -799,10 +801,6 @@ async function action(op,a={}){
         const current=view()
         if(!matches(scope(current),a.scope))throw Error('当前项目或模型已更改。')
         const cfg=config(current,a,store)
-        if(a.weatherCity){
-          if(a.weatherCity!==forecastCity(a.prompt))throw Error('请核对天气计划中的城市。')
-          Object.assign(cfg,{weatherCity:a.weatherCity,mode:'read',team:{enabled:false},policy:{writes:false,questions:'none'}})
-        }
         if(!a.collab)cfg.team={enabled:false}
         if(!a.writes)cfg.policy={...cfg.policy,writes:false}
         timers.create(a,cfg);break

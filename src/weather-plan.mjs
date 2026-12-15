@@ -8,6 +8,13 @@ export function forecastCity(text){
   const match=/^(?:请)?(?:帮我|给我)?(?:查询一下|查询|查一下|查看|查|告诉我|获取|播报|发送|推送)?(?:今日|今天|当天)?([\p{Script=Han}]{2,8}?)(?:市)?(?:的)?(?:今日|今天|当天)?(?:的)?(?:天气预报|天气|气温|温度)(?:信息|情况)?[。！!]?$/u.exec(text.trim().replace(/ +/g,''))
   if(validCity(match?.[1]))return match[1]
 }
+// A confirmed, city-bound forecast has exactly one zero-argument tool and
+// renders the provider's validated answer. It does not need a reasoning mode.
+export function scheduleLevels({list,meta},provider,service,city){
+  const localForecast=provider==='local'&&validCity(city)
+  if(localForecast&&(!service||service.chatOnly||meta?.textOnly))return []
+  return list.filter(e=>['enabled','medium','high','xhigh','max'].includes(e)||localForecast&&(e==='none'||e==='auto'))
+}
 export function dailyWeather(text,now=Date.now()){
   if(typeof text!=='string'||text.length>128)return
   const m=/^(?:请)?(?:帮我)?(?:设置|安排|创建)?(?:一个)?(?:定时任务[：:,，]?)?每天(?:早上|上午|晚上|下午)?([01]?\d|2[0-3])(?:[:：]([0-5]\d)|点(半|[0-5]?\d分?)?)[,，]?(?:在(?:本|当前)(?:对话|聊天)(?:里)?(?:发送|推送|发))?(?:给我)?(?:把|将)?(.+?)(?:(?:发|发送|推送|汇报)(?:给我|到(?:本|这(?:个|段)?|当前)(?:对话|聊天)(?:里)?))?[。！!]?$/u.exec(text.trim().replace(/ +/g,''))

@@ -16,7 +16,7 @@ import {teamFor,teamKey,leadFor,policyFor,avatars,portrait,workerModels,levelsFo
 import {windowFor,occupancy,budgets} from './context.mjs'
 import {scope} from './companion-state.mjs'
 import {localEndpoint} from './local-profile.mjs'
-import {forecastCity,zoneName} from './weather-plan.mjs'
+import {forecastCity,zoneName,scheduleLevels} from './weather-plan.mjs'
 import {VoiceSettings} from './voice-ui.jsx'
 
 const num=n=>(n||0).toLocaleString(language())
@@ -303,7 +303,7 @@ function Plan({s,act,form,back}){
   const standalone=independent.has(project)
   const config={...s,project,standalone,provider,models:{...s.models,[provider]:model}}
   const efforts=effortFor(config)
-  const levels=efforts.list.filter(v=>['medium','high','xhigh','max','enabled'].includes(v))
+  const levels=scheduleLevels(efforts,provider,s.localService,city)
   const preferred=init.model===model?init.effort:efforts.value
   const models=[...new Set([s.models[provider],...(s.catalog[provider]?.items||[]).map(r=>r.id)])]
   const setProvider=p=>{P(p);M(s.models[p])}
@@ -348,13 +348,13 @@ function Plan({s,act,form,back}){
           {Object.entries(providers).map(([k,p])=><option value={k} key={k}>{p.brand}</option>)}</select></label>
         <label>模型<select aria-label="任务模型" value={model} onChange={e=>M(e.target.value)}>{models.map(k=><option value={k} key={k}>{displayModel(k)}</option>)}</select></label>
         <label>权限<select aria-label="计划权限" disabled={!!city} value={city?'read':mode} onChange={e=>G(e.target.value)}>{Object.entries(modes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-        <label>思考<select name="effort" key={provider+model} defaultValue={levels.includes(preferred)?preferred:levels[0]}>{levels.map(v=><option value={v} key={v}>{effortLabels[v]}</option>)}</select></label>
+        <label>思考<select name="effort" key={provider+model+levels.join()} defaultValue={levels.includes(preferred)?preferred:levels[0]}>{levels.map(v=><option value={v} key={v}>{effortLabels[v]}</option>)}</select></label>
       </section>
       {!city&&teamFor(config).enabled&&<label className="toggle"><input name="collab" type="checkbox" defaultChecked={!!init.team?.enabled}/>使用该模型的协作配置</label>}
       {provider==='relay'&&<div className="fine"><code>{s.relay}</code></div>}
       {provider==='local'&&<div className="fine">本机接口 <code>{localEndpoint(s.localService).url}</code></div>}
       {!city&&mode==='review'&&policyFor(config).writes&&<label className="toggle"><input name="writes" type="checkbox" defaultChecked={!!init.policy?.writes}/>继承项目对普通文件的写入授权</label>}
-      {!levels.length&&<p className="danger">此模型没有安全的思考档位，请更换。</p>}
+      {!levels.length&&<p className="danger">{city&&provider==='local'?'本机模型不支持工具调用。':'此模型没有安全的思考档位，请更换。'}</p>}
       <p className="fine wrap">{project}</p>
       {city?<p className="fine">仅查询指定城市。{chat?'结果发回此对话。':'每次新建对话。'}云端模型按用量计费。</p>:
         <p className="fine">{chat?'续接时会使用这段对话的历史和专用记忆。':'每次在同一目录新建对话。'}{!standalone&&'任务可用项目共享记忆。'}跳过方案提问，命令仍需确认。云端按用量计费。</p>}

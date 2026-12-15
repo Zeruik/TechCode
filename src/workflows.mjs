@@ -2,12 +2,11 @@ import {hasSecret,redact,validateModel,effortFor,effortLabels,modes,providers} f
 import {chatLocal,endpointKey} from './local-profile.mjs'
 import {taskOptions} from './team.mjs'
 import {future} from './timers.mjs'
-import {forecastCity,zoneName} from './weather-plan.mjs'
+import {forecastCity,zoneName,scheduleLevels} from './weather-plan.mjs'
 import {inside} from './paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const safeEfforts=['enabled','medium','high','xhigh','max']
 export function config(s,a,store){
   const project=a.project||s.project,provider=a.provider||s.provider,mode=a.mode||s.mode,chat=a.chat||null
   const model=validateModel(provider,a.model||s.models[provider])
@@ -21,10 +20,15 @@ export function config(s,a,store){
   if(provider!=='local'&&!s.saved[provider])throw Error('请先配置模型密钥。')
   if(model!==s.models[provider]&&!s.catalog[provider]?.items?.some(m=>m.id===model))throw Error('模型不在此账户目录中，请先更新列表。')
   const next={...s,project,provider,models:{...s.models,[provider]:model},current:null}
-  const list=effortFor(next).list.filter(e=>safeEfforts.includes(e))
+  const city=a.weatherCity
+  if(city&&city!==forecastCity(a.prompt))throw Error('请核对天气计划中的城市。')
+  const list=scheduleLevels(effortFor(next),provider,s.localService,city)
+  if(city&&provider==='local'&&!list.length)throw Error('本机模型不支持工具调用。')
   const effort=a.effort||list[0]
   if(!list.includes(effort))throw Error('定时任务需要开启思考。请选支持该档位的模型。')
-  return {...taskOptions(next),project,provider,model,mode,effort,chat}
+  const cfg={...taskOptions(next),project,provider,model,mode,effort,chat}
+  if(city)Object.assign(cfg,{weatherCity:city,mode:'read',team:{enabled:false},policy:{writes:false,questions:'none'}})
+  return cfg
 }
 export async function propose(c,args,ask,store,timers,view){
   const {project,model,mode,provider}=c
@@ -37,11 +41,11 @@ export async function propose(c,args,ask,store,timers,view){
   if(provider==='relay'&&c.relay!==view().relay)throw Error('接口已更改，请新建对话。')
   if(provider==='local'&&endpointKey(c.localService)!==endpointKey(view().localService))throw Error('本机服务已更改，请新建对话。')
   if(target==='current'&&!chat)throw Error('没有可续接的对话。')
-  const cfg=config(view(),{project,provider,model,mode,effort:safeEfforts.includes(c.effort)?c.effort:undefined,chat},store)
+  const city=forecastCity(prompt)
+  const effort=scheduleLevels({list:[c.effort]},provider,c.localService,city)[0]
+  const cfg=config(view(),{project,provider,model,mode,effort,chat,prompt,weatherCity:city},store)
   // An agent cannot grant additional write or delegation privileges to a schedule.
   cfg.team={enabled:false};cfg.policy={writes:false,questions:'none'}
-  const city=forecastCity(prompt)
-  if(city){cfg.weatherCity=city;cfg.mode='read'}
   const zone=zoneName()
   await ask([title,label[rule]+' · '+new Date(time).toLocaleString('zh-CN')+' · '+zone,project,
     chat?'继续本对话 · '+store.history.get(chat).title:'每次新建对话',
