@@ -8,14 +8,15 @@ const mirrors=new WeakMap()
 
 // A keyed editor is remounted for each destination. Late IPC replies cannot
 // edit the next thread. The attachment and model pickers remain local.
-export function DraftLink({root,thread,value,edit}){
+export function DraftLink({root,thread,value,edit,omitMemory,hide}){
   const [state,set]=useState('')
-  const ref=useRef(),local=useRef(value),linked=useRef(false)
+  const ref=useRef(),hidden=useRef(omitMemory),local=useRef(value),linked=useRef(false)
   useLayoutEffect(()=>{
-    if(local.current===value)return
+    if(local.current===value&&hidden.current===omitMemory)return
+    hidden.current=omitMemory
     local.current=value
     if(linked.current)ref.current?.changed()
-  },[value])
+  },[value,omitMemory])
   useEffect(()=>{
     function exchange(fields){
       return call('mobileDraft',{root,thread,...fields}).then(reply=>{
@@ -28,17 +29,17 @@ export function DraftLink({root,thread,value,edit}){
       if(!mirrors.has(edit))mirrors.set(edit,new Map())
       const slots=mirrors.get(edit),key=JSON.stringify([root,thread??null])
       const saved=slots.get(key)
-      const cache=saved?.base?.text===local.current?saved:{}
+      const cache=saved?.base?.text===local.current&&!!saved.base.omitMemory===!!hidden.current?saved:{}
       slots.set(key,cache)
       const sync=ref.current=draftSync({
-        cache,local:()=>local.current,
-        read:()=>exchange({}),put:(text,revision)=>exchange({text,revision}),
-        notify:set,apply:text=>{local.current=text;edit(text)}
+        cache,privateDraft:()=>hidden.current,local:()=>local.current,
+        read:()=>exchange({}),put:(text,revision,_,omitMemory)=>exchange({text,revision,omitMemory}),
+        notify:set,apply:(text,priv)=>{local.current=text;hidden.current=priv;edit(text);hide(priv)}
       })
       sync.poll()
     },80)
     return ()=>{clearTimeout(timer);ref.current?.stop(false);ref.current=null}
-  },[root,thread,edit])
+  },[root,thread,edit,hide])
   if(!state||state==='saved'&&!value)return null
   return <div data-draft-sync={state} className="fine" style={{display:'flex',gap:10,padding:'3px 8px',alignItems:'center'}} role="status">
     {state==='conflict'?<>两端草稿不同

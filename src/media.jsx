@@ -1,5 +1,5 @@
 import {useRef,useState,useMemo,useEffect} from 'react'
-import {Paperclip,Folder,MessagesSquare,Monitor,Puzzle,Globe,ArrowUpRight,ChevronRight,X,FileText,Image,LoaderCircle} from 'lucide-react'
+import {ShieldHalf,Paperclip,Folder,MessagesSquare,Monitor,Puzzle,Globe,ArrowUpRight,ChevronRight,X,FileText,Image,LoaderCircle} from 'lucide-react'
 import {checkMedia,checkSecrets,sites,invalid,tooBig,maxLetters,picture,office,noVision,attachmentBlocks,isPdf,pdfInfo,parsePdfScope,scopePdfs,pdfPage} from './attachments.mjs'
 import {tr} from './i18n.mjs'
 import {estimate} from './context.mjs'
@@ -317,7 +317,7 @@ export function MediaPreview({modal,close,uploads,locked}){
     </footer>
   </Dialog>
 }
-export function AddMenu({s,act,P,M,pop,uploads}){
+export function AddMenu({s,act,P,M,pop,uploads,omitMemory,hideTurn}){
   function open(type){P(null);M({type})}
   if(pop.type==='sites')return <>
     <small className="mediaNote">在浏览器打开官网，不授权 AI。</small>
@@ -328,6 +328,7 @@ export function AddMenu({s,act,P,M,pop,uploads}){
     <button onClick={()=>{P(null);uploads.picker.current.click()}}><Paperclip size={16}/>添加文件</button>
     <button onClick={()=>act('attach')}><Folder size={16}/>引用本机文件</button>
     <button onClick={()=>open('share')}><MessagesSquare size={16}/>引用其他对话</button><hr/>
+    <button aria-pressed={omitMemory} title="保留聊天记录，跳过自动摘要和后续模型上下文" onClick={()=>{P(null);hideTurn(!omitMemory)}}><ShieldHalf size={16}/>本轮不计入记忆{omitMemory?' ✓':''}</button>
     <button onClick={()=>open('ext')}><Puzzle size={16}/>插件与技能</button>
     {s.computerEnabled&&<button onClick={()=>s.computerActive?act('computer',{kind:'stop'}):open('computer')}><Monitor size={16}/>{s.computerActive?tr('停止共享窗口'):tr('连接应用窗口')}</button>}
     <button onClick={()=>P({...pop,type:'sites'})}><Globe size={16}/><span>在线应用</span><ChevronRight size={15}/></button>

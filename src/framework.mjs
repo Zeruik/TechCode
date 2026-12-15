@@ -5,6 +5,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import {marker,suggestionStream,cleanBlocks} from './suggestions.mjs'
+import {omitNotes,canLearn} from './turn-privacy.mjs'
 import {basics,execute,plugins,gitBash} from './actions.mjs'
 import {directControl,parseControl} from './direct-control.mjs'
 import {modelStep} from './gateway.mjs'
@@ -253,7 +254,7 @@ function available(c){
     if(n==='Search'||n==='ImportExtension')return !c.timer&&c.mode==='review'&&!!c.skillRoot
     if(n==='GoalStatus')return !c.worker&&!c.timer&&!!c.goal
     if(n==='Delegate')return !c.worker&&c.team?.enabled
-    if(n==='Remember')return !c.worker&&!c.timer&&!c.plan&&c.mode==='review'&&c.remember
+    if(n==='Remember')return canLearn(c)&&!c.worker&&!c.timer&&!c.plan&&c.mode==='review'&&c.remember
     if(n==='Schedule')return !c.worker&&!c.timer&&!c.plan&&c.schedule
     if(n==='AskUser')return !c.worker&&c.policy?.questions!=='none'
     if(['Read','Glob','Grep'].includes(n))return true
@@ -423,7 +424,8 @@ async function loop(c,messages){
       const officeTip=wantsSlides?'只传 file_path 和 slides 两个字段。slides 必须是数组，每页形如 {\"title\":\"标题\",\"bullets\":[\"要点一\",\"要点二\"]}。遵循用户指定的页数、标题顺序和文件名。':staged?'调用不带参数的 CreateOffice，应用已绑定用户提供的分章顺序和目标文件。':expected==='CreateOffice'?'参数示例 {"file_path":"decks/demo.pptx","slides":[{"title":"第一页","bullets":["要点一","要点二"]}]}；Word 用 paragraphs 字符串数组，例如 {"file_path":"会议纪要.docx","paragraphs":["核对通过。"]}；Excel 用 rows 二维数组。用户给出要写入的具体原文时，逐字复制，包括中文句号等标点和原有换行，不要润色、删减或增添；路径必须是项目内不存在的相对路径。':''
       const system=controlsOnly?controlHint:c.textTeam?baseIdentity+(first?' 现在调用 Delegate，使用 tasks 数组，每项仅填 name 和 task，完全按用户给定的文字任务。':''):staged?'本轮只处理用户明确提交的 Word 分章合并。'+officeTip:
         identity(c)+(c.wordRequest?.guidance||'')+(xiumiDraft?'\n秀米本地制稿：用 Write 创建 UTF-8 Markdown 草稿，默认文件名 xiumi-draft.md。包含独立标题、摘要和分节正文。用户未给主题时用可编辑的示例主题，不编造来源。生成后读回或根据工具回执交付路径。':'')+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')
-      const active=!c.worker&&c.goal&&c.goal.state!=='active'?[]:initialControls&&i===0?initialControls:first?declarations.filter(d=>d.name===(locateFirst?'Glob':'Delegate')):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:declarations
+      const offered=!c.worker&&c.goal&&c.goal.state!=='active'?[]:initialControls&&i===0?initialControls:first?declarations.filter(d=>d.name===(locateFirst?'Glob':'Delegate')):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:declarations
+      const active=canLearn(c)?offered:offered.filter(tool=>tool.name!=='Remember')
       emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false,rolling),part}})
       const filter=suggestionStream(delta=>{if((!c.wordRequest||wordCreated||updated)&&!expected&&(!research||webReceipt))emit({type:'text',part,delta})})
       const content=await modelStep({model:c.model,system:quickDraft?'为用户撰写可直接编辑的秀米公众号 Markdown 成稿。直接输出一个 # 标题、一段摘要、至少两个 ## 小标题与正文，适当加粗。未指定主题用周末观察笔记作示例。不要介绍步骤、调用工具、编造来源或宣称发布。':system,messages:quickDraft?[user(c.prompt)]:messages,tools:quickDraft?[]:active,
@@ -690,7 +692,7 @@ export async function runAgent(opts){
     // Keep just the text of the selected conversation, not past tool payloads.
     Object.assign(c,{mode:'read',team:null,goal:null,skills:[],computer:null,workerMemory:[],
       window:opts.window||windowFor(c.provider,c.model),compression:null,wordRequest:null,
-      turns:(opts.turns||[]).map(t=>({id:t.id,status:t.status,prompt:t.prompt,
+      turns:(opts.turns||[]).map(t=>({id:t.id,status:t.status,prompt:t.prompt,omitMemory:omitNotes(t),
         items:(t.items||[]).filter(i=>i.kind==='text'),
         inserts:(t.inserts||[]).filter(i=>i.used).map(({text})=>({text,used:true}))}))})
     c.emit({type:'session',session})
@@ -749,14 +751,14 @@ export async function runAgent(opts){
   // The same conversation may continue on another model at a turn boundary. The
   // new model gets the goal, unfinished steps, touched paths and rule-file names
   // so it can resume without repeating the previous model's work.
-  const prior=!c.worker?c.turns?.at(-2):null
+  const prior=!c.worker&&!omitNotes(c.turns?.at(-2))?c.turns?.at(-2):null
   if(prior&&!c.retryNotes&&!c.timer&&!prior.timer&&!prior.originProject&&
     ['error','stopped'].includes(prior.status)&&(/^(?:请)?(?:继续|接着|接上次|恢复|resume\b|continue\b)/iu.test(c.prompt.trim())||c.goal?.state==='active')){
     const checkpoint=resumeCheckpoint(prior)
     if(checkpoint)refs.unshift(checkpoint)
   }
   if(prior&&prior.model&&c.model&&prior.model!==c.model){
-    const g=c.turns.findLast(t=>t.goal)?.goal||prior.goal
+    const g=c.turns.findLast(t=>t.goal&&!omitNotes(t))?.goal||prior.goal
     const steps=(g?.steps||[]).slice(-3).map(s=>'- ['+s.state+'] '+String(s.evidence||'').slice(0,200)).join('\n')
     const files=[...new Set(prior.items.filter(i=>i.kind==='tool'&&i.done&&!i.failed&&['Write','Edit','CreateOffice'].includes(i.tool)).map(i=>i.summary))].slice(-20)
     const ruleNames=RULE_FILES.filter(f=>{try{return fs.statSync(path.join(c.project,f)).isFile()}catch{return false}})

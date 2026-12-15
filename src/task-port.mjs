@@ -1,3 +1,4 @@
+import {omitNotes} from './turn-privacy.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {safe,writable,phoneNotes,phonePolicy,mobileMode,mayRemember} from './phone-policy.mjs'
@@ -84,7 +85,7 @@ export class TaskPort{
   }
   capabilities(chat){
     return {...this.phone,home:!!chat.phoneHome,
-      canHandoff:chat.turns.some(t=>t.status==='done'&&!t.timer&&!t.originProject),policy:phonePolicy(chat,this.trustedPhone,this.device),
+      omitMemory:true,canHandoff:chat.turns.some(t=>t.status==='done'&&!t.timer&&!t.originProject),policy:phonePolicy(chat,this.trustedPhone,this.device),
       memory:this.store.prefs.autoNotes!==false,notes:phoneNotes(chat,this.store.prefs).length}
   }
   input(a,chat){
@@ -102,7 +103,7 @@ export class TaskPort{
     if(phoneHome)check(!chat.id&&a.op==='thread.start'&&!this.home())
     const mediaInput=this.uploads.take(a)
     const workPermit=a.permit===undefined?undefined:this.lease.claim(this,chat,a)
-    return {phoneHome,chatOnly:chatSearch||a.kind==='chat',chatSearch,handoff,mediaInput,phoneAccess,phoneTrusted:this.trustedPhone&&!handoff,
+    return {...(a.omitMemory===true?{omitMemory:true}:{}),phoneHome,chatOnly:chatSearch||a.kind==='chat',chatSearch,handoff,mediaInput,phoneAccess,phoneTrusted:this.trustedPhone&&!handoff,
       ...(workPermit?{workPermit}:{})}
   }
   upload(a,revision,canStart){
@@ -126,6 +127,7 @@ export class TaskPort{
   }
   handle(a,unlocked){
     check(this.valid()&&a.v===1&&a.device===this.device&&(this.standalone||this.store.prefs.projects.includes(this.root)))
+    check(a.omitMemory===undefined||typeof a.omitMemory==='boolean')
     const {store,jobs,root,ledger}=this
     const project={id:this.project,...(this.standalone?{name:'独立对话',standalone:true}:{name:safe(store.prefs.projectTitles?.[root]?.title||path.basename(root),80)})}
     if(a.op==='device.status')return {id:ledger.id,control:this.control,project}
@@ -219,7 +221,7 @@ export class TaskPort{
       phone.policy.running=e&&mine&&!queue.stopping?(last.chatOnly||last.mode==='read'||mobileMode(chat)==='read'?'read':last.phoneAccess||'ask'):null
       const end=Math.max(0,chat.turns.length-page*4)
       const items=chat.turns.slice(Math.max(end-4,0),end).map(t=>({
-        id:t.id,state:t.status,execution:runSummary(t),model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,1600),
+        id:t.id,...(omitNotes(t)?{omitMemory:true}:{}),state:t.status,execution:runSummary(t),model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,1600),
         kind:t.chatOnly?'chat':'work',mode:t.mode==='review'?'review':'read',
         attachments:(t.media||[]).slice(0,16).map(m=>({name:safe(m.name,96),kind:m.kind==='image'?'image':m.kind==='binary'?'binary':'text',
           ...(m.kind==='binary'?{video:this.clips.describe(this,chat,t,m)}:{}),
@@ -314,7 +316,7 @@ export class TaskPort{
         check((a.op==='turn.queue'?queue.canQueue:queue.canSteer)&&e&&mine&&!a.selection&&!a.handoff&&!a.permission&&!a.searchConfirmed)
         if(menu)check(menu.selection?.model===last.model&&menu.selection.effort===last.effort&&
           (chat.provider==='local'||a.cloudConfirmed===true))
-        jobs.followBound(chat.id,last.id,a.op==='turn.queue'?'queue':'insert',a.text,undefined,undefined,this.device)
+        jobs.followBound(chat.id,last.id,a.op==='turn.queue'?'queue':'insert',a.text,undefined,undefined,this.device,a.omitMemory===true)
         return
       }
       check(canStart&&a.op==='turn.start')

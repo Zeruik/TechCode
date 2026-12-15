@@ -1,3 +1,4 @@
+import {omitNotes,availableNotes} from './turn-privacy.mjs'
 import {hasSecret} from './providers.mjs'
 
 // Extractive notes only. No second model request and no attachment/tool bodies.
@@ -16,7 +17,7 @@ function bounded(lines,max){
   return result.join('\n')
 }
 export function updateNotes(chat,t,prefs){
-  if(t.status!=='done'||prefs?.autoNotes===false||t.timer||t.originProject)return
+  if(omitNotes(t)||t.status!=='done'||prefs?.autoNotes===false||t.timer||t.originProject)return
   const prompt=excerpt(t.prompt,120).replace(/(?:^|[，,。；;\n])\s*(?:请)?(?:这次|本次|本轮)?(?:只需?|仅需?)?(?:回复|回答|输出|返回|reply only|respond only).*/iu,'').trim()
   if(!prompt||/^(?:谢谢|好的?|继续|你好|ok|thanks)[!！。]*$/i.test(prompt))return
   const reply=excerpt(t.items.findLast(i=>i.kind==='text')?.content,180)
@@ -34,14 +35,15 @@ export function effectiveNotes(store,chat){
   const p=store.prefs,root=chat?.project??p.project,solo=chat?.standalone??p.standalone
   const manual=chat?.memory||'',project=solo?'':p.memories?.[root]||''
   const recent=[]
-  const own=new Set((chat?.notes||[]).map(r=>r.turn))
+  const local=availableNotes(chat)
+  const own=new Set(local.map(r=>r.turn))
   if(!solo&&p.autoNotes!==false)for(const row of store.history.values()){
     if(row.standalone||row.project!==root||row.archived)continue
     for(const note of store.notes?.get(row.id)||[])if(note.root===root&&note.shared)recent.push(note)
   }
   const roll=(fixed,lines)=>bounded(lines,4000-fixed.length-(fixed?1:0))
   const shared=roll(project,recent.sort((a,b)=>b.at-a.at).map(r=>r.shared))
-  const personal=roll(manual,p.autoNotes===false?[]:(chat?.notes||[]).map(r=>r.local))
+  const personal=roll(manual,p.autoNotes===false?[]:local.map(r=>r.local))
   const others=roll(project,recent.filter(r=>!own.has(r.turn)).map(r=>r.shared))
   return {shared,personal,memory:[project,others].filter(Boolean).join('\n'),chatMemory:[manual,personal].filter(Boolean).join('\n')}
 }

@@ -1,5 +1,6 @@
 import {hasSecret,effortFor} from './providers.mjs'
 import {modelStep} from './gateway.mjs'
+import {omitNotes} from './turn-privacy.mjs'
 
 export function manualTitle(t){
   if(typeof t!=='string'||!t.trim()||t.trim().length>100||hasSecret(t)||/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(t))throw Error('请输入 1 至 100 字的名称，不要包含凭据或控制字符。')
@@ -11,7 +12,7 @@ export function projectTitle(store,project,row){
 // Reserve the first message in send order, not response order.
 export function reserve(store,c){
   const p=c.project,row=store.prefs.projectTitles?.[p]
-  if(!row||row.source!=='pending'||row.chat)return
+  if(!row||row.source!=='pending'||row.chat||omitNotes(c.turns?.[0]))return
   projectTitle(store,p,{...row,chat:c.id})
 }
 export function subject(prompt){
@@ -35,7 +36,7 @@ export class Titles{
     const current=()=>jobs.get(id)?.chat||store.get(id)
     if(store.prefs.autoTitles===false||(this.pending.has(id)&&!this.pending.get(id).signal.aborted)||!store.history.has(id))return
     const chat=current(),t=chat?.turns[0]
-    if(!t||t.timer||t.status!=='done')return
+    if(!t||omitNotes(t)||t.timer||t.status!=='done')return
     const {project,provider}=chat,model=t.model
     function projectEligible(){
       const r=store.prefs.projectTitles?.[project]

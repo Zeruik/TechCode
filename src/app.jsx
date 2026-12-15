@@ -261,6 +261,7 @@ function SearchDialog({s,close,act,workspace}){
 
 function App(){
   const [s,S]=useReducer(reconcileWindowState,undefined),[draft,D]=useState(''),[files,F]=useState([])
+  const [omitMemory,hideTurn]=useState(false)
   const patchRevision=useRef()
   if(patchRevision.current!==s?.logicView?.revision){
     patchRevision.current=s?.logicView?.revision
@@ -312,11 +313,11 @@ function App(){
   chatRef.current=s?.chat
   useLayoutEffect(()=>{
     const v=drafts.current.get(draftKey)
-    D(v?.draft||'');F(v?.files||[]);C(v?.chosen||[])
+    D(v?.draft||'');F(v?.files||[]);C(v?.chosen||[]);hideTurn(!!v?.omitMemory)
   },[draftKey])
   useEffect(()=>{
-    if(draftKey)drafts.current.set(draftKey,{draft,files,chosen})
-  },[draftKey,draft,files,chosen])
+    if(draftKey)drafts.current.set(draftKey,{draft,files,chosen,omitMemory})
+  },[draftKey,draft,files,chosen,omitMemory])
   useWallpaper(s)
   useLayoutEffect(()=>{document.documentElement.dataset.repairs=repairLabels(s)},[s?.repairView,s?.version])
   useLayoutEffect(()=>{
@@ -355,8 +356,8 @@ function App(){
       if(op==='attach')add(data)
       if(op==='theme')S(prev=>({...prev,theme:data}))
       if(data.history){
-        if(op==='group'&&a.id){drafts.current.delete(a.id);uploads.clear(a.id);F([]);C([])}
-        if((op==='send'&&!keepComposer)||(op==='new'&&!s.chat)){drafts.current.delete(draftKey);uploads.clear(draftKey);D('');F([]);C([])}
+        if(op==='group'&&a.id){drafts.current.delete(a.id);uploads.clear(a.id);F([]);C([]);hideTurn(false)}
+        if((op==='send'&&!keepComposer)||(op==='new'&&!s.chat)){drafts.current.delete(draftKey);uploads.clear(draftKey);D('');hideTurn(false);F([]);C([])}
         if(op==='workspaceFile')picked.current={project:data.project,name:data.openFile}
         S(data)
         if(code&&['project','workspaceChat','open'].includes(op))showPane('agent')
@@ -372,7 +373,7 @@ function App(){
   async function follow(kind){
     if(!draft.trim())return
     if(uploads.busy||media.length||files.length||chosen.length){notify('排队和插入仅支持文字，请先移除附件。');return}
-    if(await act('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,editor:code?activeTab.current:undefined}))D('')
+    if(await act('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,omitMemory,editor:code?activeTab.current:undefined})){D('');hideTurn(false)}
   }
   async function send(goal){
     const command=!goal?.text&&!locked&&/^\/(persistent|持续(?:模式)?|goal|目标)(?:\s+([\s\S]*))?$/i.exec(draft.trim())
@@ -390,7 +391,7 @@ function App(){
     const selected=resume?[]:uploads.payload()
     if(!selected)return
     sending.current=true;setSendPending(true)
-    try{return await act('send',{...scope(s),computer:resume?undefined:s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,extensions:resume?[]:chosen.map(x=>x.id)},resume)}
+    try{return await act('send',{...scope(s),omitMemory:!resume&&omitMemory,computer:resume?undefined:s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,extensions:resume?[]:chosen.map(x=>x.id)},resume)}
     finally{sending.current=false;setSendPending(false)}
   }
   useEffect(()=>{
@@ -540,10 +541,10 @@ function App(){
       word={local&&connected&&s.localService?.kind==='ollama'&&mode==='review'&&!files.length&&!chosen.length&&!media.length&&!uploads.busy}/>}
     {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary title={current.followups.map(q=>q.text).join(' · ').slice(0,4000)}>{locked?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}<span className="followPreview queuedPeek truncate" dir="auto">{'· '+current.followups[0].text}</span></summary>
       {current.followups.map((q,i)=><div key={q.id}>
-      <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.text}</span>
+      <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.omitMemory&&tr('不计入记忆')+' · '}{q.text}</span>
       {locked&&<IconBtn icon={CornerUpRight} size={14} label="插入" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'promote',item:q.id,text:q.text})}/>}
       <IconBtn icon={Pencil} label="编辑" size={14} onClick={()=>M({type:'queueEdit',id:s.chat,turn:current.turns.at(-1).id,item:q.id,text:q.text})}/>
-      <IconBtn icon={ListPlus} label="取回消息" size={14} onClick={async()=>{if(await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})){D(v=>[v,q.text].filter(Boolean).join('\n'));focus()}}}/>
+      <IconBtn icon={ListPlus} label="取回消息" size={14} onClick={async()=>{if(await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})){if(q.omitMemory)hideTurn(true);D(v=>[v,q.text].filter(Boolean).join('\n'));focus()}}}/>
       <IconBtn icon={X} size={14} label="取消消息" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})}/>
     </div>)}</details>}
     {locked&&s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act} replies={replies.current}
@@ -555,7 +556,9 @@ function App(){
         {!!tips.length&&<div className="fileTags"><small>可复用技能</small>{tips.map(r=><button className="fileTag" key={r.id} title={r.description} onClick={()=>M({type:'ext',name:r.name})}><I icon={Puzzle} size={14}/><span className="truncate">{r.name}</span></button>)}</div>}
         {!!files.length&&<div className="fileTags">{files.map(f=><span className="fileTag" key={f} title={f}><I icon={FileText} size={14}/><span className={previewable(f)?"truncate docRef":"truncate"} onClick={()=>peek(f)}>{basename(f)}</span><IconBtn icon={X} size={13} disabled={uploads.busy} label={'取消引用 '+f} onClick={()=>F(files.filter(v=>v!==f))}/></span>)}</div>}
         {!!chosen.length&&<div className="fileTags">{chosen.map(x=><span className="fileTag warm" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span><IconBtn icon={X} size={13} label={'移除 '+x.name} onClick={()=>C(chosen.filter(v=>v.id!==x.id))}/></span>)}</div>}
-        <DraftLink key={draftKey} root={s.project} thread={s.chat} value={draft} edit={D}/>
+        {omitMemory&&<div className="fileTags"><button className="fileTag warm" onClick={()=>hideTurn(false)}
+          title="保留聊天记录，跳过自动摘要和后续模型上下文"><I icon={ShieldHalf} size={14}/>本轮不计入记忆<I icon={X} size={13}/></button></div>}
+        <DraftLink key={draftKey} root={s.project} thread={s.chat} value={draft} edit={D} omitMemory={omitMemory} hide={hideTurn}/>
         <textarea onPaste={uploads.paste} ref={area} value={draft} rows={1} onChange={e=>D(e.target.value)}
           aria-label="输入任务" maxLength={64000} spellCheck={false}
           placeholder={suggestion?tr('按 Tab 填入')+' · '+suggestion:locked?'写补充指令，可插入当前任务或排队发送…':current?'继续提问或补充要求…':'描述你想完成的任务，或添加文件作为参考…'}
@@ -566,7 +569,8 @@ function App(){
             if(e.key==='Enter'){e.preventDefault();send()}
           }}/>
         <div className="toolsbar">
-          <IconBtn icon={Plus} size={20} className="add" label="添加附件" disabled={locked||uploads.busy} onClick={menu('attachments')}/>
+          {locked?<IconBtn icon={ShieldHalf} size={18} label="本轮不计入记忆" aria-pressed={omitMemory}
+            onClick={()=>hideTurn(v=>!v)}/>:<IconBtn icon={Plus} size={20} className="add" label="添加附件" disabled={uploads.busy} onClick={menu('attachments')}/>}
           <IconBtn icon={Puzzle} size={17} className="attachSkill" label="引用插件或技能" onClick={()=>M({type:'ext'})}/>
           <button className="control permission" title="任务权限" onClick={menu('mode')}><I icon={level[1]}/>{level[2]}{grants.length>0&&' +'+grants.length}<I icon={ChevronDown} size={13}/></button>
           <div className="spacer"/>
@@ -663,7 +667,7 @@ function App(){
     </main></>}
     {!modal&&!pop&&s.phoneWork?.state==='requested'&&<WorkRequest key={s.phoneWork.id} row={s.phoneWork} act={act}/>}
     {pop&&<Pop item={pop} close={()=>P(null)}>
-      {["attachments","sites"].includes(pop.type)&&<AddMenu {...{s,act,P,M,pop,uploads}}/>}
+      {["attachments","sites"].includes(pop.type)&&<AddMenu {...{s,act,P,M,pop,uploads,omitMemory,hideTurn}}/>}
       {pop.type==='model'&&(pop.pick?<ModelList s={s} id={pop.pick} choose={changeModel} back={()=>P({...pop,pick:null})}/>:<>
         <div className="popTitle">切换模型</div>
         {Object.keys(providers).map(id=><div key={id} className={'serviceOption '+(provider===id?'picked':'')}><button className="popOption" onClick={()=>changeModel(id)}>

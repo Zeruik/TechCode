@@ -62,8 +62,9 @@ export function newProject(parent,name){
   fs.mkdirSync(root)
   return root
 }
+import {omitNotes} from './turn-privacy.mjs'
 export function shareRows(chat){
-  return (chat?.turns||[]).filter(t=>t.status==='done').slice(-100).reverse().map(t=>{
+  return (chat?.turns||[]).filter(t=>!omitNotes(t)&&t.status==='done').slice(-100).reverse().map(t=>{
     const answer=t.items.filter(i=>i.kind==='text').map(i=>i.content).join('\n')
     const clean=value=>redact(value).replace(/\b(?:gh[pousr]_\w{12,}|github_pat_[\w]+|key_[\w-]{12,})\b/g,'[已隐藏]').replaceAll(chat.project,'[项目]')
     const v=clean('用户\n'+t.prompt+'\n助手\n'+answer)
@@ -72,6 +73,7 @@ export function shareRows(chat){
 }
 export function accept(chat,turn){
   const t=chat.turns.find(t=>t.id===turn)
+  if(omitNotes(t))throw Error('本轮不计入记忆，无法提炼技能。')
   if(!t||t.status!=='done')throw Error('仅可验收已完成的任务。')
   t.accepted=Date.now()
   return t

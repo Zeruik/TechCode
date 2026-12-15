@@ -172,6 +172,7 @@ const emit=obj=>{
   if(win&&!win.isDestroyed())win.webContents.send('change',obj)
   pet?.update(obj)
 }
+import {noteSources,discardNotes} from './note-control.mjs'
 import {effectiveNotes} from './rolling-memory.mjs'
 function view(){
   const active=jobs.get(store.prefs.chat)
@@ -407,6 +408,7 @@ async function action(op,a={}){
     })
     case 'mobileForget':return guard(()=>{store.change({mobileRelay:'',mobileAutomatic:true});return true})
     case 'mobileRevoke':companion.stop();return companion.status()
+    case 'noteSources':return noteSources(store,a)
     case 'mobileDraft':return companion.desktopDraft(a)
     case 'mobileAllowName':case 'mobileRejectName':case 'mobilePair':case 'mobileConfirm':{
       if(!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
@@ -765,6 +767,7 @@ async function action(op,a={}){
         store.save(c)
         break
       }
+      case 'discardNotes':discardNotes(store,jobs,a);break
       case 'autoNotes':store.change({autoNotes:a.enabled===true});break
       case 'memory':{
         if(p.standalone&&a.text)throw Error('独立对话没有项目记忆。')
@@ -775,7 +778,7 @@ async function action(op,a={}){
         if(a.force&&p.chat&&!jobs.get(p.chat)){const c=store.get(p.chat);c.forceCompact=true;store.save(c)}
         break
       }
-      case 'follow':jobs.follow(a.id,a.turn,a.kind,a.text,a.item,editorContext(p.project,a.editor));break
+      case 'follow':jobs.follow(a.id,a.turn,a.kind,a.text,a.item,editorContext(p.project,a.editor),a.omitMemory===true);break
       case 'voice':
         store.change({voice:voiceOptions({...store.prefs.voice,...a})});break
       case 'schedule':{
@@ -898,7 +901,7 @@ async function action(op,a={}){
         if(op==='accept')accept(c,a.turn)
         else{
           const t=c.turns.find(t=>t.id===a.turn)
-          if(!t?.accepted||t.status!=='done')throw Error('请先验收任务。')
+          if(t?.omitMemory||!t?.accepted||t.status!=='done')throw Error('请先验收任务。')
           t.workflowVersion=versions.commit(a).version
           t.workflow=a.name
         }
@@ -1242,7 +1245,7 @@ async function action(op,a={}){
         if(mediaInput.some(m=>m.image)&&!visionFor(p.provider,p.models[p.provider],meta))throw Error(noVision)
         attachments.mediaInput=mediaInput
         const draftRoot=p.project,draftChat=p.chat
-        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput},null,retryId)
+        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,...(a.omitMemory===true?{omitMemory:true}:{}),access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput},null,retryId)
         if(p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
         if(link){computer.attach(link,chat);attachments.computer=computer}
         jobs.enqueue(chat,key,{...attachments,workerKey:workerKey(chat)})

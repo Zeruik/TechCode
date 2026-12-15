@@ -151,13 +151,16 @@ async function scan(root,dir,args,grep,signal,absolute=false){
 // Queued prompts and goal resumes intentionally carry no previous attachment
 // bodies. After ordinary path authorization, bind an actual disk PDF to its
 // earlier selection by digest. Neither its name nor history grants file access.
+import {omitNotes,canLearn} from './turn-privacy.mjs'
 function priorPdf(c,name,hash){
+  if(c.pdfExclusions?.includes(hash))throw Error('原附件不计入记忆，请重新添加并选择页码。')
   let saved,knownName=false,exactName=false
   for(const turn of c.turns||[])for(const m of turn.media||[]){
     if(!/\.pdf$/iu.test(m.name))continue
     const sameName=m.name.normalize('NFC').toLowerCase()===name
     if(sameName)knownName=true
     if(m.pdfHash!==hash)continue
+    if(omitNotes(turn)&&turn!==c.turns.at(-1))throw Error('原附件不计入记忆，请重新添加并选择页码。')
     if(sameName)exactName=true
     if(c.worker||c.timer)throw Error('历史 PDF 限定为主任务读取，子任务不可重新打开原件。')
     if(turn.originProject||!m.pdfScope||saved&&saved.item.pdfScope!==m.pdfScope)
@@ -215,11 +218,12 @@ export async function execute(c,call,exec){
     return c.computer.control(c,args,ask)
   }
   if(tool==='Remember'){
-    if(!c.remember||c.worker||c.timer||c.plan)throw Error('本任务不能保存记忆。')
+    if(!canLearn(c)||!c.remember||c.worker||c.timer||c.plan)throw Error('本任务不能保存记忆。')
     const text=args.text?.trim()
     if(!text||text.length>900||hasSecret(text))throw Error('记忆应限于 900 字以内，并移除凭据。')
     const shared=!c.standalone&&args.scope==='project'
     await ask((shared?c.project+'\n本项目各对话将共享这条记忆，切换平台后也会使用。':'仅在当前对话保存这条记忆。')+'\n\n'+text)
+    if(!canLearn(c))throw Error('本任务不能保存记忆。')
     c.remember(c.project,text,shared?null:c.chatId)
     return shared?'已追加至项目共享记忆。':'已追加至当前对话记忆。'
   }

@@ -3,6 +3,7 @@ import {chatLocal,endpointKey,localEndpoint,savedLocalProfile} from './local-pro
 import {inspectModel} from './local-transport.mjs'
 import {windowFor} from './context.mjs'
 import {digest} from './task-ledger.mjs'
+import {pdfExclusions} from './turn-privacy.mjs'
 import {handoffTurns,mobileMode} from './phone-policy.mjs'
 import {startGoal} from './goals.mjs'
 
@@ -182,7 +183,7 @@ export class MobileModels{
     const key=await this.vault.key(id,this.store.prefs.relay)
     return {provider:id,key}
   }
-  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{chatOnly=false,chatSearch=false,mediaInput=[],phoneHome=false,handoff=false,phoneAccess,phoneTrusted=false,resumeQueue,workPermit}={}){
+  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{omitMemory=false,chatOnly=false,chatSearch=false,mediaInput=[],phoneHome=false,handoff=false,phoneAccess,phoneTrusted=false,resumeQueue,workPermit}={}){
     const {provider,model}=choice,previous=c.turns.at(-1)||{}
     const destination=provider===c.provider?c.id:null
     let goal
@@ -204,14 +205,14 @@ export class MobileModels{
       const entry=this.menu(grants,c,false).providers.find(p=>p.id===provider)?.models.find(m=>m.id===model)
       if(!entry?.vision)reject()
     }
-    const extras={...target,goal,companion:device,mobileDefault:defaultStamp(destination?c:{}),access:'ask',team:null,policy:{writes:false},
+    const extras={...target,...(omitMemory?{omitMemory:true}:{}),goal,companion:device,mobileDefault:defaultStamp(destination?c:{}),access:'ask',team:null,policy:{writes:false},
       mobileWorkMode:workMode,phoneAccess:phoneAccess||'ask',phoneTrusted,...(workPermit?{workPermit}:{}),
       ...(chatOnly?{chatOnly:true,...(chatSearch?{chatSearch:true}:{})}:{}),...(mediaInput.length?{mediaInput}:{}),
       palette:previous.palette,lead:previous.lead||this.store.prefs.lead,compact:true}
     // Background begin leaves desktop navigation and its unsent draft alone.
     // Only a separately confirmed handoff includes a bounded text snapshot.
     const chat=this.store.begin(prompt,[],extras,
-      {project:c.project,provider,mode,models:{[provider]:model},chat:destination,...(resumeQueue?{consume:true,resumeQueue}:{}),phoneHome:!!(phoneHome||transfer&&c.phoneHome),...(transfer?{transfer:{turns:transfer,from:c.provider,title:c.title}}:{}),...(c.standalone?{standalone:true}:{})})
+      {project:c.project,provider,mode,models:{[provider]:model},chat:destination,...(resumeQueue?{consume:true,resumeQueue}:{}),phoneHome:!!(phoneHome||transfer&&c.phoneHome),...(transfer?{transfer:{pdfExclusions:pdfExclusions(c),turns:transfer,from:c.provider,title:c.title}}:{}),...(c.standalone?{standalone:true}:{})})
     jobs.enqueue(chat,provider==='local'?undefined:unlocked.key,mediaInput.length?{mediaInput}:{})
     return destination?undefined:{thread:chat.id}
   }

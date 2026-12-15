@@ -124,21 +124,21 @@ function recallDraft(host,port,chat,row,revision){
   const before=syncDraft(host,port,{op:'draft.get',thread})
   requireValid(before.revision===revision)
   const text=before.text?before.text+'\n'+row.text:row.text
-  const after=syncDraft(host,port,{op:'draft.put',thread,revision,text},port.device)
+  const after=syncDraft(host,port,{op:'draft.put',thread,revision,text,omitMemory:!!(before.omitMemory||row.omitMemory)},port.device)
   requireValid(!after.conflict&&after.text===text)
   const previous=chat.followups
   chat.followups=previous.filter(item=>item!==row)
   try{host.store.save(chat)}
   catch(error){
     chat.followups=previous
-    syncDraft(host,port,{op:'draft.put',thread,revision:after.revision,text:before.text},port.device)
+    syncDraft(host,port,{op:'draft.put',thread,revision:after.revision,text:before.text,omitMemory:!!before.omitMemory},port.device)
     throw error
   }
   host.jobs.announce()
   host.draftsChanged?.()
 }
 
-// Only the text is shared. No selected files, tools, access choices or model settings.
+// Draft privacy is part of the same CAS as text. Never sync grants or tools.
 export function syncDraft(host,port,a,device){
   requireValid(port.control&&port.valid()&&(a.thread==null||port.allowed(a.thread)))
   const thread=a.thread??null
@@ -156,7 +156,7 @@ export function syncDraft(host,port,a,device){
       requireValid(stat.isFile()&&stat.size<131072&&stat.nlink===1&&!fs.lstatSync(dir).isSymbolicLink())
       const saved=JSON.parse(host.storage.decryptString(fs.readFileSync(file)))
       requireValid(saved.id===id&&saved.folder?.dev===folder.dev&&saved.folder?.ino===folder.ino&&typeof saved.text==='string'&&saved.text.length<=4000)
-      value={text:saved.text,revision:saved.revision}
+      value={text:saved.text,...(saved.omitMemory===true?{omitMemory:true}:{}),revision:saved.revision}
     }
     host.texts.set(id,value)
   }
@@ -171,9 +171,10 @@ export function syncDraft(host,port,a,device){
     requireValid(typeof a.text==='string'&&a.text.length<=4000&&!hasSecret(a.text)&&redact(a.text)===a.text&&
       !/(?:password|密码|口令|authorization|api[_ -]?key|secret|密钥|cookie)\s*[:：=]/i.test(a.text))
     // Bump even an empty slot. A delayed first write must not restore a sent message.
-    if(a.text!==value.text||consume){
+    const omitMemory=!!a.text&&(a.omitMemory===true||a.omitMemory===undefined&&value.omitMemory===true)
+    if(a.text!==value.text||omitMemory!==!!value.omitMemory||consume){
       if(!consume&&a.revision!==value.revision)return {...value,conflict:true}
-      const next={text:a.text,revision:random()}
+      const next={text:a.text,...(omitMemory?{omitMemory}:{}),revision:random()}
       if(disk&&(next.text||value.text)){
         fs.mkdirSync(dir,{recursive:true,mode:0o700})
         requireValid(!fs.lstatSync(dir).isSymbolicLink())

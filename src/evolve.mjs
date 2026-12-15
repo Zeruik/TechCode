@@ -3,6 +3,7 @@ import {basename} from 'node:path'
 import {modelStep} from './gateway.mjs'
 import {endpointKey} from './local-profile.mjs'
 import {effortFor,validateModel} from './providers.mjs'
+import {omitNotes} from './turn-privacy.mjs'
 import {sensitive} from './extensions.mjs'
 
 const count=n=>Number.isSafeInteger(n)&&n>0?n:0
@@ -39,6 +40,7 @@ function minimize(raw,limit,blocked){
 }
 function accepted(chat,id){
   const t=chat?.turns?.find(r=>r.id===id)
+  if(omitNotes(t))throw Error('本轮不计入记忆，无法提炼技能。')
   if(!chat?.id||!t||t.status!=='done'||!count(t.accepted))throw Error('请先验收已完成的任务。')
   return t
 }

@@ -1,4 +1,5 @@
 import {officialModel} from './official-models.mjs'
+import {omitNotes} from './turn-privacy.mjs'
 // API windows (input + output), checked against developers.openai.com/api/docs/models
 // and api-docs.deepseek.com/api/list-models. Only match known IDs and dated snapshots.
 const openAIWindows=new Map([
@@ -57,6 +58,7 @@ function toPair(t){
   return [question,result]
 }
 const pair=t=>{
+  if(omitNotes(t))return []
   const [q,a]=toPair(t)
   return [msg('user',q),msg('assistant',a)]
 }
@@ -65,6 +67,7 @@ const summaryCost=text=>text?estimate(summaries(text)):0
 // Finalized turns are immutable. Avoid re-serializing a long history on every draft edit.
 const costs=new WeakMap()
 function turnCost(t){
+  if(omitNotes(t))return 0
   if(costs.has(t))return costs.get(t)
   const n=estimate(pair(t))
   if(!['running','queued'].includes(t.status))costs.set(t,n)
@@ -76,6 +79,7 @@ export function compressionFor(chat){
   // v1.5 kept the last excerpt only on the turn. Explicit null means the user restored it.
   const saved=chat.compression===undefined?turns?.findLast(t=>t.context?.count!=null)?.context:chat.compression
   if(!saved?.count||typeof saved.summary!=='string'||!turns?.[saved.count-1]||saved.through&&saved.through!==turns[saved.count-1].id)return null
+  if(!saved.excludesPrivate&&turns.slice(0,saved.count).some(omitNotes))return null
   return saved
 }
 export function historyCost(turns,compression){
@@ -113,17 +117,18 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
   // Keep goal and progress ahead of file references. A long path must not
   // inflate the fixed summary until a small context can't send the next turn.
   const buildPinned=()=>{
-    const goal=turns.findLast(t=>t?.goal)?.goal
+    const goal=turns.findLast(t=>t?.goal&&!omitNotes(t))?.goal
     const parts=[]
     if(goal)parts.push('目标：'+goal.text.slice(0,4000))
     const steps=(goal?.steps||[]).slice(-3).map(s=>'- ['+s.state+'] '+String(s.evidence||'').slice(0,240))
     if(steps.length)parts.push('最近的进度与阻碍：\n'+steps.join('\n'))
-    const live=(turns.at(-1)?.workers||[]).filter(w=>['queued','running','approval'].includes(w.status))
+    const live=(omitNotes(turns.at(-1))?[]:turns.at(-1)?.workers||[]).filter(w=>['queued','running','approval'].includes(w.status))
     if(live.length)parts.push('未完成的子 Agent：\n'+live.map(w=>w.name+' · '+String(w.task||'').slice(0,200)).join('\n'))
     const header='压缩时固定保留以下约束：\n'
     const core=parts.length?header+parts.join('\n'):''
     const files=new Set()
     for(let t=past.length-1;t>=0;t--){
+      if(omitNotes(past[t]))continue
       const items=past[t]?.items||[]
       for(let i=items.length-1;i>=0;i--){
         const x=items[i]
@@ -165,6 +170,7 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
     let summary='',omitted=prior?.omitted||0
     // Never resurrect omitted turns on a larger window.
     for(let i=n-1;i>=omitted;i--){
+      if(omitNotes(past[i]))continue
       const [q,a]=toPair(past[i])
       const line='第 '+(i+1)+' 轮 · '+excerpt(q,170)+'\n'+excerpt(a,310)+'\n'
       room-=estimate(JSON.stringify(line))
@@ -173,7 +179,7 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
     }
     summary=(pinned?pinned+'\n\n':'')+summary
     const after=summaryCost(summary)+suffix
-    return {count:n,through:past[n-1]?.id,omitted,summary,before,after,manual:!!force}
+    return {count:n,through:past[n-1]?.id,omitted,summary,before,after,manual:!!force,excludesPrivate:true}
   }
   let compression=prior
   if(needed||force&&start<past.length){
@@ -183,7 +189,7 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
     for(let n=target+1;next.after>=before&&n<=Math.min(past.length,target+2);n++)next=pack(n)
     if(next.after<before)compression=next
     else if(needed&&before>total&&count>0){
-      compression={count,through:past[count-1]?.id,omitted:count,summary:pinned,before,after:spent+pinnedCost,manual:!!force}
+      compression={count,through:past[count-1]?.id,omitted:count,summary:pinned,before,after:spent+pinnedCost,manual:!!force,excludesPrivate:true}
     }
   }
   const prefix=compression?.count||0,summary=compression?.summary||''

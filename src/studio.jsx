@@ -1,6 +1,6 @@
 import {MessageCircle as SpeechNote, Folder as FolderNote} from 'lucide-react'
 import {tr,language} from './i18n.mjs'
-import {useState,useEffect} from 'react'
+import {useState,useEffect,useRef} from 'react'
 import {Settings,Users,ShieldCheck,Brain,ChartColumn,AudioLines,ArrowUpRight,Plus,CalendarClock,
   Pause,Play,Trash2,History,Clock,Check,Folder,ArrowLeft,ChevronsDown,SlidersHorizontal} from 'lucide-react'
 import {Dialog,IconBtn,I,Logo,projectName,call} from './widgets.jsx'
@@ -118,6 +118,50 @@ export function capacity(s,draft='',extra=0){
   usage.used+=extra;usage.delta+=extra
   return {...limit,...usage,percent:Math.min(100,Math.ceil(1000*usage.used/limit.size)/10)}
 }
+function NoteSources({s,act,scope,notify}){
+  const [data,show]=useState(null),[limit,more]=useState(8),[chosen,choose]=useState(null)
+  const prompt=useRef(null)
+  useEffect(()=>{
+    if(!chosen||!prompt.current)return
+    prompt.current.scrollIntoView({block:'center',behavior:'instant'})
+    prompt.current.querySelector('button')?.focus({preventScroll:true})
+  },[chosen])
+  const [revision,reload]=useState(0),[saving,busy]=useState(false)
+  const source={project:s.project,chat:s.chat,scope}
+  useEffect(()=>{
+    let live=true
+    call('noteSources',source).then(v=>{if(live)show(v)}).catch(e=>{if(live)notify(e.message)})
+    return ()=>{live=false}
+  },[s.chat,s.project,scope,revision])
+  if(!data?.rows.length)return null
+  async function erase(){
+    if(saving)return
+    busy(true)
+    await act('discardNotes',{...source,version:data.version,...chosen})
+    choose(null);busy(false);show(null);reload(v=>v+1)
+  }
+  const confirm=<div ref={prompt} className="note" role="group" aria-label="确认清除">
+    <p>{scope==='chat'?tr('本轮将不再用于记忆、交接和后续模型请求。聊天记录与手写记忆会保留。'):tr('仅清除共享摘要。来源对话的记录和个人摘要会保留。')}</p>
+    <div className="inline"><button className="btn" disabled={saving} onClick={()=>choose(null)}>取消</button>
+      <button className="btn danger" disabled={saving} onClick={erase}>确认清除</button></div>
+  </div>
+  return <details className="sourceNotes" onToggle={e=>{if(!e.currentTarget.open)choose(null)}}>
+    <summary>{tr('摘要来源与清理')} · {num(data.rows.length)}</summary>
+    <div className="sectionTop"><small>{tr('保留手写记忆与聊天记录')}</small>
+      <button className="link" disabled={saving} onClick={()=>choose({all:true})}>清空自动摘要</button></div>
+    {chosen?.all&&confirm}
+    {data.rows.slice(0,limit).map(({source,turn,text,title,at})=>
+      <section key={source+turn}>
+        <div className="sectionTop">
+          <small className="truncate" title={title}>{title} · {at?new Date(at).toLocaleString():''}</small>
+          <IconBtn label="清除此条摘要" icon={Trash2} size={14} disabled={saving} onClick={()=>choose({source,turn})}/>
+        </div>
+        <div className="wrap">{text}</div>
+        {chosen?.source===source&&chosen?.turn===turn&&confirm}
+      </section>)}
+    {data.rows.length>limit&&<button className="link" onClick={()=>more(n=>n+8)}>显示更多</button>}
+  </details>
+}
 function Notes({s,act,notify}){
   const [scope,S]=useState(s.standalone?'chat':'project')
   const [previous,P]=useState({chat:s.current?.memory||'',project:s.standalone?'':s.memories?.[s.project]||''})
@@ -146,6 +190,7 @@ function Notes({s,act,notify}){
       <label className="toggle"><input type="checkbox" checked={s.autoNotes!==false} onChange={e=>act('autoNotes',{enabled:e.target.checked})}/>自动更新记忆（所有对话）</label>
       <p className="fine">每轮成功后在本机提取摘要。项目内共享任务与写入记录，回复摘录只留在本对话。下轮会随请求交给所选模型。关闭后暂停记录和引用。</p>
       {auto&&<details><summary>查看自动摘要 · {num(auto.length)} / 4,000</summary><p className="wrap" style={{whiteSpace:'pre-wrap'}}>{auto}</p></details>}
+      <NoteSources key={JSON.stringify([scope,s.chat,s.project])} {...{s,act,scope,notify}}/>
       <p className="fine">对话与项目各限 4,000 字，合计最多 8,000 字。手写优先，较早的自动记录会让位。</p>
       <p className="truncate" title={single?title:s.project}>{single?'仅当前对话':'项目共享'} · {title}</p>
       <textarea aria-label={single?'对话记忆':'项目记忆'} className="formText" maxLength={4000} value={text}

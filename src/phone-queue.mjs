@@ -31,7 +31,7 @@ export function queueState(port,chat,entry,menu){
     queueItems:items.map(row=>{
       const canRecall=draftable(row)&&!!port.recall&&!stopping&&!locked&&(!entry||mine)
       const canPromote=canSteer&&!queuePaused&&draftable(row)
-      return {id:row.id,text:owned(row)?safe(row.text,160):'来自其他设备的消息',canRecall,canPromote,
+      return {id:row.id,...(owned(row)&&row.omitMemory?{omitMemory:true}:{}),text:owned(row)?safe(row.text,160):'来自其他设备的消息',canRecall,canPromote,
         ...(canRecall?{length:row.text.length}:{}),
         reason:!owned(row)?'这条消息来自电脑或其他设备。':!draftable(row)?'请在电脑处理这条消息。':
           row.review?'上次异常退出，无法确认是否已处理。取回后请核对，避免重复执行。':

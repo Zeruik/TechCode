@@ -97,12 +97,18 @@ export class CompanionHost{
     if(!port?.valid())throw Error()
     if(a.op==='draft.get'||a.op==='draft.put'){
       if(a.project!==port.project)throw Error()
+      if(a.privacyAware!==true&&(a.omitMemory||syncDraft(this,port,{op:'draft.get',thread:a.thread}).omitMemory))
+        throw Error('请更新手机端后读取这份草稿。')
       return syncDraft(this,port,a,s.device)
     }
     if(reads.has(a.op)||a.op==='intent.view'){
       const data=port.handle(a)
       if(s.control&&['thread.draft','thread.history'].includes(a.op))data.phone={...data.phone,drafts:true,draftReceipts:true,largeFiles:s.origin===sharedRelay?'fast':true}
       return data
+    }
+    if(a.text&&!a.omitMemory&&['thread.start','turn.start','turn.steer','turn.queue'].includes(a.op)){
+      const draft=syncDraft(this,port,{op:'draft.get',thread:a.thread})
+      if(draft.omitMemory&&draft.text.trim()===a.text.trim())throw Error('草稿不计入记忆，请先同步设置。')
     }
     const result=await port.submit(a,current)
     if(result?.accepted&&!result.duplicate&&a.text&&['thread.start','turn.start','turn.steer','turn.queue'].includes(a.op)){

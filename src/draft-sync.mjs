@@ -1,6 +1,7 @@
 // One text slot per project/thread. Compare versions before replacing either
 // editor. Only an explicit choice resolves divergent edits.
-export function draftSync({read,put,local,apply,notify,blocked=()=>false,cache={},writeId}){
+export function draftSync({read,put,local,privateDraft=()=>false,apply,notify,blocked=()=>false,cache={},writeId}){
+  const same=(value,text=local(),hidden=privateDraft())=>value?.text===text&&(!text||!!value.omitMemory===!!hidden)
   let base=cache.base,conflict,working=false,stopped=false,edited=false,timer
   const remember=value=>{base=cache.base=value;delete cache.draftWrite}
   async function tick(flush=false){
@@ -12,26 +13,26 @@ export function draftSync({read,put,local,apply,notify,blocked=()=>false,cache={
     }
     working=true
     try{
-      const sent=local()
-      const writing=!!base&&sent!==base.text
+      const sent=local(),hidden=!!sent&&privateDraft()
+      const writing=!!base&&!same(base,sent,hidden)
       if(writing&&writeId)cache.draftWrite=writeId()
-      const reply=await (writing?put(sent,base.revision,cache.draftWrite):read())
+      const reply=await (writing?put(sent,base.revision,cache.draftWrite,hidden):read())
       if(stopped||blocked())return
       if(!reply){notify('');return}
-      if(reply.text===local()||writing&&!reply.conflict&&reply.text===sent){
+      if(same(reply)||writing&&!reply.conflict&&same(reply,sent,hidden)){
         remember(reply)
-      }else if(!base&&local()===''||base&&local()===base.text){
-        remember(reply);apply(reply.text)
+      }else if(!base&&local()===''||base&&same(base)){
+        remember(reply);apply(reply.text,!!reply.omitMemory)
       }else if(!base&&!reply.text&&(edited||!sent||reply.revision==='empty')||reply.revision===base?.revision){
         remember(reply)
       }else{
         conflict=reply;notify('conflict');return
       }
-      notify(local()===base.text?'saved':'pending')
+      notify(same(base)?'saved':'pending')
     }catch{if(!stopped)notify('error')}
     finally{
       working=false
-      if(!stopped&&!conflict)timer=setTimeout(tick,blocked()||base&&local()!==base.text?700:2300)
+      if(!stopped&&!conflict)timer=setTimeout(tick,blocked()||base&&!same(base)?700:2300)
     }
   }
   return {
@@ -50,12 +51,12 @@ export function draftSync({read,put,local,apply,notify,blocked=()=>false,cache={
     resolve(useRemote){
       if(stopped||!conflict)return
       remember(conflict);conflict=null
-      if(useRemote)apply(base.text)
+      if(useRemote)apply(base.text,!!base.omitMemory)
       tick()
     },
     stop(flush=true){
       if(stopped)return
-      if(flush&&base&&local()!==base.text)void tick(true)
+      if(flush&&base&&!same(base))void tick(true)
       stopped=true;clearTimeout(timer)
     }
   }

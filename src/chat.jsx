@@ -268,9 +268,10 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
     {running?<div className="working"><span aria-hidden="true" className={queued||pending||job?.status==='stopping'?'dot':'pulseDot'}/>{work}<Elapsed since={t.start||t.at}/></div>:
       <div className="turnFoot">{reply&&<CopyBtn text={reply} label="复制回复"/>}
         {reply&&<Speak text={reply} s={s} notify={notify}/>}
-        {t.status==='done'&&<IconBtn icon={GitFork} size={15} label="从这轮创建对话分支" onClick={()=>act('branch',{id:s.chat,turn:t.id})}/>}
-        {t.plan&&t.status==='done'&&s.current.turns.at(-1)===t&&<button className="reviewTask" disabled={locked} title="切到项目修改权限，起草执行指令" onClick={onPlan}>按方案继续…</button>}
-        {learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
+        {!t.omitMemory&&t.status==='done'&&<IconBtn icon={GitFork} size={15} label="从这轮创建对话分支" onClick={()=>act('branch',{id:s.chat,turn:t.id})}/>}
+        {!t.omitMemory&&t.plan&&t.status==='done'&&s.current.turns.at(-1)===t&&<button className="reviewTask" disabled={locked} title="切到项目修改权限，起草执行指令" onClick={onPlan}>按方案继续…</button>}
+        {t.omitMemory&&<small title="保留聊天记录，跳过自动摘要和后续模型上下文">不计入记忆</small>}
+        {!t.omitMemory&&learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
         {t.tokens&&<small title={'输入 '+t.tokens.input+' · 输出 '+t.tokens.output}>{(t.tokens.input+t.tokens.output).toLocaleString()} Token</small>}
         {files.size>0&&<span className="inline"><I icon={FileDiff} size={15}/>已写入 {files.size} 个文件</span>}
         {['error','stopped'].includes(t.status)&&<>

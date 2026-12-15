@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {ordinaryWrite} from './ordinary-write.mjs'
+import {omitNotes} from './turn-privacy.mjs'
 import {hasSecret,redact} from './providers.mjs'
 
 const sensitive=/(?:password|passwd|密码|口令|token|authorization|api[_ -]?key|secret(?:[_ -]?key)?|private[_ -]?key|密钥|cookie)[\\'"”’\s]*[:：=]|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/i
@@ -54,7 +55,7 @@ export function mayRemember(chat,t,q){
 // Copy only text already shared with this phone. Never import an older task's
 // capabilities, filenames, attachments, role instructions or tool output.
 export function handoffTurns(chat){
-  return chat.turns.filter(t=>!t.timer&&!t.originProject&&t.status==='done').slice(-8).map(t=>({
+  return chat.turns.filter(t=>!omitNotes(t)&&!t.timer&&!t.originProject&&t.status==='done').slice(-8).map(t=>({
     id:randomUUID(),at:t.at,status:'done',model:t.model,effort:t.effort,mode:'read',
     sourceProvider:t.sourceProvider||chat.provider,transferred:true,
     prompt:safe(t.prompt,1600),files:[],media:[],
@@ -63,6 +64,6 @@ export function handoffTurns(chat){
 }
 export function phoneNotes(chat,prefs){
   if(prefs.autoNotes===false||!chat.notes?.length)return ''
-  const ids=new Set(chat.turns.filter(t=>t.chatOnly&&t.companion&&t.status==='done'&&!t.originProject&&!t.chatSearch).map(t=>t.id))
+  const ids=new Set(chat.turns.filter(t=>!omitNotes(t)&&t.chatOnly&&t.companion&&t.status==='done'&&!t.originProject&&!t.chatSearch).map(t=>t.id))
   return chat.notes.filter(n=>ids.has(n.turn)&&n.local&&!hasSecret(n.local)).map(n=>safe(n.local,500)).join('\n').slice(0,4000)
 }

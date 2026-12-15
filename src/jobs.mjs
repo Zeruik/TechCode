@@ -1,3 +1,4 @@
+import {omitNotes,requestsPrivacy} from './turn-privacy.mjs'
 import {phoneIdentity,mayRemember,phoneNotes,holdInserts} from './phone-policy.mjs'
 import {updateNotes,effectiveNotes} from './rolling-memory.mjs'
 import {digest} from './task-ledger.mjs'
@@ -62,7 +63,7 @@ export class Jobs{
     if(!advanceRun(t,'start','request'))throw Error('此任务已启动或结束，请核对执行记录。')
     const lease={run:t.execution.run,epoch:t.execution.epoch}
     const current=()=>this.controller===controller&&!controller.signal.aborted&&chat.turns.at(-1)===t&&mayCommit(t,lease)
-    let timer, checkpointTimer
+    let timer, checkpointTimer, nextWorkers
     const checkpointVisible=()=>{
       if(checkpointTimer)return
       checkpointTimer=setTimeout(()=>{
@@ -158,12 +159,9 @@ export class Jobs{
         message.content=redact(message.content+delta)
       }
       else if(e.type==='workerMemory'){
-        // Role-named sub-agents persist across turns in this conversation.
-        // Their history is plain text and bounded by the framework snapshot.
-        if(Array.isArray(e.workers)&&e.workers.length){
-          chat.workers=e.workers.slice(0,10)
-          this.store.save(chat)
-        }
+        // Wait for the last steering message before promoting role history.
+        // Private inserts may arrive even after worker output.
+        if(!omitNotes(t)&&Array.isArray(e.workers)&&e.workers.length)nextWorkers=e.workers.slice(0,10)
       }
       else if(e.type==='automatic')Object.assign(find(e.callId),{patch:e.patch,automatic:true,assisted:!!e.assisted})
       else if(e.type==='tool'){
@@ -256,6 +254,7 @@ export class Jobs{
       const openApps=t.companion?[]:recentApps()
       if(!t.companion)refreshApps().catch(()=>{})
       return agent({...chat,chatId:chat.id,...t,...attachments,openApps,enableWordSections:true,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
+        canRemember:()=>current()&&!omitNotes(t),
         priorPdf:(turn,item)=>this.store.mediaPreview(chat.id,turn,item),
         hasInserts:()=>pending().length>0,steer:()=>{
           const active=pending()
@@ -268,7 +267,7 @@ export class Jobs{
         if(this.pending.size||!advanceRun(t,'verify','result'))throw Error('操作尚未确认，请核对任务状态。')
         chat.session=session
         t.status='done'
-        if(suggestion)t.suggestion=suggestion
+        if(!omitNotes(t)&&suggestion)t.suggestion=suggestion
       })
       .catch(e=>{
         t.status=controller.signal.aborted?'stopped':'error'
@@ -315,6 +314,7 @@ export class Jobs{
         const state=t.status==='stopped'?'cancelled':t.status==='done'?'pass':'fail'
         const proof=t.artifacts?.filter(r=>r.verified).map(r=>r.sha256)
         advanceRun(t,state,pendingEffect?'pending-effect':state==='pass'?'verified':state==='fail'?'error':'cancel',t.end,proof?.length?digest(proof):undefined)
+        if(!omitNotes(t)&&nextWorkers)chat.workers=nextWorkers
         try{updateNotes(chat,t,this.store.prefs);this.store.save(chat)}catch{t.status='error';t.error='对话未保存，请检查磁盘空间。'}
         this.controller=null
         this.chat=null
@@ -450,7 +450,7 @@ export class Scheduler{
           }catch{this.send({type:'queue-error'})}
         }
         this.drain()
-        if(!this.closing&&t.status==='done'&&t===chat.turns[0]&&!t.timer&&!t.companion)this.nameChat?.(chat.id,key)
+        if(!this.closing&&t.status==='done'&&t===chat.turns[0]&&!t.timer&&!t.companion&&!omitNotes(t))this.nameChat?.(chat.id,key)
       })
     }
     this.announce()
@@ -493,11 +493,11 @@ export class Scheduler{
     if(choice!=null)throw Error('该操作需要明确授权。')
     answer(yes===true)
   }
-  follow(id,last,kind,text,item,editor){
+  follow(id,last,kind,text,item,editor,omitMemory){
     if(!id||id!==this.store.prefs.chat)throw Error('对话已切换。')
-    return this.followBound(id,last,kind,text,item,editor)
+    return this.followBound(id,last,kind,text,item,editor,undefined,omitMemory)
   }
-  followBound(id,last,kind,text,item,editor,device){
+  followBound(id,last,kind,text,item,editor,device,omitMemory){
     const e=this.get(id),c=e?.chat||this.store.get(id),t=c.turns.at(-1)
     if(t.workPermit&&e&&kind!=='remove')throw Error('本次授权仅限原任务。请先停止或等待结束。')
     if(t.chatSearch&&(['insert','promote'].includes(kind)||device&&kind==='queue'))throw Error('联网查询不能中途插入新关键词，请等查询结束。')
@@ -505,7 +505,8 @@ export class Scheduler{
     if(device&&t.companion!==device)throw Error('当前设备不能修改此任务。')
     if(last!==t.id)throw Error('任务已变化，请重试。')
     if(device&&!['queue','insert','promote'].includes(kind))throw Error('手机操作不可用。')
-    const previous=device&&{queue:c.followups,paused:c.paused,inserts:t.inserts}
+    const previous={queue:c.followups,paused:c.paused,inserts:t.inserts,omitMemory:t.omitMemory}
+    const hide=omitMemory===true||requestsPrivacy(text)
     c.followups??=[]
     const original=c.followups.find(i=>i.id===item)
     if(['edit','promote','remove'].includes(kind)&&!original)throw Error('任务已变化，请重试。')
@@ -513,14 +514,16 @@ export class Scheduler{
       throw Error('请核对设备或先完成当前审批。')
     if(kind==='edit'){
       if(typeof text!=='string'||!text.trim()||text.length>24000||hasSecret(text))throw Error('消息为空、过长或包含密钥。')
-      original.text=text.trim()
       // A locally edited instruction is no longer the phone's queued request.
-      delete original.device;delete original.route
+      const {device:source,route,...edit}=original
+      edit.text=text.trim()
+      if(hide||requestsPrivacy(original.text))edit.omitMemory=true
+      c.followups=c.followups.map(x=>x===original?edit:x)
     }else if(kind==='remove')c.followups=c.followups.filter(i=>i.id!==item)
     else{
       if(!e||!['running','queued'].includes(t.status)||e.job?.controller?.signal.aborted)throw Error('任务已经结束，请直接发送。')
       if(typeof text!=='string'||!text.trim()||text.length>24000||hasSecret(text))throw Error('消息为空、过长或包含密钥。')
-      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor,...(device?{device,route:{model:t.model,effort:t.effort,kind:t.chatOnly?'chat':'work'}}:{})}
+      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor,...(hide?{omitMemory:true}:{}),...(device?{device,route:{model:t.model,effort:t.effort,kind:t.chatOnly?'chat':'work'}}:{})}
       if(kind==='queue'){
         if(c.followups.length>=24)throw Error('最多排队 24 条。')
         if(c.paused&&c.followups.length)throw Error('请先处理暂停的排队消息。')
@@ -529,18 +532,20 @@ export class Scheduler{
         if(t.inserts?.length>=24)throw Error('本轮插入次数已满。')
         if(kind==='promote')c.followups=c.followups.filter(i=>i!==original)
         t.inserts=[...(t.inserts||[]),proposed]
-        for(const {answer,question} of e.job?.pending.values()||[])if(!question.worker)answer(false)
+        if(proposed.omitMemory||requestsPrivacy(proposed.text))t.omitMemory=true
       }else throw Error('未知操作。')
     }
     try{this.store.save(c)}
     catch(error){
       // The worker reads this live chat. Failed phone changes must not be
       // consumed on its next step or processed when the task ends.
-      if(previous){
-        c.followups=previous.queue;c.paused=previous.paused;t.inserts=previous.inserts
-      }
+      c.followups=previous.queue;c.paused=previous.paused;t.inserts=previous.inserts
+      if(previous.omitMemory)t.omitMemory=true
+      else delete t.omitMemory
       throw error
     }
+    if(kind==='promote'||kind==='insert')
+      for(const {answer,question} of e.job?.pending.values()||[])if(!question.worker)answer(false)
     this.announce()
   }
   stop(id,draining=false){

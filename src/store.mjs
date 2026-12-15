@@ -1,6 +1,8 @@
+import {applyNoteBlocks} from './note-control.mjs'
 import {replaceFile} from './replace-file.mjs'
 import {createRun,recoverRun} from './run-state.mjs'
 import fs from 'node:fs'
+import {omitNotes,availableNotes,requestsPrivacy,inheritedPrivacy,pdfExclusions} from './turn-privacy.mjs'
 import {holdInserts} from './phone-policy.mjs'
 import {localProfile,savedLocalProfile,localContextKey,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
 import path from 'node:path'
@@ -173,12 +175,21 @@ export class Store{
       !c.turns.every(t=>t&&typeof t==='object'&&(!t.items||Array.isArray(t.items))&&
         (!t.workers||Array.isArray(t.workers))&&(!t.extensions||Array.isArray(t.extensions))&&
         (!t.usedSkills||Array.isArray(t.usedSkills))))throw Error('对话结构或目录不匹配，已保留原始记录。')
-    return c
+    // Older opt-out requests may predate the flag. Don't reuse their snapshots.
+    if(c.turns.some(t=>!t.omitMemory&&omitNotes(t))){
+      delete c.workers
+      c.notes=availableNotes(c)
+      c.compression=null
+      for(const t of c.turns)if(omitNotes(t))t.omitMemory=true
+      if(c.turns[0]?.omitMemory&&c.titleSource!=='manual')c.title='不计入记忆'
+    }
+    return applyNoteBlocks(c,this.prefs)
   }
   index(c){
-    this.notes.set(c.id,c.notes||[])
+    applyNoteBlocks(c,this.prefs)
+    this.notes.set(c.id,availableNotes(c))
     const tail=c.turns.at(-1)
-    if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
+    if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.filter(t=>!omitNotes(t)).flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c
     this.history.set(id,{id,title,provider,project,pinned,updated,standalone,archived,unread,
       phoneHome:c.phoneHome,lastPrompt:tail?.prompt?.slice(0,200),lastState:tail?.status,lastModel:tail?.model,lastEffort:tail?.effort,lastChatOnly:!!tail?.chatOnly,
@@ -205,6 +216,7 @@ export class Store{
   }
   save(c){
     if(this.unavailable.has(c.id))throw Error('这份对话暂时不可用，请先检查本地记录。')
+    applyNoteBlocks(c,this.prefs)
     put(path.join(this.dir(c.id),'chat.json'),c);this.index(c)
     // Journal failures must never make a committed file operation look retryable.
     try{this.ledger?.record(c)}catch{this.ledgerFailed=true}
@@ -250,7 +262,8 @@ export class Store{
     if(!c||!c.turns?.length)throw Error('当前没有可交接的对话。')
     if(c.turns.at(-1).status==='running'||c.turns.at(-1).status==='queued')throw Error('请先结束或停止当前任务。')
     const local=id==='local'?{localService:savedLocalProfile(service,model,this.prefs.localContexts)}:{}
-    const nextId=randomUUID(),turns=c.turns.slice(-8)
+    const nextId=randomUUID(),turns=c.turns.filter(t=>!omitNotes(t)).slice(-8)
+    if(!turns.length)throw Error('没有可交接的记录，本轮不计入记忆。')
     for(const t of turns)for(const m of t.media||[]){
       try{fs.copyFileSync(this.mediaFile(c.id,m),this.mediaFile(nextId,m,true),fs.constants.COPYFILE_EXCL)}
       catch{t.media=(t.media||[]).filter(x=>x!==m)}
@@ -258,7 +271,7 @@ export class Store{
     const mode=c.options?.mode==='read'?'read':'review'
     const next={id:nextId,title:(c.title||'新对话').slice(0,70)+' · '+providers[id].title,updated:Date.now(),
       provider:id,project:c.project,standalone:c.standalone,turns,memory:c.memory||'',workers:c.workers||[],
-      handoff:{from:c.provider,model:c.turns.at(-1)?.model,at:Date.now()},
+      pdfExclusions:pdfExclusions(c),handoff:{from:c.provider,model:c.turns.at(-1)?.model,at:Date.now()},
       options:{model,...local,...(id==='relay'?{relay:this.prefs.relay}:{}),mode,access:'ask',
         effort:this.prefs.effort?.[modelKey({...this.prefs,...local,models:{...this.prefs.models,[id]:model}},id,model)],lead:this.prefs.lead}}
     this.save(next)
@@ -327,10 +340,11 @@ export class Store{
     const prior=this.get(id),index=prior?.turns.findIndex(t=>t.id===turn)
     if(!prior||index<0||prior.turns[index].status!=='done')throw Error('请从已完成的回复创建分支。')
     const c={id:randomUUID(),title:prior.title.slice(0,80)+' · 分支',updated:Date.now(),provider:prior.provider,project:prior.project,standalone:prior.standalone,
-      fork:{chat:id,turn},turns:prior.turns.slice(0,index+1),memory:prior.memory||''}
+      fork:{chat:id,turn},turns:prior.turns.slice(0,index+1).filter(t=>!omitNotes(t)),memory:prior.memory||'',pdfExclusions:pdfExclusions(prior)}
+    if(!c.turns.length||c.turns.at(-1).id!==turn)throw Error('本轮不计入记忆，请从其他回复创建分支。')
     const {model,localService,relay,mode,lead,effort,team}=c.turns.at(-1)
     c.options={model,localService,relay,mode,lead,effort,team,access:'ask'}
-    if(prior.compression===null||prior.compression?.count<=index+1)c.compression=prior.compression
+    c.compression=c.turns.length===index+1&&prior.compression?.count<=index+1?prior.compression:null
     for(const t of c.turns)if(t.goal&&['active','paused'].includes(t.goal.state))t.goal.state='cancelled'
     for(const t of c.turns)for(const m of t.media||[])
       fs.copyFileSync(this.mediaFile(id,m),this.mediaFile(c.id,m,true),fs.constants.COPYFILE_EXCL)
@@ -360,6 +374,7 @@ export class Store{
     if(!chat&&background?.transfer&&extras.companion){
       const {turns,from,title}=background.transfer
       c.turns=turns
+      if(background.transfer.pdfExclusions?.length)c.pdfExclusions=background.transfer.pdfExclusions
       c.title=String(title||'交接对话').slice(0,70)+' · '+providers[provider].title
       c.titleSource='handoff'
       c.handoff={from,at:Date.now(),textOnly:true}
@@ -382,6 +397,7 @@ export class Store{
       extras={...extras,localService}
     }
     if(!background)c.unread=false
+    const queued=background?.consume?c.followups?.[0]:null
     if(background?.consume){
       if(background.resumeQueue){
         const head=c.followups?.[0]
@@ -415,6 +431,12 @@ export class Store{
         return m
       })
       const next={...options,media,prompt,files,model,mode:plan?'read':mode,plan,id:randomUUID(),at:c.updated,status:'queued',items:[]}
+      if(omitNotes(next)||omitNotes(prior)||queued?.omitMemory===true||requestsPrivacy(queued?.text)||inheritedPrivacy(c,next.goal)){
+        next.omitMemory=true
+        if(!c.turns.length&&!c.phoneHome&&c.titleSource!=='manual'){
+          c.title='不计入记忆';c.titleSource='private'
+        }
+      }
       if(prior){
         next.retryOf=prior.id
         // A worker can write successfully but fail while reporting. A retry
