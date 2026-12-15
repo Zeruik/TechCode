@@ -1,3 +1,4 @@
+import {paintPage} from './page-frame.mjs'
 import {Video} from './video.jsx'
 import {Intent,MapSlide} from './intent.jsx'
 import {Focus} from 'lucide-react'
@@ -46,10 +47,33 @@ function Grid({sheets,zoom}){
       <IconBtn label="下一页" icon={ChevronRight} disabled={(page+1)*100>=rows.length} onClick={()=>P(page+1)}/></div>
   </>
 }
+function PageFrame({pdf,page,width,zoom,retry}){
+  const canvas=useRef(),[state,ready]=useState('loading')
+  useLayoutEffect(()=>paintPage({pdf,page,width,zoom,ratio:devicePixelRatio,canvas:canvas.current,
+    finish:ok=>ready(ok?'shown':'failed')}),[pdf,page,width,zoom])
+  return <div className="paperWell" aria-busy={state==='loading'}>
+    {state==='loading'&&<span role="status">正在加载</span>}
+    {state==='failed'&&<div className="pageRetry">
+      <span role="alert">本页暂时无法显示。</span>
+      <button className="inline" onClick={retry}><RefreshCw size={15}/>重试</button>
+    </div>}
+    <canvas ref={canvas} aria-hidden={state!=='shown'} style={state==='shown'?undefined:{display:'none'}}/>
+  </div>
+}
 function Pdf({bytes,width,zoom}){
-  const [pdf,D]=useState(null),[page,P]=useState(1),[error,E]=useState(''),canvas=useRef()
+  const [pdf,D]=useState(null),[page,P]=useState(1),[error,E]=useState(''),[attempt,again]=useState(0)
   useEffect(()=>{
     let alive=true,task
+    const stop=()=>{
+      if(!alive)return
+      alive=false
+      clearTimeout(timer)
+      task?.destroy().catch(()=>{})
+    }
+    const timer=setTimeout(()=>{
+      stop()
+      E('预览超时。')
+    },30000)
     ;(async()=>{
       const address='techcode://desktop/pdf.js',lib=await import(address)
       lib.GlobalWorkerOptions.workerSrc='techcode://desktop/worker-pdf.js'
@@ -57,24 +81,11 @@ function Pdf({bytes,width,zoom}){
       task=lib.getDocument({data:bytes.slice(),isEvalSupported:false,useSystemFonts:true,disableAutoFetch:true,useWasm:false,maxImageSize:25000000})
       const doc=await task.promise
       if(alive)D(doc)
-    })().catch(()=>alive&&E('PDF 已加密或无法预览。'))
-    return ()=>{alive=false;task?.destroy()}
+    })().catch(()=>{if(alive){stop();E('PDF 已加密或无法预览。')}}).finally(()=>clearTimeout(timer))
+    return stop
   },[bytes])
-  useEffect(()=>{
-    if(!pdf)return
-    let live=true,render
-    pdf.getPage(page).then(p=>{
-      if(!live)return
-      const size=p.getViewport({scale:1})
-      const scale=zoom||Math.min((width-28)/size.width,1.6)
-      const view=p.getViewport({scale:Math.min(scale*devicePixelRatio,3400/Math.max(size.width,size.height))})
-      const c=canvas.current;c.width=view.width;c.height=view.height;c.style.width=size.width*scale+'px'
-      render=p.render({canvas:c,viewport:view})
-      return render.promise
-    }).catch(()=>live&&E('本页暂时无法显示。'))
-    return ()=>{live=false;render?.cancel()}
-  },[pdf,page,width,zoom])
-  return <><div className="paperWell">{error||<canvas ref={canvas}/>}</div>
+  return <>{pdf?<PageFrame key={[page,width,zoom,attempt].join(':')} {...{pdf,page,width,zoom}} retry={()=>again(n=>n+1)}/>:
+    <div className="paperWell"><span role={error?'alert':'status'}>{error||'正在加载'}</span></div>}
     <div className="pageNav"><IconBtn label="上一页" icon={ChevronLeft} disabled={page===1} onClick={()=>P(page-1)}/>
       {page} / {pdf?.numPages||'…'}<IconBtn label="下一页" icon={ChevronRight} disabled={!pdf||page>=pdf.numPages} onClick={()=>P(page+1)}/></div></>
 }

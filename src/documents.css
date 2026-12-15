@@ -32,3 +32,5 @@
 .sheetTabs{padding:6px;border-block:1px solid var(--line);flex:none}
 .sheetTabs button{padding:6px 13px;white-space:nowrap}.sheetTabs .sel{color:var(--green);border-bottom:2px solid}
 .docNote{color:var(--mute);padding:6px 10px;font-size:12px}.docRef{cursor:pointer;text-decoration:underline;color:light-dark(#14508a,#81bcee)}
+.pageRetry{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;font-size:13px;margin-block:20px}
+.pageRetry .inline{color:var(--red);min-height:38px}
