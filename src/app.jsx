@@ -27,6 +27,8 @@ import {I,Pop,Logo,IconBtn,Dialog,call,dots,basename,projectName} from './widget
 import {Connections,status} from './settings.jsx'
 import {Studio,Timetable,capacity} from './studio.jsx'
 import {policyFor,teamFor,portrait,leadFor} from './team.mjs'
+import {VoiceRoom} from './voice-room.jsx'
+import {PhoneCall} from 'lucide-react'
 import {MicButton} from './voice-ui.jsx'
 import {useMedia,MediaTags,MediaPreview,AddMenu,ClipPane} from './media.jsx'
 import {clipName} from './attachments.mjs'
@@ -318,7 +320,10 @@ function App(){
   const [selection,chooseAgent]=useState(null)
   const [docs,DOC]=useState([]),[doc,Doc]=useState('')
   const [clip,setClip]=useState(null)
-  useLayoutEffect(()=>{setClip(null)},[s?.project,s?.chat])
+  useLayoutEffect(()=>{
+    setClip(null)
+    M(old=>old?.type==='voiceRoom'?null:old)
+  },[s?.project,s?.chat])
   useLayoutEffect(()=>{DOC([]);Doc('');AUX(old=>old==='docs'||old==='terminal'?'':old)},[s?.project])
   function peek(name){
     if(!previewable(name))return false
@@ -639,6 +644,7 @@ function App(){
         <button className={'control '+(!connected?'warm':'')} disabled={locked} title={provider==='relay'&&s.relay||local&&s.localService?.url||providers[provider].endpoint} onClick={()=>connect(provider)}><I icon={local?Monitor:Cloud} size={15}/>{connected?(local?'本机接口':providers[provider].brand+' API'):status(s,provider)}</button>
         <span className="spacer"/>
         <IconBtn icon={GoalIcon} label="目标模式" size={16} onClick={openGoal}/>
+        {current&&locked&&<IconBtn icon={PhoneCall} label="语音对话" size={15} onClick={()=>M({type:'voiceRoom',key:draftKey})}/>}
         <IconBtn icon={MessagesSquare} label="引用其他对话" size={15} onClick={()=>M({type:'share'})}/>
         {team.enabled&&!locked&&<button className={'control '+(/^\/(?:team|分工) /.test(draft)?'warm':'')} title="要求主 Agent 先分派子任务"
           onClick={()=>{D(v=>/^\/(?:team|分工) /.test(v)?v.slice(v.indexOf(' ')+1):(!s.language||s.language==='zh-CN'?'/分工 ':'/team ')+v);focus()}}>先分工</button>}
@@ -713,7 +719,7 @@ function App(){
     </main></>}
     {!modal&&!pop&&s.phoneWork?.state==='requested'&&<WorkRequest key={s.phoneWork.id} row={s.phoneWork} act={act}/>}
     {pop&&<Pop item={pop} close={()=>P(null)}>
-      {["attachments","sites"].includes(pop.type)&&<AddMenu {...{s,act,P,M,pop,uploads,omitMemory,hideTurn}}/>}
+      {["attachments","sites"].includes(pop.type)&&<AddMenu {...{s,act,P,M,pop,uploads,omitMemory,hideTurn,draftKey}}/>}
       {pop.type==='model'&&(pop.pick?<ModelList s={s} id={pop.pick} choose={changeModel} back={()=>P({...pop,pick:null})}/>:<>
         <div className="popTitle">切换模型</div>
         {Object.keys(providers).map(id=><div key={id} className={'serviceOption '+(provider===id?'picked':'')}><button className="popOption" onClick={()=>changeModel(id)}>
@@ -835,6 +841,12 @@ function App(){
     </Dialog>}
     {modal?.type==='connect'&&<Connections s={s} initial={modal.id} close={closeModal} sync={S} notify={notify}/>}
     {modal?.type==='pref'&&<Studio levels={levels} access={access} trust={()=>M({type:'trust',scope:scope(s)})} tab={modal.tab} s={s} draft={draft} close={closeModal} theme={theme} connect={connect} notify={notify} act={act}/>}
+    {modal?.type==='voiceRoom'&&modal.key===draftKey&&current&&<VoiceRoom s={s} locked={locked} close={closeModal}
+      add={text=>{
+        if(!append(text))return false
+        hideTurn(true)
+        return true
+      }}/>}
     {modal?.type==='help'&&<Help initial={modal.guide} go={M} s={s} close={closeModal} act={act}/>}
     {modal?.type==='workshop'&&<Workshop s={s} act={act} notify={notify} close={closeModal}/>}
     {modal?.type==='learn'&&<Learn key={s.chat+modal.t.id} {...{s,act,append,notify,close:closeModal,t:modal.t}}/>}

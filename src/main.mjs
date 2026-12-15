@@ -43,6 +43,7 @@ import {Metrics} from './metrics.mjs'
 import {config,propose,accept,newProject,shareRows} from './workflows.mjs'
 import {Timers} from './timers.mjs'
 import {forecastCity,scheduleLevels} from './weather-plan.mjs'
+import {TalkService} from './voice-room.mjs'
 import {AudioService} from './voice.mjs'
 import {voiceOptions} from './audio.mjs'
 import {Companion,from} from './companion.mjs'
@@ -86,7 +87,7 @@ app.commandLine.appendSwitch('disable-background-networking')
 const root=!windows?path.join(app.getPath('appData'),'TechCode'):app.isPackaged?path.dirname(process.execPath):path.resolve(app.getAppPath(),'..','..','..')
 const isolated=process.env.TECHCODE_TEST==='1'
 const enginePath=process.execPath
-let dir,skillRoot,metrics,timers,audio,editorPacks
+let dir,skillRoot,metrics,timers,audio,talk,editorPacks
 try{
   if(!windows&&!isolated)fs.mkdirSync(root,{recursive:true,mode:0o700})
   dir=isolated?profileDirectory(process.env.LOCALAPPDATA):installData(root,process.env.LOCALAPPDATA)
@@ -230,6 +231,7 @@ function view(){
     engine,...catalog.view(),unavailableChats:store.unavailable.size,pending:active?.job?.requests||[],pool:jobs.summary(),used:jobs.slots.used}
 }
 function state(){
+  if(talk?.room&&!talk.verify()&&win&&!win.isDestroyed())win.webContents.send('change',{type:'quiet'})
   const link=computer.link
   if(link?.scope&&(link.turn?store.prefs.chat!==link.chat:!matches(scope(view()),link.scope)))computer.stop(true)
   if(web.grant&&(web.grant.chat!==store.prefs.chat||store.prefs.access!=='full'))web.revoke()
@@ -323,7 +325,7 @@ let deferredVersion='',installChecking=false,activityAt=Date.now()
 function blocking(){
   const now=Date.now(),info=updates.info
   return {dirty:dirty||dirtyFiles.size,jobs:jobs.entries.size+(toolWindows?.tasks().length||0),terminals:shells.sessions.size,control:ctrl,lock,review:reviews.pending.size,
-    audio:audio?.pending.size,evolving:evolution.pending,repairs:patchDesk.busy||repairs.pending||repairs.sending,account:accounts.pending,
+    audio:audio?.pending.size||!!talk?.room,evolving:evolution.pending,repairs:patchDesk.busy||repairs.pending||repairs.sending,account:accounts.pending,
     naming:titles?.pending?.size,computer:computer.link,scheduling:timers?.busy,
     volatileDraft:!!companion?.drafts?.size&&!secureDrafts(safeStorage)&&companion.draftsList().length>0,
     tabs:web.tabs?.some(t=>t.wc.getURL()!=='about:blank'),soon:timers?.rows.some(r=>r.enabled&&r.next<=now+120000),
@@ -1453,7 +1455,10 @@ async function start(){
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
   audio=new AudioService(vault,request,url=>win.webContents.session.resolveProxy(url))
+  talk=new TalkService({audio,state:()=>store.prefs,
+    active:id=>id?jobs.get(id):jobs.summary().some(item=>item.provider==='local'),stopTask:id=>jobs.stop(id)})
   const unwatch=audio.watchPower(powerMonitor,()=>{
+    talk.close()
     pet.record=false
     for(const target of [win,pet.quick]){
       if(target&&!target.isDestroyed()&&!target.webContents.isDestroyed())target.webContents.send('change',{type:'quiet'})
@@ -1463,7 +1468,8 @@ async function start(){
   const mic=wc=>wc&&[win.webContents,pet.quick?.webContents].includes(wc)&&audio.microphone(wc.id)
   win.webContents.session.setPermissionCheckHandler((wc,type,origin,d)=>type==='media'&&d.mediaType==='audio'&&mic(wc))
   win.webContents.session.setPermissionRequestHandler((wc,type,reply,d)=>reply(!!(type==='media'&&d.mediaTypes?.length===1&&d.mediaTypes[0]==='audio'&&mic(wc))))
-  win.on('hide',()=>{audio.cancel(win.webContents.id);win.webContents.send('change',{type:'quiet'})})
+  win.webContents.on('render-process-gone',()=>{talk.close();audio.cancel(win.webContents.id)})
+  win.on('hide',()=>{talk.close();audio.cancel(win.webContents.id);win.webContents.send('change',{type:'quiet'})})
   pet.cancelAudio=()=>{if(pet.quick)audio.cancel(pet.quick.webContents.id)}
   win.webContents.on('context-menu',(_e,info)=>{
     const items=info.isEditable?[{label:'撤销',role:'undo'},{type:'separator'},{label:'剪切',role:'cut'},{label:'复制',role:'copy'},{label:'粘贴',role:'paste'},{label:'全选',role:'selectAll'}]:
@@ -1479,6 +1485,7 @@ async function start(){
       if(op==='audio'&&(from(event,win,homePage)||(pet.open&&from(event,pet.quick,path.join(app.getAppPath(),'quick.html')))))
         return {value:await audio.handle(event.sender.id,args.kind,args,store.prefs.voice)}
       if(!from(event,win,homePage))return {value:await pet.handle(event,op,args)}
+      if(op==='voiceRoom')return {value:await talk.handle(event.sender.id,args)}
       const value=await action(op,args)
       if(['theme','palette','manage'].includes(op))pet.signal()
       if(op==='theme'||(value?.history&&op!=='init'))pet.sync()

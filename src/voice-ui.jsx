@@ -7,6 +7,7 @@ const rpc=(kind,a={})=>call('audio',{kind,...a})
 import {VoiceFocus,watchTracks,stopTracks} from './voice-focus.mjs'
 const focus=new VoiceFocus()
 focus.watch(window.desktop,document,window)
+export const quietVoice=()=>focus.quiet()
 export function VoiceSettings({s,act,connect}){
   const v=voiceOptions(s.voice)
   const change=x=>act('voice',x)
@@ -40,7 +41,7 @@ export function VoiceSettings({s,act,connect}){
     <div className="actionrow"><button className="btn" onClick={()=>connect(v.tts!=='system'&&!s.saved[v.tts]?v.tts:v.asr||'openai')}>管理密钥</button></div>
   </>
 }
-async function encode(blob){
+export async function encode(blob){
   const ctx=new OfflineAudioContext(1,1,16000)
   const buf=await ctx.decodeAudioData(await blob.arrayBuffer())
   const raw=buf.getChannelData(0),pcm=new Int16Array(raw.length)

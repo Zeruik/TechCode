@@ -6,7 +6,7 @@ import {tr} from './i18n.mjs'
 import {estimate} from './context.mjs'
 import {Video} from './video.jsx'
 import {clipName,clipBytes} from './attachments.mjs'
-import {Film,Smartphone,ShieldCheck} from 'lucide-react'
+import {Film,PhoneCall,Smartphone,ShieldCheck} from 'lucide-react'
 import {decode} from './doc-formats.jsx'
 import {call,Dialog,IconBtn,basename} from './widgets.jsx'
 import './media.css'
@@ -355,7 +355,7 @@ export function MediaPreview({modal,close,uploads,locked}){
     </footer>
   </Dialog>
 }
-export function AddMenu({s,act,P,M,pop,uploads,omitMemory,hideTurn}){
+export function AddMenu({s,act,P,M,pop,uploads,omitMemory,hideTurn,draftKey}){
   function open(type){P(null);M({type})}
   if(pop.type==='sites')return <>
     <small className="mediaNote">在浏览器打开官网，不授权 AI。</small>
@@ -366,6 +366,7 @@ export function AddMenu({s,act,P,M,pop,uploads,omitMemory,hideTurn}){
     <button onClick={()=>{P(null);uploads.picker.current.click()}}><Paperclip size={16}/>添加文件</button>
     <button onClick={()=>act('attach')}><Folder size={16}/>引用本机文件</button>
     <button onClick={()=>open('share')}><MessagesSquare size={16}/>引用其他对话</button><hr/>
+    {s.current&&<button onClick={()=>{P(null);M({type:'voiceRoom',key:draftKey})}}><PhoneCall size={16}/>语音对话</button>}
     <button aria-pressed={omitMemory} title="保留聊天记录，跳过自动摘要和后续模型上下文" onClick={()=>{P(null);hideTurn(!omitMemory)}}><ShieldHalf size={16}/>本轮不计入记忆{omitMemory?' ✓':''}</button>
     <button onClick={()=>open('ext')}><Puzzle size={16}/>插件与技能</button>
     {s.computerEnabled&&<button onClick={()=>s.computerActive?act('computer',{kind:'stop'}):open('computer')}><Monitor size={16}/>{s.computerActive?tr('停止共享窗口'):tr('连接应用窗口')}</button>}
