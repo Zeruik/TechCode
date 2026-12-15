@@ -72,8 +72,8 @@ export class PhoneClips{
     this.proof=null
     return inspect()
   }
-  verify(fd,m,token){
-    if(this.proof?.token===token)return this.proof.parts
+  verify(fd,m,token,stamp,fresh){
+    if(!fresh&&this.proof?.token===token&&this.proof.stamp===stamp)return this.proof.parts
     const full=createHash('sha256'),parts=[]
     const buf=Buffer.allocUnsafe(chunkBytes)
     for(let at=0;at<m.size;at+=chunkBytes){
@@ -83,7 +83,7 @@ export class PhoneClips{
       parts.push(createHash('sha256').update(part).digest('hex'))
     }
     requireValid(full.digest('hex')===m.sha256)
-    this.proof={token,parts}
+    this.proof={token,stamp,parts}
     return parts
   }
   read(port,chat,a){
@@ -92,15 +92,19 @@ export class PhoneClips{
     const meta=m&&this.describe(port,chat,t,m)
     requireValid(meta&&meta.token===a.token&&meta.sha256===a.sha256)
     const i=a.index
+    requireValid(a.checkOnly===undefined||a.checkOnly===true&&i===0)
     requireValid(Number.isSafeInteger(i)&&i>=0&&i<Math.ceil(m.size/chunkBytes))
     const offset=chunkBytes*i
     const data=Buffer.alloc(Math.min(chunkBytes,m.size-offset))
     const fd=fs.openSync(port.store.mediaFile(chat.id,m),fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0))
     try{
-      const st=fs.fstatSync(fd)
-      requireValid(st.isFile()&&st.nlink===1&&st.size===m.size&&fs.readSync(fd,data,0,data.length,offset)===data.length)
-      requireValid(createHash('sha256').update(data).digest('hex')===this.verify(fd,m,meta.token)[i])
+      const identity=s=>[s.dev,s.ino,s.size,s.ctimeNs,s.mtimeNs].join('/')
+      const st=fs.fstatSync(fd,{bigint:true}),stamp=identity(st)
+      requireValid(st.isFile()&&st.nlink===1n&&st.size===BigInt(m.size)&&fs.readSync(fd,data,0,data.length,offset)===data.length)
+      requireValid(createHash('sha256').update(data).digest('hex')===this.verify(fd,m,meta.token,stamp,a.checkOnly)[i])
+      requireValid(stamp===identity(fs.fstatSync(fd,{bigint:true})))
       requireValid(i!==0||clipHeader(m.name,data))
+      if(a.checkOnly)return {id:m.id,bytes:m.size,verified:true,token:meta.token,sha256:m.sha256}
       return {index:i,chunk:data.toString('base64')}
     }finally{fs.closeSync(fd)}
   }

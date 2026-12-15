@@ -162,3 +162,21 @@ test('archived video is unavailable even with a prior grant',t=>{
   assert.equal(info(),null)
   assert.throws(()=>read(meta))
 })
+test('video export confirmation returns a bounded receipt without bytes and rechecks unseen changes',t=>{
+  const {info,grant,store,m,chat,turn,call,bytes,read}=setup(t)
+  grant(true)
+  const meta=info(),body={item:m.id,index:0,token:meta.token,sha256:m.sha256,checkOnly:true}
+  assert(read(meta))
+  const receipt=call('video.read',body)
+  assert(!receipt.chunk)
+  assert.deepEqual(receipt,{id:m.id,bytes:m.size,verified:true,token:meta.token,sha256:m.sha256})
+  const file=store.mediaFile(chat.id,m),other=Buffer.from(bytes)
+  other[other.length-1]^=1
+  fs.writeFileSync(file,other)
+  assert.throws(()=>read(meta))
+  assert.throws(()=>call('video.read',body))
+  fs.writeFileSync(file,bytes)
+  assert(call('video.read',body).verified)
+  grant(false)
+  assert.throws(()=>call('video.read',body))
+})
