@@ -432,6 +432,7 @@ async function action(op,a={}){
       if(await shell.openPath(path.join(app.isPackaged?(windows?root:process.resourcesPath):app.getAppPath(),'NOTICE.txt')))throw Error('无法打开安装目录下的 NOTICE.txt。')
       return true
     case 'helpLink':{
+      if(a.id==='feedback'){await shell.openExternal('mailto:zeruik@qq.com');return true}
       if(a.id==='website'){await shell.openExternal('https://zeruik.top/');return true}
       const url={profile:'',source:'/TechCode',privacy:'/TechCode/blob/v'+version+'/assets/agreement.txt',accounts:'/TechCode/blob/v'+version+'/docs/accounts.md',issues:'/TechCode/issues',releases:'/TechCode/releases'}
       if(typeof a.id!=='string'||!Object.hasOwn(url,a.id))throw Error()

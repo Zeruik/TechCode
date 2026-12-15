@@ -39,7 +39,7 @@ export function Help({s,close,act,go,initial=false}){
         </div>
       </section>
       <div className="copyright">
-        <div className="contactRow"><span>欢迎反馈问题</span><button className="link" onClick={()=>act('copy',{text:'717418651@qq.com'})} title="复制">717418651@qq.com</button></div>
+        <div className="contactRow"><span>欢迎反馈问题</span><button className="link" onClick={()=>act('copy',{text:'zeruik@qq.com'})} title="复制">zeruik@qq.com</button><button className="inline link" onClick={()=>act('helpLink',{id:'feedback'})}>撰写邮件<ArrowUpRight size={14}/></button></div>
         <b>Copyright © 2026 TechABJ (@Zeruik)</b>
         <p className="fine">桌面核心源码采用 MPL-2.0。品牌与小红形象保留权利。Monaco Editor、Codicons 等第三方组件沿用各自许可。</p>
         <div className="inline">{link('source','项目仓库')}<button className="link" onClick={()=>repair("report")}>反馈问题</button>{link('privacy','隐私与使用说明')}<button className="inline link" onClick={()=>act('notices')}>第三方许可 <ExternalLink size={14}/></button></div>

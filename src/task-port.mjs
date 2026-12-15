@@ -83,8 +83,14 @@ export class TaskPort{
     }
     return latest
   }
+  scope(){
+    // Pair-scoped labels let both endpoints compare the grant without forwarding a hostname or path.
+    return {host:digest(['host',this.ledger.id,this.device]).slice(0,8),device:digest(this.device).slice(0,8),
+      project:this.standalone?'独立对话':safe(this.store.prefs.projectTitles?.[this.root]?.title||path.basename(this.root),80),
+      all:!!this.all,until:this.lease?.until||null}
+  }
   capabilities(chat){
-    return {...this.phone,home:!!chat.phoneHome,
+    return {...this.phone,scope:this.scope(),home:!!chat.phoneHome,
       omitMemory:true,canHandoff:chat.turns.some(t=>t.status==='done'&&!t.timer&&!t.originProject),policy:phonePolicy(chat,this.trustedPhone,this.device),
       memory:this.store.prefs.autoNotes!==false,notes:phoneNotes(chat,this.store.prefs).length}
   }

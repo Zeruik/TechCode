@@ -29,7 +29,7 @@ try{
   w.setDefaultTimeout(9000)
   w.on('pageerror',e=>errors.push(e.message))
   await win.evaluate(x=>{x.webContents.setBackgroundThrottling(false);x.setSize(980,680)})
-  await app.evaluate(({clipboard})=>{clipboard.writeText=s=>{globalThis.copied=s}})
+  await app.evaluate(({clipboard,shell})=>{clipboard.writeText=s=>{globalThis.copied=s};shell.openExternal=async url=>{globalThis.qaMail=url}})
   await w.emulateMedia({reducedMotion:'no-preference'})
   await b(title).hover()
   await w.waitForFunction(()=>{
@@ -93,9 +93,11 @@ try{
     await close()
   }
   await b('帮助与版权').click()
-  const email='717418651@qq.com'
+  const email='zeruik@qq.com'
   await b(email).click()
   assert.equal(await app.evaluate(()=>globalThis.copied),email)
+  await b('撰写邮件').click()
+  assert.equal(await app.evaluate(()=>globalThis.qaMail),'mailto:'+email)
   await w.getByText(/Copyright © 2026 TechABJ/).scrollIntoViewIfNeeded()
   await capture(app,w,'contact')
   assert.deepEqual(errors,[])

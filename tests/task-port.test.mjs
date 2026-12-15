@@ -61,7 +61,15 @@ test('a phone cannot grant its own task access or reuse a consent after content,
   assert.equal(call('work.request',make()).accepted,true)
   const card=port.lease.panel()
   assert.equal(card.state,'requested')
-  assert.equal(call('thread.history').phone.work.id,card.id)
+  const phone=call('thread.history').phone
+  assert.equal(phone.work.id,card.id)
+  assert.match(phone.scope.host,/^[0-9a-f]{8}$/)
+  assert.equal(phone.scope.host,card.host)
+  assert.equal(phone.scope.device,card.device)
+  assert.equal(phone.scope.project,card.project)
+  assert.equal(phone.scope.until,null)
+  assert.ok(!JSON.stringify(phone.scope).includes(port.root))
+  assert.equal(card.omitMemory,false)
   assert.ok(!JSON.stringify(call('thread.history').phone.work).includes('ordinary note'))
   assert.throws(()=>call('work.approve',{...req(),permit:card.id}))
   assert.throws(()=>call('turn.start',{...make(),permit:card.id}))
@@ -70,7 +78,7 @@ test('a phone cannot grant its own task access or reuse a consent after content,
   port.start=(_c,_text,_device,_prior,_choice,_key,opts)=>{runs++;permit=opts.workPermit}
   const submit=overrides=>call('turn.start',{...make(),permit:card.id,...overrides})
   for(const bad of [{text:'A different task'},{kind:'chat'},{selection:{...selection,model:'other'}},
-    {permission:'read'},{thread:'b'},{device:'other'},{revision:'stale'}])assert.throws(()=>submit(bad))
+    {omitMemory:true},{permission:'read'},{thread:'b'},{device:'other'},{revision:'stale'}])assert.throws(()=>submit(bad))
   assert.equal(runs,0)
   const id=randomUUID()
   assert.ok(submit({id}).accepted)

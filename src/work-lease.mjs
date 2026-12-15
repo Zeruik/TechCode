@@ -1,5 +1,4 @@
 import {randomUUID} from 'node:crypto'
-import path from 'node:path'
 import {digest} from './task-ledger.mjs'
 import {hasSecret} from './providers.mjs'
 import {mobileMode,safe} from './phone-policy.mjs'
@@ -7,7 +6,7 @@ import {permitted} from './mobile-models.mjs'
 
 const requireValid=value=>{if(!value)throw Error('本次工作授权已失效，请在原对话重新核对。')}
 const taskKey=(port,chat,request)=>digest([port.device,port.project,chat.id,request.turn,request.revision,
-  request.selection?.provider,request.selection?.model,request.selection?.effort,request.text?.trim()])
+  request.selection?.provider,request.selection?.model,request.selection?.effort,request.text?.trim(),request.omitMemory===true])
 const open=new Set(['requested','approved','running'])
 
 // The desktop owns the sole live permit. No persisted permission is reconstructed
@@ -52,7 +51,7 @@ export class WorkLease {
     const expires=Math.min(this.now()+120000,this.until||Infinity)
     requireValid(expires>this.now())
     this.row={port,task:taskKey(port,chat,a),thread:chat.id,id:randomUUID(),expires,text,model:a.selection.model,
-      provider:chat.provider,title:safe(chat.title,100),state:'requested'}
+      omitMemory:a.omitMemory===true,provider:chat.provider,title:safe(chat.title,100),state:'requested'}
     this.schedule()
     this.notify?.(true)
   }
@@ -92,13 +91,13 @@ export class WorkLease {
     const r=this.row
     const base={eligible:this.eligible(port,chat),until:this.until||null}
     if(!r||r.port!==port||r.thread!==chat.id)return base
-    return {...base,id:r.id,expires:r.expires,state:r.state,model:r.model}
+    return {...base,id:r.id,expires:r.expires,state:r.state,model:r.model,omitMemory:r.omitMemory}
   }
   panel(){
     this.expire()
     const r=this.row
     if(!r||!open.has(r.state))return null
     return {id:r.id,expires:r.expires,state:r.state,title:r.title,text:r.text,model:r.model,provider:r.provider,
-      project:r.port.standalone?'独立对话':path.basename(r.port.root),device:digest(r.port.device).slice(0,8)}
+      ...r.port.scope(),omitMemory:r.omitMemory}
   }
 }
