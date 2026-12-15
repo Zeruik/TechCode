@@ -88,11 +88,13 @@ export function xml(bytes,rootName,uri){
       if(a.uri===ns.word)attrs['w:'+a.local]=a.value
     }
     const node={name:tag.local,uri:tag.uri,attrs,rels,children:[],text:'',open:text.lastIndexOf('<',parser.position-1),start:parser.position}
+    node.hasAttributes=Object.values(tag.attributes).some(a=>a.uri!=='http://www.w3.org/2000/xmlns/')
     if(stack.length)stack.at(-1).children.push(node)
     else root=node
     stack.push(node)
   })
   parser.on('text',s=>{if(stack.length)stack.at(-1).text+=s})
+  parser.on('cdata',s=>{if(stack.length)stack.at(-1).text+=s})
   parser.on('closetag',tag=>{
     const node=stack.pop()
     node.end=tag.isSelfClosing?node.start:text.lastIndexOf('<',parser.position-1)

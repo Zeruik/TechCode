@@ -250,9 +250,50 @@ function refs(raw){
   ensure(i===terms.length)
   return ([x,y])=>areas.some(([[x1,y1],[x2,y2]])=>x>=x1&&x<=x2&&y>=y1&&y<=y2)
 }
+// Excel stores an index, not the actual label, in a shared-string cell. Only
+// resolve referenced entries. Keep the workbook's own styles and serials intact.
+function cellDisplay(parts,book){
+  const shared=parts['xl/sharedStrings.xml']?children(xml(parts['xl/sharedStrings.xml'],'sst',X),'si',X):[]
+  const styles=parts['xl/styles.xml']&&xml(parts['xl/styles.xml'],'styleSheet',X)
+  const formats=new Map(children(by(styles,'numFmts',X),'numFmt',X).map(n=>[n.attrs.numFmtId,n.attrs.formatCode]))
+  const xf=children(by(styles,'cellXfs',X),'xf',X)
+  const modern=['1','true'].includes(by(book,'workbookPr',X)?.attrs.date1904)
+  const values=new Map()
+  return (c,raw)=>{
+    const fmt=xf[c.attrs.s??0]?.attrs.numFmtId,mask=formats.get(fmt)
+    ensure(!mask?.includes(';'),'含有分段显示规则的表格请在原应用中核对。')
+    if(c.attrs.t==='s'){
+      const index=number(raw)
+      const si=shared[index]
+      ensure(si)
+      if(!values.has(index))values.set(index,clean(si.children.map(n=>n.name==='t'?n.text:n.name==='r'?by(n,'t',X)?.text:'').join(''),120))
+      return values.get(index)
+    }
+    if(c.attrs.t==='inlineStr'){
+      const node=by(c,'is',X)
+      return clean(node?.children.map(n=>n.name==='t'?n.text:n.name==='r'?by(n,'t',X)?.text:'').join(''),120)
+    }
+    if(raw&&(!c.attrs.t||c.attrs.t==='n')&&/^\d{1,7}$/.test(raw)){
+      if(/^0{2,32}$/.test(mask))return raw.padStart(mask.length,'0')
+      if(fmt==='14'||/^(?:yyyy|yy)[\-./]mm?[\-./]dd?$/i.test(mask)){
+        const n=Number(raw)
+        if(!modern&&n===60)return '1900-02-29'
+        if(n>=1&&n<2957000)return new Date((n-(modern?24107:n<60?25568:25569))*86400000).toISOString().slice(0,10)
+      }
+    }
+    return clean(raw,120)
+  }
+}
 function sheet(parts,page){
   const file='xl/workbook.xml',book=xml(parts[file],'workbook',X)
-  ensure(absent(book,['workbookProtection','fileSharing','definedNames','externalReferences'],X))
+  // Some writers emit <workbookProtection/> and <definedNames/> in a plain
+  // workbook. Reject even a single flag, an actual name or a nested declaration.
+  for(const tag of ['workbookProtection','definedNames']){
+    const items=all(book,tag,X)
+    ensure(items.length<=1&&items.every(n=>book.children.includes(n)&&!n.hasAttributes&&!n.children.length&&!n.text.trim()),
+      '工作簿受保护或包含定义名称，仅支持预览。')
+  }
+  ensure(absent(book,['fileSharing','externalReferences','definedName'],X))
   const list=children(one(book,'sheets',X),'sheet',X)
   ensure(list.length===1&&(!list[0].attrs.state||list[0].attrs.state==='visible')&&!parts['xl/calcChain.xml'],
     '只支持单一可见工作表。包含隐表、多表、名称或计算链的文件可继续预览。')
@@ -268,13 +309,13 @@ function sheet(parts,page){
   const cells=rows.flatMap(r=>children(r,'c',X))
   const indexed=new Set()
   ensure(cells.length<=12000&&all(table,'f',X).length<=200)
-  const data=[]
+  const data=[],display=cellDisplay(parts,book)
   for(const c of cells){
     const name=c.attrs.r,point=coord(name)
     ensure(!indexed.has(name))
     indexed.add(name)
     const formula=by(c,'f',X),cache=by(c,'v',X)
-    const row={kind:'cell',name,key:'cell/'+name,text:clean(cache?.text??by(by(c,'is',X),'t',X)?.text,120),reason:'仅允许修改普通算术公式。'}
+    const row={kind:'cell',name,key:'cell/'+name,text:display(c,cache?.text||''),reason:'仅允许修改普通算术公式。'}
     if(formula){
       const reason='本表包含外部引用、数组或无法追踪的公式，只支持预览。'
       ensure(!formula.children.length&&!Object.keys(formula.attrs).length&&(!c.attrs.t||c.attrs.t==='n')&&
@@ -282,7 +323,7 @@ function sheet(parts,page){
       let reads
       try{reads=refs(formula.text)}catch{ensure(false,reason)}
       row.text='='+formula.text
-      row.cached=cache?.text||''
+      row.cached=clean(cache?.text,120)
       const anchors={text:literal(parts,part,formula)}
       if(cache&&cache.text)anchors.cache=literal(parts,part,cache)
       Object.assign(row,{edit:'formula',reason:'',anchors,related:{point,reads}})

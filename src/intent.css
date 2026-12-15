@@ -15,6 +15,16 @@
 .rRow small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:pre;font-variant-numeric:tabular-nums}
 .rRow[aria-pressed=true]{background:var(--warmBg);color:var(--warm);border-color:color-mix(in srgb,var(--warm) 40%,transparent)!important}
 .rRow:disabled{opacity:.7}
+.rGrid{overflow:auto;max-height:min(41vh,360px);border-radius:12px;border:1px solid var(--line);scroll-padding:34px 0 0 32px;user-select:text}
+.rGrid table{font-size:12px;text-align:left;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;min-width:100%}
+.rGrid th{position:sticky;top:0;z-index:1;background:var(--card);padding:4px 9px;font:12px var(--mono);color:var(--sub);white-space:nowrap}
+.rGrid th:first-child{left:0;top:auto;text-align:center}.rGrid thead th:first-child{top:0;z-index:2;color:var(--warm)}
+.rGrid :is(td,th){border-bottom:1px solid var(--line2);border-right:1px solid var(--line2)}
+.rGrid td{padding:2px;min-width:72px}
+.rGrid td>span{display:block;width:max-content;max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:5px 8px}
+.rDesk .rGrid button.rRow{padding:5px 8px;min-width:138px;width:100%;border-radius:8px;background:color-mix(in srgb,var(--warm) 6%,transparent)}
+.rGrid .rRow span{max-width:190px}.rGrid .rRow code{color:var(--warm)}.rGrid .rRow[aria-pressed=true]{outline:1px solid var(--warm)}
+.rGrid button.rRow:hover{background:var(--warmBg)}
 .rSlide{position:relative;overflow:hidden;background:linear-gradient(90deg,var(--line) 1px,transparent 1px),linear-gradient(0deg,var(--line) 1px,transparent 1px),var(--card);background-size:5% 100%,100% 10%,100% 100%;border:1px solid var(--line2);border-radius:10px;min-height:94px;max-height:52vh;box-shadow:var(--shadow)}
 .rDesk .rSlide button,.rOrigin{position:absolute;display:grid;place-items:center;padding:0;font:600 clamp(9px,3cqi,14px)/1 var(--sans);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;background:var(--sel);border-radius:2px}
 .rSlide button.picture{background:var(--nav);outline:1px solid var(--line2)}

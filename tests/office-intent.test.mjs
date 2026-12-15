@@ -100,3 +100,39 @@ test('formula, dependent values and text are distinct, unsupported expressions d
   change(parts,'xl/workbook.xml','sheetId="1"','state="hidden" sheetId="1"')
   assert.throws(()=>inspectOffice(repack(parts),'xlsx'))
 })
+
+test('Excel distinguishes an empty writer placeholder from workbook restrictions; no stale cached amounts',()=>{
+  const sh='xl/worksheets/sheet1.xml',bk='xl/workbook.xml'
+  const parts=unpack(makeOffice({file_path:'a.xlsx',rows:[['0002',2,3,5,10,46025]]}).bytes)
+  const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+  parts['xl/sharedStrings.xml']=Buffer.from('<sst xmlns="'+ns+'"><si><t>0002</t></si><si><t>unreferenced</t></si></sst>')
+  parts['xl/styles.xml']=Buffer.from('<styleSheet xmlns="'+ns+'"><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>')
+  change(parts,sh,/<c r="A1".*?<\/c>/,'<c r="A1" t="s"><v>0</v></c>')
+  change(parts,sh,'r="F1"','r="F1" s="1"')
+  change(parts,sh,'<v>5</v>','<f>B1+C1</f><v>5</v>')
+  change(parts,sh,'<v>10</v>','<f>D1*2</f><v>10</v>')
+  change(parts,bk,'<sheets>','<workbookProtection/><sheets>')
+  change(parts,bk,'</sheets>','</sheets><definedNames/>')
+  const source=repack(parts),doc=inspectOffice(source,'xlsx')
+  assert.equal(doc.view.items.at(-1).text,'2026-01-03')
+  assert.equal(doc.view.items[0].text,'0002')
+  assert.equal(doc.view.items[3].cached,'5')
+  assert(!JSON.stringify(doc.view).includes('unreferenced'))
+  for(const [part,key,value] of [
+    [bk,'<workbookProtection/>','<workbookProtection lockStructure="1"/>'],
+    [bk,'<definedNames/>','<definedNames><definedName name="Input">Data!$A$1</definedName></definedNames>'],
+    [bk,'<definedNames/>','<externalReferences/>'],
+    [sh,'<f>B1+C1','<f ref="D1" t="array">B1+C1'],
+    [sh,'<f>B1+C1','<f>[Book1]Data!A1'],
+    [sh,'<sheetData>','<sheetProtection sheet="1"/><sheetData>'],
+    [sh,'<row r=','<row hidden="1" r=']
+  ]){
+    const altered=unpack(source)
+    change(altered,part,key,value)
+    assert.throws(()=>inspectOffice(repack(altered),'xlsx'),key)
+  }
+  const plan=preview(doc,'cell/D1',{text:'=SUM(B1:C1)+3'})
+  const out=inspectOffice(renderOffice(doc,plan).bytes,'xlsx')
+  assert.deepEqual(out.view.items.slice(3).map(item=>item.text),['=SUM(B1:C1)+3','=D1*2','2026-01-03'])
+  assert.deepEqual(out.view.items.slice(3,5).map(item=>item.cached),['',''])
+})

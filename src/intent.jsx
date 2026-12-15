@@ -1,11 +1,43 @@
 import {useState,useEffect,useRef} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronLeft,ChevronRight,FileCheck2,Focus,Image,LockKeyhole,RefreshCw,Smartphone,TextCursorInput,Undo2} from 'lucide-react'
 import {call,IconBtn,basename} from './widgets.jsx'
+import {tr} from './i18n.mjs'
 import './intent.css'
 
 const mm=n=>+(n/36000).toFixed(3)+' mm'
 const label=r=>r.key.split('/').at(-1)
 const prop=v=>v.field==='x'||v.field==='y'?v.field.toUpperCase():v.field==='formula'?'ƒx':'Aa'
+const cachedValue=item=>item.cached?tr('上次保存的值')+' · '+item.cached:tr('未重算')
+function FormulaGrid({view,focused,choose,disabled,pinned}){
+  const rows=new Map(),cols=new Set()
+  for(const cell of view.items){
+    const [,col,no]=cell.name.match(/^([A-Z]+)(\d+)$/)
+    if(!rows.has(no))rows.set(no,new Map())
+    rows.get(no).set(col,cell)
+    cols.add(col)
+  }
+  const order=[...cols].sort((a,b)=>a.length-b.length||a.localeCompare(b))
+  return <>
+    <div className="rLine"><b>{view.sheetName}</b><small>{tr('选择公式单元格')}</small></div>
+    <div className="rGrid" tabIndex={0} role="region" aria-label={view.sheetName}>
+      <table>
+        <thead><tr><th>ƒx</th>{order.map(col=><th scope="col" key={col}>{col}</th>)}</tr></thead>
+        <tbody>{[...rows].map(([n,row])=><tr key={n}>
+          <th scope="row">{n}</th>
+          {order.map(col=>{
+            const cell=row.get(col)
+            if(!cell)return <td key={col}/>
+            return <td key={col}>{cell.edit?
+              <button className="rRow" disabled={disabled||!!pinned&&pinned!==cell.key} aria-pressed={focused===cell.key}
+                title={cell.text} onClick={()=>choose(cell)}>
+                <span><code>#{cell.name}</code> {cell.text}<small>{cachedValue(cell)}</small></span>
+              </button>:<span title={cell.text}>{cell.text}</span>}</td>
+          })}
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </>
+}
 function MapSlide({view,focused,choose,diff,pinned}){
   const wh=n=>n/view.width*100+'%',ht=n=>n/view.height*100+'%'
   const frame=({x,y,w,h})=>({left:wh(x),top:ht(y),width:wh(w),height:ht(h)})
@@ -28,7 +60,7 @@ function Difference({diff:d}){
   const val=v=>d.edit==='move'?mm(v):v
   return <div className="rDiff">
     <div className="rLine"><b>{prop(d)}</b><span>{val(d.before)}</span><ArrowRight size={15}/><strong>{val(d.after)}</strong></div>
-    {!!d.related.length&&<p>{d.related.join(' · ')}</p>}
+    {!!d.related.length&&<p>{tr('关联公式待重算')}　{d.related.join(' · ')}</p>}
     {!!d.warning&&<p>{d.warning}</p>}
     <p><LockKeyhole size={13}/> 其余内容锁定 · 另存后逐项核对</p>
   </div>
@@ -160,16 +192,18 @@ export function Intent({s,name,back,select,act}){
         <MapSlide {...{view,choose:focus,focused:key,diff:inspecting?diff:null,pinned:pending&&review.pinned}}/>
         <small>位置示意 · 仅限本页</small>
       </>}
-      {!inspecting&&<div className="rRows">
+      {!inspecting&&view.type==='xlsx'&&<FormulaGrid view={view} focused={key} choose={focus} disabled={busy} pinned={pending&&review.pinned}/>}
+      {!inspecting&&view.type!=='xlsx'&&<div className="rRows">
         {view.items.map(item=><button className="rRow" key={item.key} disabled={!item.edit||busy||!!(pending&&review.pinned&&review.pinned!==item.key)}
           aria-pressed={item.key===key} onClick={()=>focus(item)} title={item.reason||item.text||item.name}>
           {item.kind==='picture'?<Image size={15}/>:<TextCursorInput size={15}/>}
           <span>{item.name}<small>{item.rect?'X '+mm(item.rect.x)+'   Y '+mm(item.rect.y):item.text}</small></span>
           <code>#{label(item)}</code></button>)}
-        {!view.items.some(r=>r.edit)&&<p>此页仅可预览</p>}
       </div>}
+      {!inspecting&&!view.items.some(r=>r.edit)&&<p>此页仅可预览</p>}
       {selected&&!stale&&!inspecting&&<div className="rForm">
-        <label htmlFor="objectEdit">{selected.name} · #{label(selected)}</label>
+        <label htmlFor="objectEdit">{edit==='formula'?tr('公式')+' · '+selected.name:selected.kind==='paragraph'?selected.name:selected.name+' · #'+label(selected)}</label>
+        {edit==='formula'&&<small>{cachedValue(selected)}</small>}
         <textarea id="objectEdit" rows={isMove?2:3} aria-label={isMove?'移动指令':'替换内容'} value={text} onChange={e=>{dirty.current=true;T(e.target.value)}}
           placeholder={isMove?'例如，右移 5 mm':''} maxLength={isMove?100:1800}/>
         <div className="rLine">
