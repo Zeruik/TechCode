@@ -1,0 +1,137 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {LocalLookup} from '../src/local-lookup.mjs'
+
+function sample(t){
+  const mount=fs.mkdtempSync(path.join(os.tmpdir(),'tc-search-'))
+  t.after(()=>fs.rmSync(mount,{recursive:true,force:true}))
+  const [a,b,c]=['A','B','C'].map(n=>{
+    const root=path.join(mount,n,'同名')
+    fs.mkdirSync(root,{recursive:true})
+    fs.writeFileSync(path.join(root,'说明.md'),'# 规范\n蓝鲸 '+n+' 港区\n')
+    return root
+  })
+  const h='9'.repeat(64)
+  const store={
+    prefs:{project:a,projects:[a,c],folders:{[a]:[b]},chat:'c1',memories:{[a]:'蓝鲸 总约定',[c]:'蓝鲸 C'}},
+    change(data){this.prefs={...this.prefs,...data}},
+    history:new Map(['c1','c2','c3','c4'].map((id,i)=>[id,{id,title:id,project:i===2?c:a,archived:i===3}])),
+    notes:new Map([['c2',[{turn:'t2',at:1,shared:'蓝鲸 B条目',root:a,local:'蓝鲸 绝密'}]],['c3',[{turn:'t3',shared:'蓝鲸 C条目',root:c}]],['c4',[{turn:'t4',shared:'蓝鲸 已归档',root:a}]]]),
+    get(){return {id:'c1',project:a,turns:[{id:'first',media:[{id:'m1',pdfHash:h,name:'PDF.pdf',pdfScope:'2',previewHash:'ok'}]}]}},
+    mediaPreview(){return {pdfHash:h,pdfScope:'2',name:'PDF.pdf',text:'[PDF 1 / 3]\n蓝鲸 P1\n[PDF 2 / 3]\n蓝鲸 P2\n[PDF 3 / 3]\n蓝鲸 P3'}}
+  }
+  const lookup=new LocalLookup(store),start=()=>lookup.open({chat:'c1',project:a})
+  const view=start()
+  const args={id:view.id,query:'蓝鲸',roots:view.roots.map(r=>r.id),memory:true,pdf:true}
+  return {lookup,store,a,b,c,view,args,start}
+}
+test('desktop only. identical names, allowed notes and page two have separate, traceable results',async t=>{
+  const {view,lookup,store,args,start}=sample(t)
+  assert.equal(view.roots.length,2)
+  const results=await lookup.search(args)
+  const files=results.rows.filter(r=>r.kind==='file')
+  assert.equal(files.length,2)
+  assert.equal(new Set(files.map(r=>r.root)).size,2)
+  assert.equal(new Set(files.map(r=>r.source)).size,2)
+  assert.equal(files[0].line,2)
+  const text=JSON.stringify(results)
+  assert.doesNotMatch(text,/C条目|已归档|绝密|P1|P3/)
+  for(const word of ['总约定','B条目','P2'])assert.ok(results.rows.some(r=>r.excerpt.includes(word)))
+  assert.equal(results.rows.find(r=>r.kind==='pdf').page,2)
+  assert.ok(!JSON.stringify(store.prefs).includes('港区'))
+  const next=start()
+  assert.equal(next.projectId,view.projectId)
+  assert.equal(next.roots[0].id,view.roots[0].id)
+  assert.notEqual(next.id,view.id)
+  await assert.rejects(lookup.search(args))
+})
+test('no path from the renderer, stale selection, cross-project tab and cancelled queries cannot authorize reads',async t=>{
+  const {lookup,args,store,c,b}=sample(t)
+  await assert.rejects(lookup.search({...args,roots:[c]}))
+  const out=await lookup.search({...args,roots:[args.roots[1]],memory:false,pdf:false})
+  assert.equal(out.rows.length,1)
+  assert.ok(out.rows[0].excerpt.includes('B 港区'))
+  const pending=lookup.search(args)
+  store.change({folders:{}})
+  await assert.rejects(pending)
+  await assert.rejects(lookup.search(args))
+  store.change({folders:{[store.prefs.project]:[b]}})
+  await assert.rejects(lookup.search(args))
+  assert.throws(()=>lookup.open({project:c,chat:'c1'}))
+  const session=lookup.open({project:store.prefs.project,chat:'c1'})
+  const cancel=lookup.search({...args,id:session.id,roots:[session.roots[0].id]})
+  lookup.close(session.id)
+  await assert.rejects(cancel)
+})
+test('file version and root identity survive relaunch but reject replacement and linked or private data',async t=>{
+  const {lookup,args,a,b,start,store,view}=sample(t)
+  const file=path.join(a,'说明.md')
+  fs.linkSync(path.join(b,'说明.md'),path.join(a,'别名.md'))
+  fs.mkdirSync(path.join(a,'.git'))
+  fs.writeFileSync(path.join(a,'.git','说明.md'),'蓝鲸 不公开')
+  fs.writeFileSync(path.join(a,'invalid.md'),Buffer.from([255,252,...Buffer.from('蓝鲸')]))
+  fs.writeFileSync(path.join(a,'密码.txt'),'蓝鲸 api_key=TEST')
+  fs.symlinkSync(b,path.join(a,'跳转'),'junction')
+  const part={...args,roots:[args.roots[0]],memory:false,pdf:false}
+  const {rows:[first,...other]}=await lookup.search(part)
+  assert.equal(other.length,0)
+  assert.match((await lookup.check({id:args.id,hit:first.id})).excerpt,/A 港区/)
+  fs.writeFileSync(file,'新版 蓝鲸 2026')
+  await assert.rejects(lookup.check({id:args.id,hit:first.id}))
+  const {rows:[second]}=await lookup.search(part)
+  assert.equal(first.source,second.source)
+  assert.notEqual(first.version,second.version)
+  assert.equal(new LocalLookup(store).open({project:a,chat:'c1'}).projectId,view.projectId)
+  fs.renameSync(a,a+'-old')
+  fs.mkdirSync(a)
+  fs.writeFileSync(file,'蓝鲸 另一个同名目录')
+  await assert.rejects(lookup.search(part))
+  const fresh=start()
+  assert.notEqual(fresh.projectId,view.projectId)
+  assert.notEqual(fresh.roots[0].id,view.roots[0].id)
+})
+test('forgetting or opting out invalidates issued snippets and later lookups',async t=>{
+  const {lookup,args,store,start}=sample(t)
+  const {rows}=await lookup.search(args)
+  const notes=rows.find(r=>r.excerpt.includes('B条目'))
+  store.change({autoNotes:false})
+  await assert.rejects(lookup.check({id:args.id,hit:notes.id}))
+  const get=store.get
+  store.get=()=>{const a=get();a.turns[0].omitMemory=true;return a}
+  const {rows:now}=await lookup.search({...args,id:start().id,roots:[]})
+  assert.ok(now.find(r=>r.excerpt.includes('总约定')))
+  assert.ok(!now.find(r=>r.excerpt.includes('B条目')||r.kind==='pdf'))
+})
+test('a nested project, a lost PDF binding or an older search does not preserve a read handle',async t=>{
+  const {lookup,store,args,a,start}=sample(t)
+  const folder=path.join(a,'inner')
+  fs.mkdirSync(folder)
+  fs.writeFileSync(path.join(folder,'说明.md'),'蓝鲸 禁止引用')
+  store.change({projects:[...store.prefs.projects,folder]})
+  await assert.rejects(lookup.search(args))
+  const current={...args,id:start().id}
+  const first=lookup.search(current)
+  const live=lookup.search(current)
+  await assert.rejects(first)
+  const {rows}=await live
+  assert.ok(!rows.some(r=>r.excerpt.includes('禁止引用')))
+  const page=rows.find(r=>r.kind==='pdf')
+  const read=store.mediaPreview
+  store.mediaPreview=()=>({...read(),pdfScope:'all'})
+  await assert.rejects(lookup.check({id:current.id,hit:page.id}))
+  const next=await lookup.search(current)
+  assert.ok(next.partial&&!next.rows.some(r=>r.kind==='pdf'))
+  await assert.rejects(lookup.check({id:current.id,hit:rows[0].id}))
+})
+test('links and query syntax never become templates, regex or paths',async t=>{
+  const {lookup,args}=sample(t)
+  const {rows}=await lookup.search({...args,query:'../*'})
+  assert.equal(rows.length,0)
+  for(const q of ['',null,'  ','*'.repeat(101)])await assert.rejects(lookup.search({...args,query:q}))
+  const result=await lookup.search({...args,query:'说明.MD'})
+  assert.equal(result.rows.length,2)
+  assert.ok(result.rows.every(r=>r.byName))
+})

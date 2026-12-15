@@ -173,6 +173,8 @@ const emit=obj=>{
   pet?.update(obj)
 }
 import {noteSources,discardNotes} from './note-control.mjs'
+import {LocalLookup} from './local-lookup.mjs'
+let lookup
 import {effectiveNotes} from './rolling-memory.mjs'
 function view(){
   const active=jobs.get(store.prefs.chat)
@@ -409,6 +411,10 @@ async function action(op,a={}){
     case 'mobileForget':return guard(()=>{store.change({mobileRelay:'',mobileAutomatic:true});return true})
     case 'mobileRevoke':companion.stop();return companion.status()
     case 'noteSources':return noteSources(store,a)
+    case 'lookupOpen':return lookup.open(a)
+    case 'lookupQuery':return lookup.search(a)
+    case 'lookupCheck':return lookup.check(a)
+    case 'lookupClose':lookup.close(a.id);return true
     case 'mobileDraft':return companion.desktopDraft(a)
     case 'mobileAllowName':case 'mobileRejectName':case 'mobilePair':case 'mobileConfirm':{
       if(!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
@@ -1270,6 +1276,7 @@ function applyTheme(){
 async function start(){
   first=defaultProject(isolated&&process.env.TECHCODE_TEST_PROJECTS?process.env.LOCALAPPDATA:root)
   store=new Store(dir,first);setLocale(store.prefs.language)
+  lookup=new LocalLookup(store)
   await patchDesk.restore()
   safeProject(store.prefs.project)
   if(store.prefs.project===first){

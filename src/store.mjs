@@ -223,6 +223,11 @@ export class Store{
   }
   change(data){
     const prefs={...this.prefs,...data}
+    if(prefs.sourceIds&&(data.projects||data.folders)){
+      prefs.sourceIds=Object.fromEntries(Object.entries(prefs.sourceIds).filter(([root])=>prefs.projects.includes(root))
+        .map(([root,record])=>[root,JSON.stringify(prefs.folders?.[root]||[])===JSON.stringify(this.prefs.folders?.[root]||[])
+          ?record:{...record,roots:{},epoch:randomUUID()}]))
+    }
     if(prefs.access!=='full')delete prefs.fullGrant
     put(this.file,prefs)
     this.prefs=prefs

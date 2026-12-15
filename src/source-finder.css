@@ -1,0 +1,17 @@
+.tcLookup>summary{display:list-item;color:var(--fg);padding:3px 0}
+.tcLookup>summary:focus-visible,.tcLookup input:focus-visible:not([type=search]){outline:2px solid var(--warm);outline-offset:3px}
+.tcLookup fieldset .toggle{padding:6px 0;line-height:1.45;min-height:33px}
+.tcLookup fieldset input[type=checkbox]{flex-shrink:0}
+.tcLookup fieldset .toggle span{direction:ltr;unicode-bidi:isolate;user-select:text}
+.tcLookup .lookupBar{display:flex;gap:7px;flex-wrap:wrap;align-items:stretch;margin:14px 0 3px}
+.tcLookup .lookupBar .inputField{flex:1 0 min(13em,100%);min-width:0;height:auto;min-height:38px}
+.tcLookup .lookupBar .btn{height:auto;min-height:38px}
+.lookupResult{border-top:1px solid var(--line);padding:14px 0 10px;overflow-wrap:anywhere}
+.lookupResult:first-of-type{margin-top:13px}
+.lookupResult .lookupHeading{display:flex;align-items:baseline;justify-content:space-between;gap:5px 12px;flex-wrap:wrap}
+.lookupHeading b svg{vertical-align:-3px;color:var(--warm);margin-right:3px}
+.lookupHeading span{font-variant-numeric:tabular-nums}
+.lookupPath{user-select:text;font-size:12px}
+.tcLookup .lookupResult p{margin:7px 0;color:var(--fg);white-space:pre-wrap;user-select:text;line-height:1.65}
+.lookupResult .link{display:inline-flex;gap:4px;font-size:12px;align-items:center;min-height:28px}
+.tcLookup [role=alert]{margin-top:12px;border-left:2px solid var(--warm);padding-left:12px}
