@@ -284,7 +284,12 @@ export class ReviewDesk{
     r.expected=verified.sha256
     this.append(ctx,r,'writing','accept')
     try{
-      ensure(valid()&&inside(ctx.root,r.output,true)===file,expired)
+      // Committing the approval can take time and notifies observers. Check
+      // the actual source, authority and writer again at the write boundary.
+      ensure(valid()&&!this.busy(ctx,r),expired)
+      const final=regular(ctx.root,r.name)
+      ensure(final.source===r.source&&final.identity===r.identity&&
+        inside(ctx.root,r.output,true)===file&&!this.busy(ctx,r)&&valid(),expired)
       this.write(file,bytes)
     }catch{
       this.append(ctx,r,'unknown','unconfirmed')

@@ -154,3 +154,38 @@ test('out of space during publish keeps the partial file unverified; a later che
   assert.equal(fs.statSync(path.join(root,p.relative)).size,200)
   assert.throws(()=>local('accept',p))
 })
+
+for(const cause of ['revoked','expired','replaced','another writer']){
+  test('the final publication fence notices '+cause+' after persisting approval',t=>{
+    let now=137,active=false,other=false,hits=0
+    const fixture=setup(t,{now:()=>now,busy:()=>other,signal:()=>{
+      if(!active)return
+      const {desk,port,root,thread,source,name}=fixture
+      const row=desk.load(desk.context(root,thread))
+      if(row?.state!=='writing')return
+      hits++
+      if(cause==='revoked')desk.stopPort(port)
+      if(cause==='expired')now+=600001
+      if(cause==='another writer')other=true
+      if(cause==='replaced')fs.writeFileSync(source,makeOffice({file_path:name,paragraphs:['手动改过','原稿','原稿']}).bytes)
+    }})
+    const {s,port,local,remote,share,pick,root,thread,source}=fixture
+    const before=sha(fs.readFileSync(source))
+    const badge=share(pick()),id=randomUUID()
+    active=true
+    remote('accept',badge,{id})
+    active=false
+    assert.equal(hits,1)
+    assert.deepEqual(fs.readdirSync(root).filter(x=>x.endsWith('.docx')),[fixture.name])
+    assert.equal(sha(fs.readFileSync(source))===before,cause!=='replaced')
+    assert.equal(local('status',badge).state,'unknown')
+    assert.throws(()=>remote('accept',badge,{id}))
+    const fresh=new ReviewDesk(s)
+    assert.equal(fresh.badge(port,thread),undefined)
+    assert.throws(()=>fresh.remote(port,{...badge,id,thread,op:'intent.accept'}))
+    const state=fresh.local({root,thread},{action:'open',name:fixture.name}).review
+    assert.equal(state.state,'unknown')
+    assert.equal(state.receipt,null)
+    assert.deepEqual(fs.readdirSync(root).filter(x=>x.endsWith('.docx')),[fixture.name])
+  })
+}
