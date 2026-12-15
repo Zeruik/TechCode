@@ -5,6 +5,7 @@ import * as esbuild from 'esbuild'
 import * as fs from 'node:fs'
 import path from 'node:path'
 import {createPackage,extractFile} from '@electron/asar'
+import {reviewPayload} from './review-payload.mjs'
 import {NtExecutable,NtExecutableResource} from 'pe-library'
 import {Data,Resource} from 'resedit'
 import {checkParser,parserAlias} from './check-parser.mjs'
@@ -77,12 +78,13 @@ fs.writeFileSync(root+'/NOTICE.txt',legal)
 if(process.argv.includes('--package')){
   const allowed=[...wallAssets,'techcode.png','NOTICE.txt','index.html','main.mjs','phone-office-worker.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
     'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','pdf.js','worker-pdf.js','pdf-task.html','pdf-task-preload.cjs','pdf-task.js','monaco.js','monaco.css',...editorAssets,...Object.keys(workers).map(x=>x+'.js')]
-  for(const f of fs.readdirSync(root)){
+  const entries=fs.readdirSync(root)
+  for(const f of entries){
     if(!allowed.includes(f))throw Error('Unexpected packaged file')
     if(/sk-(?:proj-)?[a-zA-Z0-9_-]{24,}/.test(fs.readFileSync(path.join(root,f),'utf8')))throw Error('Potential credential in build')
   }
   if(process.platform!=='win32'){
-    await (await import('./posix.mjs')).pack(root,version)
+    await (await import('./posix.mjs')).pack(root,version,entries)
     process.exit(0)
   }
   const out='out/'+productName
@@ -90,6 +92,7 @@ if(process.argv.includes('--package')){
   fs.cpSync('node_modules/electron/dist',out,{recursive:true,filter:f=>!f.endsWith('default_app.asar')&&!f.endsWith('electron.exe')&&(!/[\\/]locales[\\/]/.test(f)||/(zh-CN|en-US)\.pak$/.test(f))})
   const archive=path.join(out,'resources','app.asar')
   await createPackage(root,archive)
+  console.log('Packaged content review',reviewPayload(archive,version,entries))
   if(!extractFile(archive,'main.mjs').equals(results[0].outputFiles[0].contents))throw Error('主程序与已校验的构建不一致。')
   if(Object.keys(results[0].metafile.inputs).some(p=>p.includes('@anthropic-ai/')))throw Error('Unapproved runtime bundled')
   fs.copyFileSync(root+'/NOTICE.txt',out+'/NOTICE.txt')

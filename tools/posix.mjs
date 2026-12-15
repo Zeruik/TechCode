@@ -3,12 +3,13 @@ import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {execFileSync} from 'node:child_process'
 import {createPackage} from '@electron/asar'
+import {reviewPayload} from './review-payload.mjs'
 import {filename} from '../src/update.mjs'
 import sharp from 'sharp'
 import {desktops,desktopName} from './linux-desktops.mjs'
 const run=(cmd,...args)=>execFileSync(cmd,args,{stdio:'inherit'})
 const copy=(src,dst)=>{fs.mkdirSync(path.dirname(dst),{recursive:true});fs.copyFileSync(src,dst)}
-export async function pack(root,version){
+export async function pack(root,version,entries){
   const mac=process.platform==='darwin',arch=process.arch
   const dist='node_modules/electron/dist',stage='out/native'
   const app=stage+(mac?'/TechCode.app':'/opt/TechCode')
@@ -19,6 +20,7 @@ export async function pack(root,version){
   else fs.cpSync(dist,app,{recursive:true,verbatimSymlinks:true})
   fs.rmSync(res+'/default_app.asar',{force:true})
   await createPackage(root,res+'/app.asar')
+  console.log('Packaged content review',reviewPayload(res+'/app.asar',version,entries))
   copy(root+'/NOTICE.txt',res+'/NOTICE.txt')
   const terminal=res+'/terminal',pty='node_modules/node-pty/'
   for(const f of ['index','terminal','types','interfaces','eventEmitter2','utils','unixTerminal'])
