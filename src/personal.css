@@ -17,6 +17,8 @@
 .glass :is(.composer,.dialog,.pop,.approval),body:has(.glass) :is(.dialog,.pop){backdrop-filter:blur(var(--glass-blur,28px)) saturate(150%);background:color-mix(in srgb,var(--card,var(--bg)) var(--glass-cards,86%),transparent);border-color:light-dark(#ffffffb5,#ffffff24);box-shadow:0 8px 38px #18132820,inset 0 1px #ffffff30}
 .glass .rail{background:transparent}
 .brandIntro{position:fixed;z-index:120;inset:0;display:flex;gap:12px;align-items:center;justify-content:center;background:var(--bg);pointer-events:none;color:var(--warm);font-size:24px;animation:introOut .63s both}
+/* Let the animation finish while hidden so closing a prompt cannot restart it. */
+body:has(.scrim,.pop,.approval) .brandIntro{visibility:hidden!important;opacity:0!important}
 .aboutBody .copyright>.contactRow{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:12px 0}
 .aboutBody .copyright>b{display:block}
 .aboutBody .copyright .inline{flex-wrap:wrap}

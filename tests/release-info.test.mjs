@@ -28,7 +28,10 @@ test('Offline release notes explain file sizes, reconnection and the mobile comp
   const keys=new Set()
   localize(fs.readFileSync('src/whats-new.jsx','utf8'),'whats-new.jsx',{collect:(k,visible)=>{if(visible)keys.add(k)}})
   const zh=[...keys].join(' ')
-  for(const feature of ['分块加密','原连接','不重复发送','输入框','更多','键盘','Word','Excel','PDF','指定页码'])assert(zh.includes(feature),feature)
+  for(const feature of ['意图锁','原稿保留','双端收发视频','本轮不计入记忆','从旧版升级','分块加密','原连接','不重复发送','输入框','更多','键盘','Word','Excel','PDF','指定页码'])assert(zh.includes(feature),feature)
+  const source=fs.readFileSync('src/whats-new.jsx','utf8')
+  const lock=source.indexOf('title="意图锁"')
+  assert.ok(lock>=0&&lock<source.indexOf('<details className="releaseHistory">'))
   t.after(()=>setLocale())
   for(const [id] of languages){
     setLocale(id)
