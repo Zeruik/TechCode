@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {createHash} from 'node:crypto'
 import {Store} from '../src/store.mjs'
 
 function fixture(t){
@@ -166,4 +167,22 @@ test('project deletion rejects stale memory, busy chats and rolls back a failed 
   assert.equal(s.prefs.memories[root],undefined)
   assert.equal(bin.rows().length,2)
   assert(fs.existsSync(root))
+})
+
+test('a verified movie over 8 MiB survives recycle and restore, no other binary gets a larger limit',t=>{
+  const {s,c,claim,bin,reload}=fixture(t)
+  const data=Buffer.alloc(8*1024*1024+4)
+  data.write('ftyp',4)
+  const m={kind:'binary',name:'replay.mp4',id:'4f935430-921e-42b4-ad09-7d04d78ea0cf',size:data.length,
+    sha256:createHash('sha256').update(data).digest('hex')}
+  c.turns[0].media.push(m)
+  fs.writeFileSync(s.mediaFile(c.id,m,true),data,{flag:'wx'})
+  s.save(c)
+  const ticket=bin.move(c.id,[],claim)
+  const reloaded=reload()
+  reloaded.bin.restore(ticket)
+  assert.ok(fs.readFileSync(reloaded.mediaFile(c.id,m)).equals(data))
+  m.name='other.zip'
+  reloaded.save(c)
+  assert.throws(()=>reloaded.bin.move(c.id,[],claim))
 })

@@ -12,7 +12,7 @@ import {highlightsVersion} from './release-info.mjs'
 import {Recycle} from './recycle.mjs'
 import {inside,safeProject} from './paths.mjs'
 import {migratedWall} from './wallpapers.mjs'
-import {checkMedia,invalid,scopePdfs} from './attachments.mjs'
+import {checkMedia,invalid,scopePdfs,clipName,clipBytes} from './attachments.mjs'
 
 export function read(file,def){
   if(!fs.existsSync(file))return def
@@ -21,8 +21,18 @@ export function read(file,def){
 export function put(file,obj){
   fs.mkdirSync(path.dirname(file),{recursive:true})
   const tmp=file+'.'+randomUUID()+'.tmp'
-  fs.writeFileSync(tmp,JSON.stringify(obj),{mode:0o600,flag:'wx'})
-  replaceFile(tmp,file)
+  const data=JSON.stringify(obj)
+  const fd=fs.openSync(tmp,'wx',0o600)
+  try{
+    try{
+      fs.writeFileSync(fd,data)
+      fs.fsyncSync(fd)
+    }finally{fs.closeSync(fd)}
+    replaceFile(tmp,file)
+  }catch(e){
+    try{fs.unlinkSync(tmp)}catch{}
+    throw e
+  }
 }
 const slot=(id,relay)=>id==='relay'?id+'#'+relayURL(relay):id
 export class Vault{
@@ -115,9 +125,16 @@ export class Store{
     }
     if(!this.prefs.parallelCustom)this.prefs.parallel=50
     this.notes=new Map();this.history=new Map();this.skillUses=new Map()
+    this.unavailable=new Set()
     for(const f of fs.readdirSync(this.base,{withFileTypes:true})){
       if(!f.isDirectory()||!uuid.test(f.name))continue
-      const c=this.get(f.name)
+      let c
+      try{c=this.get(f.name)}catch{
+        // Never recover a misplaced transcript into a different directory.
+        // Keep the original bytes untouched and load independent threads.
+        this.unavailable.add(f.name)
+        continue
+      }
       if(!c)continue
       if (['running','queued'].includes(c.turns.at(-1)?.status)){
         const t=c.turns.at(-1)
@@ -146,7 +163,18 @@ export class Store{
     if(!uuid.test(id))throw Error('对话编号无效。')
     return inside(this.base,id,true)
   }
-  get(id){return id?read(path.join(this.dir(id),'chat.json'),null):null}
+  get(id){
+    if(!id)return null
+    if(this.unavailable.has(id))throw Error('这份对话暂时不可用，请先检查本地记录。')
+    const file=path.join(this.dir(id),'chat.json')
+    const c=read(file,undefined)
+    if(c===undefined)return null
+    if(!c||c.id!==id||typeof c.project!=='string'||!Array.isArray(c.turns)||
+      !c.turns.every(t=>t&&typeof t==='object'&&(!t.items||Array.isArray(t.items))&&
+        (!t.workers||Array.isArray(t.workers))&&(!t.extensions||Array.isArray(t.extensions))&&
+        (!t.usedSkills||Array.isArray(t.usedSkills))))throw Error('对话结构或目录不匹配，已保留原始记录。')
+    return c
+  }
   index(c){
     this.notes.set(c.id,c.notes||[])
     const tail=c.turns.at(-1)
@@ -176,6 +204,7 @@ export class Store{
     if(c&&c.id===this.prefs.chat){c.options=choices(this.prefs);this.save(c)}
   }
   save(c){
+    if(this.unavailable.has(c.id))throw Error('这份对话暂时不可用，请先检查本地记录。')
     put(path.join(this.dir(c.id),'chat.json'),c);this.index(c)
     // Journal failures must never make a committed file operation look retryable.
     try{this.ledger?.record(c)}catch{this.ledgerFailed=true}
@@ -260,7 +289,7 @@ export class Store{
     const folder=this.dir(id)
     if(create)fs.mkdirSync(folder,{recursive:true})
     const file=inside(folder,m.id+(m.kind==='image'?'.jpeg':m.kind==='binary'?'.bin':'.txt'),create)
-    if(!create&&fs.statSync(file).size>8*1024*1024)throw Error(invalid)
+    if(!create&&fs.statSync(file).size>(m.kind==='binary'&&clipName.test(m.name)?clipBytes:8*1024*1024))throw Error(invalid)
     return file
   }
   mediaPreview(id,turn,item){
@@ -375,6 +404,7 @@ export class Store{
       const media=replace?(prior.media||[]):scopePdfs(checkMedia(mediaInput,files.length)).map(({name,image,text,raw,pdfHash,pdfScope})=>{
         const bytes=raw!=null?Buffer.from(raw,'base64'):null
         const m={id:randomUUID(),name,...(pdfHash?{pdfHash}:{}),kind:image?'image':raw!=null?'binary':'text',...(raw!=null?{size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}:{})}
+        if(bytes&&clipName.test(name))m.clipThread=c.id
         const file=this.mediaFile(c.id,m,true)
         if(pdfScope){
           m.pdfScope=pdfScope

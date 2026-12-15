@@ -27,7 +27,8 @@ import {Connections,status} from './settings.jsx'
 import {Studio,Timetable,capacity} from './studio.jsx'
 import {policyFor,teamFor,portrait,leadFor} from './team.mjs'
 import {MicButton} from './voice-ui.jsx'
-import {useMedia,MediaTags,MediaPreview,AddMenu} from './media.jsx'
+import {useMedia,MediaTags,MediaPreview,AddMenu,ClipPane} from './media.jsx'
+import {clipName} from './attachments.mjs'
 import {visionFor} from './providers.mjs'
 import {Chat,Approval} from './chat.jsx'
 import {Agents} from './agents.jsx'
@@ -283,9 +284,12 @@ function App(){
   const [pane,AUX]=useState(''),[webAlive,live]=useState(false),[webWidth,WW]=useState(480)
   const [selection,chooseAgent]=useState(null)
   const [docs,DOC]=useState([]),[doc,Doc]=useState('')
+  const [clip,setClip]=useState(null)
+  useLayoutEffect(()=>{setClip(null)},[s?.project,s?.chat])
   useLayoutEffect(()=>{DOC([]);Doc('');AUX(old=>old==='docs'||old==='terminal'?'':old)},[s?.project])
   function peek(name){
     if(!previewable(name))return false
+    setClip(null)
     DOC(old=>old.includes(name)?old:[...old.slice(-11),name]);Doc(name)
     showPane('docs');return true
   }
@@ -328,7 +332,11 @@ function App(){
     if(locked){notify('请先打开新对话。当前任务可继续在后台运行。');return}
     M({type:'connect',id:id||((!s.saved.openai&&s.provider==='local')?'openai':s.provider)})
   }
-  const uploads=useMedia({key:draftKey,project:s?.project,chat:s?.chat,files,F,locked,notify,M,focus,draft})
+  function showMedia(m){
+    if(m.data.raw&&clipName.test(m.data.name)){setClip(m);P(null);showPane('docs')}
+    else M(m)
+  }
+  const uploads=useMedia({key:draftKey,project:s?.project,chat:s?.chat,files,F,locked,notify,M:showMedia,focus,draft})
   const {media,add}=uploads
   useLayoutEffect(()=>{
     const other=[...drafts.current.entries()].some(([k,v])=>k!==draftKey&&(v.draft?.trim()||v.files?.length||v.chosen?.length))
@@ -514,7 +522,8 @@ function App(){
     D(v=>v?v+'\n'+text:text);if(code)showPane('agent');focus();return true
   }
   const backFiles=()=>{AUX(code?'agent':'');if(!code)R(true)}
-  const docPane=doc&&<Documents {...{s,name:doc,files:docs,act,select:peek,hide:()=>showPane(''),back:backFiles,
+  const docPane=clip?.key===draftKey&&clip?<ClipPane key={clip.source?.id||clip.data.name} modal={clip} uploads={uploads} locked={locked} covered={!!modal||!!pop||s.phoneWork?.state==='requested'}
+    close={()=>{setClip(null);showPane(code?'agent':'')}}/>:doc&&<Documents {...{s,name:doc,files:docs,act,select:peek,hide:()=>showPane(''),back:backFiles,
     append,notify,add:files=>{if(code)showPane('agent');add(files)},remove:name=>{const list=docs.filter(f=>f!==name);DOC(list)
       if(!list.length){Doc('');backFiles()}else if(doc===name)Doc(list.at(-1))
     }}}/>
@@ -602,6 +611,10 @@ function App(){
     <I icon={Users} size={16}/>{rows.total>0&&<><i/>{rows.active.length}/{rows.total}</>}
   </button>
   const agent=<div className="stage">
+          {s.unavailableChats>0&&<div className="fine" role="status" style={{padding:'8px 16px',background:'var(--card)',borderBottom:'1px solid var(--line)'}}>
+            {s.unavailableChats} · {tr('部分对话无法读取，已保留原件。检查备份后可重启重试。')}{' '}
+            <button className="inline" onClick={()=>act('showUnavailable')}>在文件夹中显示</button>
+          </div>}
           {current?<><Chat previewMedia={uploads.preview} showAgents={showAgents} onPlan={async()=>{if(await act('mode',{id:'review'}))append('按上面的方案执行，完成后核对验收标准。')}} peek={peek} learn={t=>M({type:'learn',t})} s={s} locked={locked} edit={edit} act={act} settings={settings} notify={notify}/><div className="dock">{compose}</div></>:
             code?<><div className="agentWelcome"><MessageCircle size={26} strokeWidth={1.35}/><h3>项目助手</h3><p>询问代码、规划改动或交给 Agent 执行。</p>
               {suggestions.map(([Icon,t,text])=><button key={t} onClick={()=>{D(tr(text));focus()}}><Icon size={15}/>{t}</button>)}

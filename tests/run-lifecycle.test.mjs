@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
-import {Store} from '../src/store.mjs'
+import {Store,put} from '../src/store.mjs'
 import {Scheduler} from '../src/jobs.mjs'
 import {TaskLedger} from '../src/task-ledger.mjs'
 import {createRun,advanceRun,projectRun,replayRun,runSummary} from '../src/run-state.mjs'
@@ -129,4 +129,42 @@ test('100 re-deliveries make a single change and a reused id cannot replace its 
   }
   assert.throws(()=>ledger.once('phone',id,{...a,op:'turn.interrupt'},()=>count++))
   assert.equal(count,1)
+})
+test('a damaged or misfiled thread does not block a restart, replace another thread or start a task',t=>{
+  const {store,dir,project}=sample(t)
+  const a=store.begin('intact',[])
+  a.turns[0].status='done';a.draft='pending';store.save(a)
+  const before=fs.readFileSync(path.join(store.dir(a.id),'chat.json'))
+  const make=raw=>{
+    const id=randomUUID()
+    fs.mkdirSync(store.dir(id))
+    fs.writeFileSync(path.join(store.dir(id),'chat.json'),raw)
+    return id
+  }
+  const damaged=make('{"partial":'),wrong=make(JSON.stringify({...a,turns:[{status:'running',items:[]}]}))
+  store.change({chat:damaged})
+  const next=new Store(dir,project)
+  assert.equal(next.prefs.chat,null)
+  assert.equal(next.history.size,1)
+  assert.deepEqual([...next.unavailable].sort(),[damaged,wrong].sort())
+  assert.equal(next.get(a.id).draft,'pending')
+  assert.deepEqual(fs.readFileSync(path.join(store.dir(a.id),'chat.json')),before)
+  for(const id of [damaged,wrong])assert.throws(()=>next.get(id))
+  assert.equal(fs.readFileSync(path.join(store.dir(damaged),'chat.json'),'utf8'),'{"partial":')
+})
+test('failure writing a new transcript never replaces the last durable version or leaves a partial temp',t=>{
+  const {dir}=sample(t)
+  const file=path.join(dir,'record.json')
+  put(file,{v:1})
+  const before=fs.readdirSync(dir)
+  const original=fs.writeFileSync
+  try{
+    fs.writeFileSync=(f,...args)=>{
+      original(f,'{',args[1])
+      throw Object.assign(Error('full'),{code:'ENOSPC'})
+    }
+    assert.throws(()=>put(file,{v:2}),/full/)
+  }finally{fs.writeFileSync=original}
+  assert.deepEqual(fs.readdirSync(dir),before)
+  assert.equal(fs.readFileSync(file,'utf8'),'{"v":1}')
 })

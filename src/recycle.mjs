@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {randomUUID,randomBytes,createHmac,createHash} from 'node:crypto'
 import {inside,safeProject} from './paths.mjs'
+import {clipName,clipBytes} from './attachments.mjs'
 
 const idPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const changed='记录或目录已变化，请重新核对。'
@@ -24,14 +25,30 @@ function overlaps(root,p){
 // Only regular TechCode records move. Never recurse through a project or a link.
 function records(dir){
   const file=inside(dir,'chat.json'),raw=fs.readFileSync(file,'utf8'),chat=JSON.parse(raw)
-  const names=new Set(['chat.json'])
+  const names=new Map([['chat.json',null],['review-lock.json',null]])
   for(const turn of chat.turns)for(const m of turn.media||[])
-    names.add(m.id+(m.kind==='image'?'.jpeg':m.kind==='binary'?'.bin':'.txt'))
+    names.set(m.id+(m.kind==='image'?'.jpeg':m.kind==='binary'?'.bin':'.txt'),m)
   const parts=fs.readdirSync(dir).sort().map(name=>{
     const s=stat(inside(dir,name))
     if(!s?.isFile()||!names.has(name))throw Error(changed)
     if(name==='chat.json')return [name,hash(raw)]
-    if(s.size>8388608n)throw Error(changed)
+    if(name==='review-lock.json'&&s.size>163840n)throw Error(changed)
+    if(s.size>8388608n){
+      const item=names.get(name)
+      if(item?.kind!=='binary'||!clipName.test(item.name)||item.size!==Number(s.size)||item.size>clipBytes)throw Error(changed)
+      const fd=fs.openSync(inside(dir,name),'r')
+      try{
+        const sha=createHash('sha256'),block=Buffer.allocUnsafe(128*1024)
+        for(let at=0;at<item.size;){
+          const n=fs.readSync(fd,block,0,Math.min(item.size-at,block.length),at)
+          if(!n)throw Error(changed)
+          sha.update(block.subarray(0,n))
+          at+=n
+        }
+        if(sha.digest('hex')!==item.sha256||stamp(stat(inside(dir,name)))!==stamp(s))throw Error(changed)
+        return [name,item.sha256]
+      }finally{fs.closeSync(fd)}
+    }
     return [name,hash(fs.readFileSync(inside(dir,name)))]
   })
   return {chat,digest:hash(JSON.stringify(parts))}

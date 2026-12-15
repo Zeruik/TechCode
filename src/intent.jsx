@@ -1,0 +1,207 @@
+import {useState,useEffect,useRef} from 'react'
+import {ArrowLeft,ArrowRight,Check,ChevronLeft,ChevronRight,FileCheck2,Focus,Image,LockKeyhole,RefreshCw,Smartphone,TextCursorInput,Undo2} from 'lucide-react'
+import {call,IconBtn,basename} from './widgets.jsx'
+import './intent.css'
+
+const mm=n=>+(n/36000).toFixed(3)+' mm'
+const label=r=>r.key.split('/').at(-1)
+const prop=v=>v.field==='x'||v.field==='y'?v.field.toUpperCase():v.field==='formula'?'ƒx':'Aa'
+function MapSlide({view,focused,choose,diff,pinned}){
+  const wh=n=>n/view.width*100+'%',ht=n=>n/view.height*100+'%'
+  const frame=({x,y,w,h})=>({left:wh(x),top:ht(y),width:wh(w),height:ht(h)})
+  return <div className="rSlide" style={{aspectRatio:view.width+'/'+view.height}}>
+    {view.items.map(row=>{
+      const r=row.rect
+      if(!r||r.x<0||r.y<0||r.x+r.w>view.width||r.y+r.h>view.height)return null
+      const moved=diff?.edit==='move'&&row.key===diff.key
+      return <div key={row.key}>
+        {moved&&<i aria-hidden className="rOrigin" style={frame(r)}/>}
+        <button style={frame(moved?{...r,[diff.field]:diff.after}:r)} className={row.kind} disabled={!!diff||!row.edit||!!pinned&&row.key!==pinned}
+          aria-label={row.name+' · '+row.key} title={row.name+' · '+row.key} aria-pressed={focused===row.key} onClick={()=>choose(row)}>
+          {row.thumb?<img draggable="false" alt="" src={row.thumb}/>:row.kind==='picture'?<Image size={17}/>:row.text}
+        </button>
+      </div>
+    })}
+  </div>
+}
+function Difference({diff:d}){
+  const val=v=>d.edit==='move'?mm(v):v
+  return <div className="rDiff">
+    <div className="rLine"><b>{prop(d)}</b><span>{val(d.before)}</span><ArrowRight size={15}/><strong>{val(d.after)}</strong></div>
+    {!!d.related.length&&<p>{d.related.join(' · ')}</p>}
+    {!!d.warning&&<p>{d.warning}</p>}
+    <p><LockKeyhole size={13}/> 其余内容锁定 · 另存后逐项核对</p>
+  </div>
+}
+function Summary({row,submit,act,select,project}){
+  const [checking,C]=useState(false)
+  const unknown=['writing','unknown'].includes(row.state)
+  return <div className={'rResult '+(unknown||row.changed?'warn':'')}>
+    {unknown?<><strong>结果待核对</strong><p>请先核对已有副本，不会重复写入。</p></>:
+    row.changed?<strong>副本已变化，请重新核对</strong>:<>
+      <strong><FileCheck2 size={17}/> 已另存并读回</strong>
+      <p>{row.receipt?.unchanged} 个未修改的文件部件</p>
+      <small>SHA-256</small><code>{row.receipt?.sha256}</code>
+    </>}
+    <div>{row.copy}</div>
+    <div className="rLine">
+      {unknown?<button className="primary" onClick={()=>submit('check')}>核对已有副本</button>:
+        <button className="primary" onClick={()=>select(row.relative)}>打开副本</button>}
+      <button onClick={()=>act('reveal',{name:row.relative,project})}>在文件夹中显示</button>
+      {unknown&&<button onClick={()=>checking?submit('acknowledge',{confirmed:true}):C(true)}>{checking?'我已核对，关闭本次记录':'手动核对'}</button>}
+    </div>
+  </div>
+}
+
+export function Intent({s,name,back,select,act}){
+  const project=s.project,thread=s.chat
+  const [state,set]=useState(null),[review,put]=useState(null),[busy,B]=useState(false),[issue,E]=useState('')
+  const [key,K]=useState(''),[text,T]=useState(''),[sharing,S]=useState(false),[current,Now]=useState(Date.now())
+  const [editing,editAgain]=useState(false),panel=useRef(null)
+  const dirty=useRef(false),gate=useRef(0),live=useRef(false),working=useRef(false),initial=useRef(true)
+  const reset=()=>{T('');K('');S(false)}
+  const focus=item=>{dirty.current=!!review?.diff;editAgain(true);K(item.key);T(item.edit==='move'?'':item.text||'');E('')}
+  const invoke=(action,data={})=>call('reviewDesk',{action,name,thread,project,...data})
+  const assign=r=>{
+    put(r)
+    dirty.current=false
+    editAgain(false)
+    if(r?.key&&r?.diff){K(r.key);T(r.diff.edit==='move'?'':r.diff.after)}
+    else if(r?.pinned){const row=r.view?.items.find(row=>row.key===r.pinned);if(row)focus(row)}
+    else reset()
+  }
+  async function run(fn){
+    if(working.current)return
+    working.current=true
+    B(true);E('');S(false)
+    const stamp=++gate.current
+    try{
+      const r=await fn()
+      if(live.current&&stamp===gate.current){
+        if(r.view&&r.identity){set(r);assign(r.review)}
+        else assign(r)
+      }
+    }catch(e){if(live.current)E(e.message)}
+    finally{working.current=false;if(live.current)B(false)}
+  }
+  const open=page=>run(()=>invoke('open',{page}))
+  useEffect(()=>{
+    live.current=true
+    if(initial.current){initial.current=false;open(1)}
+    return ()=>{live.current=false}
+  },[])
+  useEffect(()=>{
+    if(!review?.until)return
+    let stopped=false,reading=false
+    const handle=setInterval(async()=>{
+      if(stopped||reading||working.current)return
+      Now(Date.now())
+      const stamp=gate.current
+      reading=true
+      try{
+        const r=await invoke('status',{task:review.task})
+        if(!stopped&&stamp===gate.current&&(r.revision!==review.revision||r.until!==review.until)){
+          if(dirty.current&&r.state==='preview'){put(r);E('手机更新了预览。请先核对差异。')}
+          else{assign(r);E('')}
+        }
+      }catch(e){if(!stopped&&stamp===gate.current)E(e.message)}
+      finally{reading=false}
+    },2400)
+    return ()=>{stopped=true;clearInterval(handle)}
+  },[review?.task,review?.revision,review?.until])
+  const pending=review&&['pick','preview','writing','unknown'].includes(review.state)
+  const done=['verified','writing','unknown'].includes(review?.state)
+  const view=(pending&&review?.view)||state?.view
+  const selected=view?.items.find(item=>item.key===key&&item.edit)
+  const edit=selected?.edit
+  const shareActive=review?.until>current
+  async function begin(){
+    if(pending)return review
+    const row=await invoke('begin',{source:view.source,page:view.page,identity:state.identity,
+      pinned:selected?.key,prior:review?.task||state.prior,priorRevision:review?.revision||state.priorRevision})
+    if(live.current)put(row)
+    return row
+  }
+  const submit=(action,extra={})=>run(async()=>{
+    const r=await begin()
+    return invoke(action,{task:r.task,revision:r.revision,version:r.version,key:r.key,...extra})
+  })
+  const preview=()=>submit('preview',{draft:{key,edit,...(edit==='move'?{instruction:text}:{text})}})
+  const diff=pending&&review?.diff
+  const terminal=done&&!pending
+  const inspecting=diff&&!editing
+  const activeView=inspecting||done
+  useEffect(()=>{
+    if(activeView)panel.current?.scrollTo({top:0})
+  },[activeView,review?.version,review?.state])
+  const isMove=edit==='move'
+  const stale=review?.stale
+  const disabled=pending||busy||!!state?.conflict
+  const selectedDiff=diff&&key===diff.key
+  return <section ref={panel} className="rDesk" aria-label="意图锁">
+    <div className="rLine rTitle">
+      <IconBtn icon={ArrowLeft} onClick={back} label="返回预览"/>
+      <Focus size={17}/><b>意图锁</b>
+      {review?.task&&<small>#{review.task.slice(0,8)}</small>}
+      <span className="spacer"/>
+      <IconBtn icon={RefreshCw} label="刷新预览" onClick={()=>open(view?.page||1)}/>
+    </div>
+    {issue&&<p role="alert" className="rIssue">{issue}</p>}
+    {state?.conflict&&<button onClick={()=>select(state.conflict)}>继续核对 · {basename(state.conflict)}</button>}
+    {done&&<Summary {...{row:review,submit,act,select,project}}/>}
+    {view&&!state?.conflict&&(!done||terminal)&&<>
+      <div className="rLine rPage">
+        <small>{view.type.toUpperCase()} · {view.source.slice(0,8)}</small><span className="spacer"/>
+        <IconBtn label="上一页" icon={ChevronLeft} disabled={disabled||view.page<=1} onClick={()=>open(view.page-1)}/>
+        <b>{view.page} / {view.total}</b>
+        <IconBtn label="下一页" icon={ChevronRight} disabled={disabled||view.page>=view.total} onClick={()=>open(view.page+1)}/>
+      </div>
+      {view.type==='pptx'&&<>
+        <MapSlide {...{view,choose:focus,focused:key,diff:inspecting?diff:null,pinned:pending&&review.pinned}}/>
+        <small>位置示意 · 仅限本页</small>
+      </>}
+      {!inspecting&&<div className="rRows">
+        {view.items.map(item=><button className="rRow" key={item.key} disabled={!item.edit||busy||!!(pending&&review.pinned&&review.pinned!==item.key)}
+          aria-pressed={item.key===key} onClick={()=>focus(item)} title={item.reason||item.text||item.name}>
+          {item.kind==='picture'?<Image size={15}/>:<TextCursorInput size={15}/>}
+          <span>{item.name}<small>{item.rect?'X '+mm(item.rect.x)+'   Y '+mm(item.rect.y):item.text}</small></span>
+          <code>#{label(item)}</code></button>)}
+        {!view.items.some(r=>r.edit)&&<p>此页仅可预览</p>}
+      </div>}
+      {selected&&!stale&&!inspecting&&<div className="rForm">
+        <label htmlFor="objectEdit">{selected.name} · #{label(selected)}</label>
+        <textarea id="objectEdit" rows={isMove?2:3} aria-label={isMove?'移动指令':'替换内容'} value={text} onChange={e=>{dirty.current=true;T(e.target.value)}}
+          placeholder={isMove?'例如，右移 5 mm':''} maxLength={isMove?100:1800}/>
+        <div className="rLine">
+          {isMove&&<>{['← 5 mm','→ 5 mm'].map(v=><button key={v} onClick={()=>{dirty.current=true;T(v)}}>{v}</button>)}</>}
+          <span className="spacer"/>
+          <button onClick={preview} disabled={!text.trim()||busy}>预览差异</button>
+        </div>
+      </div>}
+      {stale&&<p role="alert" className="rIssue">底稿已改变，请取消旧预览后重新打开。</p>}
+      {inspecting&&<section className="rReview">
+        <small>#{diff.key} · V{review.revision}</small>
+        <Difference diff={diff}/>
+        <div>{review.copy}</div>
+        <div className="rLine">
+          <button onClick={()=>editAgain(true)} disabled={busy}>调整修改</button>
+          {!!review.previous&&<button onClick={()=>submit('undo')} disabled={busy}><Undo2 size={14}/> 撤回修改</button>}
+          <button className="primary" onClick={()=>submit('accept')} disabled={busy||!selectedDiff||dirty.current}><Check size={15}/> 确认并另存</button>
+        </div>
+      </section>}
+      {(pending||state.shareable)&&<div className="rLine rFooter">
+        {shareActive?<button onClick={()=>submit('revoke')} disabled={busy}><Smartphone size={14}/> 停止共享</button>:
+          (pending?review.shareable:state.shareable)&&!stale&&<button onClick={()=>S(!sharing)} disabled={busy}><Smartphone size={14}/> 手机核对</button>}
+        {pending&&<button onClick={()=>submit('cancel')} disabled={busy}>取消预览</button>}
+      </div>}
+      {shareActive&&<small>#{review.device} · {new Date(review.until).toLocaleTimeString()}</small>}
+      {sharing&&<div className="rReview">
+        <b>{(pending?review.pinned:selected)?'仅共享选中对象':'共享本页可见内容'}</b>
+        <p>允许当前受信手机在 10 分钟内预览修改并确认另存一次。原件保留。</p>
+        <button className="primary" onClick={()=>submit('share')} disabled={busy}>确认共享</button>
+      </div>}
+      {!state.shareable&&!pending&&<small>如需手机核对，请连接受信手机并打开工作对话。</small>}
+    </>}
+    {busy&&<small role="status">正在核对…</small>}
+  </section>
+}

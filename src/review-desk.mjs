@@ -1,0 +1,314 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {randomUUID} from 'node:crypto'
+import {checkSecrets} from './attachments.mjs'
+import {inside} from './paths.mjs'
+import {replaceFile} from './replace-file.mjs'
+import {mobileMode,safe} from './phone-policy.mjs'
+import {maxDocSize,ensure,sha} from './office-parts.mjs'
+import {inspectOffice,previewOffice,renderOffice,verifyOffice} from './office-intent.mjs'
+
+const expired='底稿、权限或任务版本已改变。请重新打开预览。'
+const unavailable='请先在电脑打开对应项目的工作对话，再向受信手机共享。'
+const busy='文件或任务正在处理，请确认上一项操作已结束。'
+const remaining='写入结果待核对，请先检查已有副本。'
+const token=v=>sha(JSON.stringify(v))
+const stamp=s=>[s.dev,s.ino,s.birthtimeNs].join('/')
+const stat=f=>fs.lstatSync(f,{bigint:true,throwIfNoEntry:false})
+const stateSize=160*1024
+const modes=new Set(['pick','preview','cancelled','writing','unknown','verified','stale'])
+const terminal=new Set(['verified','cancelled','stale'])
+const typeOf=name=>path.extname(name).slice(1).toLowerCase()
+function regular(root,name){
+  ensure(typeof name==='string'&&name.length<=500&&!path.isAbsolute(name)&&
+    !name.split(/[\\/]/).some(t=>t==='..'||t==='.')&&!/[\u202a-\u202e\u2066-\u2069]/u.test(name)&&
+    /\.(pptx|docx|xlsx)$/i.test(name)&&!/^~\$/.test(path.basename(name)))
+  const file=inside(root,name),st=stat(file)
+  ensure(st?.isFile()&&st.nlink===1n&&st.size>0n&&st.size<=maxDocSize,'请选择项目内不超过 16 MB 的普通 Office 文件。')
+  const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0))
+  try{
+    const before=fs.fstatSync(fd,{bigint:true})
+    ensure(stamp(st)===stamp(before)&&before.size===st.size&&before.nlink===1n,expired)
+    const raw=Buffer.alloc(Number(st.size))
+    for(let offset=0;offset<raw.length;){
+      const n=fs.readSync(fd,raw,offset,raw.length-offset,offset)
+      ensure(n,expired)
+      offset+=n
+    }
+    const end=stat(inside(root,name))
+    ensure(end&&stamp(st)===stamp(end)&&before.mtimeNs===end.mtimeNs&&before.ctimeNs===end.ctimeNs&&end.size===st.size,expired)
+    return {raw,source:sha(raw),identity:token([stamp(stat(root)),stamp(stat(path.dirname(file))),stamp(st)])}
+  }finally{fs.closeSync(fd)}
+}
+
+function atomic(file,r){
+  const temp=file+'.'+randomUUID()+'.tmp'
+  const data=JSON.stringify(r)
+  ensure(Buffer.byteLength(data)<=stateSize)
+  const fd=fs.openSync(temp,'wx',0o600)
+  try{
+    try{fs.writeFileSync(fd,data);fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+    replaceFile(temp,file)
+    syncFolder(file)
+  }catch(e){try{fs.unlinkSync(temp)}catch{};throw e}
+}
+function syncFolder(file){
+  if(process.platform==='win32')return
+  const f=fs.openSync(path.dirname(file),'r')
+  try{fs.fsyncSync(f)}finally{fs.closeSync(f)}
+}
+function publish(filename,bytes){
+  // The approved copy name is stable across clients and restarts. Even if
+  // the response or the process is lost we never reopen it for writing.
+  const fd=fs.openSync(filename,'wx',0o600)
+  try{fs.writeFileSync(fd,bytes);fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+  syncFolder(filename)
+}
+const genericCopy=(name,id)=>path.join(path.dirname(name),path.basename(name,path.extname(name)).slice(0,74).replace(/[\ud800-\udbff]$/,'')+' · '+id.slice(0,8)+path.extname(name))
+const publicDiff=(r)=>({task:r.task,revision:r.revision,state:r.state,version:r.version||null,key:r.key||null,
+  pinned:r.pinned||null,page:r.page,title:path.basename(r.name),source:r.source,copy:path.basename(r.output),
+  type:typeOf(r.name),last:r.last,receipt:r.receipt||null})
+
+export class ReviewDesk{
+  grants=new Map()
+  constructor(store,{thumbnail,now=Date.now,signal=()=>{},write=publish,busy=()=>false}={}){
+    Object.assign(this,{store,thumbnail,now,signal,write,busy})
+  }
+  context(root,thread){
+    const s=this.store
+    if(thread){
+      const h=s.history.get(thread)
+      ensure(h&&h.project===root&&!h.archived,expired)
+    }
+    const scope=token([root,thread||null])
+    const file=thread?inside(s.dir(thread),'review-lock.json',true):inside(s.base,'.review-'+scope+'.json',true)
+    return {root,thread,scope,file}
+  }
+  load(ctx){
+    const st=stat(ctx.file)
+    if(!st)return null
+    ensure(st.isFile()&&st.nlink===1n&&st.size<=stateSize)
+    const r=JSON.parse(fs.readFileSync(ctx.file,'utf8'))
+    if(r?.scope!==ctx.scope)return null
+    ensure(r?.v===1&&modes.has(r.state)&&Number.isSafeInteger(r.revision)&&
+      typeof r.task==='string'&&/^[a-f0-9-]{36}$/.test(r.task)&&r.output===genericCopy(r.name,r.task),expired)
+    return r
+  }
+  append(ctx,r,state,op){
+    r.last=this.now()
+    r.state=state
+    r.revision++
+    const row={at:r.last,rev:r.revision,op,by:ctx.remote?'phone':'desktop',state,object:r.key||r.pinned}
+    if(r.version)row.version=r.version
+    r.trail=[...r.trail.slice(-31),row]
+    atomic(ctx.file,r)
+    this.signal(ctx.thread)
+  }
+  readSource(ctx,r,withThumb=false){
+    const file=regular(ctx.root,r.name)
+    ensure(file.identity===r.identity&&file.source===r.source,expired)
+    return inspectOffice(file.raw,typeOf(r.name),r.page,withThumb?this.thumbnail:null)
+  }
+  plan(doc,r){
+    const p=previewOffice(doc,{...r.draft,page:r.page,key:r.key,source:r.source})
+    ensure(p.version===r.version&&(!r.pinned||r.pinned===r.key),expired)
+    return p
+  }
+  // No approval bits on disk. A live, desktop-issued grant is bound to a
+  // single port and task. Another pairing cannot see even the document name.
+  canGrant(port,ctx){
+    if(!ctx.thread||!port?.control||!port.trustedPhone||!port.valid()||port.root!==ctx.root||!port.allowed(ctx.thread))return false
+    const chat=this.store.get(ctx.thread)
+    return !!chat&&mobileMode(chat)==='review'&&!chat.archived&&chat.project===ctx.root
+  }
+  grant(ctx,r){
+    const g=this.grants.get(ctx.scope)
+    if(!g)return
+    if(!r||g.task!==r.task||g.until<=this.now()||!this.canGrant(g.port,ctx)){
+      this.grants.delete(ctx.scope)
+      return
+    }
+    return g
+  }
+  badge(port,thread){
+    try{
+      if(!this.grants.size)return
+      const ctx=this.context(port.root,thread)
+      if(this.grants.get(ctx.scope)?.port!==port)return
+      const r=this.load(ctx),g=this.grant(ctx,r)
+      if(g)return {...publicDiff(r),until:g.until,access:g.access}
+    }catch{return}
+  }
+  stopPort(port){
+    for(const [k,g] of this.grants)if(g.port===port)this.grants.delete(k)
+  }
+  forget(thread){
+    for(const [k,g] of this.grants)if(k===token([g.port.root,thread]))this.grants.delete(k)
+  }
+  detail(ctx,r,port){
+    const grant=this.grant(ctx,r)
+    if(ctx.remote)ensure(grant?.port===port,expired)
+    const summary={...publicDiff(r),trail:r.trail.slice(-8),until:grant?.until||0,
+      ...(ctx.remote?{}:{file:r.name,relative:r.output,shareable:this.canGrant(port,ctx),device:grant?token(grant.port.device).slice(0,8):undefined})}
+    if(r.state==='verified'){
+      try{summary.changed=regular(ctx.root,r.output).source!==r.receipt.sha256}
+      catch{summary.changed=true}
+    }
+    if(r.state==='writing'||r.state==='unknown'||terminal.has(r.state))return summary
+    const doc=this.readSource(ctx,r,true)
+    const view=doc.view
+    if(r.pinned&&ctx.remote)view.items=view.items.filter(row=>row.key===r.pinned)
+    if(ctx.remote){
+      this.safePage(view)
+      ensure(Buffer.byteLength(JSON.stringify(view))<168000,'页面内容过多，请在电脑选择一个对象。')
+    }
+    return {...summary,view,...(r.version?{diff:this.plan(doc,r).diff}:{}),previous:(!ctx.remote&&r.undo?.length)||0}
+  }
+  safePage(view){
+    const text=JSON.stringify(view.items.map(({thumb,...row})=>row))
+    checkSecrets(text)
+    ensure(safe(text,text.length)===text,'页面可能含有敏感内容，请在电脑端核对。')
+  }
+
+  local({root,thread,port},a){
+    const ctx=this.context(root,thread),r=this.load(ctx)
+    const op=a.action
+    if(op==='open'){
+      const page=a.page??1
+      const {raw,identity}=regular(root,a.name)
+      const doc=inspectOffice(raw,typeOf(a.name),page,this.thumbnail)
+      let review
+      if(r?.name===a.name){
+        try{review=this.detail(ctx,r,port)}
+        catch{review={...publicDiff(r),stale:true}}
+      }
+      return {view:doc.view,review,identity,prior:r?.task||null,priorRevision:r?.revision||0,
+        conflict:r&&r.name!==a.name&&!terminal.has(r.state)?r.name:null,shareable:this.canGrant(port,ctx)}
+    }
+    if(op==='begin'){
+      ensure((r?.task||null)===a.prior&&(r?.revision||0)===a.priorRevision,expired)
+      ensure(!r||terminal.has(r.state),r?.name===a.name?remaining:'请先处理当前对话中的另一份预览。')
+      const task=randomUUID()
+      const row={v:1,scope:ctx.scope,task,revision:0,trail:[],name:a.name,identity:a.identity,source:a.source,
+        page:a.page,output:genericCopy(a.name,task),pinned:a.pinned||null}
+      const {view}=this.readSource(ctx,row)
+      ensure(!row.pinned||view.items.some(item=>item.key===row.pinned&&item.edit),expired)
+      this.grants.delete(ctx.scope)
+      this.append(ctx,row,'pick','begin')
+      return this.detail(ctx,row,port)
+    }
+    ensure(r&&r.name===a.name&&r.task===a.task,expired)
+    if(op==='status')return this.detail(ctx,r,port)
+    // Host revocation for this task wins over a draft edit which raced it.
+    if(op==='revoke'){
+      this.grants.delete(ctx.scope)
+      this.append(ctx,r,r.state,'revoke')
+      return this.detail(ctx,r,port)
+    }
+    ensure(r.revision===a.revision,expired)
+    if(op==='share'){
+      ensure(this.canGrant(port,ctx)&&['pick','preview'].includes(r.state),unavailable)
+      const view=this.readSource(ctx,r,true).view
+      if(r.pinned)view.items=view.items.filter(row=>row.key===r.pinned)
+      this.safePage(view)
+      for(const str of [path.basename(r.name),r.draft?.text||'']){
+        checkSecrets(str)
+        ensure(str===safe(str,str.length))
+      }
+      ensure(Buffer.byteLength(JSON.stringify(view))<168000,'页面内容过多，请在电脑选择一个对象。')
+      this.append(ctx,r,r.state,'share')
+      this.grants.set(ctx.scope,{port,task:r.task,access:randomUUID(),until:this.now()+600000})
+    }else if(op==='check'){
+      ensure(r.state==='unknown'||r.state==='writing',expired)
+      this.checkCopy(ctx,r)
+    }else if(op==='acknowledge'){
+      ensure(['writing','unknown'].includes(r.state)&&a.confirmed===true,remaining)
+      this.grants.delete(ctx.scope)
+      delete r.draft
+      delete r.undo
+      this.append(ctx,r,'stale','closedUnconfirmed')
+    }else this.act(ctx,r,port,op,a)
+    return this.detail(ctx,r,port)
+  }
+  remote(port,a){
+    const ctx={...this.context(port.root,a.thread),remote:true}
+    const r=this.load(ctx)
+    const valid=()=>{const g=this.grant(ctx,r);return g?.port===port&&g.access===a.access}
+    ensure(valid()&&a.task===r.task&&a.revision===r.revision,expired)
+    if(a.op==='intent.view')return this.detail(ctx,r,port)
+    const cmd=a.op.slice('intent.'.length)
+    ensure(['preview','accept','cancel'].includes(cmd),expired)
+    return port.ledger.once(port.device,a.id,a,()=>{
+      this.act(ctx,r,port,cmd,a,valid)
+      return {thread:a.thread}
+    })
+  }
+  act(ctx,r,port,op,a,valid=()=>true){
+    ensure(['pick','preview'].includes(r.state),expired)
+    if(op==='cancel'){
+      this.grants.delete(ctx.scope)
+      delete r.draft
+      delete r.undo
+      this.append(ctx,r,'cancelled',op)
+      return
+    }
+    const doc=this.readSource(ctx,r)
+    if(op==='preview'||op==='undo'&&!ctx.remote){
+      const draft=op==='undo'?r.undo?.at(-1):a.draft
+      ensure(draft&&(!r.pinned||draft.key===r.pinned),expired)
+      const {key,edit,instruction,text}=draft
+      ensure(typeof key==='string'&&key.length<80&&typeof edit==='string'&&
+        (edit==='move'?typeof instruction==='string'&&text===undefined:typeof text==='string'&&instruction===undefined))
+      const proposed={key,edit,...(edit==='move'?{instruction}:{text})}
+      checkSecrets(text||instruction)
+      if(this.grant(ctx,r)||ctx.remote)ensure(!text||safe(text,text.length)===text)
+      const plan=previewOffice(doc,{...proposed,page:r.page,source:r.source})
+      ensure(valid(),expired)
+      if(op==='undo')r.undo.pop()
+      else if(r.draft)r.undo=[...(r.undo||[]).slice(-3),r.draft]
+      r.key=key
+      r.draft=proposed
+      r.version=plan.version
+      this.append(ctx,r,'preview',op)
+      return
+    }
+    ensure(op==='accept'&&r.state==='preview'&&a.version&&a.version===r.version&&a.key===r.key,expired)
+    const plan=this.plan(doc,r)
+    ensure(!this.busy(ctx,r),busy)
+    const file=inside(ctx.root,r.output,true)
+    ensure(!stat(file),'输出文件已存在，将保留该文件。请取消后重新创建预览。')
+    const {bytes,verified}=renderOffice(doc,plan)
+    ensure(valid()&&!this.busy(ctx,r),expired)
+    const current=regular(ctx.root,r.name)
+    ensure(current.source===r.source&&current.identity===r.identity&&inside(ctx.root,r.output,true)===file&&valid(),expired)
+    r.expected=verified.sha256
+    this.append(ctx,r,'writing','accept')
+    try{
+      ensure(valid()&&inside(ctx.root,r.output,true)===file,expired)
+      this.write(file,bytes)
+    }catch{
+      this.append(ctx,r,'unknown','unconfirmed')
+      return
+    }
+    this.checkCopy(ctx,r)
+  }
+  checkCopy(ctx,r){
+    // Never call publish from reconciliation. Even matching bytes in a
+    // different folder or a copy with an unexpected edit are not a receipt.
+    let proof
+    try{
+      const doc=this.readSource(ctx,r)
+      const plan=this.plan(doc,r)
+      const copy=regular(ctx.root,r.output)
+      ensure(copy.source===r.expected)
+      proof=verifyOffice(doc,plan,copy.raw)
+    }catch{
+      if(r.state!=='unknown')this.append(ctx,r,'unknown','unconfirmed')
+      return
+    }
+    r.receipt={...proof,field:r.version,object:r.key,source:r.source,at:this.now()}
+    delete r.draft
+    delete r.undo
+    this.append(ctx,r,'verified','readback')
+  }
+}

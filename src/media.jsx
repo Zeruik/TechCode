@@ -4,6 +4,8 @@ import {checkMedia,checkSecrets,sites,invalid,tooBig,maxLetters,picture,office,n
 import {tr} from './i18n.mjs'
 import {estimate} from './context.mjs'
 import {Video} from './video.jsx'
+import {clipName,clipBytes} from './attachments.mjs'
+import {Film,Smartphone,ShieldCheck} from 'lucide-react'
 import {decode} from './doc-formats.jsx'
 import {call,Dialog,IconBtn,basename} from './widgets.jsx'
 import './media.css'
@@ -58,6 +60,7 @@ async function extract(ext,bytes){
   return text.trim()
 }
 async function prepare(file){
+  if(clipName.test(file.name)&&file.size>clipBytes)throw Error('视频最大 24 MB。请截取片段，或只引用本地文件。')
   if(file.size>28*1024*1024)throw Error('大文件请从加号菜单选择「引用本机文件」。')
   const name=file.name,ext=name.split('.').pop().toLowerCase()
   if(picture.test(name)){
@@ -75,7 +78,7 @@ async function prepare(file){
     }finally{bitmap.close()}
   }
   if(ext==='xls'&&file.size<=8*1024*1024)return {name,raw:new Uint8Array(await file.arrayBuffer()).toBase64()}
-  if(!office.test(name)&&file.size>8*1024*1024)throw Error('大文件请从加号菜单选择「引用本机文件」。')
+  if(!office.test(name)&&!clipName.test(name)&&file.size>8*1024*1024)throw Error('大文件请从加号菜单选择「引用本机文件」。')
   const bytes=new Uint8Array(await file.arrayBuffer())
   if(office.test(name)){
     try{
@@ -140,7 +143,7 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus,draft})
   function add(names){
     const paths=new Set(files),items=[]
     for(const name of names){
-      if(/\.pdf$/iu.test(name)||!/^attachments[\\/]import-[^\\/]+[\\/]/.test(name)&&(picture.test(name)||office.test(name)||/\.xls$/i.test(name)))
+      if(clipName.test(name)||/\.pdf$/iu.test(name)||!/^attachments[\\/]import-[^\\/]+[\\/]/.test(name)&&(picture.test(name)||office.test(name)||/\.xls$/i.test(name)))
         items.push(async()=>new File([await call('doc',{project,name})],basename(name)))
       else paths.add(name)
     }
@@ -211,8 +214,8 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
   return <>
     <div className="mediaTags">{media.map((m,i)=><span className={'mediaChip '+(history&&m.kind==='image'?'historyPhoto':'')} key={m.id||i}>
       <button title={m.name} aria-label={m.name} onClick={()=>preview(m)}>
-        {m.image?<img src={url(m)} alt=""/>:m.kind==='image'&&history?<HistoryImage m={m} history={history}/>:m.kind==='image'?<Image size={18}/>:<FileText size={18}/>}
-        <span className="truncate">{m.name}{(m.raw!=null||m.kind==='binary')&&' · '+(m.size??Uint8Array.fromBase64(m.raw).length)+' B'}</span>
+        {m.image?<img src={url(m)} alt=""/>:m.kind==='image'&&history?<HistoryImage m={m} history={history}/>:m.kind==='image'?<Image size={18}/>:clipName.test(m.name)?<Film size={18}/>:<FileText size={18}/>}
+        <span className="truncate">{m.name}{(m.raw!=null||m.kind==='binary')&&' · '+fileSize(m)}</span>
       </button>
       {isPdf(m)&&!m.raw&&m.kind!=='binary'&&(remove?
         <button className={'pageChip'+(!m.pdfScope?' pending':'')} aria-label={tr('设置页码')+' '+m.name} disabled={busy} onClick={()=>preview(m)} title={pdfScopeLabel(m.pdfScope)}>{pdfScopeLabel(m.pdfScope)}</button>:
@@ -221,10 +224,57 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
       {remove&&<IconBtn icon={X} size={14} label={tr('移除')+' '+m.name} disabled={busy} onClick={()=>remove(m)}/>}
     </span>)}{busy&&<small className="inline"><LoaderCircle size={13}/>正在读取附件…</small>}</div>
     {remove&&!!media.length&&<small className="mediaNote" role="status">
+      {media.some(m=>clipName.test(m.name))&&tr('视频最大 24 MB。模型看不到画面，可从预览选取单帧。分享到手机会使用流量。')}
       {media.some(m=>m.raw!=null)?tr('二进制原件仅保存在本机会话。'):!vision&&media.some(m=>m.image)?tr(noVision):tr('点击预览。发送后，本轮模型可见附件内容。')}
       {media.some(m=>office.test(m.name))&&tr('仅提取预览文字，可能不完整。')}
     </small>}
   </>
+}
+const fileSize=m=>{
+  const n=m.size??(m.raw?m.raw.length*3/4-(m.raw.endsWith('==')?2:m.raw.endsWith('=')?1:0):0)
+  return n>=1048576?(n/1048576).toFixed(2)+' MB':n>=1024?Math.ceil(n/1024)+' KB':n+' B'
+}
+export function ClipPane({modal,close,uploads,locked,covered}){
+  const {data:m,source}=modal
+  const video=useMemo(()=>decode(m.name.split('.').pop().toLowerCase(),Uint8Array.fromBase64(m.raw)).video,[m])
+  const [grant,set]=useState(null),[busy,wait]=useState(false),[note,show]=useState('')
+  useEffect(()=>{
+    let active=true
+    if(source)call('phoneClip',source).then(v=>{if(active)set(v)}).catch(()=>{})
+    return ()=>{active=false}
+  },[source])
+  async function share(){
+    if(busy)return
+    wait(true)
+    try{
+      const current=grant||await call('phoneClip',source)
+      const value=grant?await call('phoneClip',{...source,key:current.key,allow:!current.allowed}):current
+      set(value)
+      show(!grant?'':tr(value.allowed?'当前手机可接收这份视频。':'已停止共享。已导出的文件仍归对方保管。'))
+    }catch(error){set(null);show(error.message)}
+    finally{wait(false)}
+  }
+  return <section className="documents clipPane">
+    <header><Film size={16}/><strong className="truncate" title={m.name}>{m.name}</strong>
+      <span>{fileSize(m)}</span><IconBtn icon={X} label="关闭视频" onClick={close}/></header>
+    <Video file={video} name={m.name} covered={covered} onFrame={locked?undefined:frame=>uploads.apply([frame])}/>
+    <div className="clipBody">
+      <strong>本地预览</strong>
+      <p>视频最大 24 MB。模型看不到画面，可从预览选取单帧。分享到手机会使用流量。</p>
+      {source&&<>
+        {grant&&<div className="clipPeer"><Smartphone size={15}/>{tr('设备')} {grant.device}
+          {grant.allowed&&<ShieldCheck size={16}/>}</div>}
+        <div className="clipActions">
+          <button className="btn primary" disabled={busy} onClick={share}>{tr(!grant?'检查手机连接':grant.allowed?'停止共享':'发给当前手机')}</button>
+          <button className="btn" disabled={busy} onClick={async()=>{
+            try{show(await call('exportBinary',source))}catch(error){show(error.message)}
+          }}>保存到项目</button>
+          {!locked&&<button className="btn" onClick={()=>uploads.apply([m])}>重新添加</button>}
+        </div>
+      </>}
+      <small role="status">{note}</small>
+    </div>
+  </section>
 }
 export function MediaPreview({modal,close,uploads,locked}){
   const m=modal.data

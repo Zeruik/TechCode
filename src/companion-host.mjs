@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import {randomInt} from 'node:crypto'
 import {inside} from './paths.mjs'
 
-const reads=new Set(['device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview','operation.status','turn.answer','draft.get'])
+const reads=new Set(['device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview','video.read','operation.status','turn.answer','draft.get'])
 const pairWindow=120000, proofWindow=300000, ticketLifetime=3600000
 export const sharedRelay='https://techcode-connect.baiyuhx04.workers.dev'
 
@@ -99,7 +99,7 @@ export class CompanionHost{
       if(a.project!==port.project)throw Error()
       return syncDraft(this,port,a,s.device)
     }
-    if(reads.has(a.op)){
+    if(reads.has(a.op)||a.op==='intent.view'){
       const data=port.handle(a)
       if(s.control&&['thread.draft','thread.history'].includes(a.op))data.phone={...data.phone,drafts:true,draftReceipts:true,largeFiles:s.origin===sharedRelay?'fast':true}
       return data
@@ -138,7 +138,10 @@ export class CompanionHost{
     s.work?.end()
     s.proof=null
     endName(s)
-    for(const port of s.ports?.values()||[])port.uploads.clear()
+    for(const port of s.ports?.values()||[]){
+      port.uploads.clear()
+      this.reviews?.stopPort(port)
+    }
     s.localProbe?.abort()
     s.signer?.release()
     clearTimeout(s.expiry);clearTimeout(s.retry);clearInterval(s.pulse)

@@ -1,4 +1,6 @@
 import {Video} from './video.jsx'
+import {Intent} from './intent.jsx'
+import {Focus} from 'lucide-react'
 import {logicKey} from './logic-runtime.mjs'
 import {useState,useEffect,useRef,useMemo,useLayoutEffect} from 'react'
 import {IconBtn,call,basename} from './widgets.jsx'
@@ -79,6 +81,9 @@ function Pdf({bytes,width,zoom}){
 export function Documents({s,name,files,select,remove,hide,back,add,act,append,notify}){
   const project=s.project,[view,V]=useState(null),[error,E]=useState(''),[seq,N]=useState(0),[zoom,Z]=useState(0),[big,B]=useState(false)
   const node=useRef(),width=useWidth(node)
+  const [review,R]=useState(false)
+  const canReview=/\.(?:pptx|docx|xlsx)$/i.test(name)
+  useEffect(()=>{R(false)},[s.chat,name,project])
   useEffect(()=>{
     let live=true;V(null);E('')
     call('doc',{project,name}).then(bytes=>decode(name.split('.').pop().toLowerCase(),bytes,true))
@@ -97,7 +102,10 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
       <IconBtn label={big?'还原预览':'展开预览'} icon={big?Minimize2:Maximize2} onClick={()=>B(!big)}/>
       <IconBtn label="收起预览" icon={PanelRightClose} onClick={hide}/>
     </header>
-    <header><button className="inline" onClick={()=>{B(false);add([name])}} title="引用文件"><Paperclip size={15}/>引用文件</button><button title="将选中的预览文字加入输入框" onMouseDown={e=>e.preventDefault()} onClick={()=>{const v=window.getSelection();if(!v?.toString()||!node.current.contains(v.anchorNode))return notify('请先在预览区选中文字');B(false);append('文件摘录 · '+name+'\n'+v.toString())}}>摘录</button><span className="spacer"/>
+    {review&&canReview?<Intent key={name+s.chat} {...{s,name,select,act}} back={()=>R(false)}/>:<>
+    <header className="docActions">
+      {canReview&&<button className="inline intentToggle" onClick={()=>R(true)}><Focus size={15}/>意图锁</button>}
+      <button className="inline" onClick={()=>{B(false);add([name])}} title="引用文件"><Paperclip size={15}/>引用文件</button><button title="将选中的预览文字加入输入框" onMouseDown={e=>e.preventDefault()} onClick={()=>{const v=window.getSelection();if(!v?.toString()||!node.current.contains(v.anchorNode))return notify('请先在预览区选中文字');B(false);append('文件摘录 · '+name+'\n'+v.toString())}}>摘录</button><span className="spacer"/>
       <select aria-label="预览缩放" value={zoom} onChange={e=>Z(+e.target.value)}>
         <option value={0}>自动</option>{[.5,.75,1,1.25,1.5,2].map(t=><option key={t} value={t}>{t*100}%</option>)}
       </select>
@@ -110,5 +118,6 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
       </div>}
       <small className="docNote">{view.note} · 本地预览</small>
     </>:<p className="quiet">正在读取…</p>}
+    </>}
   </aside>
 }

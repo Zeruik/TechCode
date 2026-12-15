@@ -1,0 +1,102 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {makeOffice} from '../src/create-office.mjs'
+import {unpack,sha,repack} from '../src/office-parts.mjs'
+import {inspectOffice,previewOffice,renderOffice,verifyOffice,parseMove} from '../src/office-intent.mjs'
+
+const change=(parts,f,from,to)=>{
+  const s=Buffer.from(parts[f]).toString()
+  assert.notEqual(s,s.replace(from,to))
+  parts[f]=Buffer.from(s.replace(from,to))
+}
+const deck='ppt/presentation.xml',p2='ppt/slides/slide2.xml'
+function sample(){
+  const parts=unpack(makeOffice({file_path:'A.pptx',slides:[{title:'A'},{title:'Board 🌅'},{title:'C'}]}).bytes)
+  const img=(id,x)=>'<p:pic><p:nvPicPr><p:cNvPr id="'+id+'" name="card"/></p:nvPicPr><p:blipFill><a:blip r:embed="rThumb"/></p:blipFill><p:spPr><a:xfrm><a:off x="'+x+'" y="4000000"/><a:ext cx="540000" cy="200000"/></a:xfrm></p:spPr></p:pic>'
+  change(parts,p2,'</p:spTree>',img(7,1440000)+img(8,5500000)+'</p:spTree>')
+  parts['ppt/media/rect.png']=Buffer.of(90,1,2,3)
+  change(parts,'ppt/slides/_rels/slide2.xml.rels','</Relationships>','<Relationship Id="rThumb" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/rect.png"/></Relationships>')
+  return parts
+}
+function preview(doc,key,extra={}){
+  const row=doc.items.find(r=>r.key===key)
+  return previewOffice(doc,{source:doc.view.source,page:doc.view.page,key,edit:row?.edit,instruction:'只把第 2 页这张图右移 5 mm，标题别动。',...extra})
+}
+test('select image by immutable shape and presentation ID, preserve the other identically named image and all other bytes',()=>{
+  const parts=sample(),raw=repack(parts),doc=inspectOffice(raw,'pptx',2)
+  const plan=preview(doc,'257/7'),result=renderOffice(doc,plan)
+  assert.equal(plan.diff.before,1440000)
+  assert.equal(plan.diff.after,1620000)
+  assert.equal(result.verified.unchanged,Object.keys(parts).length-1)
+  assert.equal(unpack(result.bytes)[p2].toString(),parts[p2].toString().replace('x="1440000"','x="1620000"'))
+  assert.equal(sha(raw),doc.view.source)
+  assert.throws(()=>verifyOffice(doc,plan,renderOffice(doc,preview(doc,'257/8')).bytes))
+  for(const [f,a,b] of [[p2,'Board','board'],[p2,'4000000','4040000'],[deck,'12192000','13192000'],['ppt/slides/slide1.xml','<a:t>A','<a:t>D']]){
+    const attacked=unpack(result.bytes)
+    change(attacked,f,a,b)
+    assert.throws(()=>verifyOffice(doc,plan,repack(attacked)))
+  }
+  assert.throws(()=>preview(doc,'257/7',{source:result.verified.sha256}))
+  assert.throws(()=>preview(doc,'257/7',{instruction:'把第3页图片左移1mm'}))
+  assert.throws(()=>preview(doc,'257/7',{instruction:'左移45mm'}))
+  assert.throws(()=>preview(doc,'257/7',{instruction:'右移110mm'}))
+  assert.throws(()=>parseMove('右移 5 mm，另改标题',2))
+})
+test('presentation order, ambiguous IDs, hidden targets and external images',()=>{
+  const parts=sample()
+  change(parts,deck,/(<p:sldId id="256"[^>]*>)(<p:sldId id="257"[^>]*>)/,'$2$1')
+  assert.ok(inspectOffice(repack(parts),'pptx',1).items.some(s=>s.key==='257/7'))
+  change(parts,p2,'id="7"','id="7" hidden="1"')
+  assert.throws(()=>preview(inspectOffice(repack(parts),'pptx',1),'257/7',{instruction:'右移5mm'}))
+  change(parts,p2,'id="8"','id="7"')
+  assert.throws(()=>inspectOffice(repack(parts),'pptx',1))
+  change(parts,'ppt/slides/_rels/slide2.xml.rels','Target="../media','TargetMode="External" Target="../media')
+  assert.throws(()=>unpack(repack(parts)))
+})
+test('do not send original image crops, hidden shapes, off-slide names or hidden Word runs',()=>{
+  const parts=sample()
+  change(parts,p2,'<p:blipFill>','<p:blipFill><a:srcRect r="30000"/>')
+  change(parts,p2,'id="8" name="card"','id="8" name="not-for-phone" hidden="1"')
+  const cropped=inspectOffice(repack(parts),'pptx',2,()=>{throw Error('should not decode')})
+  assert.equal(cropped.view.items.find(r=>r.key==='257/7').edit,'move')
+  assert.doesNotMatch(JSON.stringify(cropped.view),/not-for-phone|257\/8/)
+  change(parts,p2,'r="30000"','l="0" t="0" r="0" b="0"')
+  assert.equal(inspectOffice(repack(parts),'pptx',2,()=>'visible').view.items.find(r=>r.key==='257/7').thumb,'visible')
+  change(parts,p2,'x="1440000"','x="-1440000"')
+  assert.doesNotMatch(JSON.stringify(inspectOffice(repack(parts),'pptx',2).view),/257\/7/)
+  const word=unpack(makeOffice({file_path:'a.docx',paragraphs:['before','not-for-phone','after']}).bytes)
+  change(word,'word/document.xml',/(<w:t[^>]*>not-for-phone)/,'<w:rPr><w:vanish/></w:rPr>$1')
+  const {view}=inspectOffice(repack(word),'docx')
+  assert.deepEqual(view.items.map(r=>r.key),['p/1','p/3'])
+  assert.doesNotMatch(JSON.stringify(view),/not-for-phone/)
+})
+test('replace one Word paragraph, preserve headings and other matching text, do not touch protected ranges',()=>{
+  const raw=makeOffice({file_path:'a.docx',paragraphs:['相同','目标 🌅','相同']}).bytes
+  const doc=inspectOffice(raw,'docx')
+  const result=renderOffice(doc,preview(doc,'p/3',{text:'X&Y <OK>'}))
+  assert.deepEqual(inspectOffice(result.bytes,'docx').items.map(r=>r.text),['相同','目标 🌅','X&Y <OK>'])
+  const parts=unpack(raw)
+  change(parts,'word/document.xml','<w:body>','<w:body><w:permStart w:id="1"/>')
+  assert.throws(()=>inspectOffice(repack(parts),'docx'))
+  assert.throws(()=>preview(doc,'p/3',{text:'\0'}))
+})
+
+test('formula, dependent values and text are distinct, unsupported expressions do not get applied',()=>{
+  const sheet='xl/worksheets/sheet1.xml'
+  const parts=unpack(makeOffice({file_path:'x.xlsx',rows:[['0002',2,3,5,10]]}).bytes)
+  change(parts,sheet,'<v>5</v>','<f>B1+C1</f><v>5</v>')
+  change(parts,sheet,'<v>10</v>','<f>D1*2</f><v>10</v>')
+  const doc=inspectOffice(repack(parts),'xlsx')
+  const plan=preview(doc,'cell/D1',{text:'=SUM(B1:C1)+3'})
+  assert.deepEqual(plan.diff.related,['E1'])
+  const result=renderOffice(doc,plan)
+  const out=inspectOffice(result.bytes,'xlsx')
+  assert.equal(out.items[0].text,'0002')
+  assert.equal(out.items[3].text,'=SUM(B1:C1)+3')
+  assert.equal(out.items[4].text,'=D1*2')
+  assert.deepEqual(out.items.slice(3).map(s=>s.cached),['',''])
+  for(const text of ['=E1/2','=SUM(A1:E1)','=B1+#REF!','=TODAY()','=x!B4','=B1|A1','=A1;A2','=SUM(A1)'])
+    assert.throws(()=>preview(doc,'cell/D1',{text}))
+  change(parts,'xl/workbook.xml','sheetId="1"','state="hidden" sheetId="1"')
+  assert.throws(()=>inspectOffice(repack(parts),'xlsx'))
+})

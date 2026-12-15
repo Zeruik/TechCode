@@ -1,0 +1,156 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import {spawnSync} from 'node:child_process'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {Store} from '../src/store.mjs'
+import {makeOffice} from '../src/create-office.mjs'
+import {TaskLedger} from '../src/task-ledger.mjs'
+import {TaskPort} from '../src/task-port.mjs'
+import {ReviewDesk} from '../src/review-desk.mjs'
+import {sha} from '../src/office-parts.mjs'
+import {inspectOffice} from '../src/office-intent.mjs'
+
+function setup(t,options={}){
+  const temp=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'tc-reviews-'))
+  const root=path.join(temp,'文 本')
+  fs.mkdirSync(root)
+  const s=new Store(path.join(temp,'settings'),root)
+  const ledger=s.ledger=new TaskLedger(path.join(temp,'db'))
+  t.after(()=>{ledger.close();fs.rmSync(temp,{recursive:true,force:true})})
+  s.select('local','unittest')
+  s.project(root)
+  const chat=s.begin('review',[])
+  chat.turns[0].status='done'
+  chat.options={mode:'review'}
+  s.save(chat)
+  const thread=chat.id,name='例子.docx'
+  const source=path.join(root,name)
+  const buffer=makeOffice({file_path:name,paragraphs:['第一处特有信息','原稿','原稿']}).bytes
+  fs.writeFileSync(source,buffer)
+  const desk=new ReviewDesk(s,options)
+  let active=true
+  const port=new TaskPort({root,store:s,ledger,jobs:new Map(),device:'one',trustedPhone:true,control:true,valid:()=>active})
+  port.reviews=desk
+  const local=(action,body={},extra={})=>desk.local({root,thread,port,...extra},{action,name,...body})
+  const remote=(op,badge,body={})=>port.handle({v:1,project:port.project,thread,id:randomUUID(),op:'intent.'+op,device:port.device,...badge,...body})
+  const open=local('open')
+  const row=local('begin',{page:1,source:open.view.source,identity:open.identity,prior:open.prior,priorRevision:open.priorRevision,pinned:'p/2'})
+  const draft={edit:'replace',key:'p/2',text:'已修改'}
+  const pick=()=>local('preview',{...row,draft})
+  const share=(r=row)=>{local('share',r);return desk.badge(port,thread)}
+  return {desk,port,local,remote,share,root,name,s,source,thread,row,draft,pick,disable:()=>{active=false}}
+}
+test('the approved object is the only disclosure and the only modified text; two decisions yield one output',t=>{
+  const {desk,port,local,remote,share,thread,draft,root,source,s}=setup(t)
+  const before=sha(fs.readFileSync(source))
+  const start=share()
+  assert.deepEqual(remote('view',start).view.items.map(r=>r.key),['p/2'])
+  assert.ok(!JSON.stringify(remote('view',start)).includes('第一处特有信息'))
+  assert.throws(()=>remote('preview',start,{draft:{...draft,key:'p/3'}}))
+  assert.throws(()=>remote('preview',start,{draft,access:randomUUID()}))
+  assert.equal(remote('preview',start,{draft}).accepted,true)
+  const badge=desk.badge(port,thread),d=remote('view',badge)
+  assert.equal(d.diff.before,'原稿')
+  assert.equal(d.diff.after,'已修改')
+  assert.equal(fs.readdirSync(root).filter(n=>n.endsWith('.docx')).length,1)
+  const req={id:randomUUID()}
+  assert.equal(remote('accept',badge,req).accepted,true)
+  assert.equal(port.ledger.status(port.device,req.id,port.project,thread).accepted,true)
+  assert.throws(()=>remote('accept',badge,req))
+  assert.throws(()=>local('accept',badge))
+  const saved=local('status',badge)
+  assert.equal(saved.state,'verified')
+  const copy=fs.readFileSync(path.join(root,saved.relative))
+  assert.equal(saved.receipt.sha256,sha(copy))
+  assert.deepEqual(inspectOffice(copy,'docx').view.items.map(r=>r.text),['第一处特有信息','已修改','原稿'])
+  assert.equal(sha(fs.readFileSync(source)),before)
+  assert.equal(fs.readdirSync(root).filter(n=>n.endsWith('.docx')).length,2)
+  assert.doesNotThrow(()=>s.bin.restore(s.bin.move(thread,[],null)))
+})
+test('host revocation, replacement session, a read-only role, expiry and old approval cannot move on to a write',t=>{
+  let now=1200
+  const {desk,port,local,remote,share,pick,thread,root}=setup(t,{now:()=>now})
+  const old=pick()
+  const a=share(old)
+  assert.equal(desk.badge({...port},thread),undefined)
+  port.trustedPhone=false
+  assert.throws(()=>remote('accept',a))
+  port.trustedPhone=true
+  assert.throws(()=>remote('accept',a))
+  const b=share(local('status',a))
+  now+=600001
+  assert.throws(()=>remote('accept',b))
+  const c=share(local('status',a))
+  local('revoke',c)
+  assert.throws(()=>remote('accept',c))
+  assert.throws(()=>local('accept',old))
+  assert.equal(fs.readdirSync(root).filter(n=>n.endsWith('.docx')).length,1)
+})
+test('changed original, occupied output, undo and stale versions never overwrite a file',t=>{
+  const {local,pick,root,draft,source}=setup(t)
+  const old=pick()
+  const second=local('preview',{...old,draft:{...draft,text:'第二个修改'}})
+  const again=local('undo',second)
+  assert.equal(again.version,old.version)
+  assert.throws(()=>local('accept',old))
+  const copy=path.join(root,again.relative)
+  fs.writeFileSync(copy,'existing')
+  assert.throws(()=>local('accept',again))
+  assert.equal(fs.readFileSync(copy,'utf8'),'existing')
+  fs.unlinkSync(copy)
+  fs.appendFileSync(source,'new data')
+  assert.throws(()=>local('accept',again))
+  assert.equal(fs.existsSync(copy),false)
+  assert.equal(local('cancel',again).state,'cancelled')
+})
+test('a crash after the write can be reconciled after restart without a second write',t=>{
+  let count=0
+  const {s,pick,local,root,thread,name}=setup(t,{write:(f,bytes)=>{
+    count++;fs.writeFileSync(f,bytes,{flag:'wx'});throw Error('lost acknowledgement')
+  }})
+  const prev=pick(),unknown=local('accept',prev)
+  assert.equal(unknown.state,'unknown')
+  const restarted=new ReviewDesk(s,{write:()=>{count++}})
+  assert.throws(()=>restarted.local({root,thread},{name,action:'accept',...prev}))
+  const verified=restarted.local({root,thread},{name,action:'check',...unknown})
+  assert.equal(verified.state,'verified')
+  assert.equal(count,1)
+})
+test('terminate after a durable copy but before its receipt: cold start verifies once and never replays',t=>{
+  const {s,root,source,thread,name,pick}=setup(t)
+  const prev=pick(),before=sha(fs.readFileSync(source))
+  const child=spawnSync(process.execPath,['--input-type=module','-e',[
+    "import fs from 'node:fs'",
+    'import {ReviewDesk} from '+JSON.stringify(new URL('../src/review-desk.mjs',import.meta.url).href),
+    'const {root,thread,dir,name,prev}=JSON.parse(fs.readFileSync(0))',
+    'const s={history:new Map([[thread,{project:root}]]),dir:()=>dir}',
+    "const d=new ReviewDesk(s,{write:(f,b)=>{fs.writeFileSync(f,b,{flag:'wx',flush:true});process.exit(71)}})",
+    "d.local({root,thread},{action:'accept',name,...prev})"
+  ].join('\n')],{input:JSON.stringify({root,thread,dir:s.dir(thread),name,prev}),timeout:12000,windowsHide:true})
+  assert.equal(child.status,71,child.stderr?.toString())
+  const reboot=()=>new ReviewDesk(new Store(path.join(path.dirname(root),'settings'),root),{write:()=>assert.fail('replay')})
+  const fresh=reboot(),pending=fresh.local({root,thread},{name,action:'open'}).review
+  assert.equal(pending.state,'writing')
+  assert.equal(pending.until,0)
+  assert.throws(()=>fresh.local({root,thread},{name,...prev,action:'accept'}))
+  const record=fresh.local({root,thread},{name,...pending,action:'check'})
+  assert.equal(record.state,'verified')
+  assert.equal(record.receipt.sha256,sha(fs.readFileSync(path.join(root,prev.relative))))
+  assert.equal(reboot().local({root,thread},{action:'open',name}).review.receipt.sha256,record.receipt.sha256)
+  assert.equal(sha(fs.readFileSync(source)),before)
+  assert.equal(fs.readdirSync(root).filter(n=>n.endsWith('.docx')).length,2)
+})
+test('out of space during publish keeps the partial file unverified; a later check never overwrites it',t=>{
+  const {local,root,pick}=setup(t,{write:(f,bytes)=>{
+    fs.writeFileSync(f,bytes.subarray(0,200),{flag:'wx'})
+    throw Object.assign(Error(),{code:'ENOSPC'})
+  }})
+  const p=pick(),late=local('accept',p)
+  assert.equal(late.state,'unknown')
+  assert.equal(local('check',late).state,'unknown')
+  assert.equal(fs.statSync(path.join(root,p.relative)).size,200)
+  assert.throws(()=>local('accept',p))
+})

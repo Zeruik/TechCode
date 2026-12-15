@@ -1,4 +1,16 @@
 .mediaTags{display:flex;flex-wrap:wrap;gap:6px;max-height:92px;overflow:auto;padding:2px;margin-bottom:5px}
+.documents.clipPane{overflow:auto;background:color-mix(in srgb,var(--card) 86%,transparent)}
+.clipPane>header{gap:10px;padding:10px 14px}
+.clipPane>header strong{flex:1;min-width:0}
+.clipPane>header span{font-size:11px;color:var(--sub)}
+.clipPane .paperWell{flex:1 0 190px;max-height:65vh;display:grid;place-items:center;background:#181819;padding:0}
+.clipPane .paperWell video{display:block;max-height:65vh!important}
+.clipPane>button{align-self:center;color:var(--accent);margin:8px auto}
+.clipBody{padding:18px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.clipBody p,.clipBody small{color:var(--sub);margin:6px 0}
+.clipActions,.clipPeer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.clipPeer{font-size:12px;font-variant-numeric:tabular-nums}
+.clipBody small{display:block}
 .wordReceipt{white-space:nowrap;color:var(--sub);padding-right:10px;font-size:11px}
 .mediaChip{display:inline-flex;align-items:center;max-width:min(246px,100%);min-width:0;background:var(--card);border:1px solid var(--line);border-radius:11px}
 .mediaChip button:first-child{display:flex;align-items:center;gap:8px;padding:4px 9px;min-width:0;min-height:34px;font-size:12px}

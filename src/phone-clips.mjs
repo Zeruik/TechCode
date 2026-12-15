@@ -1,0 +1,85 @@
+import fs from 'node:fs'
+import {randomUUID,createHash} from 'node:crypto'
+import {digest} from './task-ledger.mjs'
+import {clipName,clipBytes,clipHeader} from './attachments.mjs'
+
+const chunkBytes=96*1024
+const valid=m=>m?.kind==='binary'&&clipName.test(m.name)&&Number.isSafeInteger(m.size)&&m.size>=12&&m.size<=clipBytes&&
+  /^[a-f0-9]{64}$/.test(m.sha256)&&/^[a-f0-9-]{36}$/.test(m.id)
+const requireValid=ok=>{if(!ok)throw Error('这份视频不再可用，请在电脑重新共享。')}
+
+// A phone can fetch the clips it sent. Desktop clips require a separate,
+// explicit share on this live device and this exact attachment. No path,
+// thumbnail, original bytes or usable grant appears on an unshared turn.
+export class PhoneClips{
+  grants=new Map()
+  epochs=new Map()
+  version=randomUUID()
+  proof=null
+  forget(thread,chat){
+    // Invalidate old share dialogs, grants and the "sent by me" shortcut.
+    // A later share must be made explicitly in this thread on this host.
+    const previous=chat?.id===thread?new Set(chat.turns.filter(t=>t.media?.some(valid)).map(t=>t.id)):null
+    this.epochs.set(thread,{id:randomUUID(),previous})
+    this.proof=null
+  }
+  identity(port,c,t,m){
+    return digest([this.version,this.epochs.get(c.id)?.id,port.device,port.project,c.id,t.id,m.id,m.name,m.size,m.sha256])
+  }
+  describe(port,c,t,m){
+    if(!valid(m)||t.transferred||t.originProject&&t.originProject!==c.project)return null
+    const id=this.identity(port,c,t,m)
+    const epoch=this.epochs.get(c.id)
+    const own=(!epoch||epoch.previous&&!epoch.previous.has(t.id))&&t.companion===port.device&&m.clipThread===c.id
+    const token=this.grants.get(id)??(own?id:null)
+    if(!token)return null
+    return {id:m.id,bytes:m.size,sha256:m.sha256,token,chunkBytes,ext:m.name.split('.').pop().toLowerCase()}
+  }
+  // Called only through the local desktop IPC. A previous button cannot
+  // grant another connection, version or renamed item in a replacement chat.
+  share(port,a){
+    requireValid(port.valid()&&port.allowed(a.chat))
+    const c=port.store.get(a.chat)
+    const t=c?.turns.find(r=>r.id===a.turn),m=t?.media?.find(r=>r.id===a.id)
+    requireValid(c?.project===port.root&&!c.archived&&valid(m)&&!t.transferred&&(!t.originProject||t.originProject===c.project))
+    const key=this.identity(port,c,t,m)
+    const inspect=()=>({key,allowed:!!this.describe(port,c,t,m),device:digest(port.device).slice(0,8),sha256:m.sha256})
+    if(a.allow===undefined)return inspect()
+    requireValid(a.key===key&&typeof a.allow==='boolean')
+    this.grants.set(key,a.allow?randomUUID():false)
+    this.proof=null
+    return inspect()
+  }
+  verify(fd,m,token){
+    if(this.proof?.token===token)return this.proof.parts
+    const full=createHash('sha256'),parts=[]
+    const buf=Buffer.allocUnsafe(chunkBytes)
+    for(let at=0;at<m.size;at+=chunkBytes){
+      const part=buf.subarray(0,Math.min(m.size-at,chunkBytes))
+      requireValid(fs.readSync(fd,part,0,part.length,at)===part.length)
+      full.update(part)
+      parts.push(createHash('sha256').update(part).digest('hex'))
+    }
+    requireValid(full.digest('hex')===m.sha256)
+    this.proof={token,parts}
+    return parts
+  }
+  read(port,chat,a){
+    const t=chat.turns.find(t=>t.id===a.turn)
+    const m=t?.media?.find(r=>r.id===a.item)
+    const meta=m&&this.describe(port,chat,t,m)
+    requireValid(meta&&meta.token===a.token&&meta.sha256===a.sha256)
+    const i=a.index
+    requireValid(Number.isSafeInteger(i)&&i>=0&&i<Math.ceil(m.size/chunkBytes))
+    const offset=chunkBytes*i
+    const data=Buffer.alloc(Math.min(chunkBytes,m.size-offset))
+    const fd=fs.openSync(port.store.mediaFile(chat.id,m),fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0))
+    try{
+      const st=fs.fstatSync(fd)
+      requireValid(st.isFile()&&st.nlink===1&&st.size===m.size&&fs.readSync(fd,data,0,data.length,offset)===data.length)
+      requireValid(createHash('sha256').update(data).digest('hex')===this.verify(fd,m,meta.token)[i])
+      requireValid(i!==0||clipHeader(m.name,data))
+      return {index:i,chunk:data.toString('base64')}
+    }finally{fs.closeSync(fd)}
+  }
+}

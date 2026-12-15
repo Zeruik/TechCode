@@ -1,8 +1,14 @@
 import {useEffect,useState,useRef} from 'react'
 import {basename} from './widgets.jsx'
-export function Video({file,name,onFrame}){
+export function Video({file,name,onFrame,covered}){
   const [source,setSource]=useState(''),[failed,setFailed]=useState(false)
   const player=useRef(null),[ready,setReady]=useState(false)
+  useEffect(()=>{
+    const pause=()=>{if(document.hidden||covered)player.current?.pause()}
+    pause()
+    document.addEventListener('visibilitychange',pause)
+    return ()=>document.removeEventListener('visibilitychange',pause)
+  },[covered])
   useEffect(()=>{
     const url=URL.createObjectURL(file)
     setReady(false);setFailed(false);setSource(url)

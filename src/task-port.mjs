@@ -8,6 +8,7 @@ import {permitted} from './mobile-models.mjs'
 import {inside} from './paths.mjs'
 import {queueState} from './phone-queue.mjs'
 import {PhoneUploads} from './mobile-attachments.mjs'
+import {PhoneClips} from './phone-clips.mjs'
 
 function check(value){if(!value)throw Error('Stale or unavailable operation')}
 function receipt(t,provider){
@@ -57,7 +58,8 @@ export class TaskPort{
     this.project=digest(this.standalone?[ledger.id,root,'standalone']:[ledger.id,root])
     this.uploads=new PhoneUploads(jobs.runtime?.readPdf)
     this.trustedPhone=trustedPhone===true&&!!control
-    this.phone={chat:true,attachments:true,search:true,handoff:true}
+    this.clips=new PhoneClips()
+    this.phone={chat:true,attachments:true,video:1,search:true,handoff:true}
   }
   allowed(id){
     const c=this.store.history.get(id)
@@ -189,6 +191,11 @@ export class TaskPort{
     check(a.project===this.project&&this.allowed(a.thread))
     const e=jobs.get(a.thread),chat=e?.chat||store.get(a.thread),last=chat?.turns.at(-1)
     check(last&&chat.project===root&&!!chat.standalone===this.standalone)
+    if(a.op==='video.read')return this.clips.read(this,chat,a)
+    if(['intent.view','intent.preview','intent.accept','intent.cancel'].includes(a.op)){
+      check(this.reviews&&this.control&&!chat.archived)
+      return this.reviews.remote(this,a)
+    }
     const options=chat.options||last
     const menu=this.menu?.(chat,!!e)
     const queue=queueState(this,chat,e,menu)
@@ -207,6 +214,7 @@ export class TaskPort{
       {id:goal.id,text:safe(goal.text,400),step:safe(goal.steps.at(-1).evidence,300)}:null
     if(a.op==='thread.history'){
       const phone=this.capabilities(chat)
+      if(this.reviews&&this.control)phone.review=this.reviews.badge(this,chat.id)
       if(this.lease&&this.control)phone.work=this.lease.describe(this,chat)
       phone.policy.running=e&&mine&&!queue.stopping?(last.chatOnly||last.mode==='read'||mobileMode(chat)==='read'?'read':last.phoneAccess||'ask'):null
       const end=Math.max(0,chat.turns.length-page*4)
@@ -214,6 +222,7 @@ export class TaskPort{
         id:t.id,state:t.status,execution:runSummary(t),model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,1600),
         kind:t.chatOnly?'chat':'work',mode:t.mode==='review'?'review':'read',
         attachments:(t.media||[]).slice(0,16).map(m=>({name:safe(m.name,96),kind:m.kind==='image'?'image':m.kind==='binary'?'binary':'text',
+          ...(m.kind==='binary'?{video:this.clips.describe(this,chat,t,m)}:{}),
           ...(m.pdfScope?{pdfScope:safe(m.pdfScope,128)}:{})})),
         receipt:receipt(t,t.sourceProvider||chat.provider),outcome:outcome(t.status,t.goal?.state,t.accepted),
         goal:goalCard(t.goal),at:amount(t.at),

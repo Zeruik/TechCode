@@ -16,7 +16,7 @@ const handlers=parse(source,{sourceType:'module'}).program.body.filter(node=>
   node.type==='FunctionDeclaration'&&['action','applyLiveFullAccess','revokeLiveAccess'].includes(node.id.name)
 ).map(node=>source.slice(node.start,node.end)).join('\n')
 
-function fixture({computer,web}={}){
+function fixture({computer,web,companion}={}){
   const project=path.resolve('project'),linked=path.resolve('linked')
   const prefs={chat:'one',project,provider:'local',models:{local:'demo'},mode:'review',access:'ask',folders:{[project]:[linked]}}
   const turn={id:'turn',mode:'review',access:'ask',model:'demo'}
@@ -30,7 +30,7 @@ function fixture({computer,web}={}){
   }))
   const revoked=[]
   const jobs={get:id=>id===chat.id?entry:undefined,clearPhoneGrants:(device,id)=>revoked.push({device,id})}
-  const deps={store,jobs,path,fullConsent,ordinaryWrite,computer:computer||{},web:web||{revoke(){}},
+  const deps={store,jobs,path,companion,fullConsent,ordinaryWrite,computer:computer||{},web:web||{revoke(){}},
     view:()=>store.prefs,state:()=>store.prefs,guard:fn=>fn(),modes:{read:true,review:true},
     catalog:{},localStamp:()=>undefined,scope:p=>p.chat,matches:(a,b)=>a===b}
   const action=compileFunction(handlers+'\nreturn action',Object.keys(deps))(...Object.values(deps))
@@ -41,6 +41,18 @@ function fixture({computer,web}={}){
   return {mode,entry,store,linked,chat,turn,pending,ask,context,revoked,
     revoke:()=>action('revokeGrant',{id:chat.id,project})}
 }
+
+test('revoking a running work grant also invalidates only that conversation’s live review and media',async()=>{
+  const calls=[]
+  const port={allowed:id=>id==='one',clips:{forget:id=>calls.push('video '+id)}}
+  const other={allowed:()=>false,clips:{forget:()=>assert.fail('wrong project')}}
+  const companion={session:{ports:new Map([[1,port],[2,other]]),work:{row:{thread:'one'},end:()=>calls.push('ended')}},
+    reviews:{forget:id=>calls.push('review '+id)}}
+  const {revoke,revoked}=fixture({companion})
+  await revoke()
+  assert.deepEqual(calls,['ended','review one','video one'])
+  assert.deepEqual(revoked,[{device:undefined,id:'one'}])
+})
 
 test('downgrading a running phone turn revokes saved and automatic approval for that conversation',async()=>{
   const {mode,turn,revoked,chat}=fixture()

@@ -48,10 +48,12 @@ export function addPort(host,s,entry){
   port.uploads=s.uploads
   port.folder=entry
   port.lease=s.work
+  port.reviews=host.reviews
   s.ports.set(port.project,port)
   return port
 }
 export function bindPorts(host,s){
+  for(const port of s.ports?.values()||[])host.reviews?.stopPort(port)
   s.work?.end()
   s.work=new WorkLease({until:s.leaseUntil,notify:attention=>{
     if(attention)host.notify?.()

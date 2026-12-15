@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {Worker} from 'node:worker_threads'
-import {checkMedia,scopePdfs,parsePdfScope} from './attachments.mjs'
+import {checkMedia,scopePdfs,parsePdfScope,clipName,clipHeader,clipBytes} from './attachments.mjs'
 
 // Staged on the paired port only. Do not persist chunks, mobile URIs or original
 // document bytes. Store.begin saves the validated preview on accepted turns.
@@ -10,12 +10,12 @@ const idleMs=5*60000, lifetimeMs=30*60000
 const fingerprint=a=>JSON.stringify([a.device,a.project,a.thread??null,a.turn??null,a.revision,a.id])
 const ensure=ok=>{if(!ok)throw Error('Invalid phone attachment')}
 const ext=name=>/\.(?:txt|md|markdown|csv|tsv|json|log|rst)$/i.test(name)?'text':
-  /\.(?:docx?|xlsx?|pptx|pdf)$/i.test(name)?'document':/\.jpe?g$/i.test(name)?'image':null
+  /\.(?:docx?|xlsx?|pptx|pdf)$/i.test(name)?'document':/\.jpe?g$/i.test(name)?'image':clipName.test(name)?'video':null
 const checksum=bytes=>createHash('sha256').update(bytes).digest('hex')
 
 // The picker exports baseline/progressive JPEG, at most 1536 px on either
 // edge. Bound decoded dimensions too, without loading an image in the host.
-function boundedPhoto(data){
+export function boundedPhoto(data){
   ensure(data.readUInt16BE(0)===0xffd8&&data.readUInt16BE(data.length-2)===0xffd9)
   let frame=false
   for(let i=2;i+4<data.length;){
@@ -72,6 +72,10 @@ function selected(scope){
   return pages.length===1?pages[0]:pages
 }
 async function extract({name,kind,data,pdfScope},hash,readPdf,signal){
+  if(kind==='video'){
+    ensure(clipHeader(name,data))
+    return checkMedia([{name,raw:data.toString('base64')}])
+  }
   if(kind==='image'){
     boundedPhoto(data)
     return checkMedia([{name,image:data.toString('base64')}])
@@ -106,9 +110,10 @@ export class PhoneUploads{
     ensure(typeof name==='string'&&name.length<=128&&kind&&ext(name)===kind)
     const pdf=/\.pdf$/iu.test(name)
     ensure(pdf||a.pdfScope==null)
-    const limit=pdf?pdfLimit:kind==='document'?officeLimit:byteLimit
+    const limit=pdf?pdfLimit:kind==='document'?officeLimit:kind==='video'?clipBytes:byteLimit
+    if(kind==='video')ensure(typeof a.sha256==='string'&&/^[a-f0-9]{64}$/.test(a.sha256))
     ensure(Number.isSafeInteger(bytes)&&bytes>0&&bytes<=limit)
-    ensure(a.big===undefined||a.big===true&&bytes>byteLimit)
+    ensure(a.big===undefined||a.big===true&&(bytes>byteLimit||kind==='video'))
     const size=a.big?largeChunk:chunkSize
     const total=Math.ceil(bytes/3)*4,offset=index*(size/4*3)
     ensure(Number.isSafeInteger(index)&&index>=0&&offset<bytes&&typeof chunk==='string')
@@ -121,11 +126,11 @@ export class PhoneUploads{
       checkMedia([{name,text:'check'}])
       if(pdfScope)try{selected(pdfScope)}catch{return {issue:'pages'}}
       this.clear()
-      this.file={key,name,kind,bytes,size,pdfScope,data:Buffer.alloc(bytes),hashes:[],
+      this.file={key,name,kind,bytes,size,pdfScope,sha256:a.sha256,data:Buffer.alloc(bytes),hashes:[],
         until:Date.now()+lifetimeMs,controller:new AbortController()}
     }
     const f=this.file
-    ensure(f&&f.key===key&&name===f.name&&kind===f.kind&&size===f.size&&bytes===f.bytes&&f.pdfScope===pdfScope)
+    ensure(f&&f.key===key&&name===f.name&&kind===f.kind&&size===f.size&&bytes===f.bytes&&f.pdfScope===pdfScope&&f.sha256===a.sha256)
     ensure(Date.now()<f.until&&index<=f.hashes.length)
     const hash=checksum(decoded)
     if(index<f.hashes.length){
@@ -144,12 +149,13 @@ export class PhoneUploads{
   async finish(f){
     try{
       const hash=checksum(f.data)
+      if(f.kind==='video')ensure(hash===f.sha256)
       const media=await extract(f,hash,this.readPdf,f.controller.signal)
       ensure(f===this.file&&!f.controller.signal.aborted)
       f.upload=checksum(JSON.stringify([f.key,f.name,f.kind,f.pdfScope,hash]))
       f.data=null
       f.media=media
-      return {next:f.hashes.length,upload:f.upload}
+      return {next:f.hashes.length,upload:f.upload,...(f.kind==='video'?{sha256:hash}:{})}
     }catch(err){
       if(f===this.file)this.clear()
       return {issue:['pages','text','encrypted'].includes(err?.pdfIssue)?err.pdfIssue:'unreadable'}
