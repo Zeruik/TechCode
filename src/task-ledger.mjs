@@ -37,7 +37,8 @@ export class TaskLedger{
     if(typeof id!=='string'||!/^[a-f0-9-]{36}$/i.test(id))throw Error('Invalid operation ID')
     const record=this.db.prepare('SELECT state,thread FROM receipts WHERE id=? AND scope=?')
       .get(digest([device,id]),digest([project,thread??null]))
-    if(record?.state!=='accepted')return {accepted:false}
+    if(!record)return {accepted:false}
+    if(record.state!=='accepted')return {accepted:false,uncertain:true}
     return {accepted:true,...(record.thread?{thread:record.thread}:{})}
   }
   once(device,id,request,apply){

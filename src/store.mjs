@@ -1,4 +1,5 @@
 import {replaceFile} from './replace-file.mjs'
+import {createRun,recoverRun} from './run-state.mjs'
 import fs from 'node:fs'
 import {holdInserts} from './phone-policy.mjs'
 import {localProfile,savedLocalProfile,localContextKey,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
@@ -121,8 +122,9 @@ export class Store{
       if (['running','queued'].includes(c.turns.at(-1)?.status)){
         const t=c.turns.at(-1)
         holdInserts(c,t,t.status==='running')
-        if(t.companion&&c.followups?.length)c.paused=true
-        t.status='stopped';t.end=Date.now()
+        if(c.followups?.length)c.paused=true
+        t.end=Date.now()
+        recoverRun(t)
         if(t.goal){
           recordGoalFiles(c.project,t)
           finishGoal(t)
@@ -424,6 +426,7 @@ export class Store{
         bindGoal(c.project,next.goal)
         if(next.goal.verifyOnly){next.mode='read';next.plan=true}
       }
+      createRun(next)
       c.turns.push(next)
       this.save(c)
     }catch(e){for(const file of created)fs.unlinkSync(file);throw e}

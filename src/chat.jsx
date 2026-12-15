@@ -259,6 +259,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
       media={t.items.filter(i=>i.tool==='CreateOffice'&&i.done&&!i.failed&&i.patch).map(i=>({id:i.id,name:i.summary,verifiedParagraphs:i.verifiedParagraphs}))}/>}
     {t.status==='error'&&<div className="notice bad"><I icon={CircleAlert}/>{t.error}</div>}
     {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>已停止任务</p>}
+    {t.runNeedsReview&&<div className="notice bad"><I icon={CircleAlert}/>操作结果待核对。请先检查文件或目标应用，再决定是否重试。</div>}
     {running?<div className="working"><span aria-hidden="true" className={queued||pending||job?.status==='stopping'?'dot':'pulseDot'}/>{work}<Elapsed since={t.start||t.at}/></div>:
       <div className="turnFoot">{reply&&<CopyBtn text={reply} label="复制回复"/>}
         {reply&&<Speak text={reply} s={s} notify={notify}/>}

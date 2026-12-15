@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {safe,writable,phoneNotes,phonePolicy,mobileMode,mayRemember} from './phone-policy.mjs'
 import {digest} from './task-ledger.mjs'
+import {runSummary} from './run-state.mjs'
 import {hasSecret} from './providers.mjs'
 import {permitted} from './mobile-models.mjs'
 import {inside} from './paths.mjs'
@@ -206,7 +207,7 @@ export class TaskPort{
       phone.policy.running=e&&mine&&!queue.stopping?(last.chatOnly||last.mode==='read'||mobileMode(chat)==='read'?'read':last.phoneAccess||'ask'):null
       const end=Math.max(0,chat.turns.length-page*4)
       const items=chat.turns.slice(Math.max(end-4,0),end).map(t=>({
-        id:t.id,state:t.status,model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,1600),
+        id:t.id,state:t.status,execution:runSummary(t),model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,1600),
         kind:t.chatOnly?'chat':'work',mode:t.mode==='review'?'review':'read',
         attachments:(t.media||[]).slice(0,16).map(m=>({name:safe(m.name,96),kind:m.kind==='image'?'image':m.kind==='binary'?'binary':'text',
           ...(m.pdfScope?{pdfScope:safe(m.pdfScope,128)}:{})})),

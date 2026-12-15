@@ -17,6 +17,7 @@ import {sensitive} from './extensions.mjs'
 import {editorContext} from './editor.mjs'
 import {editorHint} from './context.mjs'
 import {refreshApps,recentApps} from './research.mjs'
+import {createRun,advanceRun,mayCommit,uncertainEffect,mayAffect} from './run-state.mjs'
 
 // An adapter can yield no visible follow-up after an approved document was written.
 // Keep the incomplete-turn status, but distinguish the file from the missing reply.
@@ -44,14 +45,23 @@ export class Jobs{
   get running(){return Boolean(this.controller)}
   get requests(){return Array.from(this.pending.values(),x=>x.question)}
   stop(){
+    if(this.controller&&!this.controller.signal.aborted){
+      const t=this.chat.turns.at(-1)
+      advanceRun(t,'stop','cancel')
+    }
     this.controller?.abort()
     this.deny()
+    if(this.chat)try{this.store.save(this.chat)}catch{} // The final flush reports disk errors.
   }
   deny(){for(const {answer} of this.pending.values())answer(false)}
   launch(chat,key,attachments={},agent=runAgent){
     this.chat=chat
     this.controller=new AbortController()
     const controller=this.controller,t=chat.turns.at(-1)
+    if(!t.execution)createRun(t)
+    if(!advanceRun(t,'start','request'))throw Error('此任务已启动或结束，请核对执行记录。')
+    const lease={run:t.execution.run,epoch:t.execution.epoch}
+    const current=()=>this.controller===controller&&!controller.signal.aborted&&chat.turns.at(-1)===t&&mayCommit(t,lease)
     let timer, checkpointTimer
     const checkpointVisible=()=>{
       if(checkpointTimer)return
@@ -70,7 +80,7 @@ export class Jobs{
     const find=id=>t.items.find(x=>x.kind==='tool'&&x.id===id)
     const child=e=>e.round&&t.workers?.find(w=>w.round===e.round)
     const emit=e=>{
-      if(controller.signal.aborted)return
+      if(!current())return
       if(e.type==='session'){chat.session=e.session;this.store.save(chat)}
       else if(e.type==='goalCheckpoint'&&t.goal){this.store.save(chat)}
       else if(e.type==='text'){
@@ -158,7 +168,7 @@ export class Jobs{
       else if(e.type==='tool'){
         t.items.push({kind:'tool',id:e.callId,worker:e.worker,round:e.round,start:Date.now(),tool:e.tool,summary:e.summary})
         if(e.round)child(e)?.trace.push({kind:'tool',id:e.callId})
-        if(t.goal&&!['Read','Glob','Grep','GoalStatus'].includes(e.tool))this.store.save(chat)
+        if(mayAffect(e.tool))this.store.save(chat)
       }
       else if(e.type==='toolResult'){
         const item=find(e.callId)
@@ -176,7 +186,7 @@ export class Jobs{
     }
     const ask=(question,signal)=>new Promise(resolve=>{
       const id=question.callId
-      if(!id||signal.aborted||this.pending.has(id))return resolve(false)
+      if(!current()||!id||signal.aborted||this.pending.has(id))return resolve(false)
       if(t.companion&&attachments.phoneApproval?.(question)){
         const item=find(id)
         if(item)Object.assign(item,{granted:true,automatic:true,assisted:t.phoneAccess==='assist',patch:approvedPatch(question.patch)})
@@ -192,8 +202,11 @@ export class Jobs{
       const cancel=()=>answer(false)
       let deadline
       const answer=accepted=>{
+        if(this.pending.get(id)!==pending)return
+        if(!current())accepted=false
         clearTimeout(deadline)
         this.pending.delete(id)
+        if(!this.pending.size&&current())advanceRun(t,'resume','review')
         signal.removeEventListener('abort',cancel)
         const item=find(id)
         if(item){
@@ -204,6 +217,7 @@ export class Jobs{
         resolve(accepted)
       }
       const pending={answer,question}
+      if(!this.pending.size)advanceRun(t,'wait','review')
       this.pending.set(id,pending)
       if(question.tool==='AskUser'){
         const arm=()=>{
@@ -247,7 +261,13 @@ export class Jobs{
           return active.map(x=>'用户补充指令\n'+editorHint(x.editor)+x.text).join('\n')
         }})
     })
-      .then(({session,suggestion})=>{chat.session=session;t.status='done';if(suggestion)t.suggestion=suggestion})
+      .then(({session,suggestion})=>{
+        if(!current())return
+        if(this.pending.size||!advanceRun(t,'verify','result'))throw Error('操作尚未确认，请核对任务状态。')
+        chat.session=session
+        t.status='done'
+        if(suggestion)t.suggestion=suggestion
+      })
       .catch(e=>{
         t.status=controller.signal.aborted?'stopped':'error'
         if(t.status!=='error')return
@@ -262,6 +282,14 @@ export class Jobs{
         clearTimeout(checkpointTimer)
         this.deny()
         if(controller.signal.aborted)t.status='stopped'
+        const pendingEffect=uncertainEffect(t)
+        if(pendingEffect){
+          t.runNeedsReview=true
+          if(t.status==='done'){
+            t.status='error'
+            t.error='部分操作没有收到回执，请先核对结果。'
+          }
+        }
         const writes=new Map()
         for(const i of t.items)if(i.done&&!i.failed&&i.patch&&typeof i.summary==='string'&&
           ['Write','Edit'].includes(i.tool)&&typeof i.patch.after==='string'&&!path.isAbsolute(i.summary)&&!i.summary.includes(' · '))
@@ -282,6 +310,9 @@ export class Jobs{
         if(t.goal?.state==='paused'&&chat.followups?.length)chat.paused=true
         for(const w of t.workers||[])if(['running','queued','approval'].includes(w.status)){w.status='stopped';w.end=t.end}
         for(const item of t.items)if(item.kind==='tool')item.end??=t.end
+        const state=t.status==='stopped'?'cancelled':t.status==='done'?'pass':'fail'
+        const proof=t.artifacts?.filter(r=>r.verified).map(r=>r.sha256)
+        advanceRun(t,state,pendingEffect?'pending-effect':state==='pass'?'verified':state==='fail'?'error':'cancel',t.end,proof?.length?digest(proof):undefined)
         try{updateNotes(chat,t,this.store.prefs);this.store.save(chat)}catch{t.status='error';t.error='对话未保存，请检查磁盘空间。'}
         this.controller=null
         this.chat=null
@@ -514,6 +545,9 @@ export class Scheduler{
     if(e.job){e.job.stop();this.announce();return}
     const t=e.chat.turns.at(-1)
     holdInserts(e.chat,t)
+    if(!t.execution)createRun(t)
+    advanceRun(t,'stop','cancel')
+    advanceRun(t,'cancelled','cancel')
     t.status='stopped';t.end=Date.now();recordGoalFiles(e.chat.project,t);finishGoal(t)
     this.store.save(e.chat);this.entries.delete(id)
     this.send({type:'turn',chatId:id,turn:t,pending:[]})
