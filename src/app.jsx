@@ -538,7 +538,7 @@ function App(){
     {s.computerActive&&<WindowSession session={s.computerActive} stop={()=>act('computer',{kind:'stop'})}/>}
     {!s.pending.length&&<GoalBadge turn={turnGoal} open={openGoal}/>}
     {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands {...{area,draft,D,focus,act,skills,modal:M}}
-      word={local&&connected&&s.localService?.kind==='ollama'&&mode==='review'&&!files.length&&!chosen.length&&!media.length&&!uploads.busy}/>}
+      word={local&&connected&&['ollama','compatible'].includes(s.localService?.kind)&&!s.localService.chatOnly&&mode==='review'&&!files.length&&!chosen.length&&!media.length&&!uploads.busy}/>}
     {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary title={current.followups.map(q=>q.text).join(' · ').slice(0,4000)}>{locked?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}<span className="followPreview queuedPeek truncate" dir="auto">{'· '+current.followups[0].text}</span></summary>
       {current.followups.map((q,i)=><div key={q.id}>
       <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.omitMemory&&tr('不计入记忆')+' · '}{q.text}</span>

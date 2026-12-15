@@ -53,7 +53,7 @@ test('chapter-targeted edits keep the intended number even when an identical phr
   assert.throws(()=>chapterEdit(c,restore,gap))
   assert.equal(chapterEdit({...c,prompt:'只修改第15段：'+JSON.stringify(restore)},restore,gap),gap.replace('暂缺',restore.new_string))
 })
-async function fixture(t,writer=value){
+async function fixture(t,writer=value,compatible=false){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tc-word-author-'))
   const blob=path.join(dir,'sha256-'+'0'.repeat(64)),details={format:'gguf'}
   fs.writeFileSync(blob,'GGUF')
@@ -61,17 +61,32 @@ async function fixture(t,writer=value){
   const server=http.createServer(async(req,res)=>{
     let raw=''
     for await(const chunk of req)raw+=chunk
-    if(req.url==='/api/tags')res.end(JSON.stringify({models:[{model,details,size:2000000}]}))
+    if(req.url==='/v1/models')res.end(JSON.stringify({data:[{id:model,context_length:8192}]}))
+    else if(req.url==='/api/tags')res.end(JSON.stringify({models:[{model,details,size:2000000}]}))
     else if(req.url==='/api/show')res.end(JSON.stringify({details,modelfile:'FROM '+blob,capabilities:['tools','thinking']}))
-    else if(req.url==='/api/chat'){
+    else if(req.url==='/api/chat'||req.url==='/v1/chat/completions'){
       const body=JSON.parse(raw)
       log.push(body)
+      if(compatible==='disconnect'&&log.length===2){
+        res.writeHead(200,{'Content-Type':'text/event-stream'})
+        res.write('data: {"choices":[{"index":0,"delta":{"content":"unfinished"}}]}\n\n')
+        setImmediate(()=>res.destroy())
+        return
+      }
+      if(compatible){
+        const keys=body.response_format?.json_schema?.schema?.required||[]
+        res.setHeader('Content-Type','application/json')
+        const content=JSON.stringify(Object.fromEntries(keys.map(k=>[k,writer(k,log.length)])))
+        res.end(JSON.stringify({id:'qa',model,choices:[{index:0,message:{role:'assistant',content},finish_reason:'stop'}]}))
+        return
+      }
       const content=JSON.stringify(Object.fromEntries(body.format.required.map(k=>[k,writer(k,log.length)])))
       res.end(JSON.stringify({done:true,message:{content},eval_count:40,prompt_eval_count:28})+'\n')
     }else{res.writeHead(404);res.end()}
   })
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const localService={kind:'ollama',url:'http://127.0.0.1:'+server.address().port,context:8192,model}
+  if(compatible){localService.kind='compatible';localService.url+='/v1'}
   t.after(()=>{server.close();fs.rmSync(dir,{recursive:true,force:true})})
   async function run(overrides={},onEvent=()=>{},approve=()=>true){
     const items=[],controller=new AbortController(),events=[]
@@ -96,6 +111,34 @@ async function fixture(t,writer=value){
   }
   return {run,log,approvals,file:f=>path.join(dir,f)}
 }
+test('loopback OpenAI-compatible local service gets a constrained no-tool schema and still needs approval',async t=>{
+  const f=await fixture(t,value,true)
+  await f.run({effort:'auto'})
+  assert.ok(f.log.length>=2)
+  for(const body of f.log){
+    assert.equal(body.response_format?.type,'json_schema')
+    assert.equal(body.response_format.json_schema.strict,true)
+    assert.equal(body.response_format.json_schema.schema.additionalProperties,false)
+    assert.ok(!body.tools&&!body.format)
+  }
+  assert.equal(f.approvals.at(-1),'CreateOffice')
+  assert.equal(wordParagraphs(f.file(output)).filter(row=>/^第\d+段/.test(row)).length,34)
+})
+test('invalid local-compatible drafts never fall back to free-form edits',async t=>{
+  const f=await fixture(t,()=>'',true)
+  await assert.rejects(f.run({effort:'auto'}))
+  assert.equal(f.approvals.length,0)
+  assert.equal(f.log.length,2)
+  assert.equal(fs.existsSync(f.file(output)),false)
+})
+test('losing the local stream after a confirmed chapter reports its real checkpoint',async t=>{
+  const f=await fixture(t,value,'disconnect')
+  await assert.rejects(f.run({effort:'auto'}),/第25段.*已核对 24 段.*续写/)
+  assert.equal(f.log.length,2)
+  assert.equal(f.approvals.length,1)
+  assert.equal(fs.readFileSync(f.file(specs[0].file),'utf8').trim().split('\n').length,25)
+  assert.equal(fs.existsSync(f.file(output)),false)
+})
 test('desktop-only local authoring fails closed for remote, unattended or read-only sessions before contacting a model',async t=>{
   const f=await fixture(t)
   for(const override of [{provider:'deepseek'},{companion:true},{worker:{}},{timer:true},{mode:'read'},{readOnly:()=>true},

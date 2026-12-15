@@ -31,10 +31,10 @@ export function authorPlan(c){
 }
 function check(c){
   c.signal.throwIfAborted()
-  if(c.provider!=='local'||c.localService?.kind!=='ollama'||c.localService.chatOnly||!c.enableWordSections||
+  if(c.provider!=='local'||!['ollama','compatible'].includes(c.localService?.kind)||c.localService.chatOnly||!c.enableWordSections||
     c.chatOnly||c.mode!=='review'||c.worker||c.timer||c.plan||c.goal||c.companion||c.readOnly?.()||
     c.mediaInput?.length||c.files?.length||c.skills?.length)
-    throw Error('分章写作仅适用于电脑端已连接的本机 Ollama。请在允许修改的普通对话单独发送分章清单，勿附带文件、技能或目标。')
+    throw Error('分章写作仅适用于电脑端已连接的本机模型（Ollama 或支持结构化输出的兼容接口）。请在允许修改的普通对话单独发送分章清单，勿附带文件、技能或目标。')
   if(c.hasInserts?.())throw Error(interjected)
 }
 const label=n=>'第'+n+'段'
@@ -111,7 +111,7 @@ async function generate(c,plan,spec,keys,next,previous,retry,repair=false){
 function draftHistory(c){
   const history=(c.turns||[]).flatMap(t=>[...t.attempts||[],t]).filter(t=>
     t.prompt===c.prompt&&t.model===c.model&&(!t.originProject||t.originProject===c.project)&&
-    (!t.localService||t.localService.kind==='ollama'&&t.localService.url===c.localService.url))
+    (!t.localService||t.localService.kind===c.localService.kind&&t.localService.url===c.localService.url))
   if(c.retryOf||c.retryNotes){
     const prior=c.retryOf&&history.find(t=>t.id===c.retryOf)
     if(!prior||!['error','stopped'].includes(prior.status)||prior.timer||prior.goal||prior.companion||prior.chatOnly||
@@ -202,7 +202,16 @@ export async function authorWord(c){
         let selective
         for(let attempt=0;attempt<2;attempt++){
           const active=selective?selective.map(i=>keys[i]):keys
-          const response=await generate(c,plan,spec,active,next,prior.split('\n').at(-2),retry,!!selective)
+          let response
+          try{
+            response=await generate(c,plan,spec,active,next,prior.split('\n').at(-2),retry,!!selective)
+          }catch(error){
+            check(c)
+            const detail=typeof error?.message==='string'&&/^(?:Ollama|本机|本地|达到|模型响应|模型输出)/u.test(error.message)
+              ?error.message:'本机模型未返回完整正文，请检查服务是否仍在运行。'
+            const resume=known.size?'服务可用后，点「核对并续写」从已保存的草稿继续。':'请检查模型的结构化输出支持，再点「重试」。'
+            throw Error(spec.title+' · 第'+next+'段起尚未保存，已核对 '+known.size+' 段。'+detail+resume)
+          }
           check(c)
           try{
             if(selective){
@@ -225,7 +234,7 @@ export async function authorWord(c){
           }catch(error){
             check(c)
             retry=error.message
-            if(attempt)throw Error(spec.title+' 第 '+next+' 段起尚未保存。'+error.message+' 请在原对话重新提交相同清单。')
+            if(attempt)throw Error(spec.title+' 第 '+next+' 段起尚未保存。'+error.message+(known.size?' 请在原对话点「核对并续写」。':' 请在原对话点「重试」。'))
           }
         }
         const text=(prior||'# '+spec.title+'\n')+keys.map((k,i)=>k+'：'+rows[i]+'\n').join('')

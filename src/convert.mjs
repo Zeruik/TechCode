@@ -242,6 +242,9 @@ export async function compatible(req,res,opts){
   const body=compatibleBody(req,opts),allowed=new Set(body.tools?.map(t=>t.function.name))
   let stream,contentType
   if(opts.profile){
+    if(opts.wordParagraphSchema&&!body.tools?.length){
+      body.response_format={type:'json_schema',json_schema:{name:'paragraphs',strict:true,schema:opts.wordParagraphSchema}}
+    }
     stream=await localRequest(opts.profile,'chat',opts.signal,body)
     contentType=stream.headers['content-type']
   }else{
