@@ -26,14 +26,14 @@ function overlaps(root,p){
 // Only regular TechCode records move. Never recurse through a project or a link.
 function records(dir){
   const file=inside(dir,'chat.json'),raw=fs.readFileSync(file,'utf8'),chat=JSON.parse(raw)
-  const names=new Map([['chat.json',null],['review-lock.json',null]])
+  const names=new Map([['chat.json',null],['review-lock.json',null],['review-lock-cells.json',null]])
   for(const turn of chat.turns)for(const m of turn.media||[])
     names.set(m.id+(m.kind==='image'?'.jpeg':m.kind==='binary'?'.bin':'.txt'),m)
   const parts=fs.readdirSync(dir).sort().map(name=>{
     const s=stat(inside(dir,name))
     if(!s?.isFile()||!names.has(name))throw Error(changed)
     if(name==='chat.json')return [name,hash(raw)]
-    if(name==='review-lock.json'&&s.size>163840n)throw Error(changed)
+    if((name==='review-lock.json'||name==='review-lock-cells.json')&&s.size>163840n)throw Error(changed)
     if(s.size>8388608n){
       const item=names.get(name)
       if(item?.kind!=='binary'||!clipName.test(item.name)||item.size!==Number(s.size)||item.size>clipBytes)throw Error(changed)

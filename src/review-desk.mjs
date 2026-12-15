@@ -7,6 +7,7 @@ import {replaceFile} from './replace-file.mjs'
 import {mobileMode,safe} from './phone-policy.mjs'
 import {maxDocSize,ensure,sha} from './office-parts.mjs'
 import {inspectOffice,previewOffice,renderOffice,verifyOffice} from './office-intent.mjs'
+import {CellLinks} from './cell-links.mjs'
 
 const expired='底稿、权限或任务版本已改变。请重新打开预览。'
 const unavailable='请先在电脑打开对应项目的工作对话，再向受信手机共享。'
@@ -91,6 +92,7 @@ export class ReviewDesk{
   grants=new Map()
   constructor(store,{thumbnail,now=Date.now,signal=()=>{},write=publish,busy=()=>false}={}){
     Object.assign(this,{store,thumbnail,now,signal,write,busy})
+    this.cells=new CellLinks({regular,available,busy,atomic})
   }
   context(root,thread){
     const s=this.store
@@ -132,8 +134,13 @@ export class ReviewDesk{
       throw error
     }
   }
+  draftPlan(doc,r,draft){
+    const plan=previewOffice(doc,{...draft,page:r.page,source:r.source})
+    if(draft.binding)plan.version=token([plan.version,draft.binding])
+    return plan
+  }
   plan(doc,r){
-    const p=previewOffice(doc,{...r.draft,page:r.page,key:r.key,source:r.source})
+    const p=this.draftPlan(doc,r,{...r.draft,key:r.key})
     ensure(p.version===r.version&&(!r.pinned||r.pinned===r.key),expired)
     return p
   }
@@ -179,6 +186,11 @@ export class ReviewDesk{
     }
     if(r.state==='writing'||r.state==='unknown'||terminal.has(r.state))return summary
     const doc=this.readSource(ctx,r,true)
+    if(r.draft?.binding){
+      this.cells.assertCurrent(ctx,r.draft.binding)
+      summary.binding={book:r.draft.binding.book,cell:r.draft.binding.cell,source:r.draft.binding.source.slice(0,10)}
+      summary.shareable=false
+    }
     const view=doc.view
     if(r.pinned&&ctx.remote)view.items=view.items.filter(row=>row.key===r.pinned)
     if(ctx.remote){
@@ -196,6 +208,7 @@ export class ReviewDesk{
   local({root,thread,port},a){
     const ctx=this.context(root,thread),r=this.load(ctx)
     const op=a.action
+    if(['cellList','checkCells','cellValue','bindCell','unlinkCell'].includes(op))return this.cells.local(ctx,r,a)
     // Pure, desktop-only read. Never turn the receipt into permission to
     // modify the copy. Relocate the user only while its bytes still match.
     if(op==='slide'){
@@ -223,6 +236,7 @@ export class ReviewDesk{
           }
           const current=doc.view.page===r.page?doc:null
           review={...publicDiff(r),trail:r.trail.slice(-8),stale:true,
+            staleCell:!!r.draft?.binding&&current?.view.source===r.source,
             canRenew:!!current&&samePicture(r,current)}
         }
       }
@@ -270,6 +284,7 @@ export class ReviewDesk{
       return this.detail(ctx,r,port)
     }
     if(op==='share'){
+      ensure(!r.draft?.binding,'关联表格的预览仅在电脑上核对。')
       ensure(this.canGrant(port,ctx)&&['pick','preview'].includes(r.state),unavailable)
       const view=this.readSource(ctx,r,true,true).view
       if(r.pinned)view.items=view.items.filter(row=>row.key===r.pinned)
@@ -325,7 +340,11 @@ export class ReviewDesk{
       const proposed={key,edit,...(edit==='move'?{instruction}:{text})}
       checkSecrets(text||instruction)
       if(this.grant(ctx,r)||ctx.remote)ensure(!text||safe(text,text.length)===text)
-      const plan=previewOffice(doc,{...proposed,page:r.page,source:r.source})
+      if(draft.binding){
+        ensure(!ctx.remote&&!this.grant(ctx,r)&&doc.view.type==='pptx'&&edit==='replace',expired)
+        proposed.binding=this.cells.validate(ctx,draft.binding,text)
+      }
+      const plan=this.draftPlan(doc,r,proposed)
       ensure(valid(),expired)
       if(op==='undo')r.undo.pop()
       else if(r.draft)r.undo=[...(r.undo||[]).slice(-3),r.draft]
@@ -340,9 +359,11 @@ export class ReviewDesk{
     const plan=this.plan(doc,r)
     ensure(!this.busy(ctx,r),busy)
     available(ctx.root,r.name)
+    if(r.draft?.binding)this.cells.validate(ctx,r.draft.binding,r.draft.text)
     const file=inside(ctx.root,r.output,true)
     ensure(!stat(file),'输出文件已存在，将保留该文件。请取消后重新创建预览。')
     const {bytes,verified}=renderOffice(doc,plan)
+    this.cells.prepare(ctx,r,verified)
     ensure(valid()&&!this.busy(ctx,r),expired)
     const current=regular(ctx.root,r.name)
     ensure(current.source===r.source&&current.identity===r.identity&&inside(ctx.root,r.output,true)===file&&valid(),expired)
@@ -353,6 +374,7 @@ export class ReviewDesk{
       // the actual source, authority and writer again at the write boundary.
       ensure(valid()&&!this.busy(ctx,r),expired)
       available(ctx.root,r.name)
+      this.cells.assertCurrent(ctx,r.draft?.binding)
       const final=regular(ctx.root,r.name)
       ensure(final.source===r.source&&final.identity===r.identity&&
         inside(ctx.root,r.output,true)===file&&!this.busy(ctx,r)&&valid(),expired)
@@ -373,6 +395,8 @@ export class ReviewDesk{
       const copy=regular(ctx.root,r.output)
       ensure(copy.source===r.expected)
       proof=verifyOffice(doc,plan,copy.raw)
+      const links=this.cells.prepare(ctx,r,proof)
+      if(links)this.cells.save(ctx,links)
     }catch{
       if(r.state!=='unknown')this.append(ctx,r,'unknown','unconfirmed')
       return

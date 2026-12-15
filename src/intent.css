@@ -52,3 +52,18 @@
 .rDecisions li b{font-weight:550;color:var(--fg,currentColor)}
 .rDecisions li time{margin-left:auto}.rDecisions li code{flex-basis:100%;font:11px var(--mono);user-select:text}
 @media(prefers-reduced-transparency:reduce){.rDesk .rTitle,.rForm,.rReview,.rResult{background:var(--card)}}
+
+.cellMap,.cellSource{min-width:0;display:grid;border-radius:13px;border:1px solid var(--line2);background:color-mix(in srgb,var(--card) 73%,transparent);padding:10px 12px;gap:8px}
+.rDesk .cellHead,.cellSource summary{display:flex;align-items:center;gap:7px;min-width:0;font-weight:560;font-size:13px;cursor:pointer}
+.cellHead svg,.cellSource svg{color:var(--warm);flex:none}.cellHead small{font-variant-numeric:tabular-nums}
+.cellSource{display:block;border:0;background:transparent;border-top:1px solid var(--line2);border-radius:0;padding:0;padding-top:8px}
+.cellSource summary::after{content:'+';margin-left:auto;color:var(--sub)}.cellSource[open] summary::after{content:'−'}
+.cellSource .rLine{margin-block:7px}.cellSource input{min-width:min(100%,86px);width:0;flex:1;padding:6px 9px;border:1px solid var(--line);background:transparent;color:inherit;font-size:13px;border-radius:9px;height:34px}
+.cellTrace,.cellSample{display:grid;min-width:0;gap:6px;border-top:1px solid var(--line2);padding-block:8px 0}
+.cellTrace>*{max-width:100%;min-width:0}.cellTrace code{color:var(--sub)}
+.cellTrace[data-state=data] strong,.cellTrace[data-state=unknown] strong,.cellTrace[data-state=slideChanged] strong,.cellTrace[data-state=formula] strong{color:var(--warm)}
+.cellTrace .rLine:last-child button:last-child{color:var(--sub);font-size:12px}
+.rDesk .cellTrace button,.rDesk .cellSource button,.rDesk .cellMap button{overflow-wrap:anywhere;white-space:normal;max-width:100%;line-height:1.45}
+.rDesk .cellSample{margin-top:8px}.rDesk .cellSample strong{white-space:pre-wrap;user-select:text}
+.cellCaption,.cellSource [role=status]{padding:6px 9px;border-radius:8px;background:var(--tone);min-width:0}
+@media(prefers-reduced-transparency:reduce){.cellMap{background:var(--card)}}

@@ -1,0 +1,159 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {makeOffice} from '../src/create-office.mjs'
+import {ReviewDesk} from '../src/review-desk.mjs'
+import {inspectOffice,cellInputs} from '../src/office-intent.mjs'
+import {unpack,repack,sha} from '../src/office-parts.mjs'
+import {Store} from '../src/store.mjs'
+
+function fixture(t){
+  const tmp=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'tc-cells-')),root=path.join(tmp,'展 览')
+  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}))
+  fs.mkdirSync(root)
+  const dir=path.join(tmp,'db')
+  const store=new Store(dir,root)
+  store.select('local','demo')
+  store.project(root)
+  const c=store.begin('展项',[])
+  c.turns[0].status='done';store.save(c)
+  const thread=c.id,name='展板.pptx',book='样本.xlsx'
+  const original=makeOffice({file_path:name,slides:['扉页','73','海风'].map(title=>({title}))}).bytes
+  const src=path.join(root,name),data=path.join(root,book)
+  fs.writeFileSync(src,original)
+  const sheet='xl/worksheets/sheet1.xml'
+  function write(n=73,what=''){
+    const b=makeOffice({file_path:book,rows:[['海风',n,6]]}).bytes
+    const parts=unpack(b)
+    const value=Buffer.from(parts[sheet]).toString()
+    if(what==='style')parts[sheet]=Buffer.from(value.replace('r="B1"','r="B1" s="1"'))
+    if(what==='formula')parts[sheet]=Buffer.from(value.replace('<v>'+n+'</v>','<f>C1+67</f><v>'+n+'</v>'))
+    if(what==='hidden')parts[sheet]=Buffer.from(value.replace('<row ','<row hidden="1" '))
+    fs.writeFileSync(data,repack(parts))
+  }
+  write()
+  const options={}
+  let desk=new ReviewDesk(store,{signal:()=>options.on?.()})
+  const call=(action,args={},target=name)=>desk.local({root,thread},{...args,action,name:target})
+  function open(page=2,target){
+    const {identity,view:{source,items},prior,priorRevision}=call('open',{page},target)
+    return {identity,source,page,key:items.find(o=>o.edit==='replace').key,prior,priorRevision}
+  }
+  function bind(page,cell){
+    const a={...open(page),cell,book}
+    const d=call('cellValue',a)
+    assert(d.match)
+    call('bindCell',{...a,version:d.version})
+  }
+  function review(){
+    const a=open()
+    const d=call('cellValue',{...a,book,cell:'B1'})
+    assert.equal(d.match,false)
+    const picked=call('begin',{...a,pinned:a.key})
+    return call('preview',{...picked,draft:{edit:'replace',key:a.key,text:d.text,binding:d.ref}})
+  }
+  const states=(target)=>call('checkCells',open(1,target),target).rows.map(row=>[row.page,row.state]).sort()
+  return {root,dir,store,c,src,name,original,book,data,options,write,review,call,open,bind,states,
+    restart(){desk=new ReviewDesk(new Store(dir,root))}}
+}
+
+test('a declared cell has page-level impact, no dependency is guessed by matching plain text',t=>{
+  const f=fixture(t)
+  f.bind(2,'B1');f.bind(3,'A1')
+  assert.deepEqual(f.states(),[[2,'same'],[3,'same']])
+  f.restart()
+  f.write(73,'style')
+  assert.deepEqual(f.states(),[[2,'style'],[3,'other']])
+  f.write(73,'formula')
+  assert.deepEqual(f.states(),[[2,'formula'],[3,'other']])
+  assert.throws(f.review,/公式/)
+  f.write(73,'hidden')
+  assert.deepEqual(f.states(),[[2,'unknown'],[3,'unknown']])
+  f.write(88)
+  assert.deepEqual(f.states(),[[2,'data'],[3,'other']])
+  const p=f.review()
+  assert.equal(p.diff.before,'73')
+  assert.equal(p.diff.after,'88')
+  assert.throws(()=>f.call('share',p),/电脑/)
+  assert(!p.shareable)
+  const done=f.call('accept',p)
+  assert.equal(done.state,'verified')
+  const buf=fs.readFileSync(path.join(f.root,done.relative))
+  assert.equal(done.receipt.sha256,sha(buf))
+  assert.equal(sha(fs.readFileSync(f.src)),sha(f.original))
+  const old=unpack(f.original),out=unpack(buf)
+  assert.deepEqual(Object.keys(old).filter(key=>sha(old[key])!==sha(out[key])),['ppt/slides/slide2.xml'])
+  assert.equal(inspectOffice(buf,'pptx',2).items.find(o=>o.key===p.key).text,'88')
+  assert.deepEqual(f.states(done.relative),[[2,'same'],[3,'other']])
+  assert.deepEqual(f.states(),[[2,'data'],[3,'other']])
+  f.write(90)
+  assert.deepEqual(f.states(done.relative),[[2,'data'],[3,'other']])
+  const rows=f.call('checkCells',f.open()).rows
+  f.call('unlinkCell',{...f.open(),version:rows[0].version})
+  assert.throws(()=>f.call('unlinkCell',{...f.open(),version:rows[0].version}))
+  assert.equal(f.states().length,1)
+  assert.equal(f.states(done.relative).length,2)
+})
+
+test('a second save, a replacement or a late edit at commit invalidates the old preview',t=>{
+  const f=fixture(t)
+  f.bind(2,'B1');f.write(91)
+  const a=f.review()
+  f.write(92)
+  assert.throws(()=>f.call('accept',a),/数据来源/)
+  const stale=f.call('open',{page:2}).review
+  assert(stale.stale&&stale.staleCell)
+  f.call('cancel',a)
+  assert(!fs.existsSync(path.join(f.root,a.relative)))
+  const b=f.review()
+  const file=path.join(f.store.dir(f.c.id),'review-lock.json')
+  f.options.on=()=>{
+    if(JSON.parse(fs.readFileSync(file)).state==='writing')f.write(93)
+  }
+  const result=f.call('accept',b)
+  assert.equal(result.state,'unknown')
+  assert(!fs.existsSync(path.join(f.root,b.relative)))
+  assert.equal(sha(fs.readFileSync(f.src)),sha(f.original))
+})
+
+test('link preview binds the real cell and never accepts a supplied replacement, outside path or truncated text',t=>{
+  const f=fixture(t)
+  const a=f.open()
+  const probe=book=>f.call('cellValue',{...a,book,cell:'B1'})
+  assert.throws(()=>probe('../x.xlsx'))
+  assert.throws(()=>probe(f.data))
+  assert.throws(()=>probe(f.name))
+  const d=probe(f.book)
+  f.write(81)
+  assert.throws(()=>f.call('bindCell',{...a,book:f.book,cell:'B1',version:d.version}))
+  const picked=f.call('begin',{...a,pinned:a.key})
+  const preview=(binding,text)=>f.call('preview',{...picked,draft:{key:a.key,edit:'replace',binding,text}})
+  assert.throws(()=>preview(d.ref,'81'))
+  assert.throws(()=>preview(probe(f.book).ref,'82'))
+  assert.throws(()=>preview({...probe(f.book).ref,cell:'C1'},'81'))
+  const b=makeOffice({file_path:'test.xlsx',rows:[['文'.repeat(126),'a'.repeat(303),'003']]}).bytes
+  const cells=cellInputs(b,new Set(['A1','B1','C1']))
+  assert.equal(cells.get('A1').text.length,126)
+  assert.equal(cells.get('B1').text,null)
+  assert.equal(cells.get('C1').text,'003')
+})
+
+test('a recoverable review includes cell references; no sheet is followed when a chat changes projects',t=>{
+  const f=fixture(t)
+  f.bind(2,'B1')
+  const ticket=f.store.bin.move(f.c.id,[])
+  assert.throws(()=>f.states())
+  const restored=f.store.bin.restore(ticket)
+  assert.deepEqual(f.states(),[[2,'same']])
+  const other=path.join(f.root,'other')
+  fs.mkdirSync(other)
+  fs.copyFileSync(f.src,path.join(other,f.name))
+  restored.project=other
+  f.store.save(restored)
+  const desk=new ReviewDesk(f.store)
+  const run=(action,data={})=>desk.local({root:other,thread:f.c.id},{name:f.name,action,...data})
+  const {view,identity}=run('open')
+  assert.deepEqual(run('cellList',{source:view.source,identity}),{rows:[]})
+})

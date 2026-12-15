@@ -667,7 +667,16 @@ async function action(op,a={}){
     }
     case 'reviewDesk':{
       if((a.thread||null)!==(p.chat||null)||a.project!==p.project)throw Error('请回到指定对话并重新选择文件。')
-      if(['share','accept'].includes(a.action)&&!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
+      if(a.action==='chooseCellBook')return guard(async()=>{
+        const picked=await dialog.showOpenDialog(win,{defaultPath:p.project,properties:['openFile'],filters:[{name:'Excel',extensions:['xlsx']}]})
+        if(picked.canceled||!picked.filePaths.length)return null
+        if(p.project!==store.prefs.project||p.chat!==store.prefs.chat)throw Error('项目已改变，请重新打开。')
+        const relative=path.relative(p.project,picked.filePaths[0])
+        if(path.isAbsolute(relative)||relative.split(path.sep)[0]==='..'||!/[.]xlsx$/i.test(relative))throw Error('请核对当前项目和文件名。')
+        inside(p.project,relative)
+        return relative
+      })
+      if(['share','accept','bindCell','unlinkCell'].includes(a.action)&&!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
       const s=companion.session
       const port=s?.confirmed&&companion.active(s)&&s.state==='online'?[...s.ports.values()].find(v=>v.root===p.project&&v.allowed(p.chat)):null
       const run=()=>companion.reviews.local({root:p.project,thread:p.chat,port},a)

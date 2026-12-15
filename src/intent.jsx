@@ -2,6 +2,7 @@ import {useState,useEffect,useRef} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronLeft,ChevronRight,FileCheck2,Focus,Image,LockKeyhole,RefreshCw,Smartphone,TextCursorInput,Undo2} from 'lucide-react'
 import {call,IconBtn,basename} from './widgets.jsx'
 import {tr} from './i18n.mjs'
+import {LinkedCells,CellSource} from './cell-links.jsx'
 import './intent.css'
 
 const mm=n=>+(n/36000).toFixed(3)+' mm'
@@ -50,7 +51,7 @@ export function MapSlide({view,focused,choose,diff,pinned}){
         {moved&&<i aria-hidden className="rOrigin" style={frame(r)}/>}
         <button style={frame(moved?{...r,[diff.field]:diff.after}:r)} className={row.kind} disabled={!choose||!!diff||!row.edit||!!pinned&&row.key!==pinned}
           aria-label={row.name+' · '+row.key} title={row.name+' · '+row.key} aria-pressed={focused===row.key} onClick={()=>choose(row)}>
-          {row.thumb?<img draggable="false" alt="" src={row.thumb}/>:row.kind==='picture'?<Image size={17}/>:<span>{row.text}</span>}
+          {row.thumb?<img draggable="false" alt="" src={row.thumb}/>:row.kind==='picture'?<Image size={17}/>:<span>{diff?.edit==='replace'&&row.key===diff.key?diff.after:row.text}</span>}
         </button>
       </div>
     })}
@@ -106,10 +107,11 @@ export function Intent({s,name,back,select,act,firstPage=1}){
   const project=s.project,thread=s.chat
   const [state,set]=useState(null),[review,put]=useState(null),[busy,B]=useState(false),[issue,E]=useState('')
   const [key,K]=useState(''),[text,T]=useState(''),[sharing,S]=useState(false),[current,Now]=useState(Date.now())
+  const [suggestion,suggest]=useState(null),[linkVersion,relink]=useState(0)
   const [editing,editAgain]=useState(false),panel=useRef(null)
   const dirty=useRef(false),gate=useRef(0),live=useRef(false),working=useRef(false),initial=useRef(true)
-  const reset=()=>{T('');K('');S(false)}
-  const focus=item=>{dirty.current=!!review?.diff;editAgain(true);K(item.key);T(item.edit==='move'?'':item.text||'');E('')}
+  const reset=()=>{suggest(null);T('');K('');S(false)}
+  const focus=item=>{suggest(null);dirty.current=!!review?.diff;editAgain(true);K(item.key);T(item.edit==='move'?'':item.text||'');E('')}
   // Keep a partially typed change when the same object is clicked again.
   const choose=item=>{
     if(item.key!==key)focus(item)
@@ -132,7 +134,15 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     try{
       const r=await fn()
       if(live.current&&stamp===gate.current){
-        if(r.view&&r.identity){set(r);assign(r.review)}
+        if(r.view&&r.identity){
+          set(r);assign(r.review)
+          if(r.locate){
+            const item=r.view.items.find(o=>o.key===r.locate.key&&o.edit==='replace')
+            if(!item)throw Error(tr('请重新选择目标。'))
+            focus(item);suggest(r.locate)
+            requestAnimationFrame(()=>panel.current?.querySelector('.cellSource')?.scrollIntoView({block:'center'}))
+          }
+        }
         else assign(r)
       }
     }catch(e){if(live.current)E(e.message)}
@@ -198,6 +208,11 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     }
   })
   const preview=()=>submit('preview',{draft:{key,edit,...(edit==='move'?{instruction:text}:{text})}})
+  const locate=row=>run(async()=>{
+    const data=await invoke('open',{page:row.page})
+    if(data.identity!==state.identity||data.view.source!==state.view.source||data.conflict)throw Error(tr('底稿已改变'))
+    return {...data,locate:row}
+  })
   const diff=pending&&review?.diff
   const terminal=done&&!pending
   const inspecting=diff&&!editing
@@ -209,6 +224,9 @@ export function Intent({s,name,back,select,act,firstPage=1}){
   const stale=review?.stale
   const disabled=pending||busy||!!state?.conflict
   const selectedDiff=diff&&key===diff.key
+  const linkScope={page:view?.page,source:view?.source,identity:state?.identity}
+  const cells=view?.type==='pptx'&&!pending&&!state.conflict
+  const linkedPreview=({ref,text})=>submit('preview',{draft:{key,edit,text,binding:ref}})
   return <section ref={panel} className="rDesk" aria-label="意图锁">
     <div className="rLine rTitle">
       <IconBtn icon={ArrowLeft} onClick={back} label="返回预览"/>
@@ -217,18 +235,20 @@ export function Intent({s,name,back,select,act,firstPage=1}){
       <span className="spacer"/>
       <IconBtn icon={RefreshCw} label="刷新预览" onClick={reload}/>
     </div>
-    {issue&&<p role="alert" className="rIssue">{issue}</p>}
+    {issue&&!stale&&<p role="alert" className="rIssue">{issue}</p>}
     {state?.conflict&&<button onClick={()=>select(state.conflict)}>继续核对 · {basename(state.conflict)}</button>}
     {done&&<Summary {...{row:review,submit,act,select,project}}/>}
     {stale&&<section className="rReview rChanged">
-      <div role="alert"><strong>{tr('底稿已改变')}</strong>
-        <code>{review.source.slice(0,8)} → {view.source.slice(0,8)}</code></div>
+      <div role="alert"><strong>{review.staleCell?tr('表格已改变，请重新核对。'):tr('底稿已改变')}</strong>
+        {!review.staleCell&&<code>{review.source.slice(0,8)} → {view.source.slice(0,8)}</code>}</div>
       {review.canRenew?<><p>{tr('图片未变。保留其他修改，需重新确认。')}</p>
         <button disabled={busy} onClick={()=>submit('renew',{source:view.source,identity:state.identity})}>{tr('按新底稿预览')}</button>
       </>:<p>{tr('请取消旧预览，重新选择目标。')}</p>}
     </section>}
+    {cells&&<LinkedCells key={state.view.source} scope={linkScope} invoke={invoke} disabled={busy} locate={locate} revision={linkVersion}/>}
     {view&&!state?.conflict&&(!done||terminal)&&<>
       <div className="rLine rPage">
+        {done&&<b>{tr('原稿')}</b>}
         <small>{view.type.toUpperCase()} · {view.source.slice(0,8)}</small><span className="spacer"/>
         <IconBtn label="上一页" icon={ChevronLeft} disabled={disabled||view.page<=1} onClick={()=>open(view.page-1)}/>
         <b>{view.page} / {view.total}</b>
@@ -258,14 +278,17 @@ export function Intent({s,name,back,select,act,firstPage=1}){
           <span className="spacer"/>
           <button onClick={preview} disabled={!text.trim()||busy}>预览差异</button>
         </div>
+        {cells&&edit==='replace'&&<CellSource key={key+'-'+(suggestion?.version||'')} scope={linkScope} invoke={invoke} selected={selected}
+          disabled={busy} suggest={suggestion} preview={linkedPreview} refresh={()=>relink(i=>i+1)}/>}
       </div>}
 
       {inspecting&&<section className="rReview">
         <small>#{diff.key} · V{review.revision}</small>
+        {review.binding&&<small className="cellCaption">{tr('表格来源')} · {review.binding.book} / {review.binding.cell} · {review.binding.source}</small>}
         <Difference diff={diff}/>
         <div>{review.copy}</div>
         <div className="rLine">
-          <button onClick={()=>editAgain(true)} disabled={busy}>调整修改</button>
+          {!review.binding&&<button onClick={()=>editAgain(true)} disabled={busy}>调整修改</button>}
           {!!review.previous&&<button onClick={()=>submit('undo')} disabled={busy}><Undo2 size={14}/> 撤回修改</button>}
           <button className="primary" onClick={()=>submit('accept')} disabled={busy||!selectedDiff||dirty.current}><Check size={15}/> 确认并另存</button>
         </div>

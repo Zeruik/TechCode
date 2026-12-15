@@ -152,12 +152,16 @@ export function parseMove(text,page){
 }
 const overlap=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*
   Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y))
-export function inspectOffice(raw,type,page=1,thumbnail,onlyThumbnail){
+function officeParts(raw,type){
   const parts=unpack(raw)
   const input=type==='pptx'?'ppt/presentation.xml':type==='docx'?'word/document.xml':type==='xlsx'?'xl/workbook.xml':null
   ensure(input&&parts[input])
   const rel=xml(parts['_rels/.rels'],'Relationships').children.filter(r=>r.attrs.Type===ns.rel+'/officeDocument')
   ensure(rel.length===1&&rel[0].attrs.Target.replace(/^\//,'')===input)
+  return parts
+}
+export function inspectOffice(raw,type,page=1,thumbnail,onlyThumbnail){
+  const parts=officeParts(raw,type)
   const data=type==='pptx'?slide(parts,page,thumbnail,onlyThumbnail):type==='docx'?paragraphs(parts,page):sheet(parts,page)
   const source=sha(raw)
   const {items,...rest}=data
@@ -264,19 +268,20 @@ function cellDisplay(parts,book){
   const xf=children(by(styles,'cellXfs',X),'xf',X)
   const modern=['1','true'].includes(by(book,'workbookPr',X)?.attrs.date1904)
   const values=new Map()
-  return (c,raw)=>{
+  return (c,raw,exact=false)=>{
     const fmt=xf[c.attrs.s??0]?.attrs.numFmtId,mask=formats.get(fmt)
     ensure(!mask?.includes(';'),'含有分段显示规则的表格请在原应用中核对。')
     if(c.attrs.t==='s'){
       const index=number(raw)
       const si=shared[index]
       ensure(si)
-      if(!values.has(index))values.set(index,clean(si.children.map(n=>n.name==='t'?n.text:n.name==='r'?by(n,'t',X)?.text:'').join(''),120))
-      return values.get(index)
+      if(!values.has(index))values.set(index,si.children.map(n=>n.name==='t'?n.text:n.name==='r'?by(n,'t',X)?.text:'').join(''))
+      return exact?values.get(index):clean(values.get(index),120)
     }
     if(c.attrs.t==='inlineStr'){
       const node=by(c,'is',X)
-      return clean(node?.children.map(n=>n.name==='t'?n.text:n.name==='r'?by(n,'t',X)?.text:'').join(''),120)
+      const value=node?.children.map(n=>n.name==='t'?n.text:n.name==='r'?by(n,'t',X)?.text:'').join('')
+      return exact?value:clean(value,120)
     }
     if(raw&&(!c.attrs.t||c.attrs.t==='n')&&/^\d{1,7}$/.test(raw)){
       if(/^0{2,32}$/.test(mask))return raw.padStart(mask.length,'0')
@@ -289,7 +294,7 @@ function cellDisplay(parts,book){
     return clean(raw,120)
   }
 }
-function sheet(parts,page){
+function sheet(parts,page,onCell){
   const file='xl/workbook.xml',book=xml(parts[file],'workbook',X)
   // Some writers emit <workbookProtection/> and <definedNames/> in a plain
   // workbook. Reject even a single flag, an actual name or a nested declaration.
@@ -333,12 +338,42 @@ function sheet(parts,page){
       if(cache&&cache.text)anchors.cache=literal(parts,part,cache)
       Object.assign(row,{edit:'formula',reason:'',anchors,related:{point,reads}})
     }
+    onCell?.(c,cache,formula,display,list[0].attrs.name)
     data.push(row)
   }
   const state=pane('xlsx',Math.ceil(data.length/32),page,data.slice(32*(page-1),32*page),{sheetName:clean(list[0].attrs.name)})
   Object.defineProperty(state,'catalog',{value:data.filter(r=>r.edit==='formula')})
   return state
 }
+// Separate local-only projection. A normal Office preview never exports
+// the workbook index, untruncated cell values or hidden worksheet data.
+export function cellInputs(raw,addresses){
+  const parts=officeParts(raw,'xlsx')
+  const styles=parts['xl/styles.xml']
+  const styleHash=styles?sha(styles):''
+  const result=new Map()
+  for(const id of addresses)coord(id)
+  sheet(parts,1,(c,cache,f,display,name)=>{
+    const key=c.attrs.r
+    if(!addresses.has(key))return
+    const type=c.attrs.t||'n'
+    const style=sha(JSON.stringify([styleHash,c.attrs.s||'0']))
+    const value=cache?.text||''
+    const plain=['s','inlineStr'].includes(type)
+    const text=plain?display(c,value,true):value
+    const number=type==='n'&&/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)
+    const valid=!!text&&text.length<=300&&text.trim()===text&&clean(text,300)===text&&
+      !/[\u007f\u2066-\u2069]|\p{Cs}/u.test(text)&&!c.attrs.cm&&!c.attrs.vm&&
+      children(c,'v',X).length<=1&&children(c,'is',X).length<=1&&
+      (type!=='inlineStr'||!cache)
+    const kind=f?'formula':!valid?'unknown':plain?'text':number?'number':'unknown'
+    // Only a literal is eligible. In particular the last saved result of an
+    // Excel formula is never evidence of a current calculation.
+    result.set(key,{kind,style,sheet:name,text:kind==='text'||kind==='number'?text:null})
+  })
+  return result
+}
+
 function editCell(doc,row,text){
   ensure(typeof text==='string'&&text.startsWith('=')&&text.length<=241&&row.text!==text)
   let reads
