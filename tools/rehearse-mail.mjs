@@ -34,13 +34,18 @@ export class MailRehearsal {
   #review
   #ledger
   #outbox
+  #claims
   constructor(file=':memory:',outbox=':memory:'){
     this.#ledger=new TaskLedger(file)
-    this.#outbox=new DatabaseSync(outbox)
-    this.#outbox.exec('CREATE TABLE IF NOT EXISTS simulated(draft TEXT PRIMARY KEY, id TEXT UNIQUE, fingerprint TEXT, proof TEXT)')
-    this.#ledger.db.exec("CREATE TABLE IF NOT EXISTS attempts(draft TEXT PRIMARY KEY, id TEXT UNIQUE, fingerprint TEXT, owner TEXT, state TEXT)")
+    try{
+      this.#outbox=new DatabaseSync(outbox)
+      this.#outbox.exec('CREATE TABLE IF NOT EXISTS simulated(draft TEXT PRIMARY KEY, id TEXT UNIQUE, fingerprint TEXT, proof TEXT)')
+      // Synthetic mailbox claims must never change the versioned task index.
+      this.#claims=new DatabaseSync(file===':memory:'?file:file+'.mail-claims')
+      this.#claims.exec("CREATE TABLE IF NOT EXISTS attempts(draft TEXT PRIMARY KEY, id TEXT UNIQUE, fingerprint TEXT, owner TEXT, state TEXT)")
+    }catch(error){this.close();throw error}
   }
-  close(){this.#review=null;this.#ledger.close();this.#outbox.close()}
+  close(){this.#review=null;this.#ledger.close();this.#claims?.close();this.#outbox?.close()}
   invalidate(){this.#review=null}
   review(scope,wanted,readback,now=Date.now()){
     this.invalidate()
@@ -68,7 +73,7 @@ export class MailRehearsal {
   exercise(scope,ticket,readback,failAt='',now=Date.now()){
     const {id,fingerprint}=this.#check(scope,ticket,readback,true,now)
     const draft=this.#draft(scope)
-    const claim=this.#ledger.db.prepare("INSERT OR IGNORE INTO attempts VALUES (?,?,?,?,'unknown')").run(draft,id,fingerprint,this.#owner(scope))
+    const claim=this.#claims.prepare("INSERT OR IGNORE INTO attempts VALUES (?,?,?,?,'unknown')").run(draft,id,fingerprint,this.#owner(scope))
     if(!claim.changes)return this.lookup(scope)
     this.#ledger.once(scope.device,id,{project:'local-rehearsal',thread:draft,fingerprint},()=>{
       if(failAt==='before')throw Error('offline')
@@ -88,13 +93,13 @@ export class MailRehearsal {
   }
   lookup(scope){
     const draft=this.#draft(scope)
-    const attempt=this.#ledger.db.prepare('SELECT * FROM attempts WHERE draft=?').get(draft)
+    const attempt=this.#claims.prepare('SELECT * FROM attempts WHERE draft=?').get(draft)
     if(!attempt)return {state:'draft'}
     if(attempt.owner!==this.#owner(scope))return {state:'conflict'}
     const row=this.#outbox.prepare('SELECT proof FROM simulated WHERE draft=? AND id=? AND fingerprint=?')
       .get(draft,attempt.id,attempt.fingerprint)
     if(!row?.proof)return {state:'unknown',id:attempt.id}
-    if(attempt.state!=='verified')this.#ledger.db.prepare("UPDATE attempts SET state='verified' WHERE draft=?").run(draft)
+    if(attempt.state!=='verified')this.#claims.prepare("UPDATE attempts SET state='verified' WHERE draft=?").run(draft)
     return {state:'verified',id:attempt.id,entry:row.proof,fingerprint:attempt.fingerprint}
   }
 }

@@ -77,7 +77,7 @@ for(const fault of ['before','after']){
     f.stop(b)
     const box=f.open()
     try{assert.equal(box.prepare('SELECT count(*) n FROM simulated').get().n,fault==='after'?1:0)}finally{box.close()}
-    for(const path of [f.path,f.box])for(const s of [...form.to,form.subject,form.body,form.files[0].name])assert(!readFileSync(path).includes(s))
+    for(const path of [f.path,f.box,f.path+'.mail-claims'])for(const s of [...form.to,form.subject,form.body,form.files[0].name])assert(!readFileSync(path).includes(s))
   })
 }
 test('wrong outbox entry never validates even with a matching draft',t=>{
@@ -86,4 +86,16 @@ test('wrong outbox entry never validates even with a matching draft',t=>{
   const box=f.open()
   try{box.exec("UPDATE simulated SET fingerprint='wrong'")}finally{box.close()}
   assert.equal(a.lookup(scope).state,'unknown')
+})
+
+test('rehearsal claims do not extend or invalidate the desktop task index',t=>{
+  const f=using(t),app=f.start()
+  const receipt=app.exercise(scope,ready(app),form,'',102)
+  f.stop(app)
+  const db=new DatabaseSync(f.path,{readOnly:true})
+  try{
+    const extra=db.prepare("SELECT name FROM sqlite_schema WHERE name IN ('simulated','attempts')").all()
+    assert.deepEqual(extra,[])
+  }finally{db.close()}
+  assert.deepEqual(f.start().lookup(scope),receipt)
 })
