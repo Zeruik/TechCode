@@ -171,3 +171,60 @@ test('damaged vector bytes block cutover and late authorization changes block de
     assert.throws(()=>w.search('山林',{...one,encode:t=>{epoch='no';return one.encode(t)}},{mode:'hybrid'}))
   }finally{w.close()}
 })
+
+test('a hot vector cache notices a corrupted generation and falls back to verified literal results only',t=>{
+  const f=location(t)
+  let epoch='open'
+  const w=new IndexWriter(f,corpus({current:()=>epoch}))
+  try{
+    const g=complete(w)
+    assert.equal(w.lookup('山林',one).hits[0].anchor,'page 1')
+    const db=new DatabaseSync(f)
+    db.exec('UPDATE d'+g+' SET v=zeroblob(12) WHERE n=2')
+    db.close()
+    assert.throws(()=>w.search('山林',one,{mode:'hybrid'}),/Damaged/)
+    assert.deepEqual(w.lookup('山林',one),{engine:'fts',warning:'damaged-vectors',hits:[]})
+    const r=w.lookup('quiet bay',one)
+    assert.equal(r.warning,'damaged-vectors')
+    assert.deepEqual(r.hits.map(h=>w.resolve(h,one).anchor),['page 2'])
+    assert.equal(w.lookup('quiet bay 03',one).hits.length,0)
+    assert.equal(w.lookup('bay-02',one).hits.length,0)
+    assert.throws(()=>w.lookup('quiet',two),/Encoder/)
+    epoch='revoked'
+    assert.throws(()=>w.lookup('quiet',one),/scope/)
+    assert.throws(()=>w.resolve(r.hits[0],one),/scope/)
+  }finally{w.close()}
+})
+test('a corrupt lexical mirror or source stamp cannot be repurposed as the fallback',t=>{
+  const f=location(t),w=new IndexWriter(f,corpus())
+  try{
+    const g=complete(w),db=new DatabaseSync(f)
+    try{
+      db.exec('UPDATE d'+g+' SET v=zeroblob(2) WHERE n=1;UPDATE f'+g+" SET words='not quiet' WHERE rowid=2")
+      assert.throws(()=>w.lookup('quiet',one),/Damaged text/)
+      db.exec('UPDATE f'+g+" SET words='quiet bay 02' WHERE rowid=2;UPDATE d"+g+" SET stamp='unknown' WHERE n=3")
+      assert.throws(()=>w.lookup('quiet',one),/scope/)
+    }finally{db.close()}
+  }finally{w.close()}
+})
+test('a provider error, permission change or stale generation must never silently downgrade',t=>{
+  const f=location(t)
+  let allow='yes'
+  const w=new IndexWriter(f,corpus({current:()=>allow}))
+  try{
+    complete(w)
+    assert.throws(()=>w.lookup('quiet',{...one,encode:()=>{throw Error('Damaged generation')}}),/Damaged generation/)
+    assert.throws(()=>w.lookup('quiet',{...one,encode:s=>{allow='no';return one.encode(s)}}),/scope/)
+  }finally{w.close()}
+})
+test('strict vector queries do not use a previously cached table after external corruption',t=>{
+  const f=location(t),w=new IndexWriter(f,corpus())
+  try{
+    const g=complete(w)
+    assert.ok(w.search('山林',one,{mode:'exact'}).length)
+    const db=new DatabaseSync(f)
+    db.exec('UPDATE d'+g+' SET v=zeroblob(12) WHERE n=1')
+    db.close()
+    assert.throws(()=>w.search('山林',one,{mode:'exact'}),/Damaged/)
+  }finally{w.close()}
+})

@@ -77,6 +77,8 @@ function unit(values,dim){
 const rowHash=(stamp,words,v)=>createHash('sha256').update(stamp).update(words).update(v).digest('hex')
 const validId=n=>{ok(Number.isSafeInteger(n)&&n>0,'Invalid generation');return n}
 
+class VectorDamage extends Error {}
+
 export class IndexWriter {
   #db
   #cache
@@ -158,8 +160,9 @@ export class IndexWriter {
     let pos=0
     const rows=this.#db.prepare('SELECT d.n,d.stamp,d.v,d.checksum,f.words FROM d'+g+' d JOIN f'+g+' f ON f.rowid=d.n ORDER BY d.n')
     for(const {n,stamp,v,checksum,words} of rows.iterate()){
-      ok(n===pos+1&&v.length===spec.dim*4&&this.source.read(pos).stamp===stamp&&
-        rowHash(stamp,words,v)===checksum,'Damaged generation')
+      ok(n===pos+1&&this.source.read(pos).stamp===stamp)
+      if(!(v instanceof Uint8Array)||v.length!==spec.dim*4||rowHash(stamp,words,v)!==checksum)
+        throw new VectorDamage('Damaged generation')
       if(collect)new Uint8Array(vectors.buffer,pos*v.length,v.length).set(v)
       pos++
     }
@@ -196,10 +199,33 @@ export class IndexWriter {
     ok(pointer&&this.#generation(pointer.g,spec).ready,'No active generation')
     return pointer
   }
+  #revision(){return this.#db.prepare('PRAGMA data_version').get().data_version}
+  // Corruption can only degrade to the *same*, independently verified lexical
+  // mirror. Never widen a missing permission, provider failure or stale scope.
+  lookup(text,encoder,options={}){
+    const revision=this.#revision(),{g,activation}=this.#active(encoder)
+    try{
+      const hits=this.search(text,encoder,{...options,mode:'guarded'})
+      return {engine:/\p{Number}/u.test(text)?'fts':'hybrid',warning:null,hits}
+    }catch(e){
+      if(!(e instanceof VectorDamage))throw e
+      const rows=this.#db.prepare('SELECT d.n,d.stamp,f.words FROM d'+g+' d JOIN f'+g+' f ON f.rowid=d.n ORDER BY d.n')
+      let pos=0
+      for(const {n,stamp,words} of rows.iterate()){
+        const item=this.source.read(pos++)
+        ok(n===pos&&item.stamp===stamp)
+        ok(lex(item.body).join(' ')===words,'Damaged text index')
+      }
+      ok(pos===this.source.total,'Missing chunks')
+      const hits=this.search(text,encoder,{...options,mode:'lexical'})
+      ok(this.#active(encoder).activation===activation&&this.#revision()===revision,'Generation switched')
+      return {engine:'fts',warning:'damaged-vectors',hits}
+    }
+  }
   search(text,encoder,{mode='lexical',k=10,min=.4}={}){
     ok(typeof text==='string'&&text.length>0&&text.length<=300&&Number.isInteger(k)&&k>0&&k<=30,'Query bounds')
     ok(['lexical','exact','hybrid','guarded'].includes(mode)&&Number.isFinite(min)&&min>0&&min<=1,'Query type')
-    const {g,activation}=this.#active(encoder),take=k*3
+    const revision=this.#revision(),{g,activation}=this.#active(encoder),take=k*3
     const scores=new Map()
     const add=(n,i,how)=>{
       const item=scores.get(n)||{n,score:0}
@@ -225,9 +251,10 @@ export class IndexWriter {
       const values=encoder.encode(text)
       if(values!=null){
         const d=encoder.dim,query=unit(values,d)
-        if(this.#cache?.activation!==activation){
+        if(this.#cache?.activation!==activation||this.#cache.revision!==revision){
           this.#cache?.vectors.fill(0)
-          this.#cache={activation,vectors:this.#verify(g,encoder,true)}
+          this.#cache=null
+          this.#cache={activation,revision,vectors:this.#verify(g,encoder,true)}
         }
         const {vectors}=this.#cache,best=[]
         for(let i=0,n=1;i<vectors.length;i+=d,n++){
@@ -249,7 +276,7 @@ export class IndexWriter {
       ok(binding.get(n)?.stamp===stamp)
       return {generation:g,activation,n,id,anchor,version,why}
     })
-    ok(this.#active(encoder).activation===activation,'Generation switched')
+    ok(this.#active(encoder).activation===activation&&this.#revision()===revision,'Generation switched')
     return hits
   }
   resolve(hit,spec){
