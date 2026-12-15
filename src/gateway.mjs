@@ -1,7 +1,7 @@
 import {createServer} from 'node:http'
 import {MAX_INPUT_CHARS} from './context.mjs'
 import {randomBytes,timingSafeEqual} from 'node:crypto'
-import {responses,localStep,compatible,systemText,lines,MessageSink,outputLimit} from './convert.mjs'
+import {checkToolBatch,responses,localStep,compatible,systemText,lines,MessageSink,outputLimit} from './convert.mjs'
 import {failure, validateModel, validateKey, providers,hasSecret,cloudBase} from './providers.mjs'
 
 async function messagesStep(msg,res,{provider,request,key,model,signal,effort=provider==='deepseek'?'none':'auto',reasoning=new Map()}){
@@ -30,31 +30,46 @@ async function messagesStep(msg,res,{provider,request,key,model,signal,effort=pr
     throw Error('DeepSeek 拒绝了本次请求（HTTP '+reply.status+'）。未自动重发或更改思考档位。请检查上下文、工具参数和模型兼容性，再决定是否关闭思考重试。')
   }
   if(!reply.ok)throw Error(failure(reply.status))
-  const sink=new MessageSink(res,msg),content=[],arg=new Map(),usage={}
+  const sink=new MessageSink(res,msg),content=[],arg=new Map(),closed=new Set(),usage={}
+  const malformed=()=>{throw Error('模型响应不完整或工具参数无效。')}
   let reason,size=0
   for await(const line of lines(reply.body)){
     if((size+=line.length)>24000000)throw Error('服务商返回的数据过大。')
     if(!line.startsWith('data:'))continue
     const ev=JSON.parse(line.slice(5)),d=ev.delta,i=ev.index
     if(ev.type==='message_start'){res.report?.(ev.message.model);Object.assign(usage,ev.message.usage)}
-    if(ev.type==='message_delta'){reason=d.stop_reason;Object.assign(usage,ev.usage)}
+    if(ev.type==='message_delta'){
+      if(d?.stop_reason){
+        if(reason&&reason!==d.stop_reason)malformed()
+        reason=d.stop_reason
+      }
+      Object.assign(usage,ev.usage)
+    }
     if(ev.type==='error')throw Error('模型响应不完整或工具参数无效。')
     if(ev.type==='content_block_start'){
-      content[i]=ev.content_block
+      if(i!==content.length||!ev.content_block||typeof ev.content_block.type!=='string'||reason)malformed()
+      content.push(ev.content_block)
       if(content[i].type==='text')sink.text(content[i].text)
     }
-    if(ev.type==='content_block_delta'){
+    if(ev.type==='content_block_delta'||ev.type==='content_block_stop'){
+      if(!Number.isSafeInteger(i)||i<0||i>=content.length||closed.has(i)||reason)malformed()
+      if(ev.type==='content_block_stop'){closed.add(i);continue}
       const part=content[i]
       if(d.type==='text_delta'){part.text=(part.text||'')+d.text;sink.text(d.text)}
       if(d.type==='thinking_delta')part.thinking=(part.thinking||'')+d.thinking
       if(d.type==='signature_delta')part.signature=(part.signature||'')+d.signature
-      if(d.type==='input_json_delta')arg.set(i,(arg.get(i)||'')+d.partial_json)
+      if(d.type==='input_json_delta'){
+        if(part.type!=='tool_use'||typeof d.partial_json!=='string'||Object.keys(part.input||{}).length)malformed()
+        arg.set(i,(arg.get(i)||'')+d.partial_json)
+      }
     }
     if(ev.type==='message_stop'){
       if(reason==='max_tokens')throw outputLimit()
       if(!['end_turn','tool_use','stop_sequence'].includes(reason))throw Error('回复未完成，没有执行工具。')
       for(const [i,s] of arg)content[i].input=JSON.parse(s||'{}')
       const calls=content.filter(b=>b.type==='tool_use')
+      if((reason==='tool_use')!==!!calls.length)malformed()
+      checkToolBatch(calls)
       if(think&&calls.length)reasoning.set(calls[0].id,content)
       for(const t of calls)sink.tool(t.id,t.name,t.input)
       sink.finish((usage.input_tokens||0)+(usage.cache_read_input_tokens||0)+(usage.cache_creation_input_tokens||0),usage.output_tokens,false,usage.cache_read_input_tokens)

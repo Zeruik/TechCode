@@ -109,6 +109,17 @@ export class MessageSink {
   }
 }
 
+// Validate the entire batch before the first operation is visible to a
+// streaming client. Correlation ids are scoped to a single model response.
+export function checkToolBatch(calls){
+  const ids=new Set()
+  for(const {id,name,input} of calls){
+    if(typeof id!=='string'||!id.trim()||ids.has(id)||typeof name!=='string'||!name.trim()||
+      !input||typeof input!=='object'||Array.isArray(input))throw Error('模型响应不完整或工具参数无效。')
+    ids.add(id)
+  }
+}
+
 export async function responses(req,res,{key,model,request,signal,reasoning,effort}) {
   const upstream=await request('https://api.openai.com/v1/responses',{
     method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},credentials:'omit',redirect:'error',
@@ -126,6 +137,7 @@ export async function responses(req,res,{key,model,request,signal,reasoning,effo
       const {output,usage}=ev.response
       res.report?.(ev.response.model)
       const calls=output.filter(x=>x.type==='function_call').map(x=>({...x,args:JSON.parse(x.arguments)}))
+      checkToolBatch(calls.map(c=>({id:c.call_id,name:c.name,input:c.args})))
       const thinking=output.filter(x=>x.type==='reasoning'&&x.encrypted_content)
       if(thinking.length && calls.length)reasoning.set(calls[0].call_id,thinking)
       if(!sink.content.length) for(const item of output)if(item.type==='message'){

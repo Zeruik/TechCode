@@ -559,7 +559,11 @@ async function loop(c,messages){
         const announce=summary=>{if(!said){emit({type:'tool',callId,tool,summary:redact(summary)});said=true}}
         try{
           if(staged&&(calls.length!==1||Object.keys(call.input).length))throw Error('分章合并不接受模型传入的路径或其他参数，未写入。')
-          if(!tools.has(tool)||focus&&focus.name!==tool||first&&tool!==(locateFirst?'Glob':'Delegate')||hasSecret(JSON.stringify(args)))throw Error('当前工具或参数不可用。')
+          // A repair step can offer a much narrower menu than the full session.
+          // The text-only draft above synthesizes one local, create-only Write.
+          if(!tools.has(tool)||!active.some(t=>t.name===tool)||focus&&focus.name!==tool||
+            first&&tool!==(locateFirst?'Glob':'Delegate')||hasSecret(JSON.stringify(args)))throw Error('当前工具或参数不可用。')
+          if(initialControls&&i===0&&args.op!=='inspect')throw Error('请先检查目标窗口。')
           if(c.hasInserts?.())throw Error('用户插入了新指令。请先核对新指令，再决定要执行的操作。')
           if(!c.worker&&c.goal&&c.goal.state!=='active')throw Error('目标已停止执行。请总结并结束本轮。')
           if(tool==='GoalStatus'){
