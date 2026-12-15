@@ -157,7 +157,8 @@ async function act(c,name,input,flags={}){
       confirm:q=>c.ask({tool:name,callId,...q},c.signal),auto:(patch,assisted)=>c.emit({type:'automatic',callId,patch,assisted})},
       {name,input})
     if(flags.proof&&wordDraftReceipt(c,input.file_path)!==flags.proof)throw Error(mismatch)
-    c.emit({type:'toolResult',callId,failed:false,text,office,verifiedParagraphs})
+    c.emit({type:'toolResult',callId,failed:false,text,office,verifiedParagraphs,
+      ...(flags.proof?{wordProgress:flags.wordProgress}:{})})
     return text
   }catch(e){
     announce(input.file_path)
@@ -183,6 +184,10 @@ export async function authorWord(c){
     if(fs.existsSync(inside(c.project,plan.output,true)))throw Error('目标 Word 已存在，请核对成品。没有改写任何文件。')
     const known=new Set()
     const contents=plan.specs.map(spec=>restore(c,spec,known,latest.get(spec.file)))
+    // Counts are a display receipt. Always re-read the draft and its approved
+    // content on resume, including after an unclean shutdown.
+    const progress=more=>({saved:known.size+more,total:plan.count})
+    c.emit({type:'wordProgress',wordProgress:progress(0)})
     const say=delta=>c.emit({type:'text',part:randomUUID(),delta})
     say('将用本机模型分批写 '+plan.count+' 段，已核对 '+known.size+' 段。草稿保存在 '+plan.batch+'，最后单独确认合并。')
     let bytes=contents.reduce((n,s)=>n+Buffer.byteLength(s),0)
@@ -229,7 +234,7 @@ export async function authorWord(c){
         checkChapter(text.slice(0,-1).split('\n'),{...spec,to:next+length-1})
         const proof=createHash('sha256').update(text).digest('hex')
         await act(c,prior?'Edit':'Write',prior?{file_path:spec.file,old_string:prior,new_string:text}:{file_path:spec.file,content:text},
-          {createOnly:!prior,expectedDraft:prior||null,proof})
+          {createOnly:!prior,expectedDraft:prior||null,proof,wordProgress:progress(length)})
         for(const line of rows)known.add(line.trim())
         contents[index]=prior=text
         next+=length

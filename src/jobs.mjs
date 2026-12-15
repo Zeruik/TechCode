@@ -105,6 +105,7 @@ export class Jobs{
           this.store.save(chat)
         }
       }
+      else if(e.type==='wordProgress'&&!e.worker)t.wordProgress=e.wordProgress
       else if(e.type==='lead')t.lead=e.person
       else if(e.type==='loadedSkill'){(t.usedSkills??=[]).push(e.ref);this.store.save(chat)}
       else if(e.type==='delegating')t.delegating=e.value
@@ -175,6 +176,7 @@ export class Jobs{
         if(item){
           if(e.office&&(t.goal||(!e.failed&&e.verifiedParagraphs)))item.office=e.office
           if(!e.failed&&e.verifiedParagraphs)item.verifiedParagraphs=e.verifiedParagraphs
+          if(!e.failed&&e.wordProgress&&!item.worker)t.wordProgress=e.wordProgress
           item.failed=e.failed;item.done=true;item.end=Date.now()
           item.text=!e.failed&&item.tool==='Write'?'文件已写入。':
             !e.failed&&item.tool==='Edit'?'文件已修改。':

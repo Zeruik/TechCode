@@ -113,6 +113,8 @@ test('runAgent writes real fragments, interrupts, resumes only missing ranges an
   assert.equal(first.trim().split('\n').length,25)
   assert(!fs.existsSync(f.file(output)))
   const events=await f.run()
+  assert.deepEqual(events.filter(e=>e.wordProgress).map(e=>e.wordProgress),
+    [{saved:24,total:34},{saved:26,total:34},{saved:34,total:34}])
   assert(events.some(e=>e.type==='text'&&e.delta.includes('措辞相近')))
   assert(fs.readFileSync(draft,'utf8').startsWith(first))
   assert.deepEqual(f.log.map(q=>q.format.required[0]),['第1段','第25段','第27段'])

@@ -46,6 +46,9 @@ test('Ollama diagnostics distinguish a service timeout, memory pressure and a st
   assert.match(ollamaFailure('context deadline exceeded'),/超时/)
   assert.match(ollamaFailure('CUDA out of memory'),/内存/)
   assert.match(ollamaFailure('runner process has terminated'),/中断/)
+  assert.match(ollamaFailure('runner exited with status 0xc000012d'),/内存/)
+  assert.match(ollamaFailure('Windows os error 1455'),/内存/)
+  assert.match(ollamaFailure('Post "http://127.0.0.1:56789/completion": EOF'),/中断/)
   assert(!ollamaFailure('private path or text').includes('private'))
 })
 

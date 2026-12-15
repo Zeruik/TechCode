@@ -220,6 +220,8 @@ function Activity({t,running,peek,showAgents}){
 }
 function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify,showAgents}){
   const [revision,setRevision]=useState(null),sending=useRef(false)
+  const wordDraft=/^\/分章写Word\s/iu.test(t.prompt)&&!t.companion&&!t.inserts?.length&&
+    (t.wordProgress?.saved>0||t.items.some(i=>i.done&&!i.failed&&i.patch&&['Edit','Write'].includes(i.tool)&&/^techcode-drafts[\\/]w-/.test(i.summary)))
   const retry=async prompt=>{
     if(sending.current||locked)return
     sending.current=true
@@ -257,6 +259,9 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
     <Activity t={t} running={running} showAgents={showAgents} peek={!t.originProject||t.originProject===s.project?peek:null}/>
     {(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name)}
       media={t.items.filter(i=>i.tool==='CreateOffice'&&i.done&&!i.failed&&i.patch).map(i=>({id:i.id,name:i.summary,verifiedParagraphs:i.verifiedParagraphs}))}/>}
+    {t.wordProgress&&t.status!=='done'&&<p className="muted inline wordProgress" role="status">
+      <I icon={FileText} size={15}/>{tr('已核对草稿')} · {t.wordProgress.saved} / {t.wordProgress.total} {tr('段')}
+    </p>}
     {t.status==='error'&&<div className="notice bad"><I icon={CircleAlert}/>{t.error}</div>}
     {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>已停止任务</p>}
     {t.runNeedsReview&&<div className="notice bad"><I icon={CircleAlert}/>操作结果待核对。请先检查文件或目标应用，再决定是否重试。</div>}
@@ -269,7 +274,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
         {t.tokens&&<small title={'输入 '+t.tokens.input+' · 输出 '+t.tokens.output}>{(t.tokens.input+t.tokens.output).toLocaleString()} Token</small>}
         {files.size>0&&<span className="inline"><I icon={FileDiff} size={15}/>已写入 {files.size} 个文件</span>}
         {['error','stopped'].includes(t.status)&&<>
-          <button className="link" disabled={locked} onClick={()=>retry(undefined)}><I icon={RotateCcw} size={14}/>{tr('重试')}</button>
+          <button className="link" disabled={locked} onClick={()=>retry(undefined)}><I icon={RotateCcw} size={14}/>{wordDraft&&!t.runNeedsReview?tr('核对并续写'):tr('重试')}</button>
           <button className="link" disabled={locked} onClick={()=>setRevision(t.prompt)}><I icon={SquarePen} size={14}/>{tr('编辑')}</button></>}
       </div>}
     {!running&&t.end&&(t.requests||t.companion||t.artifacts?.length>0)&&<ExecutionReceipt turn={t}/>}

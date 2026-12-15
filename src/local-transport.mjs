@@ -15,8 +15,8 @@ const maxJSON=8*1024*1024
 export function ollamaFailure(reason){
   const text=typeof reason==='string'?reason:''
   if(/timed?\s*out|timeout|deadline exceeded/i.test(text))return 'Ollama 服务等待超时，可直接重试。'
-  if(/out of memory|not enough (?:system )?memory|requires more (?:system )?memory|cannot allocate memory/i.test(text))return 'Ollama 可用内存不足，请缩小上下文或选择较小的模型。'
-  if(/runner.*(?:stopped|exit|terminat|crash)|unexpected EOF/i.test(text))return 'Ollama 推理进程已中断，请检查本机服务后重试。'
+  if(/out of memory|not enough (?:system )?memory|requires more (?:system )?memory|cannot allocate memory|paging file is too small|页面文件太小|os error 1455\b|0xc000012d\b|memory allocation failed/i.test(text))return 'Ollama 可用内存不足，请缩小上下文或选择较小的模型。'
+  if(/runner.*(?:stopped|exit|terminat|crash)|(?:^|\s|:)EOF\s*$|unexpected EOF|connection (?:reset|was forcibly closed)/i.test(text))return 'Ollama 推理进程已中断，请检查本机服务后重试。'
   return 'Ollama 生成失败，请检查本机服务。'
 }
 export function localRequest(service,op,signal,body){
@@ -81,9 +81,10 @@ function knownLevels(options){
 // an unavailable GPU or assume free RAM equals dedicated VRAM.
 export function tuneLocal(profile,bytes,{ram=totalmem(),free=freemem(),cpus=availableParallelism()}={}){
   if(!profile.tune||profile.kind!=='ollama')return
-  const GiB=2**30,pressure=ram<10*GiB||bytes>0.55*ram,busy=pressure||free<3*GiB
+  const GiB=2**30,pressure=ram<10*GiB||bytes>0.55*ram,busy=pressure||free<3*GiB||free<bytes+GiB
   return {window:pressure?8192:16384,options:{num_batch:busy?64:256,
-    num_thread:Math.min(16,Math.max(1,Math.ceil(cpus/2))),
+    num_thread:Math.min(busy?4:16,Math.max(1,Math.ceil(cpus/2))),
+    ...(profile.layers===0?{use_mmap:true}:{}),
     ...(profile.layers==null?{}:{num_gpu:profile.layers})}}
 }
 function item(id,service,x){

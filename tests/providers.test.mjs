@@ -64,6 +64,10 @@ test('Ollama tuning is optional, bounded, with driver-controlled placement by de
   assert.equal(result.window,8192)
   assert(!('num_gpu' in result.options))
   assert.equal(tuneLocal({...profile,layers:0},1e9,sys).options.num_gpu,0)
+  const nearLimit={ram:16*2**30,free:3.5*2**30,cpus:20}
+  assert.deepEqual(tuneLocal({...profile,layers:0},3*2**30,nearLimit).options,
+    {num_gpu:0,use_mmap:true,num_batch:64,num_thread:4})
+  assert(!('use_mmap' in tuneLocal(profile,3*2**30,nearLimit).options))
   assert.equal(tuneLocal({...profile,tune:false},1e9,sys),undefined)
   assert.throws(()=>localProfile({...profile,layers:-3}))
 })
