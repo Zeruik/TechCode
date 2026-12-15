@@ -114,6 +114,7 @@ export class Computer {
     const d=this.link
     if(!d)return
     this.link=null
+    d.sharing?.abort(Error(lost))
     clearTimeout(d.timer)
     // Detach the grant synchronously. The bridge may already have exited.
     try{d.helper.stop()}catch{}
@@ -181,7 +182,7 @@ export class Computer {
     try{
       try{d.escape=!guide&&!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
       if(!await d.helper.run({op:'arm',id,guide,escape:d.escape,...(monitor?{monitor}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
-      Object.assign(d,{scope,guide,vision:!guide&&vision,auto:auto!==false,monitor,app:monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
+      Object.assign(d,{scope,guide,sharing:new AbortController(),vision:!guide&&vision,auto:auto!==false,monitor,app:monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
       delete d.rows
       this.expiry(d,false)
       this.notify()

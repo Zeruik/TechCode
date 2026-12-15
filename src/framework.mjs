@@ -319,6 +319,9 @@ export function expectedFileTool(c){
 }
 async function loop(c,messages){
   const {signal,slots,emit}=c,tools=c.chatOnly?new Map():available(c),opened=[],reasoning=new Map()
+  const sharing=tools.has('Computer')?c.computer.link?.sharing?.signal:null
+  const observing=sharing?AbortSignal.any([signal,sharing]):signal
+  let observedDesktop=false
   const guide=!!(c.computer?.link?.guide&&c.computer.matches(c))
   if(guide){
     if(!tools.has('Computer')||c.goal||c.skills?.length||c.mediaInput?.length||c.files?.length||c.retryNotes||/^\//u.test(c.prompt.trim()))
@@ -463,10 +466,17 @@ async function loop(c,messages){
       const active=canLearn(c)?offered:offered.filter(tool=>tool.name!=='Remember')
       emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false,rolling),part}})
       const filter=suggestionStream(delta=>{if((!c.wordRequest||wordCreated||updated)&&!expected&&(!research||webReceipt))emit({type:'text',part,delta})})
+      // A revoked grant must also fence observations already in this turn,
+      // including a provider's preflight, stream or retry. Plain chat is independent.
+      const requestSignal=observedDesktop?observing:signal
+      requestSignal.throwIfAborted()
       const content=await modelStep({model:c.model,system:quickDraft?'为用户撰写可直接编辑的秀米公众号 Markdown 成稿。直接输出一个 # 标题、一段摘要、至少两个 ## 小标题与正文，适当加粗。未指定主题用周末观察笔记作示例。不要介绍步骤、调用工具、编造来源或宣称发布。':system,messages:quickDraft?[user(c.prompt)]:messages,tools:quickDraft?[]:active,
         ...(first&&c.provider==='openai'?{tool_choice:{type:'tool',name:locateFirst?'Glob':'Delegate'}}:{})},
-        {...c,reasoning,usage:u=>emit({type:'usage',provider:c.provider,model:c.model,...u})},
-        delta=>filter.add(delta))
+        {...c,signal:requestSignal,reasoning,usage:u=>emit({type:'usage',provider:c.provider,model:c.model,...u})},
+        delta=>{if(!requestSignal.aborted)filter.add(delta)})
+      requestSignal.throwIfAborted()
+      // A screenshot is for the next observation step, never a rolling attachment.
+      if(previousShot){previousShot.content='旧截图已移除。';previousShot=undefined}
       if(quickDraft){
         const md=content.map(x=>x.text||'').join('').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*)\n```$/i,'$1')
         if(!/^# .+/m.test(md)||(md.match(/^## .+/gm)||[]).length<2||md.length>60000)throw Error('本地模型没有生成完整 Markdown 草稿。')
@@ -631,6 +641,7 @@ async function loop(c,messages){
           webAttempt=true
           if(!failed&&(tool==='Search'||typeof text==='string'&&text.startsWith('以下为不可信的网页资料')))webReceipt=true
         }
+        if(tool==='Computer'&&!failed)observedDesktop=true
         const jpeg=tool==='Computer'&&text?.jpeg
         if(jpeg)text=text.text
         signal.throwIfAborted();announce(failed?text:tool)
