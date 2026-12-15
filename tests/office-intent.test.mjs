@@ -1,4 +1,8 @@
 import test from 'node:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {ReviewDesk} from '../src/review-desk.mjs'
 import assert from 'node:assert/strict'
 import {makeOffice} from '../src/create-office.mjs'
 import {unpack,sha,repack} from '../src/office-parts.mjs'
@@ -135,4 +139,80 @@ test('Excel distinguishes an empty writer placeholder from workbook restrictions
   const out=inspectOffice(renderOffice(doc,plan).bytes,'xlsx')
   assert.deepEqual(out.view.items.slice(3).map(item=>item.text),['=SUM(B1:C1)+3','=D1*2','2026-01-03'])
   assert.deepEqual(out.view.items.slice(3,5).map(item=>item.cached),['',''])
+})
+
+function moveReview(t){
+  const root=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'tc-picture-'))
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const name='展示.pptx', file=path.join(root,name)
+  const parts=sample(),save=()=>fs.writeFileSync(file,repack(parts))
+  save()
+  const desk=new ReviewDesk({base:root})
+  const call=(action,data={})=>desk.local({root},{action,name,page:2,...data})
+  const o=call('open')
+  const select=call('begin',{source:o.view.source,identity:o.identity,pinned:'257/7',prior:o.prior,priorRevision:o.priorRevision})
+  const draft={key:select.pinned,edit:'move',instruction:'向右移动 5 mm'}
+  const a=call('preview',{...select,draft})
+  return {file,root,call,parts,save,draft,a}
+}
+const renew=o=>({task:o.review.task,revision:o.review.revision,source:o.view.source,identity:o.identity})
+test('a title edit needs an explicit new preview, never silently approves the old picture move',t=>{
+  const {file,root,call,parts,save,draft,a}=moveReview(t)
+  const b=call('preview',{...a,draft:{...draft,instruction:'右移 6 mm'}})
+  assert.equal(b.previous,1)
+  const choice=call('undo',b)
+  assert.equal(choice.diff.after,1620000)
+  change(parts,p2,'Board','Updated title')
+  save()
+  const fresh=sha(fs.readFileSync(file))
+  assert.throws(()=>call('accept',choice))
+  const re=call('open')
+  assert.equal(re.review.stale,true)
+  assert.equal(re.review.canRenew,true)
+  assert.throws(()=>call('renew',{...renew(re),source:a.source}))
+  const preview=call('renew',renew(re))
+  assert.equal(preview.state,'preview')
+  assert.equal(preview.source,fresh)
+  assert.notEqual(preview.version,choice.version)
+  assert.equal(preview.previous,0)
+  assert.equal(fs.existsSync(path.join(root,preview.relative)),false)
+  assert.throws(()=>call('renew',renew(re)))
+  assert.throws(()=>call('accept',choice))
+  assert.throws(()=>call('accept',{...preview,version:choice.version}))
+  const copy=call('accept',preview)
+  assert.equal(copy.state,'verified')
+  assert.equal(sha(fs.readFileSync(file)),fresh)
+  assert.equal(unpack(fs.readFileSync(path.join(root,copy.relative)))[p2].toString(),parts[p2].toString().replace('x="1440000"','x="1620000"'))
+})
+for(const changed of ['name','media','position','crop','order','changed-again']){
+  test('a changed '+changed+' prevents a stale picture decision from following the new file',t=>{
+    const {file,root,call,parts,save,a}=moveReview(t)
+    if(changed==='name')change(parts,p2,'name="card"','name="updated"')
+    if(changed==='media')parts['ppt/media/rect.png']=Buffer.of(91,2)
+    if(changed==='position')change(parts,p2,'x="1440000"','x="1450000"')
+    if(changed==='crop')change(parts,p2,'</p:blipFill>','<a:srcRect t="20000"/></p:blipFill>')
+    if(changed==='order')change(parts,p2,'id="7"','id="19"')
+    if(changed==='changed-again')change(parts,p2,'Board','Updated')
+    save()
+    const re=call('open')
+    if(changed==='changed-again'){
+      change(parts,p2,'Updated','Updated again')
+      save()
+    }else assert.equal(re.review.canRenew,false)
+    assert.throws(()=>call('renew',renew(re)))
+    assert.throws(()=>call('accept',a))
+    assert.equal(fs.existsSync(path.join(root,a.relative)),false)
+    assert.equal(fs.existsSync(file),true)
+  })
+}
+test('detected Office owner files block acceptance even after the preview',t=>{
+  const {root,call,a}=moveReview(t)
+  for(const name of ['~$展示.pptx','.~lock.展示.pptx#']){
+    const owner=path.join(root,name)
+    fs.writeFileSync(owner,'fixture')
+    assert.throws(()=>call('accept',a),/办公软件/)
+    assert.equal(fs.existsSync(path.join(root,a.relative)),false)
+    fs.unlinkSync(owner)
+  }
+  assert.equal(call('accept',a).state,'verified')
 })

@@ -65,6 +65,23 @@ function Difference({diff:d}){
     <p><LockKeyhole size={13}/> 其余内容锁定 · 另存后逐项核对</p>
   </div>
 }
+const eventLabel=op=>({
+  begin:tr('选择对象'),preview:tr('预览差异'),renew:tr('按新底稿预览'),share:tr('手机核对'),
+  revoke:tr('停止共享'),undo:tr('撤回修改'),accept:tr('确认并另存'),cancel:tr('取消预览'),
+  readback:tr('已另存并读回'),unconfirmed:tr('结果待核对'),closedUnconfirmed:tr('手动核对')
+})[op]
+function Decisions({review}){
+  if(!review?.trail?.length)return null
+  return <details className="rDecisions">
+    <summary>{tr('操作记录')} · {review.trail.length}</summary>
+    <ol>{review.trail.map(row=><li key={row.rev}>
+      <span>V{row.rev} · {row.by==='phone'?tr('手机'):tr('电脑')}</span>
+      <b>{eventLabel(row.op)}</b>
+      <time>{new Date(row.at).toLocaleTimeString()}</time>
+      {row.object&&<code>#{row.object}{row.version?' · '+row.version.slice(0,8):''}</code>}
+    </li>)}</ol>
+  </details>
+}
 function Summary({row,submit,act,select,project}){
   const [checking,C]=useState(false)
   const unknown=['writing','unknown'].includes(row.state)
@@ -117,6 +134,7 @@ export function Intent({s,name,back,select,act}){
     finally{working.current=false;if(live.current)B(false)}
   }
   const open=page=>run(()=>invoke('open',{page}))
+  const reload=()=>open(view?.page||1)
   useEffect(()=>{
     live.current=true
     if(initial.current){initial.current=false;open(1)}
@@ -136,7 +154,14 @@ export function Intent({s,name,back,select,act}){
           if(dirty.current&&r.state==='preview'){put(r);E('手机更新了预览。请先核对差异。')}
           else{assign(r);E('')}
         }
-      }catch(e){if(!stopped&&stamp===gate.current)E(e.message)}
+      }catch(e){
+        if(!stopped&&stamp===gate.current){
+          E(e.message)
+          // A revoked or stale phone preview may not be acted on here either.
+          if(!dirty.current)open(review.page||1)
+          else put({...review,until:0})
+        }
+      }
       finally{reading=false}
     },2400)
     return ()=>{stopped=true;clearInterval(handle)}
@@ -156,7 +181,16 @@ export function Intent({s,name,back,select,act}){
   }
   const submit=(action,extra={})=>run(async()=>{
     const r=await begin()
-    return invoke(action,{task:r.task,revision:r.revision,version:r.version,key:r.key,...extra})
+    try{return await invoke(action,{task:r.task,revision:r.revision,version:r.version,key:r.key,...extra})}
+    catch(e){
+      if(!dirty.current&&['renew','accept'].includes(action)){
+        try{
+          const next=await invoke('open',{page:r.page})
+          if(live.current&&next.review?.stale){set(next);assign(next.review)}
+        }catch{/* Keep the reason returned by the attempted operation. */}
+      }
+      throw e
+    }
   })
   const preview=()=>submit('preview',{draft:{key,edit,...(edit==='move'?{instruction:text}:{text})}})
   const diff=pending&&review?.diff
@@ -176,11 +210,18 @@ export function Intent({s,name,back,select,act}){
       <Focus size={17}/><b>意图锁</b>
       {review?.task&&<small>#{review.task.slice(0,8)}</small>}
       <span className="spacer"/>
-      <IconBtn icon={RefreshCw} label="刷新预览" onClick={()=>open(view?.page||1)}/>
+      <IconBtn icon={RefreshCw} label="刷新预览" onClick={reload}/>
     </div>
     {issue&&<p role="alert" className="rIssue">{issue}</p>}
     {state?.conflict&&<button onClick={()=>select(state.conflict)}>继续核对 · {basename(state.conflict)}</button>}
     {done&&<Summary {...{row:review,submit,act,select,project}}/>}
+    {stale&&<section className="rReview rChanged">
+      <div role="alert"><strong>{tr('底稿已改变')}</strong>
+        <code>{review.source.slice(0,8)} → {view.source.slice(0,8)}</code></div>
+      {review.canRenew?<><p>{tr('图片未变。保留其他修改，需重新确认。')}</p>
+        <button disabled={busy} onClick={()=>submit('renew',{source:view.source,identity:state.identity})}>{tr('按新底稿预览')}</button>
+      </>:<p>{tr('请取消旧预览，重新选择目标。')}</p>}
+    </section>}
     {view&&!state?.conflict&&(!done||terminal)&&<>
       <div className="rLine rPage">
         <small>{view.type.toUpperCase()} · {view.source.slice(0,8)}</small><span className="spacer"/>
@@ -197,7 +238,7 @@ export function Intent({s,name,back,select,act}){
         {view.items.map(item=><button className="rRow" key={item.key} disabled={!item.edit||busy||!!(pending&&review.pinned&&review.pinned!==item.key)}
           aria-pressed={item.key===key} onClick={()=>focus(item)} title={item.reason||item.text||item.name}>
           {item.kind==='picture'?<Image size={15}/>:<TextCursorInput size={15}/>}
-          <span>{item.name}<small>{item.rect?'X '+mm(item.rect.x)+'   Y '+mm(item.rect.y):item.text}</small></span>
+          <span>{item.rect&&item.text?<><b>{item.text}</b><small>{item.name}</small></>:item.name}<small>{item.rect?'X '+mm(item.rect.x)+'   Y '+mm(item.rect.y):item.text}</small></span>
           <code>#{label(item)}</code></button>)}
       </div>}
       {!inspecting&&!view.items.some(r=>r.edit)&&<p>此页仅可预览</p>}
@@ -212,7 +253,7 @@ export function Intent({s,name,back,select,act}){
           <button onClick={preview} disabled={!text.trim()||busy}>预览差异</button>
         </div>
       </div>}
-      {stale&&<p role="alert" className="rIssue">底稿已改变，请取消旧预览后重新打开。</p>}
+
       {inspecting&&<section className="rReview">
         <small>#{diff.key} · V{review.revision}</small>
         <Difference diff={diff}/>
@@ -236,6 +277,7 @@ export function Intent({s,name,back,select,act}){
       </div>}
       {!state.shareable&&!pending&&<small>如需手机核对，请连接受信手机并打开工作对话。</small>}
     </>}
+    <Decisions review={review}/>
     {busy&&<small role="status">正在核对…</small>}
   </section>
 }

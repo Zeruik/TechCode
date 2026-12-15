@@ -40,6 +40,7 @@ function slide(parts,page,thumbnail){
   const state=pane('pptx',slides.length,page,entries,{width:number(size.cx,1),height:number(size.cy,1)})
   const part=[...paths][page-1],slideId=slides[page-1].attrs.id
   const content=xml(parts[part],'sld',P)
+  const slideXml=new TextDecoder('utf-8',{fatal:true}).decode(parts[part])
   ensure(content.attrs.show===undefined||['true','1'].includes(content.attrs.show),'当前页在放映中隐藏，无法共享或修改。')
   const root=one(one(content,'cSld',P),'spTree',P)
   const shapes=all(root,'cNvPr',P)
@@ -82,6 +83,10 @@ function slide(parts,page,thumbnail){
           !link.children.length&&all(s,'prstGeom',A).every(g=>g.attrs.prst==='rect')
         if(plain&&thumbnail&&images++<8)row.thumb=thumbnail(parts[media])
         row.edit='move'
+        // Element offsets change when someone edits an earlier title. Bind
+        // the picture itself, its bitmap, page and transform instead.
+        const stamp=[part,slideId,page,state.width,state.height,z,media,row.imageHash,slideXml.slice(s.open,s.after)]
+        Object.defineProperty(row,'pictureStamp',{value:sha(JSON.stringify(stamp))})
         row.anchors={x:positionOf(parts,part,off,'x'),y:positionOf(parts,part,off,'y')}
       }else{
         const box=one(s,'txBody',P)

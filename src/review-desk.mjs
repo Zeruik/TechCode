@@ -19,6 +19,24 @@ const stateSize=160*1024
 const modes=new Set(['pick','preview','cancelled','writing','unknown','verified','stale'])
 const terminal=new Set(['verified','cancelled','stale'])
 const typeOf=name=>path.extname(name).slice(1).toLowerCase()
+function available(root,name){
+  // Do not open lock files. These conventional indicators are a reason to
+  // defer, not a substitute for source identity and exclusive-output checks.
+  const file=inside(root,name),dir=path.dirname(file),leaf=path.basename(file)
+  const owners=['~$'+leaf,'.~lock.'+leaf+'#']
+  if(/\.docx$/i.test(leaf)&&leaf.length>7)owners.push('~$'+leaf.slice(2))
+  ensure(!owners.some(v=>stat(path.join(dir,v))),'办公软件正在编辑此文件，请保存并关闭后再核对。')
+}
+function samePicture(r,doc){
+  if(r?.state!=='preview'||r?.draft?.edit!=='move'||!r.pictureStamp||r.page!==doc.view.page)return false
+  if(r.key!==r.pinned||r.draft.key!==r.key)return false
+  const target=doc.items.find(item=>item.key===r.key)
+  if(target?.edit!=='move'||target.pictureStamp!==r.pictureStamp)return false
+  try{
+    previewOffice(doc,{...r.draft,page:r.page,source:doc.view.source})
+    return true
+  }catch{return false}
+}
 function regular(root,name){
   ensure(typeof name==='string'&&name.length<=500&&!path.isAbsolute(name)&&
     !name.split(/[\\/]/).some(t=>t==='..'||t==='.')&&!/[\u202a-\u202e\u2066-\u2069]/u.test(name)&&
@@ -105,9 +123,14 @@ export class ReviewDesk{
     this.signal(ctx.thread)
   }
   readSource(ctx,r,withThumb=false){
-    const file=regular(ctx.root,r.name)
-    ensure(file.identity===r.identity&&file.source===r.source,expired)
-    return inspectOffice(file.raw,typeOf(r.name),r.page,withThumb?this.thumbnail:null)
+    try{
+      const file=regular(ctx.root,r.name)
+      ensure(file.identity===r.identity&&file.source===r.source,expired)
+      return inspectOffice(file.raw,typeOf(r.name),r.page,withThumb?this.thumbnail:null)
+    }catch(error){
+      this.grants.delete(ctx.scope)
+      throw error
+    }
   }
   plan(doc,r){
     const p=previewOffice(doc,{...r.draft,page:r.page,key:r.key,source:r.source})
@@ -176,11 +199,18 @@ export class ReviewDesk{
     if(op==='open'){
       const page=a.page??1
       const {raw,identity}=regular(root,a.name)
-      const doc=inspectOffice(raw,typeOf(a.name),page,this.thumbnail)
+      let doc=inspectOffice(raw,typeOf(a.name),page,this.thumbnail)
       let review
       if(r?.name===a.name){
         try{review=this.detail(ctx,r,port)}
-        catch{review={...publicDiff(r),stale:true}}
+        catch{
+          if(r.state==='preview'&&r.page!==page&&r.page<=doc.view.total){
+            try{doc=inspectOffice(raw,typeOf(a.name),r.page,this.thumbnail)}catch{/* Keep the visible page; never grant the proposed edit. */}
+          }
+          const current=doc.view.page===r.page?doc:null
+          review={...publicDiff(r),trail:r.trail.slice(-8),stale:true,
+            canRenew:!!current&&samePicture(r,current)}
+        }
       }
       return {view:doc.view,review,identity,prior:r?.task||null,priorRevision:r?.revision||0,
         conflict:r&&r.name!==a.name&&!terminal.has(r.state)?r.name:null,shareable:this.canGrant(port,ctx)}
@@ -206,6 +236,25 @@ export class ReviewDesk{
       return this.detail(ctx,r,port)
     }
     ensure(r.revision===a.revision,expired)
+    if(op==='renew'){
+      // Desktop-only. Old decisions and the phone grant belong to the old
+      // source. Even an independent title edit requires a new confirmation.
+      ensure(!this.busy(ctx,r),busy)
+      available(ctx.root,r.name)
+      const next=regular(ctx.root,r.name)
+      ensure(next.source===a.source&&next.identity===a.identity&&
+        (r.source!==next.source||r.identity!==next.identity),expired)
+      const doc=inspectOffice(next.raw,typeOf(r.name),r.page)
+      ensure(samePicture(r,doc),expired)
+      const plan=previewOffice(doc,{...r.draft,page:r.page,source:next.source})
+      this.grants.delete(ctx.scope)
+      r.source=next.source
+      r.identity=next.identity
+      r.version=plan.version
+      delete r.undo
+      this.append(ctx,r,'preview','renew')
+      return this.detail(ctx,r,port)
+    }
     if(op==='share'){
       ensure(this.canGrant(port,ctx)&&['pick','preview'].includes(r.state),unavailable)
       const view=this.readSource(ctx,r,true).view
@@ -269,12 +318,14 @@ export class ReviewDesk{
       r.key=key
       r.draft=proposed
       r.version=plan.version
+      r.pictureStamp=doc.items.find(row=>row.key===key)?.pictureStamp
       this.append(ctx,r,'preview',op)
       return
     }
     ensure(op==='accept'&&r.state==='preview'&&a.version&&a.version===r.version&&a.key===r.key,expired)
     const plan=this.plan(doc,r)
     ensure(!this.busy(ctx,r),busy)
+    available(ctx.root,r.name)
     const file=inside(ctx.root,r.output,true)
     ensure(!stat(file),'输出文件已存在，将保留该文件。请取消后重新创建预览。')
     const {bytes,verified}=renderOffice(doc,plan)
@@ -287,6 +338,7 @@ export class ReviewDesk{
       // Committing the approval can take time and notifies observers. Check
       // the actual source, authority and writer again at the write boundary.
       ensure(valid()&&!this.busy(ctx,r),expired)
+      available(ctx.root,r.name)
       const final=regular(ctx.root,r.name)
       ensure(final.source===r.source&&final.identity===r.identity&&
         inside(ctx.root,r.output,true)===file&&!this.busy(ctx,r)&&valid(),expired)

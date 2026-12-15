@@ -40,4 +40,14 @@
 .rDiff{display:grid;gap:8px}.rDiff span{color:var(--sub)}.rDiff b{font-family:var(--mono);padding-right:4px}.rDiff strong{color:var(--green)}.rDiff p{font-size:12px;color:var(--sub)}
 .rFooter{padding-top:6px;border-top:1px solid var(--line)}
 @container (width < 270px){.rReview,.rForm,.rResult{padding:9px}.rDesk .rFooter button,.rDesk .rReview .rLine button{flex:1}}
+.rDesk .rChanged{border-color:color-mix(in srgb,var(--warm) 42%,transparent)}
+.rChanged code{display:block;font:12px var(--mono);color:var(--sub);margin-top:3px;user-select:text}
+.rDecisions{color:var(--sub);border-block-start:1px solid var(--line);font-size:12px}
+.rDecisions summary{padding:10px 2px;cursor:pointer;font-weight:550}
+.rDecisions ol{list-style:none;margin:0;padding:0}
+.rDecisions li{display:flex;gap:1px 9px;flex-wrap:wrap;padding:5px 3px 7px 11px;position:relative;border-inline-start:1px solid var(--line);font-variant-numeric:tabular-nums}
+.rDecisions li::before{content:"";width:5px;height:5px;border-radius:50%;background-color:var(--sub);position:absolute;inset:13px auto auto -3px}
+.rDecisions li:last-child::before{background:var(--warm)}
+.rDecisions li b{font-weight:550;color:var(--fg,currentColor)}
+.rDecisions li time{margin-left:auto}.rDecisions li code{flex-basis:100%;font:11px var(--mono);user-select:text}
 @media(prefers-reduced-transparency:reduce){.rDesk .rTitle,.rForm,.rReview,.rResult{background:var(--card)}}
