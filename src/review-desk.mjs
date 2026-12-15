@@ -21,13 +21,16 @@ const stateSize=160*1024
 const modes=new Set(['pick','preview','cancelled','writing','unknown','verified','stale'])
 const terminal=new Set(['verified','cancelled','stale'])
 const typeOf=name=>path.extname(name).slice(1).toLowerCase()
+class EditorBusy extends Error{
+  constructor(){super('办公软件正在编辑此文件，请保存并关闭后再核对。')}
+}
 function available(root,name){
   // Do not open lock files. These conventional indicators are a reason to
   // defer, not a substitute for source identity and exclusive-output checks.
   const file=inside(root,name),dir=path.dirname(file),leaf=path.basename(file)
   const owners=['~$'+leaf,'.~lock.'+leaf+'#']
   if(/\.docx$/i.test(leaf)&&leaf.length>7)owners.push('~$'+leaf.slice(2))
-  ensure(!owners.some(v=>stat(path.join(dir,v))),'办公软件正在编辑此文件，请保存并关闭后再核对。')
+  if(owners.some(v=>stat(path.join(dir,v))))throw new EditorBusy()
 }
 function samePicture(r,doc){
   if(r?.state!=='preview'||r?.draft?.edit!=='move'||!r.pictureStamp||r.page!==doc.view.page)return false
@@ -91,6 +94,23 @@ const publicDiff=(r)=>({task:r.task,revision:r.revision,state:r.state,version:r.
 
 export class ReviewDesk{
   grants=new Map()
+  // At most one recent, non-content reason per live connection. Never persist
+  // source identity, approval capability or file data in a revocation notice.
+  notices=new WeakMap()
+  end(ctx,why){
+    const g=this.grants.get(ctx.scope)
+    if(g){
+      this.grants.delete(ctx.scope)
+      this.notices.set(g.port,{scope:ctx.scope,task:g.task,until:this.now()+45000,why})
+    }
+  }
+  ended(port,thread){
+    const n=this.notices.get(port)
+    if(!n||n.until<=this.now()||n.scope!==token([port.root,thread])||this.grants.has(n.scope))return
+    try{
+      if(this.canGrant(port,this.context(port.root,thread)))return {task:n.task,why:n.why}
+    }catch{}
+  }
   constructor(store,{thumbnail,now=Date.now,signal=()=>{},write=publish,busy=()=>false}={}){
     Object.assign(this,{store,thumbnail,now,signal,write,busy})
     this.cells=new CellLinks({regular,available,busy,atomic})
@@ -126,12 +146,14 @@ export class ReviewDesk{
     this.signal(ctx.thread)
   }
   readSource(ctx,r,withThumb=false,pinnedOnly=ctx.remote){
+    let issue='unavailable'
     try{
       const file=regular(ctx.root,r.name)
+      if(file.identity!==r.identity||file.source!==r.source)issue='source'
       ensure(file.identity===r.identity&&file.source===r.source,expired)
       return inspectOffice(file.raw,typeOf(r.name),r.page,withThumb?this.thumbnail:null,pinnedOnly?r.pinned:undefined)
     }catch(error){
-      this.grants.delete(ctx.scope)
+      this.end(ctx,issue)
       throw error
     }
   }
@@ -219,7 +241,8 @@ export class ReviewDesk{
     const g=this.grants.get(ctx.scope)
     if(!g)return
     if(!r||g.task!==r.task||g.until<=this.now()||!this.canGrant(g.port,ctx)){
-      this.grants.delete(ctx.scope)
+      if(g.until<=this.now())this.end(ctx,'expired')
+      else this.grants.delete(ctx.scope)
       return
     }
     return g
@@ -234,6 +257,7 @@ export class ReviewDesk{
     }catch{return}
   }
   stopPort(port){
+    this.notices.delete(port)
     for(const [k,g] of this.grants)if(g.port===port)this.grants.delete(k)
   }
   forget(thread){
@@ -329,7 +353,7 @@ export class ReviewDesk{
     if(op==='status')return this.detail(ctx,r,port)
     // Host revocation for this task wins over a draft edit which raced it.
     if(op==='revoke'){
-      this.grants.delete(ctx.scope)
+      this.end(ctx,'revoked')
       this.append(ctx,r,r.state,'revoke')
       return this.detail(ctx,r,port)
     }
@@ -345,7 +369,7 @@ export class ReviewDesk{
       const doc=inspectOffice(next.raw,typeOf(r.name),r.page)
       ensure(samePicture(r,doc),expired)
       const plan=previewOffice(doc,{...r.draft,page:r.page,source:next.source})
-      this.grants.delete(ctx.scope)
+      this.end(ctx,'source')
       r.source=next.source
       r.identity=next.identity
       r.version=plan.version
@@ -366,6 +390,7 @@ export class ReviewDesk{
       }
       ensure(Buffer.byteLength(JSON.stringify(view))<168000,'页面内容过多，请在电脑选择一个对象。')
       this.append(ctx,r,r.state,'share')
+      this.notices.delete(port)
       this.grants.set(ctx.scope,{port,task:r.task,access:randomUUID(),until:this.now()+600000})
     }else if(op==='check'){
       ensure(r.state==='unknown'||r.state==='writing',expired)
@@ -387,10 +412,18 @@ export class ReviewDesk{
     if(a.op==='intent.view')return this.detail(ctx,r,port)
     const cmd=a.op.slice('intent.'.length)
     ensure(['preview','accept','cancel'].includes(cmd),expired)
-    return port.ledger.once(port.device,a.id,a,()=>{
-      this.act(ctx,r,port,cmd,a,valid)
-      return {thread:a.thread}
-    })
+    try{
+      return port.ledger.once(port.device,a.id,a,()=>{
+        this.act(ctx,r,port,cmd,a,valid)
+        return {thread:a.thread}
+      })
+    }catch(e){
+      // A lock before the write boundary has one unambiguous result. Anything
+      // after it remains uncertain until the desktop verifies the output.
+      if(cmd==='accept'&&r.state==='preview'&&valid()&&e instanceof EditorBusy)
+        return {accepted:false,reviewBlocked:'editor'}
+      throw e
+    }
   }
   act(ctx,r,port,op,a,valid=()=>true){
     ensure(['pick','preview'].includes(r.state),expired)

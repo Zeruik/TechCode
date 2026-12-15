@@ -239,7 +239,10 @@ export class TaskPort{
       {id:goal.id,text:safe(goal.text,400),step:safe(goal.steps.at(-1).evidence,300)}:null
     if(a.op==='thread.history'){
       const phone=this.capabilities(chat)
-      if(this.reviews&&this.control)phone.review=this.reviews.badge(this,chat.id)
+      if(this.reviews&&this.control){
+        phone.review=this.reviews.badge(this,chat.id)
+        if(!phone.review)phone.reviewEnd=this.reviews.ended?.(this,chat.id)
+      }
       if(this.lease&&this.control)phone.work=this.lease.describe(this,chat)
       phone.policy.running=e&&mine&&!queue.stopping?(last.chatOnly||last.mode==='read'||mobileMode(chat)==='read'?'read':last.phoneAccess||'ask'):null
       const end=Math.max(0,chat.turns.length-page*4)

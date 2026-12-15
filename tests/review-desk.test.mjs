@@ -89,6 +89,42 @@ test('host revocation, replacement session, a read-only role, expiry and old app
   assert.throws(()=>local('accept',old))
   assert.equal(fs.readdirSync(root).filter(n=>n.endsWith('.docx')).length,1)
 })
+test('ending a grant discloses a brief reason only to its live port, never the old file or access capability',t=>{
+  let now=100
+  const {desk,port,remote,thread,local,pick,share,source,name}=setup(t,{now:()=>now})
+  const a=share(pick())
+  local('revoke',a)
+  assert.deepEqual(desk.ended(port,thread),{task:a.task,why:'revoked'})
+  assert.equal(desk.ended({...port},thread),undefined)
+  assert.equal(desk.ended(port,randomUUID()),undefined)
+  port.trustedPhone=false
+  assert.equal(desk.ended(port,thread),undefined)
+  port.trustedPhone=true
+  now+=45000
+  assert.equal(desk.ended(port,thread),undefined)
+  const b=share(local('status',a))
+  assert.equal(desk.ended(port,thread),undefined)
+  fs.writeFileSync(source,makeOffice({file_path:name,paragraphs:['新底稿','新内容']}).bytes)
+  assert.throws(()=>remote('accept',b))
+  assert.equal(desk.badge(port,thread),undefined)
+  assert.deepEqual(desk.ended(port,thread),{task:b.task,why:'source'})
+  desk.stopPort(port)
+  assert.equal(desk.ended(port,thread),undefined)
+})
+test('an editor lock blocks only that decision before writing, requiring a fresh check',t=>{
+  const {root,remote,name,share,pick,desk,port,thread}=setup(t)
+  const badge=share(pick()),id=randomUUID()
+  const lock=path.join(root,'~$'+name)
+  fs.writeFileSync(lock,'private')
+  assert.deepEqual(remote('accept',badge,{id}),{accepted:false,reviewBlocked:'editor'})
+  assert.equal(desk.badge(port,thread).access,badge.access)
+  assert.equal(fs.readdirSync(root).length,2)
+  fs.unlinkSync(lock)
+  assert.throws(()=>remote('accept',badge,{id}))
+  assert.equal(remote('view',badge).state,'preview')
+  assert.equal(remote('accept',badge).accepted,true)
+  assert.equal(fs.readdirSync(root).length,2)
+})
 test('changed original, occupied output, undo and stale versions never overwrite a file',t=>{
   const {local,pick,root,draft,source}=setup(t)
   const old=pick()
