@@ -35,6 +35,15 @@ function fixture(t){
   return {root,project,ctx,read,call,chat,store}
 }
 
+test('handoff retains the deny boundary for both a renamed PDF and changed same-name original',async t=>{
+  const {project,store,read}=fixture(t)
+  const dest=store.handoff('openai','gpt-6.2-astra')
+  const patch={turns:dest.turns,pdfExclusions:dest.pdfExclusions}
+  await assert.rejects(read('不同名.PDF',1,patch),/原附件/)
+  fs.writeFileSync(path.join(project,doc.name),bytes+'changed')
+  await assert.rejects(read(doc.name,3,patch),/原附件/)
+})
+
 test('Grep and plain-text tools skip raw PDF streams, including copies without a PDF extension',async t=>{
   const {project,read,call}=fixture(t)
   fs.writeFileSync(path.join(project,'普通.txt'),'normal FIRST-9999')

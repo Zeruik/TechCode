@@ -1212,14 +1212,18 @@ async function action(op,a={}){
         await catalog.activate(a.service,validateModel('local',a.model))
         break
       case 'select':
+        if(a.scope&&!matches(scope(view()),a.scope))throw Error('对话或设置已更改，请核对后重试。')
         store.select(a.id,a.model)
         if(a.id==='local')catalog.refresh(a.id).catch(()=>{})
         jobs.resync()
         break
-      case 'handoff':{
+      case 'handoffPreview':case 'handoff':{
+        if(!matches(scope(view()),a.scope))throw Error('对话或设置已更改，请核对后重试。')
         if(!Object.hasOwn(providers,a.id))throw Error('未知平台。')
         if(p.chat&&jobs.get(p.chat))throw Error('请先等待当前任务结束或停止任务。')
-        store.handoff(a.id,a.model,a.service)
+        if(op==='handoffPreview')return store.prepareHandoff(a.id,a.model).card
+        if(!a.stamp)throw Error('对话或设置已更改，请核对后重试。')
+        store.handoff(a.id,a.model,undefined,a.stamp)
         return state()
       }
       case 'removeKey':

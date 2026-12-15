@@ -524,7 +524,13 @@ function App(){
   const connected=local?s.local.includes(model):s.saved[provider]
   const changeModel=(id,model=models[id])=>{
     if(!model||(id==='local'?!s.local.includes(model):!s.saved[id]))return connect(id)
-    if(current&&id!==provider)return M({type:'handoff',id,model})
+    if(current&&id!==provider){
+      const bound=scope(s)
+      P(null)
+      return act('handoffPreview',{id,model,scope:bound}).then(card=>{
+        if(card?.stamp)M({type:'handoff',id,model,bound,card})
+      })
+    }
     return act('select',{id,model})
   }
   const effort=effortFor(s),approvals=s.pool.filter(j=>j.status==='approval')
@@ -793,12 +799,14 @@ function App(){
       </div>
     </Dialog>}
     {modal?.type==='handoff'&&<Dialog title="交接当前对话？" close={closeModal} styleName="choice">
-      <p>把最近 8 轮对话、当前对话记忆和子 Agent 人设复制到新平台，然后在这个新对话里继续。原对话和文件保持原样。</p>
+      <p>{tr('仅带入最近 8 轮内可交接的文字、对话记忆、角色名与任务摘要。附件、工具原文和授权留在原对话。')}</p>
       <p className="split"><b>{providers[modal.id].title}</b><code>{modal.model}</code></p>
-      <p className="pathLine">{s.project}</p>
+      <p className="pathLine">{modal.bound.project}</p>
+      <p className="fine">{tr('交接轮数')} {modal.card.count} · {tr('历史文件回执')} {modal.card.verified}</p>
+      {modal.card.unknown&&<p className="notice">{tr('操作结果待核对。请先检查文件或目标应用，再决定是否重试。')}</p>}
       <p className="fine">新对话从「逐项确认」权限开始，避免把完全访问直接交给另一个服务商。交接会向新平台发送这些对话内容，云端可能另行计费。</p>
-      <div className="actionrow"><button className="btn" autoFocus onClick={()=>{act('select',{id:modal.id,model:modal.model});closeModal()}}>新开空对话</button>
-        <button className="btn primary" onClick={async()=>{if(await act('handoff',{id:modal.id,model:modal.model}))closeModal()}}>交接并继续</button></div>
+      <div className="actionrow"><button className="btn" autoFocus onClick={async()=>{if(await act('select',{id:modal.id,model:modal.model,scope:modal.bound}))closeModal()}}>新开空对话</button>
+        <button className="btn primary" disabled={!modal.card.count} onClick={async()=>{if(await act('handoff',{id:modal.id,model:modal.model,scope:modal.bound,stamp:modal.card.stamp}))closeModal()}}>交接并继续</button></div>
     </Dialog>}
     {modal?.type==='trust'&&<Dialog title="为当前对话开启完全访问？" close={closeModal} styleName="choice">
       <p>主 Agent 可以直接改写文件、运行当前 Windows 账户有权执行的命令，并在浏览器和已连接的窗口中操作。命令没有沙箱，能访问工作目录外的文件和网络，可能造成资料泄露或丢失。</p>

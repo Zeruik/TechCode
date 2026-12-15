@@ -152,8 +152,10 @@ async function scan(root,dir,args,grep,signal,absolute=false){
 // bodies. After ordinary path authorization, bind an actual disk PDF to its
 // earlier selection by digest. Neither its name nor history grants file access.
 import {omitNotes,canLearn} from './turn-privacy.mjs'
+import {pdfNameKey} from './model-transfer.mjs'
 function priorPdf(c,name,hash){
-  if(c.pdfExclusions?.includes(hash))throw Error('原附件不计入记忆，请重新添加并选择页码。')
+  if(c.pdfExclusions?.includes(hash)||c.pdfExclusions?.includes(pdfNameKey(name)))
+    throw Error('原附件未交接或不计入记忆，请重新添加并选择页码。')
   let saved,knownName=false,exactName=false
   for(const turn of c.turns||[])for(const m of turn.media||[]){
     if(!/\.pdf$/iu.test(m.name))continue

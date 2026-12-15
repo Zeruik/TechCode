@@ -5,7 +5,8 @@ import {NoteRecords} from './note-records.mjs'
 import {replaceFile} from './replace-file.mjs'
 import {createRun,recoverRun,markStorageFailure} from './run-state.mjs'
 import fs from 'node:fs'
-import {omitNotes,availableNotes,requestsPrivacy,inheritedPrivacy,pdfExclusions} from './turn-privacy.mjs'
+import {omitNotes,availableNotes,requestsPrivacy,inheritedPrivacy} from './turn-privacy.mjs'
+import {transferPlan,materialize,continuationTitle} from './model-transfer.mjs'
 import {holdInserts} from './phone-policy.mjs'
 import {localProfile,savedLocalProfile,localContextKey,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
 import path from 'node:path'
@@ -319,22 +320,24 @@ export class Store{
   // Create a continuation chat on another provider. Recent visible turns, the
   // chat's own memory and role-named sub-agents travel with the user; the old
   // chat stays intact. Permission is deliberately reset to asking.
-  handoff(id,model,service=this.prefs.localService){
+  prepareHandoff(id,model,service=this.prefs.localService){
     validateModel(id,model)
     const c=this.get(this.prefs.chat)
-    if(!c||!c.turns?.length)throw Error('当前没有可交接的对话。')
+    if(!c||c.archived||c.project!==this.prefs.project||!c.turns?.length)throw Error('当前没有可交接的对话。')
     if(c.turns.at(-1).status==='running'||c.turns.at(-1).status==='queued')throw Error('请先结束或停止当前任务。')
     const local=id==='local'?{localService:savedLocalProfile(service,model,this.prefs.localContexts)}:{}
-    const nextId=randomUUID(),turns=c.turns.filter(t=>!t.borrowed&&!omitNotes(t)).slice(-8)
-    if(!turns.length)throw Error('没有可交接的记录，本轮不计入记忆。')
-    for(const t of turns)for(const m of t.media||[]){
-      try{fs.copyFileSync(this.mediaFile(c.id,m),this.mediaFile(nextId,m,true),fs.constants.COPYFILE_EXCL)}
-      catch{t.media=(t.media||[]).filter(x=>x!==m)}
-    }
+    const plan=transferPlan(c,[id,model,local,id==='relay'?this.prefs.relay:null])
+    return {...plan,c,local}
+  }
+  handoff(id,model,service=this.prefs.localService,stamp){
+    const {card,data,c,local}=this.prepareHandoff(id,model,service)
+    if(stamp!==undefined&&stamp!==card.stamp)throw Error('对话或设置已更改，请核对后重试。')
+    if(!card.count)throw Error('没有可交接的记录，本轮不计入记忆。')
+    const nextId=randomUUID()
     const mode=c.options?.mode==='read'?'read':'review'
-    const next={id:nextId,title:(c.title||'新对话').slice(0,70)+' · '+providers[id].title,updated:Date.now(),
-      provider:id,project:c.project,standalone:c.standalone,turns,memory:c.fork?.memory?'':c.memory||'',workers:c.workers||[],
-      pdfExclusions:pdfExclusions(c),handoff:{from:c.provider,model:c.turns.at(-1)?.model,at:Date.now()},
+    const next={id:nextId,title:continuationTitle(c,data.turns)+' · '+providers[id].title,updated:Date.now(),
+      provider:id,project:c.project,standalone:c.standalone,...materialize(data),titleSource:'handoff',
+      handoff:{from:c.provider,model:c.turns.at(-1)?.model,at:Date.now()},
       options:{model,...local,...(id==='relay'?{relay:this.prefs.relay}:{}),mode,access:'ask',
         effort:this.prefs.effort?.[modelKey({...this.prefs,...local,models:{...this.prefs.models,[id]:model}},id,model)],lead:this.prefs.lead}}
     this.save(next)
@@ -412,7 +415,7 @@ export class Store{
   }
   failedTurn(chat,id){
     const turn=chat?.turns.find(t=>t.id===id)
-    if(!turn||!['error','stopped'].includes(turn.status))throw Error('这条消息的状态已改变，请刷新后重试。')
+    if(!turn||turn.transferred||!['error','stopped'].includes(turn.status))throw Error('这条消息的状态已改变，请刷新后重试。')
     if(turn.originProject&&turn.originProject!==chat.project)throw Error('项目位置已改变，请核对附件后重新发送。')
     if(turn.runNeedsReview)throw Error('操作结果待核对。请先检查文件或目标应用，再决定是否重试。')
     return turn
@@ -452,7 +455,7 @@ export class Store{
       throw Error('操作结果待核对。请先检查文件或目标应用，再决定是否重试。')
     if(provider==='relay'){
       const relay=relayURL(background?extras.relay:this.prefs.relay)
-      if(chat&&c.turns.at(-1)?.relay!==relay)throw Error('接口已更改，请新建对话。')
+      if(chat&&(c.turns.at(-1)?.transferred?c.options?.relay:c.turns.at(-1)?.relay)!==relay)throw Error('接口已更改，请新建对话。')
       extras={...extras,relay}
     }
     if(provider==='local'){

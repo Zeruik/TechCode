@@ -299,10 +299,10 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
         {s.current.fork?.schema===1&&!t.borrowed&&!t.omitMemory&&t.status==='done'&&<BringBack chat={s.chat} t={t} notify={notify}/>}
         {!t.omitMemory&&t.plan&&t.status==='done'&&s.current.turns.at(-1)===t&&<button className="reviewTask" disabled={locked} title="切到项目修改权限，起草执行指令" onClick={onPlan}>按方案继续…</button>}
         {t.omitMemory&&<small title="保留聊天记录，跳过自动摘要和后续模型上下文">不计入记忆</small>}
-        {!t.borrowed&&!t.omitMemory&&learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
+        {!t.transferred&&!t.borrowed&&!t.omitMemory&&learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
         {t.tokens&&<small title={'输入 '+t.tokens.input+' · 输出 '+t.tokens.output}>{(t.tokens.input+t.tokens.output).toLocaleString()} Token</small>}
         {files.size>0&&<span className="inline"><I icon={FileDiff} size={15}/>已写入 {files.size} 个文件</span>}
-        {['error','stopped'].includes(t.status)&&!t.runNeedsReview&&<>
+        {['error','stopped'].includes(t.status)&&!t.runNeedsReview&&!t.transferred&&<>
           <button className="link" disabled={locked} onClick={()=>retry(undefined)}><I icon={RotateCcw} size={14}/>{wordDraft&&!t.runNeedsReview?tr('核对并续写'):tr('重试')}</button>
           <button className="link" disabled={locked} onClick={()=>setRevision(t.prompt)}><I icon={SquarePen} size={14}/>{tr('编辑')}</button></>}
       </div>}

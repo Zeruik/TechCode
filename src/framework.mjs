@@ -1,4 +1,5 @@
 import {responseGuidance,feedback} from './expression.mjs'
+import {transferHint} from './model-transfer.mjs'
 import {localCheckEnabled} from './local-checks.mjs'
 import {wordCriteria} from './word-criteria.mjs'
 import {report,watchGoal,goalContext} from './goals.mjs'
@@ -757,6 +758,10 @@ export async function runAgent(opts){
   // new model gets the goal, unfinished steps, touched paths and rule-file names
   // so it can resume without repeating the previous model's work.
   const prior=!c.worker&&!omitNotes(c.turns?.at(-2))?c.turns?.at(-2):null
+  if(prior?.transferred&&!prior.originProject&&!c.timer&&!c.companion){
+    const hint=transferHint(prior)
+    if(hint)refs.unshift(hint)
+  }
   if(prior&&!c.retryNotes&&!c.timer&&!prior.timer&&!prior.originProject&&
     ['error','stopped'].includes(prior.status)&&(/^(?:请)?(?:继续|接着|接上次|恢复|resume\b|continue\b)/iu.test(c.prompt.trim())||c.goal?.state==='active')){
     const checkpoint=resumeCheckpoint(prior)

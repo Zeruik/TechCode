@@ -3,7 +3,7 @@ import {chatLocal,endpointKey,localEndpoint,savedLocalProfile} from './local-pro
 import {inspectModel} from './local-transport.mjs'
 import {windowFor} from './context.mjs'
 import {digest} from './task-ledger.mjs'
-import {pdfExclusions} from './turn-privacy.mjs'
+import {excludedOnTransfer,continuationTitle} from './model-transfer.mjs'
 import {handoffTurns,mobileMode} from './phone-policy.mjs'
 import {startGoal} from './goals.mjs'
 
@@ -212,7 +212,7 @@ export class MobileModels{
     // Background begin leaves desktop navigation and its unsent draft alone.
     // Only a separately confirmed handoff includes a bounded text snapshot.
     const chat=this.store.begin(prompt,[],extras,
-      {project:c.project,provider,mode,models:{[provider]:model},chat:destination,...(resumeQueue?{consume:true,resumeQueue}:{}),phoneHome:!!(phoneHome||transfer&&c.phoneHome),...(transfer?{transfer:{pdfExclusions:pdfExclusions(c),turns:transfer,from:c.provider,title:c.title}}:{}),...(c.standalone?{standalone:true}:{})})
+      {project:c.project,provider,mode,models:{[provider]:model},chat:destination,...(resumeQueue?{consume:true,resumeQueue}:{}),phoneHome:!!(phoneHome||transfer&&c.phoneHome),...(transfer?{transfer:{pdfExclusions:excludedOnTransfer(c),turns:transfer,from:c.provider,title:continuationTitle(c,transfer)}}:{}),...(c.standalone?{standalone:true}:{})})
     jobs.enqueue(chat,provider==='local'?undefined:unlocked.key,mediaInput.length?{mediaInput}:{})
     return destination?undefined:{thread:chat.id}
   }
