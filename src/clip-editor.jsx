@@ -171,7 +171,7 @@ export function ClipEditor({file,durationUs,player,covered}) {
       <div className="clipActions">
         <button disabled={!valid||busy} onClick={preview}>{playing?'停止预览':'预览片段'}</button>
         <button disabled={busy||playing||!valid} onClick={()=>action('tcclip')}>保存清单</button>
-        <button disabled={busy||playing||!!text.trim()} onClick={()=>action('read')}>打开剪辑清单</button>
+        <button disabled={busy||playing} onClick={()=>action('read')}>打开剪辑清单</button>
         <button className="cutExport" disabled={busy||playing||!valid} onClick={()=>action('webm')}>另存 WebM</button>
         {busy&&<button onClick={reset}>取消</button>}
       </div>
