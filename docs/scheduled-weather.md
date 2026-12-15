@@ -12,3 +12,13 @@
 - 需要电脑网络和所选模型可用。断网、数据过期或无法唯一确定城市时会显示失败原因。恢复后可点击「立即运行」重试。手机可在授权范围内读取目标对话里的结果，暂由电脑管理计划。
 
 天气计划只给所选模型提供本次简短任务。地名和对应坐标用于向 [Open-Meteo](https://open-meteo.com/en/docs) 查询。结果区分当前的模型气温和当天的预报范围，实际天气可能不同。该接口仅限非商业使用，地名数据来自 [GeoNames](https://www.geonames.org/)。
+
+## 手机上只查一次
+
+配对后，在纯对话选择「联网」，输入「今天上海什么温度」，核对城市后点「确认查询」。这次不会创建计划。3.0 桌面把地名和匹配坐标用于查询，核对预报区域、当地时间、日期、单位与温度范围后直接显示来源数据，跳过生成模型。同一问题附带当日新闻时会另查 Bing，若部分失败会列出缺失项。联网查询不附加聊天历史、文件或长期笔记。一般资料检索仍可能交给用户当前选定的模型整理。
+
+「当前」和「全天预报」是两个时间范围。数据不一致时会保留原值并提醒复核。旧版本和不同城市请分别核对来源与日期。
+
+## One-time phone lookup
+
+Select 联网 in a paired chat, enter a city weather question and confirm the lookup. This creates no schedule. Desktop 3.0 checks the location, dates and units and displays the supplied values directly, without a generation request. A combined query can retrieve today's headlines separately from Bing and indicates missing data. Other searches may still send the query and evidence to the selected model. The current reading and daily forecast have different time ranges. Conflicting values stay visible with a warning. Neither the public lookup nor the warning authorizes extra tools.

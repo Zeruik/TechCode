@@ -11,14 +11,16 @@ import {permitted} from './mobile-models.mjs'
 import {inside} from './paths.mjs'
 import {queueState} from './phone-queue.mjs'
 import {PhoneUploads} from './mobile-attachments.mjs'
+import {directLookup} from './direct-lookup.mjs'
 import {PhoneClips} from './phone-clips.mjs'
 
 function check(value){if(!value)throw Error('Stale or unavailable operation')}
 function receipt(t,provider){
+  const lookup=directLookup(t)
   const n=x=>Number.isSafeInteger(x)&&x>=0?x:undefined
   const duration=t.end&&(t.start||t.at)?n(t.end-(t.start||t.at)):undefined
   const tools=(t.items||[]).filter(i=>i.kind==='tool')
-  return {source:t.companion?'phone':t.timer?'timer':'desktop',provider:safe(provider,32),
+  return {source:t.companion?'phone':t.timer?'timer':'desktop',provider:safe(provider,32),...(lookup?{directLookup:lookup}:{}),
     reported:(t.reported||[]).slice(0,4).filter(v=>/^[A-Za-z0-9][A-Za-z0-9:._/-]{0,150}$/.test(v)&&!hasSecret(v)),
     input:n(t.tokens?.input),output:n(t.tokens?.output),requests:n(t.requests),duration,
     completed:tools.filter(i=>i.done&&!i.failed&&!i.denied).length,failed:tools.filter(i=>i.failed||i.denied).length}

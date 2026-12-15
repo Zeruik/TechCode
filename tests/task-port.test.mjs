@@ -332,3 +332,21 @@ test('Long replies paginate native text only, with redaction before slicing, no 
   turn.items[0].content='丙'+source
   assert.throws(()=>read(1))
 })
+
+test('mobile receipts distinguish a direct public lookup from a model merely naming the source',t=>{
+  const {call,turn}=fixture(t)
+  const read=()=>call('thread.history').items[0].receipt.directLookup
+  const tool={kind:'tool',tool:'Search',done:true,failed:false}
+  Object.assign(turn,{chatSearch:true,chatOnly:true,items:[tool,{kind:'text',content:'Open-Meteo'}]})
+  assert.equal(read(),undefined)
+  tool.directSource='Open-Meteo'
+  assert.equal(read(),'Open-Meteo')
+  for(const change of [{requests:1},{companion:null},{status:'running'},{chatOnly:false},{error:'cancelled'}]){
+    const original={...turn}
+    Object.assign(turn,change)
+    assert.equal(read(),undefined)
+    Object.assign(turn,original)
+  }
+  tool.directSource='user strings are not sources'
+  assert.equal(read(),undefined)
+})

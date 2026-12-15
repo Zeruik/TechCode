@@ -69,7 +69,7 @@ export async function runWeatherAction(c,{draft,city}){
           {...calls[0],input:draft})
       }else{
         announce('Open-Meteo · '+city+' · 今日天气')
-        const forecast=await weather(c,city+'今天的天气',{requireToday:true})
+        const forecast=await weather(c,city+'今天的天气')
         current()
         // Render validated provider data directly. The model cannot replace
         // the source's local date, change the city or make up observations.

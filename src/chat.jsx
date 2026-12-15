@@ -1,3 +1,4 @@
+import {directLookup} from './direct-lookup.mjs'
 import {BringBack,DecisionList} from './branch-panel.jsx'
 import {logicKey} from './logic-runtime.mjs'
 import {useMemo,useState,useRef,useLayoutEffect,useEffect,memo} from 'react'
@@ -43,7 +44,7 @@ function ExecutionReceipt({turn:t}){
   return <details className="executionReceipt">
     <summary aria-label={t.companion?'手机发起 · 执行凭证':'执行凭证'}><ChevronRight size={12}/><span>展开详情</span><span>收起详情</span></summary>
     <div>
-      <span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>
+      {directLookup(t)?<span>{directLookup(t)} · 未调用模型</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
       <span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>
       {t.tokens&&<span>输入 {t.tokens.input.toLocaleString()} · 输出 {t.tokens.output.toLocaleString()} Token</span>}
       {count.length>0&&<span>工具成功 {count.filter(i=>i.done&&!i.failed&&!i.denied).length} / {count.length}{failed?' · 失败或拒绝 '+failed:''}</span>}
@@ -275,7 +276,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
         <IconBtn size={15} icon={SquarePen} label="放回输入框" disabled={locked} onClick={()=>edit(t)}/>
       </div>
     </div>
-    <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小红'}</b><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
+    <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小红'}</b>{directLookup(t)?<><b>{directLookup(t)}</b><span>未调用模型</span></>:<><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}</>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
     {!!t.context?.count&&<small>已压缩 {t.context.count} 轮历史 · 可在上下文中查看</small>}
     {t.inserts?.map(item=><div className="steer" key={item.id}><small>{item.used?'已插入':running?'等待插入':'未执行'}</small> {item.editor?.name&&<small title={item.editor.name}>{basename(item.editor.name)}</small>} {item.text}</div>)}
     {t.attempts?.length>0&&<details className="runLog"><summary>{tr('之前的尝试')} · {t.attempts.length}</summary>

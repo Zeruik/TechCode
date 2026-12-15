@@ -192,6 +192,8 @@ export class Jobs{
           if(!e.failed&&e.verifiedParagraphs)item.verifiedParagraphs=e.verifiedParagraphs
           if(!e.failed&&e.wordProgress&&!item.worker)t.wordProgress=e.wordProgress
           item.failed=e.failed;item.done=true;item.end=Date.now()
+          if(!e.failed&&t.chatSearch&&item.tool==='Search'&&['Open-Meteo','Open-Meteo + Bing'].includes(e.directSource))
+            item.directSource=e.directSource
           item.text=!e.failed&&item.tool==='Write'?'文件已写入。':
             !e.failed&&item.tool==='Edit'?'文件已修改。':
             e.text==='No files found'?'未找到匹配文件。':e.text
