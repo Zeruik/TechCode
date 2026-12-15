@@ -51,11 +51,13 @@ function slide(parts,page,thumbnail,onlyThumbnail){
       by(group,'chExt',A)?.attrs['c'+a]===by(group,'ext',A)?.attrs['c'+a]))
   const objects=root.children.filter(s=>s.uri===P&&!['nvGrpSpPr','grpSpPr','extLst'].includes(s.name))
   ensure(objects.length<=160,'本页对象过多，暂不适合局部修改。')
+  const fit={complete:objects.length===root.children.filter(s=>!['nvGrpSpPr','grpSpPr','extLst'].includes(s.name)).length}
+  Object.defineProperty(state,'fit',{value:fit})
   let images=0
   for(const [z,s] of objects.entries()){
     const picture=s.name==='pic'
     const id=by(by(s,picture?'nvPicPr':'nvSpPr',P),'cNvPr',P)
-    if(id?.attrs.hidden!==undefined&&!['false','0'].includes(id.attrs.hidden))continue
+    if(id?.attrs.hidden!==undefined&&!['false','0'].includes(id.attrs.hidden)){fit.complete=false;continue}
     const name=clean(id?.attrs.name||('#'+(z+1)))
     const row={name,key:id?slideId+'/'+id.attrs.id:slideId+'/other-'+z,
       kind:picture?'picture':s.name==='sp'?'text':'other',z,reason:generic}
@@ -64,11 +66,13 @@ function slide(parts,page,thumbnail,onlyThumbnail){
     try{
       const {rect,off,transform}=position(s)
       if(rect.x<0||rect.y<0||rect.x+rect.w>state.width||rect.y+rect.h>state.height){
+        fit.complete=false
         entries.pop()
         continue
       }
       row.rect=rect
       ensure(absolute&&!Number(transform.attrs.rot||0))
+      if(transform.attrs.flipH||transform.attrs.flipV)fit.complete=false
       if(picture){
         ensure(absent(s,['hlinkClick','hlinkHover'],A))
         for(const lock of all(s,'picLocks',A))ensure(!['1','true'].includes(lock.attrs.noMove))
@@ -81,6 +85,7 @@ function slide(parts,page,thumbnail,onlyThumbnail){
         const plain=all(s,'srcRect',A).every(r=>Object.values(r.attrs).every(v=>/^(?:0|0%)$/.test(v)))&&
           absent(s,['tile','custGeom','alphaModFix','alphaBiLevel','alphaRepl'],A)&&
           !link.children.length&&all(s,'prstGeom',A).every(g=>g.attrs.prst==='rect')
+        if(!plain)fit.complete=false
         if(plain&&thumbnail&&(!onlyThumbnail||row.key===onlyThumbnail)&&images++<8)row.thumb=thumbnail(parts[media],!!onlyThumbnail)
         row.edit='move'
         // Element offsets change when someone edits an earlier title. Bind
@@ -99,7 +104,7 @@ function slide(parts,page,thumbnail,onlyThumbnail){
         row.edit='replace'
       }
       row.reason=''
-    }catch{delete row.anchors;delete row.edit}
+    }catch{fit.complete=false;delete row.anchors;delete row.edit}
   }
   return state
 }
@@ -168,6 +173,13 @@ export function inspectOffice(raw,type,page=1,thumbnail,onlyThumbnail){
   const view={source,...rest,items:items.map(({anchors,related,...publicFields})=>publicFields)}
   return {parts,view,items,catalog:data.catalog}
 }
+// For an explicitly chosen set of slides, reuse the parsed package and
+// never expose its relationships, anchors or binary parts to the renderer.
+export function layoutPage(doc,page){
+  ensure(doc.view.type==='pptx')
+  const view=slide(doc.parts,page)
+  return {view:{...view,source:doc.view.source},complete:view.fit.complete,items:view.items}
+}
 export function previewOffice(doc,request){
   const {source,key,page,edit}=request
   const {view,items}=doc
@@ -209,6 +221,17 @@ export function verifyOffice(doc,plan,bytes){
   const read=inspectOffice(bytes,type,page)
   const out=read.items.find(s=>s.key===key)
   ensure(out&&(edit==='move'?out.rect?.[field]:out.text)===after,'副本中的目标与预览不一致，未通过。')
+  if(plan.diff.series){
+    const checked=[]
+    for(const row of plan.diff.series){
+      const result=layoutPage(read,row.page).items.find(v=>v.key===row.key)
+      ensure(result?.edit==='move'&&result.rect[field]===row.after&&result.imageHash===row.imageHash,
+        '副本中的目标与预览不一致，未通过。')
+      checked.push({page:row.page,key:row.key})
+    }
+    const total=Object.keys(read.parts).length
+    return {sha256:read.view.source,verified:true,parts:total,unchanged:total-new Set(plan.changes.map(c=>c.part)).size,checked}
+  }
   return {sha256:read.view.source,verified:true,parts:Object.keys(read.parts).length,unchanged:Object.keys(read.parts).length-new Set(plan.changes.map(c=>c.part)).size}
 }
 export function renderOffice(doc,plan){

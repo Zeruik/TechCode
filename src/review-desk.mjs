@@ -8,6 +8,7 @@ import {mobileMode,safe} from './phone-policy.mjs'
 import {maxDocSize,ensure,sha} from './office-parts.mjs'
 import {inspectOffice,previewOffice,renderOffice,verifyOffice} from './office-intent.mjs'
 import {CellLinks} from './cell-links.mjs'
+import {layoutRule,proposedRule,layoutSurvey,surveyPlan,seriesPlan} from './slide-recipe.mjs'
 
 const expired='底稿、权限或任务版本已改变。请重新打开预览。'
 const unavailable='请先在电脑打开对应项目的工作对话，再向受信手机共享。'
@@ -134,7 +135,70 @@ export class ReviewDesk{
       throw error
     }
   }
+  ruleFile(ctx){
+    ensure(!ctx.remote,expired)
+    const id=token([ctx.root,stamp(stat(ctx.root))])
+    return inside(this.store.base,'.layout-'+id+'.json',true)
+  }
+  getRule(ctx){
+    const file=this.ruleFile(ctx),st=stat(file)
+    if(!st)return null
+    ensure(st.isFile()&&st.nlink===1n&&st.size<=256n,expired)
+    const value=JSON.parse(fs.readFileSync(file,'utf8'))
+    return layoutRule(value,value.rev)
+  }
+  checkRule(ctx,r){
+    if(r.draft?.edit==='series')ensure(!this.grant(ctx,r)&&token(this.getRule(ctx))===token(r.draft.rule),expired)
+  }
+  rules(ctx,r,port,a){
+    const {action:op}=a
+    ensure(!ctx.remote&&typeOf(a.name)==='pptx',expired)
+    const current=this.getRule(ctx)
+    if(op==='getLayout')return current
+    ensure((current?.rev||null)===a.rev,expired)
+    if(op==='removeLayout'){
+      ensure(current,expired)
+      const file=this.ruleFile(ctx)
+      fs.unlinkSync(file)
+      syncFolder(file)
+      return null
+    }
+    if(op==='saveLayout'){
+      let base=current
+      if(a.task){
+        ensure(r?.task===a.task&&r.name===a.name&&r.state==='preview'&&r.revision===a.revision&&
+          r.version===a.version&&!this.grant(ctx,r)&&r.draft?.edit==='move',expired)
+        const doc=this.readSource(ctx,r)
+        base=proposedRule(doc,this.plan(doc,r))
+      }
+      ensure(base,expired)
+      const rule=layoutRule({axis:base.axis,ppm:a.ppm??base.ppm},randomUUID())
+      atomic(this.ruleFile(ctx),rule)
+      return rule
+    }
+    ensure(current&&(!r||terminal.has(r.state)),expired)
+    const {identity,source,raw}=regular(ctx.root,a.name)
+    ensure(a.source===source&&a.identity===identity,expired)
+    const doc=inspectOffice(raw,'pptx',a.page)
+    if(op==='survey')return layoutSurvey(doc,current,a.start)
+    ensure(op==='layoutPreview'&&(r?.task||null)===a.prior&&(r?.revision||0)===a.priorRevision,expired)
+    const plan=surveyPlan(doc,current,a.selection)
+    const {page,key}=plan.diff
+    const task=randomUUID()
+    const row={v:1,scope:ctx.scope,task,revision:0,trail:[],name:a.name,identity,source,page,key,
+      output:genericCopy(a.name,task),version:plan.version,draft:{key,edit:'series',rule:current,
+        pages:plan.diff.series.map(item=>item.page)}}
+    this.grants.delete(ctx.scope)
+    this.append(ctx,row,'preview','layoutPreview')
+    return this.detail(ctx,row,port)
+  }
   draftPlan(doc,r,draft){
+    if(draft.edit==='series'){
+      ensure(!r.pinned&&draft.key===r.key,expired)
+      const p=seriesPlan(doc,draft.rule,draft.pages)
+      ensure(p.diff.page===r.page&&p.diff.key===r.key,expired)
+      return p
+    }
     const plan=previewOffice(doc,{...draft,page:r.page,source:r.source})
     if(draft.binding)plan.version=token([plan.version,draft.binding])
     return plan
@@ -186,6 +250,10 @@ export class ReviewDesk{
     }
     if(r.state==='writing'||r.state==='unknown'||terminal.has(r.state))return summary
     const doc=this.readSource(ctx,r,true)
+    if(r.draft?.edit==='series'){
+      this.checkRule(ctx,r)
+      summary.shareable=false
+    }
     if(r.draft?.binding){
       this.cells.assertCurrent(ctx,r.draft.binding)
       summary.binding={book:r.draft.binding.book,cell:r.draft.binding.cell,source:r.draft.binding.source.slice(0,10)}
@@ -208,6 +276,7 @@ export class ReviewDesk{
   local({root,thread,port},a){
     const ctx=this.context(root,thread),r=this.load(ctx)
     const op=a.action
+    if(['getLayout','removeLayout','saveLayout','survey','layoutPreview'].includes(op))return this.rules(ctx,r,port,a)
     if(['cellList','checkCells','cellValue','bindCell','unlinkCell'].includes(op))return this.cells.local(ctx,r,a)
     // Pure, desktop-only read. Never turn the receipt into permission to
     // modify the copy. Relocate the user only while its bytes still match.
@@ -236,6 +305,7 @@ export class ReviewDesk{
           }
           const current=doc.view.page===r.page?doc:null
           review={...publicDiff(r),trail:r.trail.slice(-8),stale:true,
+            staleRule:r.draft?.edit==='series'&&current?.view.source===r.source,
             staleCell:!!r.draft?.binding&&current?.view.source===r.source,
             canRenew:!!current&&samePicture(r,current)}
         }
@@ -284,6 +354,7 @@ export class ReviewDesk{
       return this.detail(ctx,r,port)
     }
     if(op==='share'){
+      ensure(r.draft?.edit!=='series',expired)
       ensure(!r.draft?.binding,'关联表格的预览仅在电脑上核对。')
       ensure(this.canGrant(port,ctx)&&['pick','preview'].includes(r.state),unavailable)
       const view=this.readSource(ctx,r,true,true).view
@@ -332,6 +403,7 @@ export class ReviewDesk{
     }
     const doc=this.readSource(ctx,r)
     if(op==='preview'||op==='undo'&&!ctx.remote){
+      ensure(r.draft?.edit!=='series',expired)
       const draft=op==='undo'?r.undo?.at(-1):a.draft
       ensure(draft&&(!r.pinned||draft.key===r.pinned),expired)
       const {key,edit,instruction,text}=draft
@@ -356,6 +428,7 @@ export class ReviewDesk{
       return
     }
     ensure(op==='accept'&&r.state==='preview'&&a.version&&a.version===r.version&&a.key===r.key,expired)
+    this.checkRule(ctx,r)
     const plan=this.plan(doc,r)
     ensure(!this.busy(ctx,r),busy)
     available(ctx.root,r.name)
@@ -373,6 +446,7 @@ export class ReviewDesk{
       // Committing the approval can take time and notifies observers. Check
       // the actual source, authority and writer again at the write boundary.
       ensure(valid()&&!this.busy(ctx,r),expired)
+      this.checkRule(ctx,r)
       available(ctx.root,r.name)
       this.cells.assertCurrent(ctx,r.draft?.binding)
       const final=regular(ctx.root,r.name)

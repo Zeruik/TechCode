@@ -1,0 +1,20 @@
+.layoutTool{border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--card) 65%,transparent);overflow:hidden}
+.layoutTool>button{display:flex;align-items:center;gap:7px;padding:10px 12px;width:100%;min-height:40px;text-align:left;background:none;color:inherit}
+.layoutTool>button[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.layoutTool>button:hover,.layoutList label:not(.layoutSkip):hover{background:color-mix(in srgb,var(--warm) 7%,transparent)}
+.layoutBody,.layoutChanges{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:2px 12px 12px}
+.layoutBody input[type=number]{width:105px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;color:inherit}
+.layoutBody [role=alert]{color:var(--warm)}
+.layoutBody code,.layoutChanges code{font-size:11px;color:var(--sub)}
+.layoutList{display:grid;gap:3px;max-height:clamp(196px,41vh,506px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.layoutList label{display:grid;grid-template-columns:16px minmax(22px,auto) 65px minmax(0,1fr);align-items:center;gap:6px;min-height:45px;padding:6px;border-radius:8px;font-size:12px;cursor:pointer}
+.layoutList label:has(:checked){background:color-mix(in srgb,var(--warm) 9%,transparent)}
+.layoutList label.layoutSkip{cursor:default;min-height:32px;color:var(--sub)}
+.layoutSkip span{grid-column:3/-1}
+.layoutList input{width:15px;height:15px;accent-color:var(--warm)}
+.layoutMini{display:block;position:relative;border-radius:3px;border:1px solid var(--line);background:color-mix(in srgb,var(--sub) 6%,transparent)}
+.layoutMini i{position:absolute;background:color-mix(in srgb,var(--sub) 38%,transparent);border-radius:1px}
+.layoutMini .old{background:transparent;outline:1px dashed var(--sub)}
+.layoutMini .new{background:color-mix(in srgb,var(--warm) 40%,transparent);outline:1px solid var(--warm)}
+.layoutChanges{max-height:32vh;overflow:auto;padding:0 4px 4px 0}
+@container (width < 318px){.layoutList label{grid-template-columns:16px 24px minmax(0,1fr)}.layoutMini{width:80px}.layoutMini+span{grid-column:2/-1}}

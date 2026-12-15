@@ -4,6 +4,8 @@ import {call,IconBtn,basename} from './widgets.jsx'
 import {tr} from './i18n.mjs'
 import {LinkedCells,CellSource} from './cell-links.jsx'
 import './intent.css'
+import {LayoutTool,SeriesRows} from './layout-tool.jsx'
+import './layout-tool.css'
 
 const mm=n=>+(n/36000).toFixed(3)+' mm'
 const label=r=>r.key.split('/').at(-1)
@@ -60,14 +62,14 @@ export function MapSlide({view,focused,choose,diff,pinned}){
 function Difference({diff:d}){
   const val=v=>d.edit==='move'?mm(v):v
   return <div className="rDiff">
-    <div className="rLine"><b>{prop(d)}</b><span>{val(d.before)}</span><ArrowRight size={15}/><strong>{val(d.after)}</strong></div>
+    {d.series?<SeriesRows diff={d}/>:<div className="rLine"><b>{prop(d)}</b><span>{val(d.before)}</span><ArrowRight size={15}/><strong>{val(d.after)}</strong></div>}
     {!!d.related.length&&<p>{tr('关联公式待重算')}　{d.related.join(' · ')}</p>}
     {!!d.warning&&<p>{d.warning}</p>}
     <p><LockKeyhole size={13}/> 其余内容锁定 · 另存后逐项核对</p>
   </div>
 }
 const eventLabel=op=>({
-  begin:tr('选择对象'),preview:tr('预览差异'),renew:tr('按新底稿预览'),share:tr('手机核对'),
+  begin:tr('选择对象'),preview:tr('预览差异'),renew:tr('按新底稿预览'),share:tr('手机核对'),layoutPreview:tr('核对所选修改'),
   revoke:tr('停止共享'),undo:tr('撤回修改'),accept:tr('确认并另存'),cancel:tr('取消预览'),
   readback:tr('已另存并读回'),unconfirmed:tr('结果待核对'),closedUnconfirmed:tr('手动核对')
 })[op]
@@ -91,6 +93,7 @@ function Summary({row,submit,act,select,project}){
     row.changed?<strong>副本已变化，请重新核对</strong>:<>
       <strong><FileCheck2 size={17}/> 已另存并读回</strong>
       <p>{row.receipt?.unchanged} 个未修改的文件部件</p>
+      {!!row.receipt?.checked&&<small>{tr('已选页面')} · {row.receipt.checked.map(v=>'P'+v.page).join(' / ')}</small>}
       <small>SHA-256</small><code>{row.receipt?.sha256}</code>
     </>}
     <div>{row.copy}</div>
@@ -123,7 +126,7 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     dirty.current=false
     editAgain(false)
     if(r?.key&&r?.diff){K(r.key);T(r.diff.edit==='move'?'':r.diff.after)}
-    else if(r?.pinned){const row=r.view?.items.find(row=>row.key===r.pinned);if(row)focus(row)}
+    else if(r?.pinned&&r?.view){const row=r.view?.items.find(row=>row.key===r.pinned);if(row)focus(row)}
     else reset()
   }
   async function run(fn){
@@ -239,8 +242,8 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     {state?.conflict&&<button onClick={()=>select(state.conflict)}>继续核对 · {basename(state.conflict)}</button>}
     {done&&<Summary {...{row:review,submit,act,select,project}}/>}
     {stale&&<section className="rReview rChanged">
-      <div role="alert"><strong>{review.staleCell?tr('表格已改变，请重新核对。'):tr('底稿已改变')}</strong>
-        {!review.staleCell&&<code>{review.source.slice(0,8)} → {view.source.slice(0,8)}</code>}</div>
+      <div role="alert"><strong>{review.staleRule?tr('规则已变化，请重新预演。'):review.staleCell?tr('表格已改变，请重新核对。'):tr('底稿已改变')}</strong>
+        {!review.staleRule&&!review.staleCell&&<code>{review.source.slice(0,8)} → {view.source.slice(0,8)}</code>}</div>
       {review.canRenew?<><p>{tr('图片未变。保留其他修改，需重新确认。')}</p>
         <button disabled={busy} onClick={()=>submit('renew',{source:view.source,identity:state.identity})}>{tr('按新底稿预览')}</button>
       </>:<p>{tr('请取消旧预览，重新选择目标。')}</p>}
@@ -255,8 +258,9 @@ export function Intent({s,name,back,select,act,firstPage=1}){
         <IconBtn label="下一页" icon={ChevronRight} disabled={disabled||view.page>=view.total} onClick={()=>open(view.page+1)}/>
       </div>
       {view.type==='pptx'&&<>
+        {!pending&&!key&&<LayoutTool key={view.source+'-'+view.page+'-'+review?.revision} {...{view,review,state,invoke,run,busy}}/>}
         <MapSlide {...{view,choose,focused:key,diff:inspecting?diff:null,pinned:pending&&review.pinned}}/>
-        <small>位置示意 · 仅限本页</small>
+        <small>{diff?.series?tr('位置示意 · 首个所选页面'):'位置示意 · 仅限本页'}</small>
         {view.items.some(row=>row.kind==='picture'&&!row.thumb)&&<small>{tr('部分图片仅显示位置，请按对象编号核对。')}</small>}
       </>}
       {!inspecting&&view.type==='xlsx'&&<FormulaGrid view={view} focused={key} choose={choose} disabled={busy} pinned={pending&&review.pinned}/>}
@@ -286,9 +290,10 @@ export function Intent({s,name,back,select,act,firstPage=1}){
         <small>#{diff.key} · V{review.revision}</small>
         {review.binding&&<small className="cellCaption">{tr('表格来源')} · {review.binding.book} / {review.binding.cell} · {review.binding.source}</small>}
         <Difference diff={diff}/>
+        {view.type==='pptx'&&diff.edit==='move'&&!diff.series&&!shareActive&&<LayoutTool sample key={review.version} {...{view,review,state,invoke,run,busy}}/>}
         <div>{review.copy}</div>
         <div className="rLine">
-          {!review.binding&&<button onClick={()=>editAgain(true)} disabled={busy}>调整修改</button>}
+          {!review.binding&&!diff.series&&<button onClick={()=>editAgain(true)} disabled={busy}>调整修改</button>}
           {!!review.previous&&<button onClick={()=>submit('undo')} disabled={busy}><Undo2 size={14}/> 撤回修改</button>}
           <button className="primary" onClick={()=>submit('accept')} disabled={busy||!selectedDiff||dirty.current}><Check size={15}/> 确认并另存</button>
         </div>
