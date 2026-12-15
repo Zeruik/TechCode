@@ -36,7 +36,11 @@ export function noteSources(store,{scope,project,chat}){
     for(const note of store.notes.get(c.id)||[]){
       if(!single&&note.root!==project)continue
       const text=single?note.local:note.shared
-      if(text&&note.turn)rows.push({source:c.id,title:c.title,turn:note.turn,at:note.at,text})
+      // A title can be derived from an unrelated private or discarded turn.
+      const erased=store.prefs.noteBlocks?.[c.id]?.[note.turn]
+      if(text&&note.turn&&erased!=='all'&&(single||!erased)){
+        rows.push({source:c.id,title:single?c.title:'#'+c.id.slice(0,8),turn:note.turn,at:note.at,text})
+      }
     }
   }
   rows.sort((a,b)=>b.at-a.at||a.turn.localeCompare(b.turn))
@@ -57,10 +61,7 @@ export function discardNotes(store,jobs,a){
   // One durable decision before any chat is rewritten. Even after a crash
   // Store.get(), Store.index() and Store.save() enforce that decision.
   store.change({noteBlocks:blocks})
-  for(const id of targets){
-    const cached=applyNoteBlocks({id,turns:[],notes:store.notes.get(id)},store.prefs)
-    store.notes.set(id,cached.notes)
-  }
+
   for(const id of targets){
     const c=store.get(id)
     if(c)store.save(c)

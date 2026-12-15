@@ -35,11 +35,11 @@ export function effectiveNotes(store,chat){
   const p=store.prefs,root=chat?.project??p.project,solo=chat?.fork?.schema===1||(chat?.standalone??p.standalone)
   const manual=chat?.memory||'',project=solo?'':p.memories?.[root]||''
   const recent=[]
-  const local=availableNotes(chat)
+  const local=availableNotes(chat).filter(r=>p.noteBlocks?.[chat?.id]?.[r.turn]!=='all')
   const own=new Set(local.map(r=>r.turn))
   if(!solo&&p.autoNotes!==false)for(const row of store.history.values()){
     if(row.standalone||row.project!==root||row.archived)continue
-    for(const note of store.notes?.get(row.id)||[])if(note.root===root&&note.shared)recent.push(note)
+    for(const note of store.notes?.get(row.id)||[])if(note.root===root&&note.shared&&!p.noteBlocks?.[row.id]?.[note.turn])recent.push(note)
   }
   const roll=(fixed,lines)=>bounded(lines,4000-fixed.length-(fixed?1:0))
   const shared=roll(project,recent.sort((a,b)=>b.at-a.at).map(r=>r.shared))

@@ -71,7 +71,7 @@ export function installData(root,base){
         if(!bytes.equals(fs.readFileSync(dst)))throw Error('迁移校验失败。')
       }
     }
-    for(const name of ['Local State','vault.json','preferences.json','pet.json','catalog.json','chats','usage.json','schedules.json']){
+    for(const name of ['Local State','vault.json','preferences.json','note-privacy','pet.json','catalog.json','chats','usage.json','schedules.json']){
       const from=path.join(legacy,name)
       if(fs.existsSync(from))copy(from,path.join(stage,name))
     }

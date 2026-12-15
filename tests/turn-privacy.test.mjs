@@ -143,3 +143,84 @@ test('shared erasure keeps private notes, rejects stale/wrong projects and canno
   assert(!JSON.stringify(effectiveNotes(after,real)).includes(sign))
   assert(!JSON.stringify(noteSources(after,b)).includes(sign))
 })
+
+test('an older settings and conversation backup cannot bring back discarded notes',t=>{
+  const {add,store,reopen,project}=setup(t)
+  const first=add(sign),c=add(visible),turn=first.turns[0].id
+  const chat=path.join(store.dir(c.id),'chat.json')
+  const saved=[store.file,chat].map(file=>[file,fs.readFileSync(file)])
+  const rollBack=()=>{for(const [file,bytes] of saved)fs.writeFileSync(file,bytes);return reopen()}
+  for(const scope of ['project','chat']){
+    const q={project,chat:c.id,scope}
+    discardNotes(store,new Map(),{...q,version:noteSources(store,q).version,source:c.id,turn})
+    const restored=rollBack()
+    const restoredChat=restored.get(c.id)
+    assert(!JSON.stringify(noteSources(restored,q)).includes(sign),scope+' note exposed')
+    assert(!effectiveNotes(restored,{project}).memory.includes(sign))
+    assert.equal(plain(restoredChat).includes(sign),scope==='project')
+    assert(plain(restoredChat).includes(visible))
+    assert.equal(restoredChat.turns[0].prompt,sign)
+    restored.save(structuredClone(c))
+    assert(!JSON.stringify(noteSources(reopen(),q)).includes(sign))
+  }
+})
+
+test('legacy deletion and pause survive an older preference file; explicit enable only affects allowed turns',t=>{
+  const {add,store,reopen,project}=setup(t)
+  const a=add(sign),c=add(visible),turn=a.turns[0].id
+  const previous=fs.readFileSync(store.file)
+  // A data directory from before the independent revocation ledger.
+  fs.writeFileSync(store.file,JSON.stringify({...store.prefs,autoNotes:false,noteBlocks:{[c.id]:{[turn]:'all'}}}))
+  const migrated=reopen()
+  const decision=path.join(store.noteRecords.dir,c.id+'.json')
+  const record=fs.readFileSync(decision,'utf8')
+  assert(![sign,visible,project].some(v=>record.includes(v)))
+  assert.equal(migrated.prefs.autoNotes,false)
+  fs.writeFileSync(store.file,previous)
+  const restored=reopen()
+  assert.equal(restored.prefs.autoNotes,false)
+  assert(!JSON.stringify(effectiveNotes(restored,c)).includes(visible))
+  restored.change({autoNotes:true})
+  restored.change({noteBlocks:{[c.id]:{[turn]:'shared'}}})
+  const live=reopen()
+  assert.equal(live.prefs.autoNotes,true)
+  assert.equal(live.prefs.noteBlocks[c.id][turn],'all')
+  assert(!JSON.stringify(effectiveNotes(live,c)).includes(sign))
+  assert(JSON.stringify(effectiveNotes(live,c)).includes(visible))
+  for(const t of c.turns){t.chatOnly=true;t.companion={}}
+  assert(!phoneNotes(c,live.prefs).includes(sign))
+  assert(phoneNotes(c,live.prefs).includes(visible))
+})
+
+test('damaged revocation cannot grant access to the affected source or suppress unrelated conversations',t=>{
+  const {add,store,reopen}=setup(t)
+  const a=add(sign)
+  store.newChat()
+  const b=add(visible)
+  store.change({noteBlocks:{[a.id]:{[a.turns[0].id]:'all'}}})
+  const file=path.join(store.noteRecords.dir,a.id+'.json')
+  const bytes=fs.readFileSync(file,'utf8').replace('all','shared')
+  fs.writeFileSync(file,bytes)
+  const after=reopen()
+  assert(after.unavailable.has(a.id))
+  assert(!after.history.has(a.id))
+  assert.throws(()=>after.get(a.id),/不可用/)
+  assert.throws(()=>after.save(a),/不可用/)
+  assert(plain(after.get(b.id)).includes(visible))
+  assert.equal(fs.readFileSync(file,'utf8'),bytes)
+})
+
+test('a crash before the settings mirror is committed does not reactivate memory or reuse a delayed summary',t=>{
+  const {add,store,reopen,project}=setup(t)
+  const c=add(sign)
+  const opts={project,chat:c.id,scope:'chat'}
+  const original=store.file
+  store.file=path.dirname(store.file) // atomic replacement of a directory by a file must fail
+  assert.throws(()=>discardNotes(store,new Map(),{...opts,version:noteSources(store,opts).version,all:true}))
+  store.file=original
+  assert.equal(noteSources(store,opts).rows.length,0)
+  assert(!effectiveNotes(store,c).chatMemory.includes(sign))
+  assert(!plain(reopen().get(c.id)).includes(sign))
+  store.save(c)
+  assert(!plain(reopen().get(c.id)).includes(sign))
+})

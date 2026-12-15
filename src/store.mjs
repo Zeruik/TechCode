@@ -1,6 +1,7 @@
 import {readDecisions} from './branch-decisions.mjs'
 import {resolveFork,storeFork,borrowedFile,cut,invalidateForks,epoch} from './fork-lineage.mjs'
 import {applyNoteBlocks} from './note-control.mjs'
+import {NoteRecords} from './note-records.mjs'
 import {replaceFile} from './replace-file.mjs'
 import {createRun,recoverRun} from './run-state.mjs'
 import fs from 'node:fs'
@@ -119,6 +120,9 @@ export class Store{
       provider:'local',models:Object.fromEntries(Object.entries(providers).map(([k,v])=>[k,v.models[0]])),mode:'review'
     })
     this.prefs={parallel:50,effort:{},autoModels:true,extraRoots:[],...this.prefs}
+    this.unavailable=new Set()
+    this.noteRecords=new NoteRecords(dir,put)
+    this.noteRecords.restore(this.prefs,this.unavailable)
     if(this.fresh)this.prefs.seenHighlights=highlightsVersion
     if(this.prefs.wallpaper&&migratedWall(this.prefs.wallpaper)!==this.prefs.wallpaper)
       this.change({wallpaper:migratedWall(this.prefs.wallpaper)})
@@ -129,7 +133,6 @@ export class Store{
     }
     if(!this.prefs.parallelCustom)this.prefs.parallel=50
     this.notes=new Map();this.history=new Map();this.skillUses=new Map()
-    this.unavailable=new Set()
     for(const f of fs.readdirSync(this.base,{withFileTypes:true})){
       if(!f.isDirectory()||!uuid.test(f.name))continue
       let c
@@ -239,9 +242,30 @@ export class Store{
           ?record:{...record,roots:{},epoch:randomUUID()}]))
     }
     if(prefs.access!=='full')delete prefs.fullGrant
+    if(data.autoNotes===false){
+      this.noteRecords.setPaused(true)
+      this.prefs.autoNotes=false
+    }
+    if(data.noteBlocks){
+      // Record each decision before mirroring it. Even on partial disk
+      // failure, already committed decisions also apply in this process.
+      const blocks=prefs.noteBlocks={...this.prefs.noteBlocks}
+      try{
+        for(const [id,row] of Object.entries(data.noteBlocks)){
+          if(this.unavailable.has(id))continue
+          if(blocks[id]===row)continue
+          blocks[id]=this.noteRecords.save(id,row,blocks[id])
+          if(this.notes.has(id))this.notes.set(id,applyNoteBlocks({id,turns:[],notes:this.notes.get(id)},prefs).notes)
+        }
+      }finally{
+        this.prefs.noteBlocks=blocks
+        this.onSourceChange?.()
+      }
+    }
     put(this.file,prefs)
+    if(data.autoNotes===true)this.noteRecords.setPaused(false)
     this.prefs=prefs
-    if(data.noteBlocks||data.forkKeys)this.onSourceChange?.()
+    if(data.forkKeys)this.onSourceChange?.()
   }
   newInWorkspace(root){
     if(root!==this.prefs.project)throw Error('项目已改变，请重新打开。')

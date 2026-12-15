@@ -65,5 +65,5 @@ export function handoffTurns(chat){
 export function phoneNotes(chat,prefs){
   if(prefs.autoNotes===false||!chat.notes?.length)return ''
   const ids=new Set(chat.turns.filter(t=>!omitNotes(t)&&t.chatOnly&&t.companion&&t.status==='done'&&!t.originProject&&!t.chatSearch).map(t=>t.id))
-  return chat.notes.filter(n=>ids.has(n.turn)&&n.local&&!hasSecret(n.local)).map(n=>safe(n.local,500)).join('\n').slice(0,4000)
+  return chat.notes.filter(n=>ids.has(n.turn)&&prefs.noteBlocks?.[chat.id]?.[n.turn]!=='all'&&n.local&&!hasSecret(n.local)).map(n=>safe(n.local,500)).join('\n').slice(0,4000)
 }
