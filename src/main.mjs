@@ -172,6 +172,7 @@ const emit=obj=>{
   if(win&&!win.isDestroyed())win.webContents.send('change',obj)
   pet?.update(obj)
 }
+import {decisionAction} from './branch-decisions.mjs'
 import {noteSources,discardNotes} from './note-control.mjs'
 import {LocalLookup} from './local-lookup.mjs'
 let lookup
@@ -410,6 +411,12 @@ async function action(op,a={}){
     })
     case 'mobileForget':return guard(()=>{store.change({mobileRelay:'',mobileAutomatic:true});return true})
     case 'mobileRevoke':companion.stop();return companion.status()
+    case 'decision':{
+      if(['commit','remove'].includes(a.action)&&!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
+      const result=decisionAction(store,a,id=>jobs.get(id))
+      if(a.action==='remove'||a.action==='commit')emit({type:'reload'})
+      return result
+    }
     case 'noteSources':return noteSources(store,a)
     case 'lookupOpen':return lookup.open(a)
     case 'lookupQuery':return lookup.search(a)

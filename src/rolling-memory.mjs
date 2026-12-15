@@ -17,7 +17,7 @@ function bounded(lines,max){
   return result.join('\n')
 }
 export function updateNotes(chat,t,prefs){
-  if(omitNotes(t)||t.status!=='done'||prefs?.autoNotes===false||t.timer||t.originProject)return
+  if(t.borrowed||omitNotes(t)||t.status!=='done'||prefs?.autoNotes===false||t.timer||t.originProject)return
   const prompt=excerpt(t.prompt,120).replace(/(?:^|[，,。；;\n])\s*(?:请)?(?:这次|本次|本轮)?(?:只需?|仅需?)?(?:回复|回答|输出|返回|reply only|respond only).*/iu,'').trim()
   if(!prompt||/^(?:谢谢|好的?|继续|你好|ok|thanks)[!！。]*$/i.test(prompt))return
   const reply=excerpt(t.items.findLast(i=>i.kind==='text')?.content,180)
@@ -27,12 +27,12 @@ export function updateNotes(chat,t,prefs){
   const share=files.length||!/[?？]$/.test(prompt)
   const local=topic+(reply?' · 回复摘要：'+reply:'')
   const prev=(chat.notes||[]).filter(r=>r.turn!==t.id&&r.local!==local)
-  const next=[{turn:t.id,at:t.end,local,shared:t.chatOnly||chat.standalone||!share?'':topic,root:chat.standalone?null:chat.project},...prev]
+  const next=[{turn:t.id,at:t.end,local,shared:t.chatOnly||chat.fork?.schema===1||chat.citations?.length||chat.standalone||!share?'':topic,root:chat.standalone?null:chat.project},...prev]
   let left=4000
   chat.notes=next.filter(r=>{if(r.local.length>left)return false;left-=r.local.length+1;return true})
 }
 export function effectiveNotes(store,chat){
-  const p=store.prefs,root=chat?.project??p.project,solo=chat?.standalone??p.standalone
+  const p=store.prefs,root=chat?.project??p.project,solo=chat?.fork?.schema===1||(chat?.standalone??p.standalone)
   const manual=chat?.memory||'',project=solo?'':p.memories?.[root]||''
   const recent=[]
   const local=availableNotes(chat)
@@ -43,7 +43,8 @@ export function effectiveNotes(store,chat){
   }
   const roll=(fixed,lines)=>bounded(lines,4000-fixed.length-(fixed?1:0))
   const shared=roll(project,recent.sort((a,b)=>b.at-a.at).map(r=>r.shared))
-  const personal=roll(manual,p.autoNotes===false?[]:local.map(r=>r.local))
+  const imported=(chat?.citations||[]).filter(r=>r.excerpt).map(r=>'已确认引用：'+r.excerpt)
+  const personal=roll(manual,[...imported,...(p.autoNotes===false?[]:local.map(r=>r.local))])
   const others=roll(project,recent.filter(r=>!own.has(r.turn)).map(r=>r.shared))
   return {shared,personal,memory:[project,others].filter(Boolean).join('\n'),chatMemory:[manual,personal].filter(Boolean).join('\n')}
 }

@@ -55,7 +55,7 @@ export function mayRemember(chat,t,q){
 // Copy only text already shared with this phone. Never import an older task's
 // capabilities, filenames, attachments, role instructions or tool output.
 export function handoffTurns(chat){
-  return chat.turns.filter(t=>!omitNotes(t)&&!t.timer&&!t.originProject&&t.status==='done').slice(-8).map(t=>({
+  return chat.turns.filter(t=>!t.borrowed&&!omitNotes(t)&&!t.timer&&!t.originProject&&t.status==='done').slice(-8).map(t=>({
     id:randomUUID(),at:t.at,status:'done',model:t.model,effort:t.effort,mode:'read',
     sourceProvider:t.sourceProvider||chat.provider,transferred:true,
     prompt:safe(t.prompt,1600),files:[],media:[],

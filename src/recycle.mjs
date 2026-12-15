@@ -1,3 +1,4 @@
+import {invalidateForks} from './fork-lineage.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {randomUUID,randomBytes,createHmac,createHash} from 'node:crypto'
@@ -142,6 +143,7 @@ export class Recycle{
     const receipt=inside(dst,'entry.json',true)
     try{
       this.write(receipt,{id,ticket,project,standalone,title,digest,at:Date.now(),claim:owned===expected?owned:null})
+      invalidateForks(s,id)
       fs.renameSync(src,inside(dst,'records',true))
     }catch(e){
       try{if(stat(receipt))fs.unlinkSync(receipt);fs.rmdirSync(dst)}catch{}

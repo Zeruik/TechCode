@@ -1,3 +1,4 @@
+import {BringBack,DecisionList} from './branch-panel.jsx'
 import {logicKey} from './logic-runtime.mjs'
 import {useMemo,useState,useRef,useLayoutEffect,useEffect,memo} from 'react'
 import {I,CopyBtn,IconBtn,basename,call,Logo} from './widgets.jsx'
@@ -269,9 +270,10 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
       <div className="turnFoot">{reply&&<CopyBtn text={reply} label="复制回复"/>}
         {reply&&<Speak text={reply} s={s} notify={notify}/>}
         {!t.omitMemory&&t.status==='done'&&<IconBtn icon={GitFork} size={15} label="从这轮创建对话分支" onClick={()=>act('branch',{id:s.chat,turn:t.id})}/>}
+        {s.current.fork?.schema===1&&!t.borrowed&&!t.omitMemory&&t.status==='done'&&<BringBack chat={s.chat} t={t} notify={notify}/>}
         {!t.omitMemory&&t.plan&&t.status==='done'&&s.current.turns.at(-1)===t&&<button className="reviewTask" disabled={locked} title="切到项目修改权限，起草执行指令" onClick={onPlan}>按方案继续…</button>}
         {t.omitMemory&&<small title="保留聊天记录，跳过自动摘要和后续模型上下文">不计入记忆</small>}
-        {!t.omitMemory&&learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
+        {!t.borrowed&&!t.omitMemory&&learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
         {t.tokens&&<small title={'输入 '+t.tokens.input+' · 输出 '+t.tokens.output}>{(t.tokens.input+t.tokens.output).toLocaleString()} Token</small>}
         {files.size>0&&<span className="inline"><I icon={FileDiff} size={15}/>已写入 {files.size} 个文件</span>}
         {['error','stopped'].includes(t.status)&&<>
@@ -299,7 +301,7 @@ export function Chat({previewMedia,showAgents,s,learn,peek,onPlan,edit,locked,ac
     <div className="history" ref={pane} onScroll={()=>{
       const p=pane.current,dist=p.scrollHeight-p.scrollTop-p.clientHeight
       stick.current=dist<50;setJump(dist>180)
-    }}><div ref={inner} className="width">{s.current.turns.map(t=><Turn previewMedia={previewMedia} showAgents={showAgents} onPlan={onPlan} peek={peek} learn={learn} key={t.id} s={s} t={t} act={act} notify={notify} provider={s.provider} edit={edit} locked={locked} pending={s.pending.length>0} job={s.pool.find(j=>j.id===s.chat)}/>)}</div></div>
+    }}><div ref={inner} className="width">{s.current.fork?.schema===1&&<div className="branchOrigin"><I icon={GitFork} size={15}/><strong>对话分支</strong> · {s.current.fork.chat.slice(0,6)} / {s.current.fork.turn.slice(0,6)}<p>仅引用分叉前已完成的消息，权限需重新确认。项目记忆不会自动带入。</p></div>}<DecisionList key={s.chat} current={s.current} notify={notify}/>{s.current.turns.map(t=><Turn previewMedia={previewMedia} showAgents={showAgents} onPlan={onPlan} peek={peek} learn={learn} key={t.id} s={s} t={t} act={act} notify={notify} provider={s.provider} edit={edit} locked={locked} pending={s.pending.length>0} job={s.pool.find(j=>j.id===s.chat)}/>)}</div></div>
     {jump&&<IconBtn label="回到最新回复" icon={ArrowDown} className="jump" onClick={bottom}/>}
   </div>
 }

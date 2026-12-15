@@ -1,3 +1,5 @@
+import {readDecisions} from './branch-decisions.mjs'
+import {resolveFork,storeFork,borrowedFile,cut,invalidateForks,epoch} from './fork-lineage.mjs'
 import {applyNoteBlocks} from './note-control.mjs'
 import {replaceFile} from './replace-file.mjs'
 import {createRun,recoverRun} from './run-state.mjs'
@@ -165,7 +167,7 @@ export class Store{
     if(!uuid.test(id))throw Error('对话编号无效。')
     return inside(this.base,id,true)
   }
-  get(id){
+  get(id,depth=0,skipDecisions=false){
     if(!id)return null
     if(this.unavailable.has(id))throw Error('这份对话暂时不可用，请先检查本地记录。')
     const file=path.join(this.dir(id),'chat.json')
@@ -175,6 +177,7 @@ export class Store{
       !c.turns.every(t=>t&&typeof t==='object'&&(!t.items||Array.isArray(t.items))&&
         (!t.workers||Array.isArray(t.workers))&&(!t.extensions||Array.isArray(t.extensions))&&
         (!t.usedSkills||Array.isArray(t.usedSkills))))throw Error('对话结构或目录不匹配，已保留原始记录。')
+    resolveFork(this,c,depth)
     // Older opt-out requests may predate the flag. Don't reuse their snapshots.
     if(c.turns.some(t=>!t.omitMemory&&omitNotes(t))){
       delete c.workers
@@ -183,7 +186,9 @@ export class Store{
       for(const t of c.turns)if(omitNotes(t))t.omitMemory=true
       if(c.turns[0]?.omitMemory&&c.titleSource!=='manual')c.title='不计入记忆'
     }
-    return applyNoteBlocks(c,this.prefs)
+    applyNoteBlocks(c,this.prefs)
+    if(c.decisions?.length&&!skipDecisions)c.citations=readDecisions(this,c)
+    return c
   }
   index(c){
     applyNoteBlocks(c,this.prefs)
@@ -192,7 +197,7 @@ export class Store{
     if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.filter(t=>!omitNotes(t)).flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c
     this.history.set(id,{id,title,provider,project,pinned,updated,standalone,archived,unread,
-      phoneHome:c.phoneHome,lastPrompt:tail?.prompt?.slice(0,200),lastState:tail?.status,lastModel:tail?.model,lastEffort:tail?.effort,lastChatOnly:!!tail?.chatOnly,
+      parent:c.fork?.schema===1?c.fork.chat:null,phoneHome:c.phoneHome,lastPrompt:tail?.borrowed?undefined:tail?.prompt?.slice(0,200),lastState:tail?.status,lastModel:tail?.model,lastEffort:tail?.effort,lastChatOnly:!!tail?.chatOnly,
       goalState:tail?.goal?.state,accepted:!!tail?.accepted})}
   isLoose(root){
     const parent=path.dirname(root).toLowerCase(),name=path.basename(root)
@@ -217,9 +222,14 @@ export class Store{
   save(c){
     if(this.unavailable.has(c.id))throw Error('这份对话暂时不可用，请先检查本地记录。')
     applyNoteBlocks(c,this.prefs)
-    put(path.join(this.dir(c.id),'chat.json'),c);this.index(c)
+    const before=this.history.get(c.id)
+    if(before&&(before.project!==c.project||!!before.standalone!==!!c.standalone||c.archived&&!before.archived))
+      invalidateForks(this,c.id)
+    const {citations,...record}=storeFork(c)
+    put(path.join(this.dir(c.id),'chat.json'),record);this.index(record)
     // Journal failures must never make a committed file operation look retryable.
-    try{this.ledger?.record(c)}catch{this.ledgerFailed=true}
+    try{this.ledger?.record(record)}catch{this.ledgerFailed=true}
+    if(this.prefs.forkKeys?.[c.id])this.onSourceChange?.(c.id)
   }
   change(data){
     const prefs={...this.prefs,...data}
@@ -231,6 +241,7 @@ export class Store{
     if(prefs.access!=='full')delete prefs.fullGrant
     put(this.file,prefs)
     this.prefs=prefs
+    if(data.noteBlocks||data.forkKeys)this.onSourceChange?.()
   }
   newInWorkspace(root){
     if(root!==this.prefs.project)throw Error('项目已改变，请重新打开。')
@@ -267,7 +278,7 @@ export class Store{
     if(!c||!c.turns?.length)throw Error('当前没有可交接的对话。')
     if(c.turns.at(-1).status==='running'||c.turns.at(-1).status==='queued')throw Error('请先结束或停止当前任务。')
     const local=id==='local'?{localService:savedLocalProfile(service,model,this.prefs.localContexts)}:{}
-    const nextId=randomUUID(),turns=c.turns.filter(t=>!omitNotes(t)).slice(-8)
+    const nextId=randomUUID(),turns=c.turns.filter(t=>!t.borrowed&&!omitNotes(t)).slice(-8)
     if(!turns.length)throw Error('没有可交接的记录，本轮不计入记忆。')
     for(const t of turns)for(const m of t.media||[]){
       try{fs.copyFileSync(this.mediaFile(c.id,m),this.mediaFile(nextId,m,true),fs.constants.COPYFILE_EXCL)}
@@ -275,7 +286,7 @@ export class Store{
     }
     const mode=c.options?.mode==='read'?'read':'review'
     const next={id:nextId,title:(c.title||'新对话').slice(0,70)+' · '+providers[id].title,updated:Date.now(),
-      provider:id,project:c.project,standalone:c.standalone,turns,memory:c.memory||'',workers:c.workers||[],
+      provider:id,project:c.project,standalone:c.standalone,turns,memory:c.fork?.memory?'':c.memory||'',workers:c.workers||[],
       pdfExclusions:pdfExclusions(c),handoff:{from:c.provider,model:c.turns.at(-1)?.model,at:Date.now()},
       options:{model,...local,...(id==='relay'?{relay:this.prefs.relay}:{}),mode,access:'ask',
         effort:this.prefs.effort?.[modelKey({...this.prefs,...local,models:{...this.prefs.models,[id]:model}},id,model)],lead:this.prefs.lead}}
@@ -304,6 +315,7 @@ export class Store{
   }
   mediaFile(id,m,create=false){
     if(!/^[a-f0-9-]{36}$/.test(m?.id))throw Error(invalid)
+    if(!create&&m.forkTurn)return borrowedFile(this,id,m)
     const folder=this.dir(id)
     if(create)fs.mkdirSync(folder,{recursive:true})
     const file=inside(folder,m.id+(m.kind==='image'?'.jpeg':m.kind==='binary'?'.bin':'.txt'),create)
@@ -344,15 +356,11 @@ export class Store{
   branch(id,turn){
     const prior=this.get(id),index=prior?.turns.findIndex(t=>t.id===turn)
     if(!prior||index<0||prior.turns[index].status!=='done')throw Error('请从已完成的回复创建分支。')
-    const c={id:randomUUID(),title:prior.title.slice(0,80)+' · 分支',updated:Date.now(),provider:prior.provider,project:prior.project,standalone:prior.standalone,
-      fork:{chat:id,turn},turns:prior.turns.slice(0,index+1).filter(t=>!omitNotes(t)),memory:prior.memory||'',pdfExclusions:pdfExclusions(prior)}
-    if(!c.turns.length||c.turns.at(-1).id!==turn)throw Error('本轮不计入记忆，请从其他回复创建分支。')
-    const {model,localService,relay,mode,lead,effort,team}=c.turns.at(-1)
+    const c={id:randomUUID(),title:'对话分支 · '+turn.slice(0,6),titleSource:'manual',updated:Date.now(),
+      provider:prior.provider,project:prior.project,standalone:prior.standalone,...cut(this,prior,index)}
+    const {model,localService,relay,mode,lead,effort,team}=prior.turns[index]
     c.options={model,localService,relay,mode,lead,effort,team,access:'ask'}
-    c.compression=c.turns.length===index+1&&prior.compression?.count<=index+1?prior.compression:null
-    for(const t of c.turns)if(t.goal&&['active','paused'].includes(t.goal.state))t.goal.state='cancelled'
-    for(const t of c.turns)for(const m of t.media||[])
-      fs.copyFileSync(this.mediaFile(id,m),this.mediaFile(c.id,m,true),fs.constants.COPYFILE_EXCL)
+    c.fork.targetEpoch=epoch(this,c.id)
     this.save(c);this.open(c.id)
   }
   failedTurn(chat,id){

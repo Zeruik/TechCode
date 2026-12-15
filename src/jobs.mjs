@@ -339,6 +339,30 @@ export class Scheduler{
     this.phoneFiles=new Map()
     this.workerSlots=new Slots(()=>this.store.prefs.agentLimit??10)
     this.slots=new Slots(()=>this.store.prefs.parallel,used=>this.send({type:'capacity',used}))
+    store.onSourceChange=id=>this.reviewSources(id)
+  }
+  reviewSources(id){
+    if(this.reviewing)return
+    this.reviewing=true
+    try{
+      for(const {chat} of [...this.entries.values()]){
+        if(chat.id===id||(!chat.citations?.length&&chat.fork?.schema!==1))continue
+        let fresh
+        try{fresh=this.store.get(chat.id)}catch{}
+        const visible=(fresh?.turns||[]).filter(t=>t.borrowed)
+        const links=(fresh?.citations||[]).filter(v=>!v.expired)
+        const lost=chat.turns.some(t=>t.borrowed&&!t.omitMemory&&!visible.some(v=>v.id===t.id&&!v.omitMemory))||
+          chat.citations?.some(r=>!r.expired&&!links.some(v=>v.id===r.id))||
+          chat.fork?.memory&&chat.memory&&!fresh?.memory
+        if(!lost)continue
+        chat.turns=[...visible,...chat.turns.filter(t=>!t.borrowed)]
+        chat.citations=fresh?.citations||[]
+        if(chat.fork?.memory)chat.memory=fresh?.memory||''
+        chat.compression=null
+        delete chat.workers
+        this.stop(chat.id,true)
+      }
+    }finally{this.reviewing=false}
   }
   get running(){return this.entries.size>0}
   get(id){return this.entries.get(id)}
@@ -390,6 +414,7 @@ export class Scheduler{
   }
   drain(){
     if(this.closing)return
+    this.reviewSources()
     const all=[...this.entries.values()],active=all.filter(e=>e.job),wait=[]
     for(const entry of all){
       if(entry.job)continue
