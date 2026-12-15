@@ -44,13 +44,16 @@ function fixture({computer,web,companion}={}){
 
 test('revoking a running work grant also invalidates only that conversation’s live review and media',async()=>{
   const calls=[]
-  const port={allowed:id=>id==='one',clips:{forget:id=>calls.push('video '+id)}}
-  const other={allowed:()=>false,clips:{forget:()=>assert.fail('wrong project')}}
+  const {TaskPort}=await import('../src/task-port.mjs')
+  const port={allowed:id=>id==='one',clips:{forget:id=>calls.push('video '+id)},retire:TaskPort.prototype.retire,revoked:new Map()}
+  const other={allowed:()=>false,retire:TaskPort.prototype.retire,revoked:new Map(),clips:{forget:()=>assert.fail('wrong project')}}
   const companion={session:{ports:new Map([[1,port],[2,other]]),work:{row:{thread:'one'},end:()=>calls.push('ended')}},
     reviews:{forget:id=>calls.push('review '+id)}}
   const {revoke,revoked}=fixture({companion})
   await revoke()
   assert.deepEqual(calls,['ended','review one','video one'])
+  assert.deepEqual([...port.revoked.keys()],['one'])
+  assert(!other.revoked.size)
   assert.deepEqual(revoked,[{device:undefined,id:'one'}])
 })
 

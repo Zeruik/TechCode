@@ -139,3 +139,26 @@ test('Phone video requires matching type, byte count and digest, receipts replay
   phone.clear()
   assert.throws(()=>checkMedia([{name:'file.mp4',raw:'a'.repeat(clipBytes/3*4+4)}]))
 })
+
+test('an outstanding phone video dialog cannot revive a grant after explicit withdrawal',t=>{
+  const {port,turn,m,chat,info,grant}=setup(t)
+  const target={chat:chat.id,turn:turn.id,id:m.id}
+  const pending=port.clips.share(port,target)
+  grant(true)
+  const first=info()
+  grant(false)
+  assert.equal(info(),null)
+  assert.throws(()=>port.clips.share(port,{...target,key:pending.key,allow:true}))
+  assert.equal(info(),null)
+  grant(true)
+  assert.notEqual(info().token,first.token)
+})
+test('archived video is unavailable even with a prior grant',t=>{
+  const {chat,store,info,read,grant}=setup(t)
+  grant(true)
+  const meta=info()
+  chat.archived=Date.now()
+  store.save(chat)
+  assert.equal(info(),null)
+  assert.throws(()=>read(meta))
+})

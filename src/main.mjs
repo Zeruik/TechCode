@@ -381,7 +381,7 @@ function revokeLiveAccess(id,readOnly=false){
   if(!id)return
   if(companion?.session?.work?.row?.thread===id)companion.session.work.end()
   companion?.reviews?.forget(id)
-  for(const port of companion?.session?.ports?.values()||[])if(port.allowed(id))port.clips.forget(id,jobs.get(id)?.chat||store.get(id))
+  for(const port of companion?.session?.ports?.values()||[])if(port.allowed(id))port.retire(id,jobs.get(id)?.chat||store.get(id))
   const link=computer.link
   if(link&&(link.turn?link.chat:link.scope?.chat)===id)computer.stop()
   web.revoke(id)
@@ -1091,6 +1091,7 @@ async function action(op,a={}){
         }else if(a.type==='archive'){
           if(c.followups?.length)throw Error('请先处理待发消息。')
           if(timers.rows.some(r=>r.enabled&&r.config.chat===a.id))throw Error('请先暂停或解绑关联的定时任务。')
+          revokeLiveAccess(c.id,true)
           c.archived=Date.now();store.save(c)
           if(p.chat===a.id)store.newChat()
         }else if(a.type==='restore'){
@@ -1114,7 +1115,7 @@ async function action(op,a={}){
           if(!preview||preview.token!==a.token||preview.row!==row||preview.revision!==revision||preview.expires<Date.now())
             throw Error('对话已变化或确认已过期，请重新核对后再操作。')
           titles.pending.get(a.id)?.abort()
-          companion.reviews.forget(c.id)
+          revokeLiveAccess(c.id,true)
           store.bin.move(c.id,recycleRefs(),preview.claim)
           timers.detach(c.id)
           const name=store.prefs.projectTitles?.[c.project]

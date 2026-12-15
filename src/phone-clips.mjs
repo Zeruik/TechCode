@@ -48,11 +48,11 @@ export class PhoneClips{
     return digest([this.version,this.epochs.get(c.id)?.id,port.device,port.project,c.id,t.id,m.id,m.name,m.size,m.sha256])
   }
   describe(port,c,t,m){
-    if(!valid(m)||t.transferred||t.originProject&&t.originProject!==c.project)return null
+    if(c.archived||!valid(m)||t.transferred||t.originProject&&t.originProject!==c.project)return null
     const id=this.identity(port,c,t,m)
     const epoch=this.epochs.get(c.id)
     const own=(!epoch||epoch.previous&&!epoch.previous.has(t.id))&&t.companion===port.device&&m.clipThread===c.id
-    const token=this.grants.get(id)??(own?id:null)
+    const token=this.grants.get(id)?.token??(own?id:null)
     if(!token)return null
     return {id:m.id,bytes:m.size,sha256:m.sha256,token,chunkBytes,ext:m.name.split('.').pop().toLowerCase()}
   }
@@ -64,10 +64,11 @@ export class PhoneClips{
     const t=c?.turns.find(r=>r.id===a.turn),m=t?.media?.find(r=>r.id===a.id)
     requireValid(c?.project===port.root&&!c.archived&&valid(m)&&!t.transferred&&(!t.originProject||t.originProject===c.project))
     const key=this.identity(port,c,t,m)
-    const inspect=()=>({key,allowed:!!this.describe(port,c,t,m),device:digest(port.device).slice(0,8),sha256:m.sha256})
+    const version=()=>digest([key,port.epoch,this.grants.get(key)?.revision])
+    const inspect=()=>({key:version(),allowed:!!this.describe(port,c,t,m),device:digest(port.device).slice(0,8),sha256:m.sha256})
     if(a.allow===undefined)return inspect()
-    requireValid(a.key===key&&typeof a.allow==='boolean')
-    this.grants.set(key,a.allow?randomUUID():false)
+    requireValid(a.key===version()&&typeof a.allow==='boolean')
+    this.grants.set(key,{token:a.allow?randomUUID():false,revision:randomUUID()})
     this.proof=null
     return inspect()
   }

@@ -69,7 +69,7 @@ export class CompanionHost{
     clearTimeout(s.retry);clearInterval(s.pulse)
     s.socket?.terminate();s.socket=null
     s.state='offline'
-    for(const port of s.ports.values())port.uploads.clear()
+    for(const port of s.ports.values())port.suspend()
     for(const [id,e] of [...this.jobs.entries])if(e.chat.turns.at(-1)?.companion===s.device)this.jobs.stop(id)
   }
   resume(event){

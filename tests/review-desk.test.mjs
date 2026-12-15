@@ -9,6 +9,7 @@ import {Store} from '../src/store.mjs'
 import {makeOffice} from '../src/create-office.mjs'
 import {TaskLedger} from '../src/task-ledger.mjs'
 import {TaskPort} from '../src/task-port.mjs'
+import {CompanionHost} from '../src/companion-host.mjs'
 import {ReviewDesk} from '../src/review-desk.mjs'
 import {sha} from '../src/office-parts.mjs'
 import {inspectOffice} from '../src/office-intent.mjs'
@@ -240,3 +241,45 @@ for(const cause of ['revoked','expired','replaced','another writer']){
     assert.deepEqual(fs.readdirSync(root).filter(x=>x.endsWith('.docx')),[fixture.name])
   })
 }
+
+for(const event of ['lock-screen','suspend'])test('a pending copy decision cannot outlive '+event+', even after the pairing resumes',t=>{
+  const {desk,port,local,remote,share,pick,thread,root,s}=setup(t)
+  const host=new CompanionHost({store:s,reviews:desk,jobs:{entries:new Map()}})
+  const session=host.session={confirmed:true,leaseUntil:Date.now()+300000,all:true,entries:[],device:port.device,ports:new Map([[port.project,port]])}
+  host.watch=()=>{}
+  port.valid=()=>host.active(session)
+  const active=share(pick())
+  const history=()=>port.handle({v:1,device:port.device,project:port.project,op:'thread.history',thread})
+  const revision=history().revision
+  host.pause(event)
+  assert.throws(()=>remote('accept',active))
+  host.resume(event==='suspend'?'resume':'unlock-screen')
+  assert(host.active(session))
+  assert.throws(()=>remote('accept',active))
+  assert.equal(fs.readdirSync(root).filter(n=>n.endsWith('.docx')).length,1)
+  assert.notEqual(history().revision,revision)
+  const restored=local('status',active)
+  assert.equal(restored.state,'preview')
+  const fresh=share(restored)
+  assert.notEqual(fresh.access,active.access)
+  assert(remote('accept',fresh).accepted)
+  assert.equal(local('status',fresh).state,'verified')
+})
+test('a thread authority cycle stales even a prepared start whose model and last turn have not changed',t=>{
+  const {port,thread,s}=setup(t)
+  const base={v:1,device:port.device,project:port.project,thread}
+  const state=()=>port.handle({...base,op:'thread.history'})
+  const before=state()
+  let writes=0
+  port.start=()=>{writes++}
+  const operation={...base,op:'turn.start',turn:before.turn,revision:before.revision,text:'prepared earlier',id:randomUUID()}
+  port.retire(randomUUID())
+  assert.equal(before.revision,state().revision)
+  port.retire(thread,s.get(thread))
+  const after=state()
+  assert.notEqual(before.revision,after.revision)
+  assert.throws(()=>port.handle(operation))
+  assert.equal(writes,0)
+  assert(port.handle({...operation,id:randomUUID(),revision:after.revision}).accepted)
+  assert.equal(writes,1)
+})

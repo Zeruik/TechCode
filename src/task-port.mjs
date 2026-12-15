@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 import {omitNotes} from './turn-privacy.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -61,7 +62,21 @@ export class TaskPort{
     this.uploads=new PhoneUploads(jobs.runtime?.readPdf)
     this.trustedPhone=trustedPhone===true&&!!control
     this.clips=new PhoneClips()
+    this.epoch=randomUUID()
+    this.revoked=new Map()
     this.phone={chat:true,attachments:true,video:1,search:true,handoff:true}
+  }
+  // Make actions prepared before a lock or a permission change stale, even
+  // when the same phone reconnects and the chat itself did not change.
+  suspend(){
+    this.epoch=randomUUID()
+    this.revoked.clear()
+    this.uploads.clear()
+    this.reviews?.stopPort(this)
+  }
+  retire(thread,chat){
+    this.revoked.set(thread,randomUUID())
+    this.clips.forget(thread,chat)
   }
   allowed(id){
     const c=this.store.history.get(id)
@@ -199,7 +214,7 @@ export class TaskPort{
     if(a.op==='thread.draft'||a.op==='thread.start'||uploading&&a.thread==null){
       check(a.project===this.project&&this.control&&this.menu&&a.thread==null&&a.turn==null)
       const draft=this.draft(),menu=this.menu(draft,false)
-      const revision=digest(['create',this.device,this.project,draft.options.mode,menu])
+      const revision=digest(['create',this.device,this.project,draft.options.mode,menu,this.epoch])
       const canStart=menu.providers.length>0
       if(uploading)return this.upload(a,revision,canStart)
       if(a.op==='thread.draft')return {...this.neighbors(a,project),revision,canStart,provider:null,selection:menu.selection,
@@ -224,7 +239,7 @@ export class TaskPort{
     const options=chat.options||last
     const menu=this.menu?.(chat,!!e)
     const queue=queueState(this,chat,e,menu)
-    const revision=digest([menu,this.trustedPhone,chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.paused,chat.followups?.map(x=>[x.id,x.device,x.text,x.route])])
+    const revision=digest([menu,this.trustedPhone,this.epoch,this.revoked.get(chat.id),chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.paused,chat.followups?.map(x=>[x.id,x.device,x.text,x.route])])
     const mine=last.companion===this.device
     const canStart=this.control&&!chat.archived&&(menu?menu.providers.length>0:chat.provider==='local')&&!e&&(!chat.followups?.length||chat.followups.every(row=>row.device===this.device))
     if(uploading)return this.upload(a,revision,canStart)
