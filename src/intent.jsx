@@ -112,6 +112,7 @@ export function Intent({s,name,back,select,act,firstPage=1}){
   const [key,K]=useState(''),[text,T]=useState(''),[sharing,S]=useState(false),[current,Now]=useState(Date.now())
   const [suggestion,suggest]=useState(null),[linkVersion,relink]=useState(0)
   const [editing,editAgain]=useState(false),panel=useRef(null)
+  const [incoming,handoff]=useState(false)
   const dirty=useRef(false),gate=useRef(0),live=useRef(false),working=useRef(false),initial=useRef(true)
   const reset=()=>{suggest(null);T('');K('');S(false)}
   const focus=item=>{suggest(null);dirty.current=!!review?.diff;editAgain(true);K(item.key);T(item.edit==='move'?'':item.text||'');E('')}
@@ -123,6 +124,7 @@ export function Intent({s,name,back,select,act,firstPage=1}){
   const invoke=(action,data={})=>call('reviewDesk',{action,name,thread,project,...data})
   const assign=r=>{
     put(r)
+    handoff(false)
     dirty.current=false
     editAgain(false)
     if(r?.key&&r?.diff){K(r.key);T(r.diff.edit==='move'?'':r.diff.after)}
@@ -169,7 +171,10 @@ export function Intent({s,name,back,select,act,firstPage=1}){
       try{
         const r=await invoke('status',{task:review.task})
         if(!stopped&&stamp===gate.current&&(r.revision!==review.revision||r.until!==review.until)){
-          if(dirty.current&&r.state==='preview'){put(r);E('手机更新了预览。请先核对差异。')}
+          if(r.state==='preview'&&(dirty.current||review.state==='preview'&&r.revision!==review.revision)){
+            // Retire the visible save button instead of changing its target.
+            put(r);handoff(true);S(false);E('')
+          }
           else{assign(r);E('')}
         }
       }catch(e){
@@ -198,6 +203,7 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     return row
   }
   const submit=(action,extra={})=>run(async()=>{
+    if(incoming&&action!=='revoke')throw Error(tr('手机更新了预览。请先核对差异。'))
     const r=await begin()
     try{return await invoke(action,{task:r.task,revision:r.revision,version:r.version,key:r.key,...extra})}
     catch(e){
@@ -250,6 +256,12 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     </section>}
     {cells&&<LinkedCells key={state.view.source} scope={linkScope} invoke={invoke} disabled={busy} locate={locate} revision={linkVersion}/>}
     {view&&!state?.conflict&&(!done||terminal)&&<>
+      {incoming?<section className="rReview rChanged" key={review.revision}>
+        <div role="alert">{tr('手机更新了预览。请先核对差异。')}</div>
+        <code>#{key} → #{review.key} · V{review.revision}</code>
+        {dirty.current&&text&&<p style={{overflowWrap:'anywhere',userSelect:'text'}}>{text}</p>}
+        <button onClick={()=>assign(review)} disabled={busy}>{tr('核对新预览')}</button>
+      </section>:<>
       <div className="rLine rPage">
         {done&&<b>{tr('原稿')}</b>}
         <small>{view.type.toUpperCase()} · {view.source.slice(0,8)}</small><span className="spacer"/>
@@ -290,6 +302,12 @@ export function Intent({s,name,back,select,act,firstPage=1}){
         <small>#{diff.key} · V{review.revision}</small>
         {review.binding&&<small className="cellCaption">{tr('表格来源')} · {review.binding.book} / {review.binding.cell} · {review.binding.source}</small>}
         <Difference diff={diff}/>
+        {!diff.series&&<details key={review.version} className="rProof">
+          <summary>{tr('核对依据')} · <code>{review.version.slice(0,10)}</code></summary>
+          <small>{tr('底稿版本')} {diff.source.slice(0,10)} · #{diff.key} · {diff.field}</small>
+          <p>{diff.edit==='move'?tr('仅改变指定坐标。图片未越出页面，与可测对象的重叠面积未增加。'):
+            diff.edit==='formula'?tr('仅替换指定公式并清除相关旧值。请在表格软件中重算。'):tr('仅替换所选文字。请在办公软件中检查实际排版。')}</p>
+        </details>}
         {view.type==='pptx'&&diff.edit==='move'&&!diff.series&&!shareActive&&<LayoutTool sample key={review.version} {...{view,review,state,invoke,run,busy}}/>}
         <div>{review.copy}</div>
         <div className="rLine">
@@ -298,10 +316,11 @@ export function Intent({s,name,back,select,act,firstPage=1}){
           <button className="primary" onClick={()=>submit('accept')} disabled={busy||!selectedDiff||dirty.current}><Check size={15}/> 确认并另存</button>
         </div>
       </section>}
+      </>}
       {(pending||state.shareable)&&<div className="rLine rFooter">
         {shareActive?<button onClick={()=>submit('revoke')} disabled={busy}><Smartphone size={14}/> 停止共享</button>:
-          (pending?review.shareable:state.shareable)&&!stale&&<button onClick={()=>S(!sharing)} disabled={busy}><Smartphone size={14}/> 手机核对</button>}
-        {pending&&<button onClick={()=>submit('cancel')} disabled={busy}>取消预览</button>}
+          (pending?review.shareable:state.shareable)&&!incoming&&!stale&&<button onClick={()=>S(!sharing)} disabled={busy}><Smartphone size={14}/> 手机核对</button>}
+        {pending&&!incoming&&<button onClick={()=>submit('cancel')} disabled={busy}>取消预览</button>}
       </div>}
       {shareActive&&<small>#{review.device} · {new Date(review.until).toLocaleTimeString()}</small>}
       {sharing&&<div className="rReview">

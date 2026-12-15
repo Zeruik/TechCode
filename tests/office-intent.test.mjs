@@ -76,6 +76,11 @@ test('a single shared object owns its thumbnail budget even beyond image eight',
   calls=0
   inspectOffice(raw,'pptx',2,thumb,'257/404')
   assert.equal(calls,0)
+  const clearer=inspectOffice(raw,'pptx',2,(_,full)=>full?'focus':'other',undefined,'257/15').view.items
+  assert.equal(clearer.filter(r=>r.thumb).length,8)
+  assert.deepEqual(clearer.filter(r=>r.thumb==='focus').map(r=>r.key),['257/15'])
+  const pinned=inspectOffice(raw,'pptx',2,()=>1,'257/7','257/15').view.items
+  assert.deepEqual(pinned.filter(r=>r.thumb).map(r=>r.key),['257/7'])
 })
 test('do not send original image crops, hidden shapes, off-slide names or hidden Word runs',()=>{
   const parts=sample()

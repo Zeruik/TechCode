@@ -22,7 +22,7 @@ function position(shape){
   const rect={x:number(off.attrs.x,-2147483648),y:number(off.attrs.y,-2147483648),w:number(ext.attrs.cx,1),h:number(ext.attrs.cy,1)}
   return {transform,rect,off}
 }
-function slide(parts,page,thumbnail,onlyThumbnail){
+function slide(parts,page,thumbnail,onlyThumbnail,focusThumbnail){
   const ppt='ppt/presentation.xml'
   const view=xml(parts[ppt],'presentation',P)
   ensure(!by(view,'modifyVerifier',P),'此演示文稿受保护，不能修改。')
@@ -86,7 +86,12 @@ function slide(parts,page,thumbnail,onlyThumbnail){
           absent(s,['tile','custGeom','alphaModFix','alphaBiLevel','alphaRepl'],A)&&
           !link.children.length&&all(s,'prstGeom',A).every(g=>g.attrs.prst==='rect')
         if(!plain)fit.complete=false
-        if(plain&&thumbnail&&(!onlyThumbnail||row.key===onlyThumbnail)&&images++<8)row.thumb=thumbnail(parts[media],!!onlyThumbnail)
+        // The unshared desktop may prioritise one selected object. Keep the
+        // same eight-image ceiling. A shared pin always wins over visual focus.
+        const focused=!onlyThumbnail&&focusThumbnail&&row.key===focusThumbnail
+        if(plain&&thumbnail&&(!onlyThumbnail||row.key===onlyThumbnail)&&
+          (focused||images++<(!onlyThumbnail&&focusThumbnail?7:8)))
+          row.thumb=thumbnail(parts[media],!!(onlyThumbnail||focused))
         row.edit='move'
         // Element offsets change when someone edits an earlier title. Bind
         // the picture itself, its bitmap, page and transform instead.
@@ -165,9 +170,9 @@ function officeParts(raw,type){
   ensure(rel.length===1&&rel[0].attrs.Target.replace(/^\//,'')===input)
   return parts
 }
-export function inspectOffice(raw,type,page=1,thumbnail,onlyThumbnail){
+export function inspectOffice(raw,type,page=1,thumbnail,onlyThumbnail,focusThumbnail){
   const parts=officeParts(raw,type)
-  const data=type==='pptx'?slide(parts,page,thumbnail,onlyThumbnail):type==='docx'?paragraphs(parts,page):sheet(parts,page)
+  const data=type==='pptx'?slide(parts,page,thumbnail,onlyThumbnail,focusThumbnail):type==='docx'?paragraphs(parts,page):sheet(parts,page)
   const source=sha(raw)
   const {items,...rest}=data
   const view={source,...rest,items:items.map(({anchors,related,...publicFields})=>publicFields)}

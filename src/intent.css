@@ -36,6 +36,11 @@
 .rDesk .rLine button:not(.icon),.rReview>button{min-height:34px;border:1px solid var(--line);padding:6px 9px;border-radius:10px;display:inline-flex;gap:4px;align-items:center;justify-content:center;white-space:normal;max-width:100%}
 .rDesk .rLine button.primary,.rReview>button{color:#fff;background:var(--accent,#b91e20);font-weight:600}
 .rResult strong{color:var(--green)}.rResult svg,.rDiff svg{vertical-align:middle}
+.rProof{border-block-start:1px solid var(--line);font-size:12px;overflow-wrap:anywhere;line-height:1.55}
+.rProof summary{cursor:pointer;color:var(--sub);padding-block:8px;min-height:34px}
+.rProof summary:hover,.rProof summary:focus-visible{color:var(--accent,#b91e20)}
+.rProof p{margin:4px 0 10px}
+.rProof code{font:12px var(--mono);user-select:text}
 .rResult.warn strong,.rIssue[role=alert]{color:var(--red)}
 .rForm textarea{width:100%;min-height:56px;background:transparent;padding:8px;font:inherit;resize:vertical;outline-offset:2px;border:1px solid var(--line2);border-radius:8px;user-select:text}
 .rDiff{display:grid;gap:8px}.rDiff span{color:var(--sub)}.rDiff b{font-family:var(--mono);padding-right:4px}.rDiff strong{color:var(--green)}.rDiff p{font-size:12px;color:var(--sub)}

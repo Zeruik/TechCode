@@ -151,7 +151,8 @@ export class ReviewDesk{
       const file=regular(ctx.root,r.name)
       if(file.identity!==r.identity||file.source!==r.source)issue='source'
       ensure(file.identity===r.identity&&file.source===r.source,expired)
-      return inspectOffice(file.raw,typeOf(r.name),r.page,withThumb?this.thumbnail:null,pinnedOnly?r.pinned:undefined)
+      return inspectOffice(file.raw,typeOf(r.name),r.page,withThumb?this.thumbnail:null,pinnedOnly?r.pinned:undefined,
+        r.draft?.edit==='move'?r.key:undefined)
     }catch(error){
       this.end(ctx,issue)
       throw error
@@ -286,15 +287,21 @@ export class ReviewDesk{
     const view=doc.view
     if(r.pinned&&ctx.remote)view.items=view.items.filter(row=>row.key===r.pinned)
     if(ctx.remote){
-      this.safePage(view)
-      ensure(Buffer.byteLength(JSON.stringify(view))<168000,'页面内容过多，请在电脑选择一个对象。')
+      this.safePage(view,r)
     }
     return {...summary,view,...(r.version?{diff:this.plan(doc,r).diff}:{}),previous:(!ctx.remote&&r.undo?.length)||0}
   }
-  safePage(view){
+  safePage(view,r){
     const text=JSON.stringify(view.items.map(({thumb,...row})=>row))
     checkSecrets(text)
     ensure(safe(text,text.length)===text,'页面可能含有敏感内容，请在电脑端核对。')
+    const fits=()=>Buffer.byteLength(JSON.stringify(view))<168000
+    if(r?.draft?.edit==='move'&&!fits()){
+      // Reserve room for the selected object before secondary thumbnails.
+      for(const item of view.items)if(item.key!==r.key)delete item.thumb
+      if(!fits())for(const item of view.items)delete item.thumb
+    }
+    ensure(fits(),'页面内容过多，请在电脑选择一个对象。')
   }
 
   local({root,thread,port},a){
@@ -383,12 +390,11 @@ export class ReviewDesk{
       ensure(this.canGrant(port,ctx)&&['pick','preview'].includes(r.state),unavailable)
       const view=this.readSource(ctx,r,true,true).view
       if(r.pinned)view.items=view.items.filter(row=>row.key===r.pinned)
-      this.safePage(view)
+      this.safePage(view,r)
       for(const str of [path.basename(r.name),r.draft?.text||'']){
         checkSecrets(str)
         ensure(str===safe(str,str.length))
       }
-      ensure(Buffer.byteLength(JSON.stringify(view))<168000,'页面内容过多，请在电脑选择一个对象。')
       this.append(ctx,r,r.state,'share')
       this.notices.delete(port)
       this.grants.set(ctx.scope,{port,task:r.task,access:randomUUID(),until:this.now()+600000})

@@ -13,6 +13,21 @@ import {ReviewDesk} from '../src/review-desk.mjs'
 import {sha} from '../src/office-parts.mjs'
 import {inspectOffice} from '../src/office-intent.mjs'
 
+test('whole-page review keeps the chosen image within the phone byte limit without dropping objects',()=>{
+  const model=new ReviewDesk(null),request={key:'257/8',draft:{edit:'move'}}
+  const first={key:'257/7',name:'image',thumb:'a'.repeat(83000)}
+  const second={key:'257/8',name:'image',thumb:'b'.repeat(86000)}
+  const view={items:[{...first},{...second}]}
+  model.safePage(view,request)
+  assert.deepEqual(view.items,[{key:first.key,name:first.name},second])
+  assert.ok(Buffer.byteLength(JSON.stringify(view))<168000)
+  view.items[1].thumb='b'.repeat(168001)
+  model.safePage(view,request)
+  assert.deepEqual(view.items.map(r=>r.key),['257/7','257/8'])
+  assert.ok(!view.items.some(r=>r.thumb))
+  assert.throws(()=>model.safePage({...view,notes:'字'.repeat(56000)},request),/页面内容过多/)
+})
+
 function setup(t,options={}){
   const temp=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'tc-reviews-'))
   const root=path.join(temp,'文 本')
