@@ -92,7 +92,7 @@ export function Web({hide,connect}){
     function layout(){
       if(!host.current)return
       const r=host.current.getBoundingClientRect()
-      const rect=(library||!s.url||document.querySelector('.scrim,.pop,.ideMenu,.palette,.dividing'))?null:r.toJSON()
+      const rect=(library||!s.url||document.querySelector('.scrim,.pop,.ideMenu,.palette,.dividing,.drawerShade'))?null:r.toJSON()
       const key=JSON.stringify(rect)
       if(last===key)return
       last=key

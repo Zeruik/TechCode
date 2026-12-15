@@ -15,14 +15,15 @@ assert(!searchChallenge('https://www.baidu.com/s?wd=challenge'))
 fs.mkdirSync('qa',{recursive:true})
 const base=fs.mkdtempSync(path.resolve('qa/browser-')),project=path.join(base,'Project')
 fs.mkdirSync(project)
-new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false})
+new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false,seenHighlights:JSON.parse(fs.readFileSync('package.json','utf8')).version})
 const dev=process.argv.includes('--dev')
 const executablePath=dev?createRequire(import.meta.url)('electron'):path.resolve(process.env.TECHCODE_EXE||(process.argv.includes('--install')?'../TechCode.exe':'out/TechCode/TechCode.exe'))
 const app=await _electron.launch({executablePath,args:[...(dev?[path.resolve('build/app')]:[]),'--start-hidden'],
-  env:{...process.env,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1',LOCALAPPDATA:base}})
+  env:{...process.env,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1',APPDATA:base,LOCALAPPDATA:base,USERPROFILE:base,HOME:base}})
 const seen=[]
 const server=createServer((req,res)=>{seen.push(req.url);res.end('<p>Local web page</p>')})
 try{
+  assert.equal(await app.evaluate(({app})=>app.getPath('userData')),path.join(base,'TechCode'))
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   const w=await app.firstWindow(),win=await app.browserWindow(w),errors=[]
   await win.evaluate(x=>x.webContents.setBackgroundThrottling(false))
@@ -71,6 +72,34 @@ try{
   assert.equal(hiddenPage,'Local web page')
   await click('TechCode 浏览器')
   await loaded()
+  // A narrow browser dock should never strand Settings, Help or the project list.
+  const [width,height]=await win.evaluate(window=>window.getSize())
+  const visiblePage=()=>win.evaluate((window,url)=>window.contentView.children
+    .find(child=>child.webContents?.getURL()===url&&child.getVisible())?.webContents.id,'http://'+address)
+  const untilPage=async id=>{
+    for(let i=0;i<80;i++){
+      if(await visiblePage()===id)return
+      await w.waitForTimeout(40)
+    }
+    assert.equal(await visiblePage(),id)
+  }
+  await win.evaluate(window=>window.setSize(984,768))
+  await w.locator('.reopenNav').waitFor()
+  const tabId=await visiblePage()
+  assert(tabId)
+  await click('展开侧栏')
+  await w.locator('.drawerShade').waitFor()
+  await untilPage(undefined)
+  await w.keyboard.press('Escape')
+  await untilPage(tabId)
+  await w.keyboard.press('Control+b')
+  await click('帮助与版权')
+  await w.locator('.aboutUpdate').waitFor()
+  await win.evaluate(window=>window.setSize(960,730))
+  await untilPage(undefined)
+  await w.keyboard.press('Escape')
+  await untilPage(tabId)
+  await win.evaluate((window,dimensions)=>window.setSize(...dimensions),[width,height])
   assert.equal(await engine.inputValue(),'baidu')
   const next=new URL('http://'+address+'?q=中文').href
   const first=(await state()).id
@@ -127,5 +156,6 @@ try{
 }finally{
   server.closeAllConnections();server.close()
   await app.close()
+  assert.equal(path.dirname(fs.realpathSync(base)),fs.realpathSync('qa'))
   fs.rmSync(base,{recursive:true,force:true,maxRetries:4})
 }

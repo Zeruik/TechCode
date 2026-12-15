@@ -267,7 +267,9 @@ function App(){
     patchRevision.current=s?.logicView?.revision
     activateLogic(s?.logicView?.rows)
   }
-  const [side,L]=useState(window.innerWidth>900),[panel,R]=useState(false)
+  const [pinnedSide,L]=useState(window.innerWidth>900),[panel,R]=useState(false)
+  const [drawer,setDrawer]=useState(false)
+  const [compact,compactNav]=useState(false)
   const [modal,M]=useState(null),[pop,P]=useState(null),[toast,T]=useState(''),[bootErr,B]=useState('')
   const area=useRef(),timer=useRef(),ignoreEnter=useRef(false),sending=useRef(false)
   const [sendPending,setSendPending]=useState(false)
@@ -283,6 +285,29 @@ function App(){
   const [code,codeMode]=useState(false),[unsaved,dirty]=useState(0)
   const activeTab=useRef(null)
   const [pane,AUX]=useState(''),[webAlive,live]=useState(false),[webWidth,WW]=useState(480)
+  // Keep the desktop pin preference independent of a short-lived narrow-screen drawer.
+  const docked=!code&&['web','docs','workers','terminal'].includes(pane)
+  useLayoutEffect(()=>{
+    const query=matchMedia('(max-width: '+(panel?1070:1010)+'px)')
+    const update=()=>compactNav(!code&&(panel||docked)&&query.matches)
+    update();query.addEventListener('change',update)
+    return()=>query.removeEventListener('change',update)
+  },[panel,docked,code])
+  const overlay=compact&&drawer
+  const side=compact?drawer:pinnedSide
+  function toggleNav(){
+    P(null)
+    if(compact){
+      if(drawer)requestAnimationFrame(()=>document.querySelector('.reopenNav')?.focus())
+      setDrawer(!drawer)
+    }
+    else L(!pinnedSide)
+  }
+  useLayoutEffect(()=>{setDrawer(false)},[compact,code,pane,panel,s?.chat,!!modal])
+  useLayoutEffect(()=>{
+    if(!overlay)return
+    document.querySelector('.sidebar .brand button:last-child')?.focus()
+  },[overlay])
   const [selection,chooseAgent]=useState(null)
   const [docs,DOC]=useState([]),[doc,Doc]=useState('')
   const [clip,setClip]=useState(null)
@@ -444,12 +469,13 @@ function App(){
       if(e.key==='Escape'){
         if(pop){pop.anchor.focus();P(null)}
         else if(modal)closeModal()
+        else if(overlay)toggleNav()
         else if(panel)R(false)
         else if(!locked)focus()
       }
       if(e.key==='F1'&&!modal&&!code){e.preventDefault();P(null);M({type:'help',guide:true});return}
       if(e.ctrlKey&&!modal){
-        const actions={'n':()=>act('new'),k:()=>M({type:'search'}),o:()=>act('project'),b:()=>L(!side),j:()=>{if(pane)AUX('');else if(webAlive&&!panel)act('browser');else R(!panel)},',':()=>M({type:'pref'}),q:()=>act('quit')}
+        const actions={'n':()=>act('new'),k:()=>M({type:'search'}),o:()=>act('project'),b:()=>{if(!code)toggleNav()},j:()=>{if(pane)AUX('');else if(webAlive&&!panel)act('browser');else R(!panel)},',':()=>M({type:'pref'}),q:()=>act('quit')}
         if(actions[e.key.toLowerCase()]){e.preventDefault();P(null);actions[e.key.toLowerCase()]()}
       }
     }
@@ -635,14 +661,15 @@ function App(){
     <button title="最大化或还原" aria-label="最大化或还原" onClick={()=>act('window',{action:'maximize'})}><I icon={Square} size={12}/></button>
     <button className="close" title="关闭" aria-label="关闭" onClick={()=>act('window',{action:'close'})}><I icon={X} size={16}/></button>
   </div>:null
-  return <div className={'shell '+(s.glass?'glass ':'')+(side?'hasSide ':'')+(panel?'hasPanel ':'')+(code?'coding':'')}>
+  return <div className={'shell '+(s.glass?'glass ':'')+(side?'hasSide ':'')+(overlay?'navOverlay ':'')+(panel?'hasPanel ':'')+(code?'coding':'')}>
     {winControls}
     <div className="brandIntro" aria-hidden="true" onAnimationEnd={e=>{if(e.target===e.currentTarget)e.target.style.display='none'}}><img alt="" src="./xiaohong.webp"/><strong>TechCode</strong></div>
     {code?<Editor key={project} {...{s,project,activeTab,picked,diagnose,act,add,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:M}}/>:<>
-    {side&&<Sidebar {...{s,act,modal:M,menu,connect,hide:()=>{P(null);L(false)}}}/>}
-    <main>
+      {overlay&&<div className="drawerShade" aria-hidden="true" onClick={toggleNav}/>}
+    {side&&<Sidebar {...{s,act,modal:M,menu,connect,hide:toggleNav}}/>}
+    <main inert={overlay}>
       <div className="captionSurface"><header className="topbar drag" onDoubleClick={e=>{if(customFrame&&!e.target.closest('button'))act('window',{action:'maximize'})}}>
-        {!side&&<><IconBtn icon={PanelLeft} label="展开侧栏" onClick={()=>L(true)}/><IconBtn icon={SquarePen} label="新建对话" onClick={()=>act('new')}/></>}
+        {!side&&<><IconBtn icon={PanelLeft} label="展开侧栏" className="reopenNav" onClick={toggleNav}/><IconBtn icon={SquarePen} label="新建对话" onClick={()=>act('new')}/></>}
         <div className="modebar"><button aria-label="对话模式" className={code?'':'current'} onClick={()=>showCode(false)}><MessageCircle size={14}/>对话</button>
           <button aria-label="代码模式" className={code?'current':''} onClick={()=>showCode(true)}><CodeXml size={15}/>代码{unsaved>0&&<i title={unsaved+' 个文件未保存'}/>}</button></div>
         <button title={project} className="crumb truncate" onClick={menu('folder')} onContextMenu={projectMenu}>{projectName(s)}</button>
