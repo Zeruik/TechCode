@@ -2,9 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {soundClock,observations} from '../src/sound-marks.mjs'
 import {fixture} from '../tools/sound-lab.mjs'
+import {readList,checkCut} from '../src/video-edits.mjs'
 import {listenForMarks} from '../src/video-preview.mjs'
 
-const plan={startUs:1e6,endUs:2e6,source:{durationUs:3e6},muted:true,cues:[{atUs:0,text:'private caption'}]}
+const plan={startUs:1e6,endUs:2e6,source:{durationUs:3e6,bytes:917,sha256:'a'.repeat(64)},muted:true,cues:[{atUs:0,text:'private caption'}]}
 const mark={atUs:1240000,untilUs:1310000,shape:'tap'}
 const tone=(time,at=.25,length=.05)=>time>=at&&time<at+length ? .35*Math.sin(2*Math.PI*652*time):0
 
@@ -69,6 +70,11 @@ test('scanning never sends captions to a worker and accepts only bounded acousti
   const task=listenForMarks({},plan,new AbortController().signal,()=>worker)
   assert.deepEqual(msg.plan.cues,[])
   assert.ok(msg.scan)
+  // This is the decoder's ingress, not just a mocked postMessage callback.
+  const verified=readList(msg.plan,plan.source)
+  assert.deepEqual(checkCut(verified),{start:1,end:2,length:1})
+  assert.deepEqual(verified,{...plan,format:'techcode-clip/v1',muted:false,cues:[]})
+  assert.throws(()=>readList(msg.plan,{...plan.source,bytes:918}))
   worker.onmessage({data:{marks:[{...mark,command:'send'}],raw:new Uint8Array(20),more:false}})
   assert.deepEqual(await task,{marks:[mark],more:false})
   assert.equal(done,1)

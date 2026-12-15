@@ -1,3 +1,4 @@
+import {editList} from './video-edits.mjs'
 import {observations} from './sound-marks.mjs'
 
 // No main-process file write can begin until a complete worker result and a
@@ -8,7 +9,7 @@ export function encodeVideo(file,plan,signal,update,spawn) {
 export function listenForMarks(file,plan,signal,spawn) {
   // A sound probe has no use for captions, output settings or destination.
   const {startUs,endUs,source}=plan
-  return clipWorker({file,plan:{startUs,endUs,source,muted:false,cues:[]},signal,scan:true,spawn})
+  return clipWorker({file,plan:editList({startUs,endUs,source,muted:false,cues:[]}),signal,scan:true,spawn})
 }
 function clipWorker({file,plan,signal,update,scan=false,spawn=()=>new Worker('./worker-clip.js')}) {
   return new Promise((resolve,reject)=>{
