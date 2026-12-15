@@ -3,7 +3,7 @@ import WebSocket from 'ws'
 import QRCode from 'qrcode'
 import {endpoint,hex,random} from '../companion/channel.mjs'
 import {openName,endName,decideName} from './companion-name.mjs'
-import {snapshot,scopeEntry,sameFolder,bindPorts,listScopes,newDraft,syncDraft,loadDrafts,draftRows,localSlot} from './companion-scope.mjs'
+import {snapshot,scopeEntry,sameFolder,bindPorts,listScopes,newDraft,syncDraft,loadDrafts,draftRows,localSlot,recycleDrafts} from './companion-scope.mjs'
 import {prepareUpgrade,restoreUpgrade} from './companion-resume.mjs'
 import {digest,TaskLedger} from './task-ledger.mjs'
 import path from 'node:path'
@@ -23,7 +23,11 @@ export function relayOrigin(value,testing){
   return value
 }
 export class CompanionHost{
-  constructor(options){Object.assign(this,options);loadDrafts(this)}
+  constructor(options){
+    Object.assign(this,options)
+    loadDrafts(this)
+    if(this.data&&this.store?.bin)this.store.bin.phone=recycleDrafts(this)
+  }
   draftsList(){return draftRows(this)}
   openDraft(id){
     const r=this.drafts.get(id)

@@ -194,6 +194,7 @@ function RecycleDialog({s,act,close}){
   const rows=(list||[]).filter(c=>c.broken||(c.title+' '+projectName(s,c.project)).toLowerCase().includes(v.trim().toLowerCase()))
   if(target?.batch)return <Dialog key="batch" title="清空 TechCode 回收站？" styleName="choice" close={()=>{if(!busy)setTarget(null)}}>
     <p>对话总数 {target.count}</p><p>全部记录和附件将移至系统回收站，包括搜索隐藏项。TechCode 内无法恢复。</p>
+    <p className="fine">关联的加密手机草稿将随对话移走，仅保存在本次会话的草稿会清除。</p>
     <p className="fine">只清理可验证归属的空对话目录。项目文件、非空目录及系统回收站中原有内容不动。</p>
     {!!target.skipped&&<p>跳过 {target.skipped}</p>}
     <div className="actionrow"><button autoFocus className="btn" disabled={busy} onClick={()=>setTarget(null)}>取消</button>
@@ -202,6 +203,7 @@ function RecycleDialog({s,act,close}){
   if(target)return <Dialog key="transfer"  title="移至系统回收站" styleName="rename" close={()=>setTarget(null)}>
     <p className="truncate"><b>{target.title}</b></p>
     <p>移走后无法在 TechCode 内恢复。</p>
+    <p className="fine">关联的加密手机草稿将随对话移走，仅保存在本次会话的草稿会清除。</p>
     {target.cleanup&&<><p>将尝试清理此对话专用的空目录。</p><small className="pathLine">{target.project}</small></>}
     <div className="actionrow">
       <button autoFocus type="button" className="btn" onClick={()=>setTarget(null)}>取消</button>

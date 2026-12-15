@@ -107,7 +107,7 @@ export class Recycle{
   eligible(chat,refs=[],ticket){
     try{
       const {project:root,id}=chat,s=this.store,p=s.prefs
-      if(!chat.standalone||!refs)return
+      if(!chat.standalone||!refs||this.phone?.keep(root))return
       const proof=this.read(this.proof(root))
       if(proof.root!==root||!proof.id)return
       const other=[...s.history.values()].filter(c=>c.id!==id)
@@ -158,9 +158,12 @@ export class Recycle{
   checked(ticket){
     const dir=this.location(ticket),r=this.row(ticket)
     const contents=inside(dir,'records')
-    if(fs.readdirSync(dir).length!==2)throw Error(changed)
     const {chat,digest}=records(contents)
     if(chat.id!==r.id||digest!==r.digest)throw Error(changed)
+    if(fs.readdirSync(dir).length!==2){
+      this.phone?.recover(chat,dir)
+      if(fs.readdirSync(dir).length!==2)throw Error(changed)
+    }
     return {r,contents,dir,chat}
   }
   restore(ticket){
@@ -249,7 +252,8 @@ export class Recycle{
   async discard(ticket,trash,refs,expected){
     const {dir,chat}=this.checked(ticket)
     const claim=this.eligible(chat,refs(),ticket)
-    await trash(dir)
+    if(this.phone)await this.phone.transfer(chat,dir,trash)
+    else await trash(dir)
     if(claim===expected)this.cleanup(chat,refs(),ticket,claim)
   }
 }

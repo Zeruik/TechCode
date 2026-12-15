@@ -186,3 +186,113 @@ test('a verified movie over 8 MiB survives recycle and restore, no other binary 
   reloaded.save(c)
   assert.throws(()=>reloaded.bin.move(c.id,[],claim))
 })
+
+import {CompanionHost} from '../src/companion-host.mjs'
+import {digest} from '../src/task-ledger.mjs'
+import {scopeEntry,syncDraft} from '../src/companion-scope.mjs'
+
+function pairedDraft(t,persistent=true){
+  const env=fixture(t)
+  const {s,c,tmp}=env
+  const storage={
+    isEncryptionAvailable:()=>persistent,
+    encryptString:s=>Buffer.from(s,'utf8').map(v=>v^35),
+    decryptString:b=>b.map(v=>v^35).toString('utf8')
+  }
+  const attach=store=>{
+    store.ledger??={id:'fixture',remove:{run(){}}}
+    return new CompanionHost({data:tmp,store,storage})
+  }
+  const host=attach(s)
+  const folder=scopeEntry(s,c.project,true)
+  const port={control:true,allowed:id=>id===c.id,valid:()=>true,folder,project:digest([s.ledger.id,c.project,'standalone'])}
+  const draft=syncDraft(host,port,{op:'draft.put',thread:c.id,text:'remember unsent',revision:'empty',omitMemory:true})
+  const file=path.join(tmp,'mobile-drafts',digest([port.project,c.id])+'.dat')
+  return {...env,host,port,draft,file,attach}
+}
+
+for(const persistent of [true,false])test('a phone draft keeps its workspace identity until explicit transfer '+persistent,async t=>{
+  const {host,c,port,bin,dir,file,draft}=pairedDraft(t,persistent)
+  assert.equal(bin.eligible(c),undefined)
+  const ticket=bin.move(c.id,[],bin.eligible(c))
+  assert(fs.existsSync(dir))
+  assert.deepEqual(host.draftsList(),[])
+  bin.restore(ticket)
+  assert.deepEqual(syncDraft(host,port,{op:'draft.get',thread:c.id}),draft)
+  const again=bin.move(c.id,[],bin.eligible(c))
+  let before
+  if(persistent)before=fs.readFileSync(file)
+  await assert.rejects(bin.discard(again,async()=>{throw Error('OS declined')},()=>[]),/declined/)
+  if(persistent)assert.deepEqual(fs.readFileSync(file),before)
+  assert.deepEqual(bin.checked(again).chat.id,c.id)
+  const accepted=path.join(path.dirname(file),'..','mock-recycle')
+  const report=await bin.empty(bin.batch([]),async p=>fs.renameSync(p,accepted),()=>[])
+  assert.equal(report.moved,1)
+  assert(!fs.existsSync(file))
+  const payloads=fs.readdirSync(accepted).filter(x=>x.endsWith('.dat'))
+  assert.equal(payloads.length,persistent?1:0)
+  if(persistent)assert.deepEqual(fs.readFileSync(path.join(accepted,payloads[0])),before)
+  assert.equal(host.drafts.size,0)
+  assert(![...host.texts.values()].some(x=>x.text))
+})
+
+test('a restart during OS transfer recovers exactly the original matching draft and title',async t=>{
+  const {c,bin,file,attach,reload,port,draft}=pairedDraft(t)
+  const ticket=bin.move(c.id,[],bin.eligible(c))
+  let rebooted
+  await assert.rejects(bin.discard(ticket,async dir=>{
+    assert(!fs.existsSync(file))
+    assert.equal(fs.readdirSync(dir).length,3)
+    const store=reload()
+    rebooted=attach(store)
+    assert.equal(store.bin.restore(ticket).id,c.id)
+    throw Error('interrupted')
+  },()=>[]),/interrupted/)
+  assert.equal(rebooted.draftsList().length,1)
+  assert.deepEqual(syncDraft(rebooted,port,{op:'draft.get',thread:c.id}),draft)
+})
+
+test('changing an encrypted draft to an unrelated file cannot transfer it to OS trash',async t=>{
+  const {c,bin,file}=pairedDraft(t)
+  const ticket=bin.move(c.id,[],bin.eligible(c))
+  fs.writeFileSync(file,'unrelated')
+  let calls=0
+  await assert.rejects(bin.discard(ticket,async()=>calls++,()=>[]))
+  assert.equal(calls,0)
+  assert.equal(fs.readFileSync(file,'utf8'),'unrelated')
+  assert.equal(bin.checked(ticket).chat.id,c.id)
+})
+
+test('a half-staged draft with two matching names can be recovered but other links stay untouched',t=>{
+  const {bin,c,file,reload,attach,port,draft}=pairedDraft(t)
+  const ticket=bin.move(c.id,[],bin.eligible(c))
+  const other=path.join(bin.location(ticket),'pending-'+path.basename(file))
+  fs.linkSync(file,other)
+  const outside=path.join(path.dirname(file),'ref')
+  fs.linkSync(file,outside)
+  const next=reload(),host=attach(next)
+  assert.throws(()=>next.bin.restore(ticket))
+  assert(fs.existsSync(outside)&&fs.existsSync(other))
+  fs.unlinkSync(outside)
+  assert.equal(next.bin.restore(ticket).id,c.id)
+  assert.deepEqual(syncDraft(host,port,{op:'draft.get',thread:c.id}),draft)
+})
+
+test('transfer cannot retire another thread or a project draft',async t=>{
+  const {bin,c,host,port,file}=pairedDraft(t)
+  const loose=syncDraft(host,port,{op:'draft.put',thread:null,revision:'empty',text:'next draft'})
+  const ticket=bin.move(c.id,[],bin.eligible(c))
+  await bin.discard(ticket,async dir=>fs.renameSync(dir,path.join(path.dirname(file),'..','isolated-trash')),()=>[])
+  assert(!fs.existsSync(file))
+  assert.equal(host.drafts.size,1)
+  assert.deepEqual(syncDraft(host,port,{op:'draft.get',thread:null}),loose)
+})
+test('a locked phone draft cache prevents cleanup of an empty workspace on a cold start',t=>{
+  const {reload,tmp,c,dir}=pairedDraft(t)
+  const fresh=reload()
+  new CompanionHost({data:tmp,store:fresh,storage:{isEncryptionAvailable:()=>false}})
+  assert.equal(fresh.bin.eligible(c),undefined)
+  const ticket=fresh.bin.move(c.id,[],fresh.bin.eligible(c))
+  assert(fs.existsSync(dir))
+  assert.equal(fresh.bin.restore(ticket).id,c.id)
+})

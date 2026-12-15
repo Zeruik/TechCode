@@ -171,6 +171,7 @@ export function syncDraft(host,port,a,device){
       // A new desktop process may have indexed the directory just before an upgrade handoff saved this file.
       host.drafts??=new Map()
       if(saved.text)host.drafts.set(id,{id,folder,thread,project:port.project})
+      host.unindexedDrafts?.delete(id)
       value={text:saved.text,...(saved.omitMemory===true?{omitMemory:true}:{}),revision:saved.revision}
     }
     host.texts.set(id,value)
@@ -220,21 +221,27 @@ function validDraft(host,r){
 }
 export function loadDrafts(host){
   host.drafts=new Map()
-  if(!host.data||!secure(host.storage))return
+  host.unindexedDrafts=new Set()
+  if(!host.data)return
+  const unlocked=secure(host.storage)
   const dir=path.join(host.data,'mobile-drafts')
   try{
-    if(!fs.lstatSync(dir).isDirectory())return
+    if(!fs.lstatSync(dir).isDirectory()){host.unindexedDrafts.add('directory');return}
     for(const name of fs.readdirSync(dir)){
       if(!/^[a-f0-9]{64}\.dat$/.test(name))continue
+      host.unindexedDrafts.add(name.slice(0,-4))
+      if(!unlocked)continue
       try{
         const file=path.join(dir,name),st=fs.lstatSync(file)
         if(!st.isFile()||st.nlink!==1||st.size>131072)continue
         const {id,project,folder,thread}=JSON.parse(host.storage.decryptString(fs.readFileSync(file)))
-        if(name===id+'.dat'&&folder?.root&&(id===digest([project,thread])||id===physicalSlot(project,thread,folder)))
+        if(name===id+'.dat'&&folder?.root&&(id===digest([project,thread])||id===physicalSlot(project,thread,folder))){
           host.drafts.set(id,{id,project,folder,thread})
+          host.unindexedDrafts.delete(id)
+        }
       }catch{}
     }
-  }catch{}
+  }catch(e){if(e.code!=='ENOENT')host.unindexedDrafts.add('directory')}
 }
 export function draftRows(host){
   return [...host.drafts.values()].filter(r=>validDraft(host,r)).map(({id,folder,thread})=>({
@@ -245,4 +252,62 @@ export function localSlot(host,root,thread){
   const r=[...host.drafts.values()].find(r=>r.folder.root===root&&r.thread===(thread??null)&&validDraft(host,r))
   if(!r)return
   return {...r,control:true,valid:()=>validDraft(host,r),allowed:id=>id===r.thread}
+}
+
+// Deleted conversations remain recoverable until the separately confirmed OS
+// transfer. Move ciphertext into that same ticket, never a project or draft body.
+// Exclusive links avoid overwriting either side. A crash between link and unlink
+// can leave exactly two names for the same file. No other hard links are allowed.
+export function recycleDrafts(host){
+  const drafts=path.join(host.data,'mobile-drafts')
+  const live=id=>path.join(drafts,id+'.dat')
+  const stat=file=>fs.lstatSync(file,{bigint:true,throwIfNoEntry:false})
+  const belongs=(item,chat)=>item.thread===chat.id&&item.folder.root===chat.project&&!!item.folder.standalone===!!chat.standalone
+  const paths=(dir,id)=>[live(id),path.join(dir,'pending-'+id+'.dat')]
+  function move(chat,dir,id,recover){
+    requireValid(/^[a-f0-9]{64}$/.test(id)&&secure(host.storage)&&stat(drafts)?.isDirectory())
+    const [file,staged]=paths(dir,id)
+    const [from,to]=recover?[staged,file]:[file,staged]
+    const a=stat(from),b=stat(to)
+    requireValid(a?.isFile()&&a.ino&&a.size<131072n&&
+      (!b?a.nlink===1n:recover&&b.isFile()&&a.nlink===2n&&a.ino===b.ino&&a.dev===b.dev))
+    const saved=JSON.parse(host.storage.decryptString(fs.readFileSync(from)))
+    const {folder,thread,project}=saved
+    requireValid(belongs(saved,chat)&&saved.id===id&&(id===digest([project,thread])||id===physicalSlot(project,thread,folder)))
+    const cached=host.texts?.get(id)
+    requireValid(!cached||cached.revision===saved.revision)
+    if(!b)fs.linkSync(from,to)
+    fs.unlinkSync(from)
+    if(recover){host.drafts.set(id,{id,folder,thread,project});host.unindexedDrafts?.delete(id)}
+  }
+  function recover(chat,dir){
+    for(const name of fs.readdirSync(dir)){
+      const match=/^pending-([a-f0-9]{64})\.dat$/.exec(name)
+      if(match)move(chat,dir,match[1],true)
+    }
+  }
+  return {
+    // Undecryptable drafts cannot be assigned to a folder safely. Skip optional directory cleanup.
+    keep:root=>!!host.unindexedDrafts?.size||[...host.drafts.values()].some(r=>r.folder.root===root),
+    recover,
+    async transfer(chat,dir,trash){
+      const selected=[...host.drafts.values()].filter(r=>belongs(r,chat))
+      try{
+        for(const {id} of selected){
+          const saved=stat(live(id))
+          if(saved)move(chat,dir,id,false)
+          else requireValid(!secure(host.storage)&&host.texts?.get(id)?.text)
+        }
+        await trash(dir)
+      }catch(error){
+        if(stat(dir)?.isDirectory())recover(chat,dir)
+        throw error
+      }
+      for(const {id} of selected){
+        host.texts?.delete(id)
+        host.drafts.delete(id)
+      }
+      if(selected.length)host.draftsChanged?.()
+    }
+  }
 }
