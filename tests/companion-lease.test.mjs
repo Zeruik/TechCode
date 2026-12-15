@@ -570,3 +570,49 @@ test('Locking invalidates a pending mutating operation even if the desktop unloc
   const after=await dispatch('draft.get',draft)
   assert.deepEqual(after,before,'A request from a prior socket cannot act once that socket is gone')
 })
+
+for(const secure of [true,false])test('a replacement folder at the old path cannot inherit a '+(secure?'cached encrypted':'session-only')+' unsent draft',async t=>{
+  const {host,s,a,dispatch}=await fixture(t,{all:false})
+  if(!secure)host.storage.isEncryptionAvailable=()=>false
+  const first={project:s.port.project,thread:null}
+  const base=await dispatch('draft.get',first)
+  const saved=await dispatch('draft.put',{...first,privacyAware:true,revision:base.revision,text:'isolated draft',omitMemory:true})
+  const pair=async()=>{
+    host.stop()
+    await host.pair({automatic:true,days:3,all:false,project:a})
+    const current=host.session,phone=endpoint(),peer=phone.connect(current.key.pub,current.room,'phone')
+    Object.assign(current,{state:'pending',peer:phone.pub,channel:current.key.connect(phone.pub,current.room,'host'),
+      device:digest(phone.pub),challenge:random(),supportsLease:true,supportsProof:true})
+    const screen=host.confirm(peer.code)
+    host.verifyPhone(current,{proofId:current.proof.id,challenge:current.challenge,code:screen.verificationCode})
+    assert(current.confirmed)
+    return (op,extra)=>host.dispatch(current,{v:1,op,device:current.device,project:current.port.project,thread:null,privacyAware:true,...extra})
+  }
+  host.stop()
+  fs.renameSync(a,a+'-saved')
+  fs.mkdirSync(a)
+  const other=await pair()
+  assert.equal(host.draftsList().length,0)
+  const fresh=await other('draft.get')
+  assert.equal(fresh.text,'')
+  assert(!fresh.omitMemory)
+  assert((await other('draft.put',{revision:saved.revision,text:'stale'})).conflict)
+  const second=await other('draft.put',{revision:fresh.revision,text:'other project'})
+  assert.equal(second.text,'other project')
+  assert.equal(host.draftsList().length,1)
+  assert.equal(host.desktopDraft({root:a,thread:null}).text,'other project')
+  if(secure){
+    const reloaded=new CompanionHost({store:host.store,storage:host.storage,data:host.data})
+    assert.equal(reloaded.draftsList().length,1)
+    assert.equal(reloaded.desktopDraft({root:a,thread:null}).text,'other project')
+  }
+  host.stop()
+  fs.renameSync(a,a+'-other')
+  fs.renameSync(a+'-saved',a)
+  const restored=await pair()
+  const checked=await restored('draft.get')
+  assert.equal(host.draftsList().length,1)
+  assert.equal(host.desktopDraft({root:a,thread:null}).text,'isolated draft')
+  assert.equal(checked.text,'isolated draft')
+  assert(checked.omitMemory)
+})

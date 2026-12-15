@@ -140,16 +140,25 @@ function recallDraft(host,port,chat,row,revision){
   host.draftsChanged?.()
 }
 
+// Keep existing slots (including v2) readable without migrating any files.
+// A new folder can reuse a path while both old and new drafts still exist.
+const sameOwner=(a,b)=>a&&b&&a.root===b.root&&a.dev===b.dev&&a.ino===b.ino&&!!a.standalone===!!b.standalone
+const physicalSlot=(project,thread,f)=>digest([project,thread,f.dev,f.ino,!!f.standalone])
+
 // Draft privacy is part of the same CAS as text. Never sync grants or tools.
 export function syncDraft(host,port,a,device){
   requireValid(port.control&&port.valid()&&(a.thread==null||port.allowed(a.thread)))
   const thread=a.thread??null
-  const id=digest([port.project,thread])
   const folder=port.folder
+  const primary=digest([port.project,thread])
+  const scoped=physicalSlot(port.project,thread,folder)
+  const prior=host.drafts?.get(primary)
+  const id=(prior&&!sameOwner(prior.folder,folder))||host.drafts?.has(scoped)||host.texts?.has(scoped)?scoped:primary
   const dir=path.join(host.data,'mobile-drafts')
   const file=path.join(dir,id+'.dat')
   host.texts??=new Map()
   let value=host.texts.get(id)
+  if(value?.text)requireValid(sameOwner(host.drafts?.get(id)?.folder,folder))
   const disk=secure(host.storage)
   if(!value){
     value={text:'',revision:'empty'}
@@ -157,7 +166,11 @@ export function syncDraft(host,port,a,device){
       const stat=fs.lstatSync(file)
       requireValid(stat.isFile()&&stat.size<131072&&stat.nlink===1&&!fs.lstatSync(dir).isSymbolicLink())
       const saved=JSON.parse(host.storage.decryptString(fs.readFileSync(file)))
-      requireValid(saved.id===id&&saved.folder?.dev===folder.dev&&saved.folder?.ino===folder.ino&&typeof saved.text==='string'&&saved.text.length<=4000)
+      requireValid(saved.id===id&&saved.project===port.project&&saved.thread===thread&&sameOwner(saved.folder,folder)&&
+        typeof saved.text==='string'&&saved.text.length<=4000)
+      // A new desktop process may have indexed the directory just before an upgrade handoff saved this file.
+      host.drafts??=new Map()
+      if(saved.text)host.drafts.set(id,{id,folder,thread,project:port.project})
       value={text:saved.text,...(saved.omitMemory===true?{omitMemory:true}:{}),revision:saved.revision}
     }
     host.texts.set(id,value)
@@ -217,7 +230,7 @@ export function loadDrafts(host){
         const file=path.join(dir,name),st=fs.lstatSync(file)
         if(!st.isFile()||st.nlink!==1||st.size>131072)continue
         const {id,project,folder,thread}=JSON.parse(host.storage.decryptString(fs.readFileSync(file)))
-        if(name===id+'.dat'&&id===digest([project,thread])&&folder?.root)
+        if(name===id+'.dat'&&folder?.root&&(id===digest([project,thread])||id===physicalSlot(project,thread,folder)))
           host.drafts.set(id,{id,project,folder,thread})
       }catch{}
     }
@@ -229,7 +242,7 @@ export function draftRows(host){
   }))
 }
 export function localSlot(host,root,thread){
-  const r=[...host.drafts.values()].find(r=>r.folder.root===root&&r.thread===(thread??null))
-  if(!r||!validDraft(host,r))return
+  const r=[...host.drafts.values()].find(r=>r.folder.root===root&&r.thread===(thread??null)&&validDraft(host,r))
+  if(!r)return
   return {...r,control:true,valid:()=>validDraft(host,r),allowed:id=>id===r.thread}
 }
