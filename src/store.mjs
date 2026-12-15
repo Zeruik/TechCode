@@ -3,7 +3,7 @@ import {resolveFork,storeFork,borrowedFile,cut,invalidateForks,epoch} from './fo
 import {applyNoteBlocks} from './note-control.mjs'
 import {NoteRecords} from './note-records.mjs'
 import {replaceFile} from './replace-file.mjs'
-import {createRun,recoverRun} from './run-state.mjs'
+import {createRun,recoverRun,markStorageFailure} from './run-state.mjs'
 import fs from 'node:fs'
 import {omitNotes,availableNotes,requestsPrivacy,inheritedPrivacy,pdfExclusions} from './turn-privacy.mjs'
 import {holdInserts} from './phone-policy.mjs'
@@ -105,6 +105,21 @@ function choices(p){
     mode:p.mode,access:p.access,...(p.access==='full'&&p.fullGrant?{fullGrant:p.fullGrant}:{}),effort:p.effort?.[k],team:p.teams?.[k],lead:p.lead}
 }
 const initialAccess=p=>['auto','assist'].includes(p.freshAccess)?p.freshAccess:'ask'
+function interruptChat(c,at){
+  const t=c.turns.at(-1)
+  holdInserts(c,t,t.status==='running')
+  if(c.followups?.length)c.paused=true
+  t.end=at
+  recoverRun(t)
+  if(t.goal){
+    recordGoalFiles(c.project,t)
+    finishGoal(t)
+    if(t.goal.reason==='stopped')t.goal.reason='restart'
+  }
+  for(const child of t.workers||[])if(['queued','running','approval'].includes(child.status)){child.status='stopped';child.end=t.end}
+  for(const i of t.items||[])if(i.kind==='tool')i.end??=t.end
+}
+
 export class Store{
   constructor(dir,firstProject){
     this.file=path.join(dir,'preferences.json')
@@ -121,6 +136,7 @@ export class Store{
     })
     this.prefs={parallel:50,effort:{},autoModels:true,extraRoots:[],...this.prefs}
     this.unavailable=new Set()
+    this.uncommitted=new Map()
     this.noteRecords=new NoteRecords(dir,put)
     this.noteRecords.restore(this.prefs,this.unavailable)
     if(this.fresh)this.prefs.seenHighlights=highlightsVersion
@@ -143,26 +159,24 @@ export class Store{
         continue
       }
       if(!c)continue
-      if (['running','queued'].includes(c.turns.at(-1)?.status)){
-        const t=c.turns.at(-1)
-        holdInserts(c,t,t.status==='running')
-        if(c.followups?.length)c.paused=true
-        t.end=Date.now()
-        recoverRun(t)
-        if(t.goal){
-          recordGoalFiles(c.project,t)
-          finishGoal(t)
-          if(t.goal.reason==='stopped')t.goal.reason='restart'
+      // Isolate a failed recovery write just like a malformed transcript.
+      // A full disk must not prevent other readable threads from opening.
+      try{
+        if(['running','queued'].includes(c.turns.at(-1)?.status)){
+          interruptChat(c,Date.now())
+          this.save(c)
         }
-        for(const child of t.workers||[])if(['queued','running','approval'].includes(child.status)){child.status='stopped';child.end=t.end}
-        for(const i of t.items||[])if(i.kind==='tool')i.end??=t.end
-        this.save(c)
+        if(c.pinned&&!c.standalone){
+          if(!Object.hasOwn(this.prefs.pins||{},c.project))this.change({pins:{...this.prefs.pins,[c.project]:true}})
+          c.pinned=false;this.save(c)
+        }
+        this.index(c)
+      }catch{
+        this.unavailable.add(f.name)
+        this.history.delete(f.name)
+        this.notes.delete(f.name)
+        this.skillUses.delete(f.name)
       }
-      if(c.pinned&&!c.standalone){
-        if(!Object.hasOwn(this.prefs.pins||{},c.project))this.change({pins:{...this.prefs.pins,[c.project]:true}})
-        c.pinned=false;this.save(c)
-      }
-      this.index(c)
     }
     if(this.prefs.chat&&(!this.history.has(this.prefs.chat)||this.history.get(this.prefs.chat).archived))this.prefs.chat=null
   }
@@ -181,6 +195,11 @@ export class Store{
         (!t.workers||Array.isArray(t.workers))&&(!t.extensions||Array.isArray(t.extensions))&&
         (!t.usedSkills||Array.isArray(t.usedSkills))))throw Error('对话结构或目录不匹配，已保留原始记录。')
     resolveFork(this,c,depth)
+    const pending=this.uncommitted.get(id)
+    if(pending&&pending.turn===c.turns.at(-1)?.id&&['running','queued'].includes(c.turns.at(-1).status)){
+      interruptChat(c,pending.end)
+      markStorageFailure(c)
+    }
     // Older opt-out requests may predate the flag. Don't reuse their snapshots.
     if(c.turns.some(t=>!t.omitMemory&&omitNotes(t))){
       delete c.workers
@@ -230,6 +249,7 @@ export class Store{
       invalidateForks(this,c.id)
     const {citations,...record}=storeFork(c)
     put(path.join(this.dir(c.id),'chat.json'),record);this.index(record)
+    this.uncommitted.delete(c.id)
     // Journal failures must never make a committed file operation look retryable.
     try{this.ledger?.record(record)}catch{this.ledgerFailed=true}
     if(this.prefs.forkKeys?.[c.id])this.onSourceChange?.(c.id)

@@ -99,6 +99,18 @@ export function recoverRun(turn){
   if(uncertain)turn.runNeedsReview=true
   turn.status='stopped'
 }
+
+// Keep only the failed turn identity in memory. The last durable transcript
+// still owns drafts, grants and attachments. Never replay the original request.
+export function markStorageFailure(chat){
+  const t=chat.turns.at(-1)
+  chat.paused=true
+  t.runNeedsReview=true
+  t.status='error'
+  t.error='对话未保存，请检查磁盘空间。'
+  if(t.goal){t.goal.state='paused';t.goal.reason='uncertain'}
+}
+
 export function runSummary(t){
   if(t.runNeedsReview)return {phase:'unknown'}
   if(!t.execution)return

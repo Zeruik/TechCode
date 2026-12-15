@@ -168,3 +168,123 @@ test('failure writing a new transcript never replaces the last durable version o
   assert.deepEqual(fs.readdirSync(dir),before)
   assert.equal(fs.readFileSync(file,'utf8'),'{"v":1}')
 })
+
+const noSpace=()=>{throw Object.assign(Error('synthetic disk full'),{code:'ENOSPC'})}
+test('a failed final write cannot leave a successful receipt or dispatch a phone follow-up',async t=>{
+  const {store,dir,project}=sample(t)
+  const c=store.begin('hold',[])
+  c.turns[0].companion='phone-test'
+  c.followups=[{id:'held',device:'phone-test',text:'not automatic'}]
+  store.save(c)
+  const save=store.save.bind(store),events=[]
+  let count=0
+  const pool=new Scheduler(store,e=>events.push(e),null,async({emit})=>{
+    count++
+    emit({type:'text',part:'part',delta:'delivered until storage failed'})
+    store.save=noSpace
+    return {session:'test'}
+  })
+  pool.mobileAllowed=()=>true
+  pool.enqueue(c,'')
+  const job=pool.get(c.id).job
+  await job.done
+  await new Promise(resolve=>setImmediate(resolve))
+  store.save=save
+  assert.equal(count,1)
+  assert.equal(pool.running,false)
+  assert.equal(c.turns[0].status,'error')
+  assert.equal(runSummary(c.turns[0]).phase,'unknown')
+  assert.ok(c.paused)
+  assert.ok(events.some(e=>e.type==='finished'&&e.status==='error'))
+  const local=store.get(c.id)
+  assert.equal(local.turns[0].status,'error')
+  assert.equal(local.followups[0].id,'held')
+  assert.equal(local.paused,true)
+  assert.equal(runSummary(local.turns[0]).phase,'unknown')
+  const recovered=new Store(dir,project).get(c.id)
+  assert.equal(recovered.turns[0].status,'stopped')
+  assert.equal(recovered.paused,true)
+  assert.equal(recovered.followups[0].id,'held')
+})
+test('stop removes an unlaunched job even if its last flush fails, and unrelated work still drains',async t=>{
+  const {store}=sample(t)
+  store.prefs.parallel=1
+  const a=store.begin('first',[]),b=store.begin('never launch',[],{},{...store.prefs,chat:null})
+  const c=store.begin('last',[],{},{...store.prefs,chat:null})
+  const gate=Promise.withResolvers(),begun=Promise.withResolvers(),called=[],events=[]
+  const pool=new Scheduler(store,e=>events.push(e),null,async({chatId})=>{
+    called.push(chatId)
+    if(chatId===a.id){begun.resolve();await gate.promise}
+    return {}
+  })
+  pool.enqueue(a,'')
+  pool.enqueue(b,'')
+  pool.enqueue(c,'')
+  await begun.promise
+  const save=store.save.bind(store)
+  store.save=rec=>rec.id===b.id?noSpace():save(rec)
+  let problem
+  try{pool.stop(b.id)}catch(e){problem=e}
+  store.save=save
+  if(problem||pool.get(b.id)){
+    pool.entries.delete(b.id)
+    gate.resolve()
+    assert.fail('queued stop did not close the entry')
+  }
+  const first=pool.get(a.id).job
+  gate.resolve()
+  await first.done
+  await pool.get(c.id)?.job?.done
+  assert.deepEqual(called,[a.id,c.id])
+  assert.equal(pool.running,false)
+  assert.ok(events.some(e=>e.type==='finished'&&e.id===b.id&&e.status==='error'))
+  assert.equal(store.get(b.id).turns[0].status,'error')
+})
+test('one failed crash-recovery write cannot keep healthy chats from opening',t=>{
+  const {store,dir,project}=sample(t)
+  const stale=store.begin('unfinished',[]),staleFile=path.join(store.dir(stale.id),'chat.json')
+  const healthy=store.begin('healthy',[],{},{...store.prefs,chat:null})
+  healthy.turns[0].status='done'
+  store.save(healthy)
+  const bytes=fs.readFileSync(staleFile)
+  const orig=Store.prototype.save
+  try{
+    Store.prototype.save=function(chat){if(chat.id===stale.id)noSpace();return orig.call(this,chat)}
+    const reopened=new Store(dir,project)
+    assert.equal(reopened.get(healthy.id).turns[0].prompt,'healthy')
+    assert.ok(reopened.unavailable.has(stale.id))
+    assert.throws(()=>reopened.get(stale.id))
+    assert.deepEqual(fs.readFileSync(staleFile),bytes)
+  }finally{Store.prototype.save=orig}
+  assert.equal(new Store(dir,project).get(stale.id).turns[0].status,'stopped')
+})
+test('mobile errors and device changes persist the hold in the first terminal snapshot',async t=>{
+  const {store}=sample(t)
+  for(const fail of [true,false]){
+    const c=store.begin('plan',[],{},{...store.prefs,chat:null})
+    const commits=[]
+    c.turns[0].companion='phone-a'
+    c.followups=[{id:'q',device:fail?'phone-a':'phone-b',text:'keep this'}]
+    c.draft='later'
+    store.save(c)
+    const save=store.save.bind(store)
+    store.save=rec=>{
+      if(['done','error'].includes(rec.turns[0].status))commits.push(rec.paused)
+      return save(rec)
+    }
+    const pool=new Scheduler(store,()=>{},null,async()=>{
+      if(fail)throw Error('unavailable')
+      return {}
+    })
+    pool.mobileAllowed=()=>true
+    pool.enqueue(c,'')
+    await pool.get(c.id).job.done
+    store.save=save
+    assert.deepEqual(commits,[true])
+    const latest=store.get(c.id)
+    assert.equal(latest.turns[0].status,fail?'error':'done')
+    assert.equal(latest.followups.length,1)
+    assert.equal(latest.draft,'later')
+    assert.equal(latest.paused,true)
+  }
+})

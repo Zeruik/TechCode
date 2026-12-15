@@ -18,7 +18,7 @@ import {sensitive} from './extensions.mjs'
 import {editorContext} from './editor.mjs'
 import {editorHint} from './context.mjs'
 import {refreshApps,recentApps} from './research.mjs'
-import {createRun,advanceRun,mayCommit,uncertainEffect,mayAffect} from './run-state.mjs'
+import {createRun,advanceRun,mayCommit,uncertainEffect,mayAffect,markStorageFailure} from './run-state.mjs'
 
 // An adapter can yield no visible follow-up after an approved document was written.
 // Keep the incomplete-turn status, but distinguish the file from the missing reply.
@@ -35,6 +35,12 @@ const writtenTextMatches=(project,item)=>{
     return stat.isFile()&&stat.size<=700000&&stat.size===Buffer.byteLength(item.patch.after)&&
       fs.readFileSync(file,'utf8')===item.patch.after
   }catch{return false}
+}
+
+function saveFailed(store,chat){
+  markStorageFailure(chat)
+  const t=chat.turns.at(-1)
+  store.uncommitted?.set(chat.id,{turn:t.id,end:t.end})
 }
 
 export class Jobs{
@@ -309,13 +315,17 @@ export class Jobs{
         t.end=Date.now();recordGoalFiles(chat.project,t);finishGoal(t)
         holdInserts(chat,t)
         if(t.goal?.state==='paused'&&chat.followups?.length)chat.paused=true
+        // Persist the hold with this terminal turn. A separate write could
+        // leave a mobile queue runnable across a crash after a failed job.
+        if(t.companion&&chat.followups?.length&&(t.status!=='done'||chat.followups[0].device!==t.companion))
+          chat.paused=true
         for(const w of t.workers||[])if(['running','queued','approval'].includes(w.status)){w.status='stopped';w.end=t.end}
         for(const item of t.items)if(item.kind==='tool')item.end??=t.end
         const state=t.status==='stopped'?'cancelled':t.status==='done'?'pass':'fail'
         const proof=t.artifacts?.filter(r=>r.verified).map(r=>r.sha256)
         advanceRun(t,state,pendingEffect?'pending-effect':state==='pass'?'verified':state==='fail'?'error':'cancel',t.end,proof?.length?digest(proof):undefined)
         if(!omitNotes(t)&&nextWorkers)chat.workers=nextWorkers
-        try{updateNotes(chat,t,this.store.prefs);this.store.save(chat)}catch{t.status='error';t.error='对话未保存，请检查磁盘空间。'}
+        try{updateNotes(chat,t,this.store.prefs);this.store.save(chat)}catch{saveFailed(this.store,chat)}
         this.controller=null
         this.chat=null
         flush()
@@ -459,10 +469,9 @@ export class Scheduler{
       job.done.finally(()=>{
         this.entries.delete(chat.id)
         this.send({type:'finished',id:chat.id,title:chat.title,status:t.status})
-        if(t.companion&&!chat.paused&&chat.followups?.length&&(t.status!=='done'||!this.mobileAllowed?.(chat)||
-          chat.followups[0].device!==t.companion)){
+        if(t.companion&&!chat.paused&&chat.followups?.length&&!this.mobileAllowed?.(chat)){
           chat.paused=true
-          this.store.save(chat)
+          try{this.store.save(chat)}catch{this.send({type:'queue-error'})}
         }
         if(!this.closing&&t.status==='done'&&chat.followups?.length&&!chat.paused){
           try{
@@ -584,9 +593,10 @@ export class Scheduler{
     advanceRun(t,'stop','cancel')
     advanceRun(t,'cancelled','cancel')
     t.status='stopped';t.end=Date.now();recordGoalFiles(e.chat.project,t);finishGoal(t)
-    this.store.save(e.chat);this.entries.delete(id)
+    this.entries.delete(id)
+    try{this.store.save(e.chat)}catch{saveFailed(this.store,e.chat)}
     this.send({type:'turn',chatId:id,turn:t,pending:[]})
-    this.send({type:'finished',id,title:e.chat.title,status:'stopped'})
+    this.send({type:'finished',id,title:e.chat.title,status:t.status})
     if(!draining)this.drain()
   }
   async stopAll(){
