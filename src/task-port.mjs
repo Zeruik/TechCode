@@ -67,6 +67,22 @@ export class TaskPort{
     const c=this.store.history.get(id)
     return !!c&&!!c.standalone===this.standalone&&c.project===this.root
   }
+  // Optional tablet navigation. Only the active grant, no previews or paths.
+  // Keep this projection out of turn revisions and approval payloads.
+  neighbors(a,project){
+    if(a.nearby!==true||this.standalone)return {}
+    const list=[]
+    for(const row of this.store.history.values()){
+      if(row.archived||row.id===a.thread||!this.allowed(row.id))continue
+      const at=amount(row.updated)
+      if(list.length===8&&at<=list[7].at)continue
+      let i=list.length
+      while(i&&at>list[i-1].at)i--
+      list.splice(i,0,{id:row.id,title:safe(row.title,80),at})
+      if(list.length>8)list.pop()
+    }
+    return {nearby:{project:project.id,name:project.name,rows:list.map(({id,title})=>({id,title}))}}
+  }
   draft(){
     // This virtual thread has no text, permissions, attachments or references
     // inherited from the conversation currently visible on the computer.
@@ -186,7 +202,7 @@ export class TaskPort{
       const revision=digest(['create',this.device,this.project,draft.options.mode,menu])
       const canStart=menu.providers.length>0
       if(uploading)return this.upload(a,revision,canStart)
-      if(a.op==='thread.draft')return {revision,canStart,provider:null,selection:menu.selection,
+      if(a.op==='thread.draft')return {...this.neighbors(a,project),revision,canStart,provider:null,selection:menu.selection,
         computer:menu.computer,phone:this.capabilities(draft),kind:'work',
         providers:menu.providers,items:[],queue:[],turn:null,active:false,mode:draft.options.mode,
         reason:canStart?undefined:'授权连接已改变，请在电脑上核对后重新配对。'}
@@ -248,7 +264,7 @@ export class TaskPort{
       const reason=!this.control?'仅可查看，请在电脑配对时勾选可用连接。':chat.archived?'已归档的对话仅可查看。':
         !e&&!canStart&&chat.followups?.some(row=>row.device!==this.device)?'请先在电脑处理其他设备的排队消息。':!e&&!canStart?'没有可用的授权连接，请在电脑上验证模型或重新配对。':undefined
       return {items,revision,resume,provider:chat.provider,...(menu?{providers:menu.providers,selection:menu.selection,desktopSelection:menu.desktopSelection,computer:menu.computer,reason}:{}),more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
-        ...queue,phone,
+        ...this.neighbors(a,project),...queue,phone,
         kind:last.chatOnly?'chat':'work',mode:mobileMode(chat),searching:!!(e&&last.chatSearch),
         queue:queue.queueItems.slice(0,6).map(x=>safe(x.text,120))}
     }

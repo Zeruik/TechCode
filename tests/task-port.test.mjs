@@ -49,6 +49,26 @@ function fixture(t){
   return {port,c,turn,file,store,call,req,jobs,root}
 }
 
+test('wide navigation returns up to eight same-project titles only on request and never changes the active turn',t=>{
+  const {call,store,root,port}=fixture(t)
+  const original=call('thread.history')
+  const add=(id,fields={})=>store.history.set(id,{id,title:id,project:root,lastPrompt:'private',updated:1000,...fields})
+  add('hidden',{archived:true})
+  add('other',{project:root+'/other'})
+  add('alone',{standalone:true})
+  for(let i=1;i<=12;i++)add('s'+i,{updated:i})
+  assert.deepEqual(call('thread.history',{nearby:'yes'}),original)
+  const {nearby,...rest}=call('thread.history',{nearby:true})
+  assert.equal(nearby.project,port.project)
+  assert.deepEqual(nearby.rows,Array.from({length:8},(_,i)=>({id:'s'+(12-i),title:'s'+(12-i)})))
+  assert.deepEqual(rest,original)
+  store.history.delete('s11')
+  assert.equal(call('thread.history',{nearby:true}).nearby.rows[1].id,'s10')
+  assert.throws(()=>call('thread.history',{project:'other',nearby:true}))
+  port.valid=()=>false
+  assert.throws(()=>call('thread.history',{nearby:true}))
+})
+
 test('phone and desktop see the same verified action IDs without tool arguments',t=>{
   const {call,turn}=fixture(t)
   createRun(turn)
