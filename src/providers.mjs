@@ -1,15 +1,16 @@
+import {directDefaults,officialModel} from './official-models.mjs'
 import {modelKey} from './local-profile.mjs'
 const preset=(title,brand,models,base,keys,protocol='Chat Completions')=>({title,brand,profile:brand,models,base,keys,protocol,endpoint:new URL(base).host})
 export const providers = {
-  openai: { title:'GPT', brand:'OpenAI', profile:'OpenAI', models:['gpt-6.3-astra','gpt-6.2-astra','gpt-6.2-sol','gpt-5.4-mini'], endpoint:'api.openai.com', keys:'https://platform.openai.com/api-keys' },
-  deepseek: { title:'DeepSeek', brand:'DeepSeek', profile:'DeepSeek', models:['deepseek-flash','deepseek-v4-pro'], endpoint:'api.deepseek.com', keys:'https://platform.deepseek.com/api_keys' },
+  openai: { title:'GPT', brand:'OpenAI', profile:'OpenAI', models:directDefaults('openai'), endpoint:'api.openai.com', keys:'https://platform.openai.com/api-keys' },
+  deepseek: { title:'DeepSeek', brand:'DeepSeek', profile:'DeepSeek', models:directDefaults('deepseek'), endpoint:'api.deepseek.com', keys:'https://platform.deepseek.com/api_keys' },
   local: { title:'本地模型', brand:'本地模型', profile:'本地模型', models:[], endpoint:'127.0.0.1' },
-  glm:preset('GLM','Zhipu GLM',['glm-5.4','glm-5.3'],'https://open.bigmodel.cn/api/paas/v4','https://bigmodel.cn/usercenter/proj-mgmt/apikeys'),
-  kimi:preset('Kimi','Moonshot',['kimi-k3.1-pro','kimi-k2.6'],'https://api.moonshot.cn/v1','https://platform.kimi.com/console/api-keys'),
-  minimax:preset('MiniMax','MiniMax',['MiniMax-M4','MiniMax-M3.1-Flash'],'https://api.minimax.cn/anthropic/v1','https://platform.minimax.cn/','Messages'),
-  mimo:preset('MiMo','Xiaomi MiMo',['mimo-v2.6-pro','mimo-v2.6-flash','mimo-v2.5'],'https://api.xiaomimimo.com/v1','https://platform.xiaomimimo.com/'),
-  anthropic:preset('Claude','Anthropic',['claude-opus-5-5','claude-sonnet-5-5'],'https://api.anthropic.com/v1','https://platform.claude.com/settings/keys','Messages'),
-  grok:preset('Grok','xAI',['grok-4.7','grok-4.6'],'https://api.x.ai/v1','https://console.x.ai/'),
+  glm:preset('GLM','Zhipu GLM',directDefaults('glm'),'https://open.bigmodel.cn/api/paas/v4','https://bigmodel.cn/usercenter/proj-mgmt/apikeys'),
+  kimi:preset('Kimi','Moonshot',directDefaults('kimi'),'https://api.moonshot.cn/v1','https://platform.kimi.com/console/api-keys'),
+  minimax:preset('MiniMax','MiniMax',directDefaults('minimax'),'https://api.minimax.cn/anthropic/v1','https://platform.minimax.cn/','Messages'),
+  mimo:preset('MiMo','Xiaomi MiMo',directDefaults('mimo'),'https://api.xiaomimimo.com/v1','https://platform.xiaomimimo.com/'),
+  anthropic:preset('Claude','Anthropic',directDefaults('anthropic'),'https://api.anthropic.com/v1','https://platform.claude.com/settings/keys','Messages'),
+  grok:preset('Grok','xAI',directDefaults('grok'),'https://api.x.ai/v1','https://console.x.ai/'),
   relay:{title:'中转站',brand:'中转站',profile:'OpenAI 兼容',models:[],endpoint:'HTTPS',protocol:'Chat Completions'}
 }
 // A relay never shares a vendor slot. Validate the raw URL before normalization.
@@ -36,6 +37,8 @@ export const modes = { review:'逐项确认', read:'只读分析' }
 export const flashAlias = id => ['deepseek-v4-flash','deepseek-v4-flash-vision-exp'].includes(id)
 export function visionFor(provider,model='',meta){
   if(typeof meta?.vision==='boolean')return meta.vision
+  const declared=officialModel(provider,model)
+  if(typeof declared?.vision==='boolean')return declared.vision
   if(provider==='deepseek')return model==='deepseek-flash'||flashAlias(model)
   const ids={openai:/^(?:gpt-(?:4o|4\.1|5|6)|o3(?:$|-\d)|o4-mini)/,glm:/^glm-(?:5\.4|5\.3-flash|4\.\dV)/i,
     kimi:/^kimi-k(?:3|2\.[56])/,anthropic:/^claude-(?:opus|sonnet|haiku|fable|3)/,grok:/^grok-4\.[3567]/,
@@ -45,7 +48,7 @@ export function visionFor(provider,model='',meta){
 export function displayModel(m='',meta) {
   if(meta?.name&&m.startsWith('deepseek-'))return meta.name.replaceAll('-',' ')
   if (m.startsWith('qwen')) return m.replace(/^qwen/,'Qwen ').replace(/:(\d+)b.*/,' · $1B')
-  if (m.startsWith('gpt-')) return 'GPT-'+m.slice(4).replace(/-(sol|astra|mini)$/,(_,s)=>' '+s[0].toUpperCase()+s.slice(1))
+  if (m.startsWith('gpt-')) return 'GPT-'+m.slice(4).replace(/-(sol|astra|mini|luna|terra)$/,(_,s)=>' '+s[0].toUpperCase()+s.slice(1))
   if (m==='deepseek-flash'||flashAlias(m)) return 'DeepSeek V4.1 Flash'
   if (m==='deepseek-v4-pro') return 'DeepSeek V4 Pro'
   return m || '选择模型'
@@ -55,6 +58,8 @@ export function efforts(provider,model,meta){
   if(provider==='deepseek')return ['none',...(meta?.levels?.length?meta.levels:['low','high','max'])]
   if(provider==='local')return meta?.levels?.length?meta.levels:['none']
   if(meta?.levels?.length)return ['auto',...meta.levels.filter(v=>v!=='auto')]
+  const levels=officialModel(provider,model)?.levels
+  if(levels)return ['auto',...levels]
   if(provider==='anthropic'&&/^claude-(opus|sonnet|haiku|fable)-([5-9]|4-[678])/.test(model))return ['auto','low','medium','high',...(/-(?:opus|sonnet|fable)-5/.test(model)?['xhigh','max']:/opus/.test(model)?['max']:[])]
   if(provider==='kimi'&&/^kimi-k3/.test(model)||provider==='glm'&&/^glm-5\.[34]/.test(model))return ['auto','low','high','max']
   if(provider==='minimax'&&/^MiniMax-M(4|3\.1)/i.test(model))return ['auto','low','medium','high','xhigh','max']

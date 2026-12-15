@@ -1,4 +1,6 @@
 import {LocalService} from './local-service.jsx'
+import {groupedModels} from './official-models.mjs'
+import {OfficialReference,catalogLabel} from './catalog-view.jsx'
 import {PetStyle} from './personal.jsx'
 import {portrait,avatars,defaultAvatar,leadFor} from './team.mjs'
 import {WallShortcut,SurfaceLook} from './wallpapers.jsx'
@@ -31,6 +33,8 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
   const info=same?s.catalog[id]:null,meta=info?.items.find(m=>m.id===model)
   const p=providers[id],can=(!custom||!!relay)&&Boolean(stored||secret.trim())
   const list=(same&&s.cloudLists[id]?.length?s.cloudLists[id]:p.models)
+  const groups=groupedModels(s,id,list.map(id=>({id})))
+  const options=rows=>rows.map(({id:m})=><option key={m} value={m}>{id==='deepseek'?displayModel(m,info?.items.find(k=>k.id===m))+'  ·  '+m:m}</option>)
   async function process(op){
     setBusy(true);setMsg(null)
     try{
@@ -86,10 +90,11 @@ function Service({s,id,sync,close,busy,setBusy,notify}){
       <input id="model" value={model} autoComplete="off" spellCheck={false} onChange={e=>{setMsg(null);setModel(e.target.value)}}/>
       <span className="selectArrow"><I icon={ChevronDown} size={16}/><select aria-label="从列表选择模型" value={list.includes(model)?model:''} onChange={e=>{setMsg(null);setModel(e.target.value)}}>
         <option value="" disabled>{list.length?'选择模型':'请先刷新列表'}</option>
-        {list.map(m=><option key={m} value={m}>{id==='deepseek'?displayModel(m,info?.items.find(k=>k.id===m))+'  ·  '+m:m}</option>)}
+        {groups.map(g=>g.section?<optgroup key={g.section} label={catalogLabel(g.section)}>{options(g.items)}</optgroup>:options(g.items))}
       </select></span>
     </div>
     {custom&&<label className="toggle"><input type="checkbox" checked={visionEnabled} onChange={e=>V({...vision,[vk]:e.target.checked})}/>此模型支持图片</label>}
+    <OfficialReference {...{id,model,info,meta}}/>
     <p className="fine">{p.protocol?p.protocol+' · '+tr('若目录不可用，可手填模型名称。'):id==='openai'?'使用 OpenAI Responses。账户列表不保证每个模型都支持工具或所有思考档位。':displayModel(model,meta)+(model==='deepseek-flash'||flashAlias(model)?' · deepseek-v4-flash 是旧名称，官方使用 deepseek-flash。':' · 通过 DeepSeek 官方兼容接口调用。')}</p>
     {info?.time&&<div className="subrow"><span>{info.error?'上次成功更新':'模型目录已更新'} · {new Date(info.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>
       <span>{info.items.length} 个候选模型</span></div>}

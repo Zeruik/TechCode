@@ -64,6 +64,7 @@ import {installBlocked,installReasons,installMessage,inspectInstall} from './ins
 import {secure as secureDrafts} from './companion-scope.mjs'
 import {globalShortcut,powerMonitor,nativeImage} from 'electron'
 import {visionFor} from './providers.mjs'
+import {officialDocs} from './official-models.mjs'
 import {sites,checkMedia,noVision,scopePdfs} from './attachments.mjs'
 import {editorFile,editorContext,codeInfo,openCode} from './editor.mjs'
 import {EditorPacks,registry,marketQuery} from './editor-packs.mjs'
@@ -682,6 +683,11 @@ async function action(op,a={}){
       return true
     case 'console':
       if(!Object.hasOwn(providers,a.id)||!providers[a.id].keys)throw Error()
+      if(a.docs===true){
+        if(!Object.hasOwn(officialDocs,a.id))throw Error()
+        await shell.openExternal(officialDocs[a.id])
+        return true
+      }
       await shell.openExternal(providers[a.id].keys)
       return true
     case 'copy':

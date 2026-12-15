@@ -1,3 +1,4 @@
+import {officialModel} from './official-models.mjs'
 // API windows (input + output), checked against developers.openai.com/api/docs/models
 // and api-docs.deepseek.com/api/list-models. Only match known IDs and dated snapshots.
 const openAIWindows=new Map([
@@ -14,6 +15,8 @@ export function windowFor(provider,model,meta){
   const input=provider==='openai'&&/^gpt-6\.3-astra(?:-\d{4}-\d{2}-\d{2})?$/u.test(model)?{maxInput:922000}:{}
   if(Number.isSafeInteger(meta?.context)&&meta.context>0&&(!meta.id||meta.id===model))return {...input,size:meta.context,source:'账户目录'}
   const id=model?.replace(/-\d{4}-\d{2}-\d{2}$/,'')
+  const verified=officialModel(provider,model)?.size
+  if(verified)return {...input,size:verified,source:'模型规格'}
   if(provider==='openai'&&openAIWindows.has(id))return {...input,size:openAIWindows.get(id),source:'模型规格'}
   if(({glm:['glm-5.4','glm-5.3'],kimi:['kimi-k3.1-pro'],minimax:['MiniMax-M4','MiniMax-M3.1-Flash'],
     mimo:['mimo-v2.5','mimo-v2.6-pro','mimo-v2.6-pro-ultraspeed','mimo-v2.6-flash']})[provider]?.includes(id))return {size:1000000,source:'模型规格'}

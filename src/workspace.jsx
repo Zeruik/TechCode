@@ -5,6 +5,8 @@ import {BookOpen,Boxes,Plug,FolderOpen,FolderPlus,Search,RefreshCw, Plus,Check,C
 import {providers,effortFor,displayModel} from './providers.mjs'
 import {portrait,agentStatus} from './team.mjs'
 import {tr} from './i18n.mjs'
+import {groupedModels} from './official-models.mjs'
+import {catalogLabel} from './catalog-view.jsx'
 export const jobName={approval:'待确认',queued:'排队中',running:'运行中',stopping:'停止中'}
 export function Parallel({s,act}){
   return <div className="split maxJobs">
@@ -186,13 +188,16 @@ export function ModelList({s,id,choose,back}){
   const [query,Q]=useState('')
   const p=providers[id],current=s.models[id],raw=s.catalog[id]?.items||[]
   const list=raw.length?raw:p.models.map(id=>({id}))
+  const groups=groupedModels(s,id,list.filter(m=>(m.id+(m.name||'')).toLowerCase().includes(query.toLowerCase())))
   return <>
     <div className="popTitle"><button onClick={back}><I icon={ArrowLeft} size={15}/>{p.title} · {raw.length?'账户模型':'预设模型'}</button></div>
     {list.length>6&&<div className="inputField filter"><input placeholder="按名称筛选" value={query} onChange={e=>Q(e.target.value)}/></div>}
     {!list.length&&<button className="popOption" onClick={()=>choose(id,'')}>模型连接</button>}
-    <div className="modelItems">{list.filter(m=>(m.id+(m.name||'')).toLowerCase().includes(query.toLowerCase())).map(meta=><button className="modelItem" onClick={()=>choose(id,meta.id)} key={meta.id} title={meta.id}>
+    <div className="modelItems">{groups.map(g=><div key={g.section}>
+      {g.section&&<div className="catalogSection">{catalogLabel(g.section)}</div>}
+      {g.items.map(meta=><button className="modelItem" onClick={()=>choose(id,meta.id)} key={meta.id} title={meta.id}>
       <span><b className="truncate">{displayModel(meta.id,meta)}</b><small className="truncate">{meta.id}</small></span>
       {s.provider===id&&current===meta.id&&<I icon={Check} size={15}/>}
-    </button>)}</div>
+    </button>)}</div>)}</div>
   </>
 }

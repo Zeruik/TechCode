@@ -3,6 +3,7 @@ import {_electron} from 'playwright-core'
 import {Store} from '../src/store.mjs'
 import {capture} from './capture.mjs'
 import {scope} from '../src/companion-state.mjs'
+import {teamFor} from '../src/team.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
@@ -62,10 +63,10 @@ try{
       if(url==='https://relay.example/v1/models'&&o.headers.Authorization==='Bearer '+key)return Response.json({data:[{id:'demo'}]})
       if(url==='https://api.openai.com/v1/responses'){
         if(new Headers(o.headers).get('authorization')!=='Bearer '+'sk-'+'Y'.repeat(44))throw Error()
-        const first=!hits.length
+        const first=!hits.length,summary=o.body.includes('请先汇总以上子 Agent')
         const output=first?[{type:'function_call',name:'Delegate',call_id:'call_1',arguments:JSON.stringify({tasks:[{name:'One',task:'solve'},{name:'Two',task:'review'}]})}]:
-          [{type:'message',content:[{type:'output_text',text:'Complete'}]}]
-        hits.push('lead')
+          [{type:'message',content:[{type:'output_text',text:summary?'两份执行回执均为 OK，本轮没有文件改动。':'Complete'}]}]
+        hits.push(summary?'handoff':'lead')
         return new Response('data: '+JSON.stringify({type:'response.completed',response:{output,usage:{input_tokens:20,output_tokens:10}}})+'\n\n')
       }
       if(url==='https://api.moonshot.cn/v1/chat/completions'){
@@ -94,10 +95,12 @@ try{
   await w.locator('.control[title="Agent 协作"]').click()
   await w.getByLabel('子 Agent 平台').selectOption('kimi')
   await w.getByRole('button',{name:'保存协作设置'}).click()
-  await w.getByText('已保存，从下一轮生效').waitFor()
+  await w.getByText('协作设置已保存').waitFor()
+  assert.equal(teamFor(await rpc('init')).provider,'kimi')
   await w.keyboard.press('Escape')
   const t=await run()
-  assert.deepEqual(await app.evaluate(()=>globalThis.hits),['lead','child','child','lead'])
+  assert.deepEqual(await app.evaluate(()=>globalThis.hits),['lead','child','child','lead','handoff'])
+  assert(t.items.some(i=>i.kind==='text'&&i.content.includes('两份执行回执')))
   assert(t.workers.every(w=>w.provider==='kimi'&&w.status==='done'))
   assert.equal(new Set([t.lead.avatar,...t.workers.map(w=>w.avatar)]).size,3)
   assert(!JSON.stringify(t).includes(key))
@@ -111,9 +114,12 @@ try{
   assert.equal(await w.getByLabel('子 Agent 思考').inputValue(),'enabled')
   assert.equal(await w.getByLabel('子 Agent 思考').locator('option').count(),1)
   await w.getByRole('button',{name:'保存协作设置'}).click()
-  await w.getByText('已保存，从下一轮生效').waitFor()
+  await w.getByText('协作设置已保存').waitFor()
+  assert.equal(teamFor(await rpc('init')).provider,'local')
   await w.keyboard.press('Escape')
   const task=await run()
+  assert.deepEqual(await app.evaluate(()=>globalThis.hits),['lead','lead','handoff'])
+  assert(task.items.some(i=>i.kind==='text'&&i.content.includes('两份执行回执')))
   assert(task.workers.every(w=>w.provider==='local'&&w.status==='done'))
   assert.equal(localCalls.length,2)
   for(const {headers,body} of localCalls){
