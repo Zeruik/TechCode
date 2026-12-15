@@ -221,6 +221,23 @@ test('the merge detects a chapter changed through another application during app
   assert(fs.readFileSync(draft,'utf8').includes('现场读数'))
 })
 
+test('generated Chinese paragraphs varying only in pauses must be redrafted, measurements keep their meaning',()=>{
+  const one='过度修复会改变文献原本面貌，违背保护核心原则。',two=one.replace('，','')
+  const rows=(a,b,known=new Set(),bad)=>parseParagraphs(JSON.stringify({第261段:a,第262段:b}),['第261段','第262段'],10,known,bad)
+  const wet='修复纸张使用的胶料初始质量约为1.5千克。'
+  assert.throws(()=>rows(one,two),/重复/)
+  const bad=[]
+  rows(wet,two,new Set([one]),bad)
+  assert.deepEqual(bad,[1])
+  assert.equal(rows(wet,wet.replace('1.5','15')).length,2)
+  assert.equal(rows(wet.replace('1.5','-15'),wet.replace('1.5','15')).length,2)
+})
+test('a change in commas alone revises only the later generated paragraph, not its approved sibling',async t=>{
+  const f=await fixture(t,(k,call)=>call===2&&k==='第25段'?value('第24段').replace('，',''):value(k))
+  await f.run()
+  assert.deepEqual(f.log.slice(1,3).map(q=>q.format.required),[['第25段','第26段'],['第25段']])
+  assert.ok(fs.readFileSync(f.file(specs[0].file),'utf8').includes('第25段：'+value('第25段')))
+})
 test('selective Word retry repairs only cross-batch duplicates and preserves valid rows and the approved prefix',async t=>{
   const key=n=>'第'+n+'段'
   const f=await fixture(t,(k,call)=>call===2&&k===key(25)?value(key(24)):value(k))

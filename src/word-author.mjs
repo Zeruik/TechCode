@@ -66,18 +66,28 @@ export function similarParagraphs(contents){
   }
   return matches
 }
-function validate(lines,min,known,collisions){
+// Newly generated Chinese prose must not pass as a new paragraph just
+// because the model added a comma. Keep decimal separators, signs and units.
+// Previously approved drafts keep the exact validation policy used on disk.
+function proseKey(text){
+  return text.trim().replace(/[\u200b\ufeff]/gu,'')
+    .replace(/(?<=\p{Script=Han})[\s，、。！？；：,.!?;:…“”‘’]+(?=\p{Script=Han}|$)/gu,'')
+}
+function validate(lines,min,known,collisions,restoring=false){
+  const key=restoring?text=>text.trim():proseKey
+  const earlier=restoring?known:new Set(Array.from(known,key))
   const batch=new Set()
   for(const [index,text] of lines.entries()){
     if(typeof text!=='string'||/[\x00-\x1f\u202a-\u202e\u2066-\u2069\ufffd]/u.test(text)||/^\s*第\d+段[：: ]/u.test(text)||hasSecret(text))
       throw Error('正文格式有误。请逐段写中文短文，不附加编号。')
     if(text.length>140)throw Error('段落过长。请用简洁的句子。')
     if((text.match(/\p{Script=Han}/gu)||[]).length<min)throw Error('部分正文不足 '+min+' 个汉字。请展开具体细节。')
-    if(known.has(text.trim())||batch.has(text.trim())){
+    const stamp=key(text)
+    if(earlier.has(stamp)||batch.has(stamp)){
       if(!collisions)throw Error('正文有重复，请改用全新的例子与角度。')
       collisions.push(index);continue
     }
-    batch.add(text.trim())
+    batch.add(stamp)
   }
 }
 export function parseParagraphs(raw,keys,min,known,collisions){
@@ -140,7 +150,7 @@ function restore(c,spec,known,receipt){
     if(!line.startsWith(prefix))throw Error(mismatch)
     return line.slice(prefix.length)
   })
-  validate(body,spec.min,known)
+  validate(body,spec.min,known,undefined,true)
   for(const line of body)known.add(line.trim())
   return text
 }
