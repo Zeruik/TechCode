@@ -52,16 +52,16 @@ function Compare({chat,t,close,notify}){
         {target.refs.map(r=><option key={r.id} value={r.id}>{tr('替换')} · {r.excerpt.slice(0,48)} · {r.id.slice(0,6)}</option>)}
       </select></label>}</>:<>
       <div className="decisionView">
-        <strong>共同起点</strong><p>{preview.anchor}</p>
-        <strong>目标当前内容</strong><p>{preview.current}</p>
+        <strong>共同起点</strong><p className="origin">{preview.anchor}</p>
+        <strong>目标当前内容</strong><p className="current">{preview.current}</p>
         {preview.before.filter(a=>!a.expired).map(a=><p key={a.id} className={replace===a.id?'removed':'kept'}>{replace===a.id?'− ':'= '}{a.excerpt}</p>)}
         <strong>新引用</strong><p className="excerpt">+ {preview.excerpt}</p>
       </div></>}
     </>}
     {error&&<p role="alert" className="notice bad">{error}</p>}
-    <footer><button disabled={busy} onClick={close}>取消</button>
-      {preview&&<button disabled={busy} onClick={()=>update(null)}>返回修改</button>}
-      {target&&<button className="primary" disabled={busy||!args.text} onClick={ask}>{preview?tr('确认引用'):tr('对照预览')}</button>}
+    <footer><button className="btn" disabled={busy} onClick={close}>取消</button>
+      {preview&&<button className="btn" disabled={busy} onClick={()=>update(null)}>返回修改</button>}
+      {target&&<button className="btn primary" disabled={busy||!args.text} onClick={ask}>{preview?tr('确认引用'):tr('对照预览')}</button>}
     </footer>
   </Dialog>,document.body)
 }

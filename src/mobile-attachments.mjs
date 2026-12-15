@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import {Worker} from 'node:worker_threads'
+import {jpegFrame} from './preview-image.mjs'
 import {checkMedia,scopePdfs,parsePdfScope,clipName,clipHeader,clipBytes} from './attachments.mjs'
 
 // Staged on the paired port only. Do not persist chunks, mobile URIs or original
@@ -16,23 +17,8 @@ const checksum=bytes=>createHash('sha256').update(bytes).digest('hex')
 // The picker exports baseline/progressive JPEG, at most 1536 px on either
 // edge. Bound decoded dimensions too, without loading an image in the host.
 export function boundedPhoto(data){
-  ensure(data.readUInt16BE(0)===0xffd8&&data.readUInt16BE(data.length-2)===0xffd9)
-  let frame=false
-  for(let i=2;i+4<data.length;){
-    ensure(data[i++]===0xff)
-    while(data[i]===0xff)i++
-    const type=data[i++],length=data.readUInt16BE(i)
-    ensure(length>=2&&i+length<data.length-2)
-    if(type===0xda)return ensure(frame)
-    if(type===0xc0||type===0xc2){
-      ensure(!frame&&length>=11)
-      const height=data.readUInt16BE(i+3),width=data.readUInt16BE(i+5)
-      ensure(height>0&&width>0&&height<=1536&&width<=1536)
-      frame=true
-    }
-    i+=length
-  }
-  ensure(false)
+  const frame=jpegFrame(data)
+  ensure(frame&&frame.width<=1536&&frame.height<=1536)
 }
 
 // Only trusted parser code is loaded, with the chosen bytes and extension.

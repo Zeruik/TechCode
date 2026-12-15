@@ -10,6 +10,17 @@
 .docTabs .sel{background:var(--sel)}.documents select{background:var(--bg);border-radius:15px;padding:4px 8px;border:1px solid var(--line2)}
 .paperWell,.sheetBody{flex:1;min-height:0;overflow:auto;user-select:text;background:var(--nav)}
 .paperWell{padding:20px 11px}.paperWell canvas,.paperWell>img{display:block;margin:auto}
+.slideNav{flex-wrap:wrap;font-size:13px;padding:6px 12px;line-height:1.5}
+.slideNav button.inline{font-weight:600;color:var(--warm);margin-inline-start:auto;padding:6px}
+.slideRead.rDesk{padding:14px 16px 22px;overflow:auto;align-items:stretch}
+.slideRead .rSlide{max-height:none;min-height:0}
+.slideRead .rSlide button:disabled{cursor:default;opacity:1}
+.slideReceipt{color:var(--green);display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.slideReceipt code{color:var(--fg)}
+.slideRead ul{padding:0;margin:0;list-style:none}
+.slideRead li{padding:10px 12px;border-block-start:1px solid var(--line)}
+.slideRead li.marked{background:var(--warmBg);border-radius:10px;color:var(--warm)}
+.slideRead li b,.slideRead li small{display:block;overflow-wrap:anywhere}
 .paper{width:794px;min-height:1123px;padding:90px 94px;margin:6px auto 20px;background:#fff;color:#171717;position:relative;box-shadow:0 3px 18px #0002;font:16px/1.65 "Times New Roman",SimSun,serif;white-space:pre-wrap;overflow-wrap:anywhere}
 .paper p{min-height:1.2em}.paper td{border:1px solid #888;padding:4px 8px}.paper table{border-collapse:collapse;width:100%;table-layout:fixed}
 .paper img{max-width:100%}.paper .folio{position:absolute;bottom:36px;left:50%;color:#808080}

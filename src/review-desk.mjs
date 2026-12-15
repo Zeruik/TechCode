@@ -122,11 +122,11 @@ export class ReviewDesk{
     atomic(ctx.file,r)
     this.signal(ctx.thread)
   }
-  readSource(ctx,r,withThumb=false){
+  readSource(ctx,r,withThumb=false,pinnedOnly=ctx.remote){
     try{
       const file=regular(ctx.root,r.name)
       ensure(file.identity===r.identity&&file.source===r.source,expired)
-      return inspectOffice(file.raw,typeOf(r.name),r.page,withThumb?this.thumbnail:null)
+      return inspectOffice(file.raw,typeOf(r.name),r.page,withThumb?this.thumbnail:null,pinnedOnly?r.pinned:undefined)
     }catch(error){
       this.grants.delete(ctx.scope)
       throw error
@@ -196,6 +196,20 @@ export class ReviewDesk{
   local({root,thread,port},a){
     const ctx=this.context(root,thread),r=this.load(ctx)
     const op=a.action
+    // Pure, desktop-only read. Never turn the receipt into permission to
+    // modify the copy. Relocate the user only while its bytes still match.
+    if(op==='slide'){
+      ensure(typeof a.name==='string'&&typeOf(a.name)==='pptx',expired)
+      const {raw,source}=regular(root,a.name)
+      if(a.source!==undefined)ensure(source===a.source,expired)
+      const recorded=r?.state==='verified'&&r.output===a.name
+      const changed=recorded&&source!==r.receipt?.sha256
+      const matching=recorded&&!changed
+      const page=a.page??(matching?r.page:1)
+      const {view}=inspectOffice(raw,'pptx',page,this.thumbnail&&((bytes)=>this.thumbnail(bytes,true)))
+      const checked=matching&&r.page===page&&view.items.some(item=>item.key===r.key)?r.key:null
+      return {view,checked,changed}
+    }
     if(op==='open'){
       const page=a.page??1
       const {raw,identity}=regular(root,a.name)
@@ -257,7 +271,7 @@ export class ReviewDesk{
     }
     if(op==='share'){
       ensure(this.canGrant(port,ctx)&&['pick','preview'].includes(r.state),unavailable)
-      const view=this.readSource(ctx,r,true).view
+      const view=this.readSource(ctx,r,true,true).view
       if(r.pinned)view.items=view.items.filter(row=>row.key===r.pinned)
       this.safePage(view)
       for(const str of [path.basename(r.name),r.draft?.text||'']){

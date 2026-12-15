@@ -57,6 +57,26 @@ test('presentation order, ambiguous IDs, hidden targets and external images',()=
   change(parts,'ppt/slides/_rels/slide2.xml.rels','Target="../media','TargetMode="External" Target="../media')
   assert.throws(()=>unpack(repack(parts)))
 })
+test('a single shared object owns its thumbnail budget even beyond image eight',()=>{
+  const parts=sample()
+  const xml=parts[p2].toString()
+  const first=xml.match(/<p:pic>[\s\S]*?<\/p:pic>/)[0]
+  const extra=Array.from({length:7},(_,i)=>first.replace('id="7"','id="'+(i+9)+'"')).join('')
+  change(parts,p2,'</p:spTree>',extra+'</p:spTree>')
+  const raw=repack(parts)
+  let calls=0
+  const thumb=()=>{calls++;return 'decoded'}
+  const desk=inspectOffice(raw,'pptx',2,thumb).view.items
+  assert.equal(calls,8)
+  assert.equal(desk.filter(r=>r.thumb).length,8)
+  calls=0
+  const peer=inspectOffice(raw,'pptx',2,thumb,'257/15').view.items
+  assert.equal(calls,1)
+  assert.deepEqual(peer.filter(r=>r.thumb).map(r=>r.key),['257/15'])
+  calls=0
+  inspectOffice(raw,'pptx',2,thumb,'257/404')
+  assert.equal(calls,0)
+})
 test('do not send original image crops, hidden shapes, off-slide names or hidden Word runs',()=>{
   const parts=sample()
   change(parts,p2,'<p:blipFill>','<p:blipFill><a:srcRect r="30000"/>')
@@ -156,6 +176,29 @@ function moveReview(t){
   return {file,root,call,parts,save,draft,a}
 }
 const renew=o=>({task:o.review.task,revision:o.review.revision,source:o.view.source,identity:o.identity})
+test('opening a verified copy resumes at the reviewed slide, but never reuses its badge after any change',t=>{
+  const {call,root,a}=moveReview(t)
+  const approved=call('accept',a)
+  assert.equal(approved.state,'verified')
+  const name=approved.relative
+  const read=extra=>call('slide',{name,page:undefined,...extra})
+  const before=read()
+  assert.equal(before.view.page,2)
+  assert.equal(before.view.source,approved.receipt.sha256)
+  assert.equal(before.checked,'257/7')
+  assert.equal(before.view.items.find(i=>i.key==='257/7').rect.x,1620000)
+  assert.equal(read({page:1,source:before.view.source}).checked,null)
+  assert.equal(read({name:'展示.pptx'}).checked,null)
+  assert.equal(read({name:'展示.pptx'}).view.page,1)
+  const file=path.join(root,name),parts=unpack(fs.readFileSync(file))
+  change(parts,p2,'Board','Independent edit')
+  fs.writeFileSync(file,repack(parts))
+  assert.throws(()=>read({page:2,source:before.view.source}))
+  assert.equal(read().checked,null)
+  assert.equal(read().changed,true)
+  assert.equal(read().view.page,1)
+  assert.equal(call('open').review.changed,true)
+})
 test('a title edit needs an explicit new preview, never silently approves the old picture move',t=>{
   const {file,root,call,parts,save,draft,a}=moveReview(t)
   const b=call('preview',{...a,draft:{...draft,instruction:'右移 6 mm'}})

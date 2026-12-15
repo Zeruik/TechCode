@@ -1,5 +1,5 @@
 import {Video} from './video.jsx'
-import {Intent} from './intent.jsx'
+import {Intent,MapSlide} from './intent.jsx'
 import {Focus} from 'lucide-react'
 import {logicKey} from './logic-runtime.mjs'
 import {useState,useEffect,useRef,useMemo,useLayoutEffect} from 'react'
@@ -78,18 +78,68 @@ function Pdf({bytes,width,zoom}){
     <div className="pageNav"><IconBtn label="上一页" icon={ChevronLeft} disabled={page===1} onClick={()=>P(page-1)}/>
       {page} / {pdf?.numPages||'…'}<IconBtn label="下一页" icon={ChevronRight} disabled={!pdf||page>=pdf.numPages} onClick={()=>P(page+1)}/></div></>
 }
+function SlideReader({data,zoom,onPage,onText}){
+  const {view,checked,changed}=data
+  const marked=checked&&view.items.find(row=>row.key===checked)
+  const coordinate=row=>'X '+Number((row.rect.x/36000).toFixed(3))+' mm · Y '+Number((row.rect.y/36000).toFixed(3))+' mm'
+  return <>
+    <div className="pageNav slideNav">
+      <IconBtn icon={ChevronLeft} label="上一页" disabled={view.page<=1} onClick={()=>onPage(view.page-1)}/>
+      <b>{view.page} / {view.total}</b>
+      <IconBtn icon={ChevronRight} label="下一页" disabled={view.page>=view.total} onClick={()=>onPage(view.page+1)}/>
+      <button className="inline" onClick={onText}>文字预览</button>
+    </div>
+    <div className="paperWell rDesk slideRead" key={view.source+':'+view.page}>
+      {changed&&<b role="alert" className="rIssue">副本已变化，请重新核对</b>}
+      {marked&&<div role="status" className="slideReceipt">
+        <strong>已另存并读回</strong><span>#{checked}</span>
+        {marked.rect&&<code>{coordinate(marked)}</code>}
+      </div>}
+      <div style={zoom?{width:zoom*100+'%'}:undefined}>
+        <MapSlide view={view} focused={checked}/>
+      </div>
+      <small>位置示意 · 仅限本页</small>
+      {view.items.some(row=>row.kind==='picture'&&!row.thumb)&&<small>部分图片仅显示位置，请按对象编号核对。</small>}
+      <ul>{view.items.filter(row=>row.text||row.kind==='picture').map(row=>
+        <li key={row.key} className={checked===row.key?'marked':''}>
+          <b>{row.text||row.name}</b>
+          <small>#{row.key}{row.rect&&' · '+coordinate(row)}</small>
+        </li>)}</ul>
+    </div>
+  </>
+}
 export function Documents({s,name,files,select,remove,hide,back,add,act,append,notify}){
-  const project=s.project,[view,V]=useState(null),[error,E]=useState(''),[seq,N]=useState(0),[zoom,Z]=useState(0),[big,B]=useState(false)
+  const project=s.project,[loaded,V]=useState(null),[seq,N]=useState(0),[zoom,Z]=useState(0),[big,B]=useState(false)
   const node=useRef(),width=useWidth(node)
-  const [review,R]=useState(false)
+  const [review,R]=useState(null),[slide,P]=useState(null)
   const canReview=/\.(?:pptx|docx|xlsx)$/i.test(name)
-  useEffect(()=>{R(false)},[s.chat,name,project])
+  const presentation=/\.pptx$/i.test(name)
+  const scope=JSON.stringify([s.chat,project,name,seq])
+  const active=slide?.scope===scope?slide:null
+  const reading=presentation&&!active?.textOnly
+  // Invalidate the previous file synchronously, even when a tab changes
+  // while a read is still in flight. Do not combine two document revisions.
+  const ticket=JSON.stringify([scope,active])
+  const {view,error}=loaded?.ticket===ticket?loaded:{}
+  useEffect(()=>{R(null);P(null)},[scope])
   useEffect(()=>{
-    let live=true;V(null);E('')
-    call('doc',{project,name}).then(bytes=>decode(name.split('.').pop().toLowerCase(),bytes,true))
-      .then(v=>live&&V(v)).catch(e=>live&&E(/[\u3400-\u9fff]/.test(e.message)?e.message:'无法读取文件。'))
+    let live=true
+    V(null)
+    const load=async()=>{
+      if(reading){
+        const layout=await call('reviewDesk',{action:'slide',project,thread:s.chat,name,
+          page:active?.page,source:active?.source})
+        return {layout}
+      }
+      const bytes=await call('doc',{project,name})
+      if(live)return decode(name.split('.').pop().toLowerCase(),bytes,true)
+    }
+    load().then(view=>live&&V({ticket,view})).catch(e=>live&&V({ticket,error:/[\u3400-\u9fff]/.test(e.message)?e.message:'无法读取文件。'}))
     return ()=>{live=false}
-  },[project,name,seq])
+  },[ticket])
+  const position=view?.layout?.view
+  const showPage=page=>P({scope,page,source:position.source})
+  const textOnly=()=>P({scope,textOnly:true})
   useEffect(()=>{
     const key=e=>{if(e.key==='Escape'&&big){e.preventDefault();B(false)}}
     addEventListener('keydown',key,true);return()=>removeEventListener('keydown',key,true)
@@ -102,9 +152,10 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
       <IconBtn label={big?'还原预览':'展开预览'} icon={big?Minimize2:Maximize2} onClick={()=>B(!big)}/>
       <IconBtn label="收起预览" icon={PanelRightClose} onClick={hide}/>
     </header>
-    {review&&canReview?<Intent key={name+s.chat} {...{s,name,select,act}} back={()=>R(false)}/>:<>
+    {review?.scope===scope&&canReview?<Intent key={scope} {...{s,name,select,act}} firstPage={review.page} back={()=>R(null)}/>:<>
     <header className="docActions">
-      {canReview&&<button className="inline intentToggle" onClick={()=>R(true)}><Focus size={15}/>意图锁</button>}
+      {canReview&&<button className="inline intentToggle" onClick={()=>R({scope,page:position?.page})}><Focus size={15}/>意图锁</button>}
+      {presentation&&!reading&&<button className="inline" onClick={()=>P(null)}>位置示意</button>}
       <button className="inline" onClick={()=>{B(false);add([name])}} title="引用文件"><Paperclip size={15}/>引用文件</button><button title="将选中的预览文字加入输入框" onMouseDown={e=>e.preventDefault()} onClick={()=>{const v=window.getSelection();if(!v?.toString()||!node.current.contains(v.anchorNode))return notify('请先在预览区选中文字');B(false);append('文件摘录 · '+name+'\n'+v.toString())}}>摘录</button><span className="spacer"/>
       <select aria-label="预览缩放" value={zoom} onChange={e=>Z(+e.target.value)}>
         <option value={0}>自动</option>{[.5,.75,1,1.25,1.5,2].map(t=><option key={t} value={t}>{t*100}%</option>)}
@@ -112,7 +163,8 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
       <IconBtn label="刷新预览" icon={RefreshCw} onClick={()=>N(seq+1)}/>
       <IconBtn label="在文件夹中显示" icon={FolderOpen} onClick={()=>act('reveal',{name,project})}/>
     </header>
-    {error?<p className="quiet">{error}</p>:view?<>
+    {error?<div role="alert" className="quiet"><p>{error}</p>{reading&&<button className="inline" onClick={textOnly}>文字预览</button>}</div>:view?.layout?
+      <SlideReader data={view.layout} zoom={zoom} onPage={showPage} onText={textOnly}/>:view?<>
       {view.video?<Video key={name} file={view.video} name={name}/>:view.sheets?<Grid sheets={view.sheets} zoom={zoom||1}/>:view.bytes?<Pdf bytes={view.bytes} width={width} zoom={zoom}/>:<div className="paperWell">
         {view.blocks?<Papers blocks={view.blocks} zoom={zoom||Math.min(1,(width-36)/794)}/>:view.picture||view.svg?<img alt={basename(name)} src={view.svg||view.picture} style={zoom?{zoom}:{maxWidth:'100%',maxHeight:'78vh',objectFit:'contain'}}/>:<div className="mdDoc" style={{zoom:zoom||1}}><Markdown value={view.markdown||''}/></div>}
       </div>}

@@ -25,7 +25,7 @@ import {discover,selectExtensions,publicRows,bundledSkills} from './extensions.m
 import {ExtensionReview,reviewItems,keyFor,trustKey,onDemand} from './extension-review.mjs'
 import {inside,listing,preview,safeProject,protectData} from './paths.mjs'
 import {ReviewDesk} from './review-desk.mjs'
-import {boundedPhoto} from './mobile-attachments.mjs'
+import {slideThumbnail} from './preview-image.mjs'
 import {providers,modes,hasSecret,relayURL,validateModel,redact,effortFor} from './providers.mjs'
 import {historyFor,occupancy,windowFor} from './context.mjs'
 import {wallAssets,validWall,wallLevel,surfaces,surfaceLevel,privateID} from './wallpapers.mjs'
@@ -669,7 +669,7 @@ async function action(op,a={}){
       const s=companion.session
       const port=s?.confirmed&&companion.active(s)&&s.state==='online'?[...s.ports.values()].find(v=>v.root===p.project&&v.allowed(p.chat)):null
       const run=()=>companion.reviews.local({root:p.project,thread:p.chat,port},a)
-      return ['open','status','revoke','cancel'].includes(a.action)?run():guard(run)
+      return ['open','slide','status','revoke','cancel'].includes(a.action)?run():guard(run)
     }
     case 'phoneClip':{
       const s=companion.session
@@ -1302,20 +1302,7 @@ async function start(){
   const reviewDesk=new ReviewDesk(store,{
     signal:()=>setImmediate(()=>{if(win&&!win.isDestroyed())emit({type:'reload'})}),
     busy:(ctx,r)=>!!jobs.get(ctx.thread)||[r.name,r.output].some(name=>dirtyFiles.has(dirtyKey(path.resolve(ctx.root,name)))),
-    thumbnail:bytes=>{
-      try{
-        if(bytes.length<26||bytes.length>6*1024*1024)return
-        if(bytes.readUInt32BE(0)===0x89504e47){
-          const w=bytes.readUInt32BE(16),h=bytes.readUInt32BE(20)
-          if(bytes.toString('ascii',12,16)!=='IHDR'||!h||!w||w>6000||h>6000||w*h>12000000)return
-        }else boundedPhoto(bytes)
-        const img=nativeImage.createFromBuffer(bytes)
-        if(img.isEmpty())return
-        const {width,height}=img.getSize(),scale=Math.min(1,128/width,92/height)
-        const data=img.resize({width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))}).toJPEG(67)
-        if(data.length<=9200)return 'data:image/jpeg;base64,'+data.toString('base64')
-      }catch{}
-    }
+    thumbnail:(bytes,detail)=>slideThumbnail(bytes,nativeImage,detail)
   })
   companion=new CompanionHost({store,jobs,reviews:reviewDesk,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
     draftsChanged:()=>setImmediate(()=>{if(win&&!win.isDestroyed())emit({type:'reload'})}),

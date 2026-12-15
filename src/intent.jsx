@@ -38,7 +38,7 @@ function FormulaGrid({view,focused,choose,disabled,pinned}){
     </div>
   </>
 }
-function MapSlide({view,focused,choose,diff,pinned}){
+export function MapSlide({view,focused,choose,diff,pinned}){
   const wh=n=>n/view.width*100+'%',ht=n=>n/view.height*100+'%'
   const frame=({x,y,w,h})=>({left:wh(x),top:ht(y),width:wh(w),height:ht(h)})
   return <div className="rSlide" style={{aspectRatio:view.width+'/'+view.height}}>
@@ -48,9 +48,9 @@ function MapSlide({view,focused,choose,diff,pinned}){
       const moved=diff?.edit==='move'&&row.key===diff.key
       return <div key={row.key}>
         {moved&&<i aria-hidden className="rOrigin" style={frame(r)}/>}
-        <button style={frame(moved?{...r,[diff.field]:diff.after}:r)} className={row.kind} disabled={!!diff||!row.edit||!!pinned&&row.key!==pinned}
+        <button style={frame(moved?{...r,[diff.field]:diff.after}:r)} className={row.kind} disabled={!choose||!!diff||!row.edit||!!pinned&&row.key!==pinned}
           aria-label={row.name+' · '+row.key} title={row.name+' · '+row.key} aria-pressed={focused===row.key} onClick={()=>choose(row)}>
-          {row.thumb?<img draggable="false" alt="" src={row.thumb}/>:row.kind==='picture'?<Image size={17}/>:row.text}
+          {row.thumb?<img draggable="false" alt="" src={row.thumb}/>:row.kind==='picture'?<Image size={17}/>:<span>{row.text}</span>}
         </button>
       </div>
     })}
@@ -102,7 +102,7 @@ function Summary({row,submit,act,select,project}){
   </div>
 }
 
-export function Intent({s,name,back,select,act}){
+export function Intent({s,name,back,select,act,firstPage=1}){
   const project=s.project,thread=s.chat
   const [state,set]=useState(null),[review,put]=useState(null),[busy,B]=useState(false),[issue,E]=useState('')
   const [key,K]=useState(''),[text,T]=useState(''),[sharing,S]=useState(false),[current,Now]=useState(Date.now())
@@ -110,6 +110,11 @@ export function Intent({s,name,back,select,act}){
   const dirty=useRef(false),gate=useRef(0),live=useRef(false),working=useRef(false),initial=useRef(true)
   const reset=()=>{T('');K('');S(false)}
   const focus=item=>{dirty.current=!!review?.diff;editAgain(true);K(item.key);T(item.edit==='move'?'':item.text||'');E('')}
+  // Keep a partially typed change when the same object is clicked again.
+  const choose=item=>{
+    if(item.key!==key)focus(item)
+    requestAnimationFrame(()=>panel.current?.querySelector('.rForm')?.scrollIntoView({block:'nearest'}))
+  }
   const invoke=(action,data={})=>call('reviewDesk',{action,name,thread,project,...data})
   const assign=r=>{
     put(r)
@@ -137,7 +142,7 @@ export function Intent({s,name,back,select,act}){
   const reload=()=>open(view?.page||1)
   useEffect(()=>{
     live.current=true
-    if(initial.current){initial.current=false;open(1)}
+    if(initial.current){initial.current=false;open(firstPage)}
     return ()=>{live.current=false}
   },[])
   useEffect(()=>{
@@ -230,13 +235,14 @@ export function Intent({s,name,back,select,act}){
         <IconBtn label="下一页" icon={ChevronRight} disabled={disabled||view.page>=view.total} onClick={()=>open(view.page+1)}/>
       </div>
       {view.type==='pptx'&&<>
-        <MapSlide {...{view,choose:focus,focused:key,diff:inspecting?diff:null,pinned:pending&&review.pinned}}/>
+        <MapSlide {...{view,choose,focused:key,diff:inspecting?diff:null,pinned:pending&&review.pinned}}/>
         <small>位置示意 · 仅限本页</small>
+        {view.items.some(row=>row.kind==='picture'&&!row.thumb)&&<small>{tr('部分图片仅显示位置，请按对象编号核对。')}</small>}
       </>}
-      {!inspecting&&view.type==='xlsx'&&<FormulaGrid view={view} focused={key} choose={focus} disabled={busy} pinned={pending&&review.pinned}/>}
+      {!inspecting&&view.type==='xlsx'&&<FormulaGrid view={view} focused={key} choose={choose} disabled={busy} pinned={pending&&review.pinned}/>}
       {!inspecting&&view.type!=='xlsx'&&<div className="rRows">
         {view.items.map(item=><button className="rRow" key={item.key} disabled={!item.edit||busy||!!(pending&&review.pinned&&review.pinned!==item.key)}
-          aria-pressed={item.key===key} onClick={()=>focus(item)} title={item.reason||item.text||item.name}>
+          aria-pressed={item.key===key} onClick={()=>choose(item)} title={item.reason||item.text||item.name}>
           {item.kind==='picture'?<Image size={15}/>:<TextCursorInput size={15}/>}
           <span>{item.rect&&item.text?<><b>{item.text}</b><small>{item.name}</small></>:item.name}<small>{item.rect?'X '+mm(item.rect.x)+'   Y '+mm(item.rect.y):item.text}</small></span>
           <code>#{label(item)}</code></button>)}

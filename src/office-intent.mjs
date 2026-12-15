@@ -22,7 +22,7 @@ function position(shape){
   const rect={x:number(off.attrs.x,-2147483648),y:number(off.attrs.y,-2147483648),w:number(ext.attrs.cx,1),h:number(ext.attrs.cy,1)}
   return {transform,rect,off}
 }
-function slide(parts,page,thumbnail){
+function slide(parts,page,thumbnail,onlyThumbnail){
   const ppt='ppt/presentation.xml'
   const view=xml(parts[ppt],'presentation',P)
   ensure(!by(view,'modifyVerifier',P),'此演示文稿受保护，不能修改。')
@@ -81,7 +81,7 @@ function slide(parts,page,thumbnail){
         const plain=all(s,'srcRect',A).every(r=>Object.values(r.attrs).every(v=>/^(?:0|0%)$/.test(v)))&&
           absent(s,['tile','custGeom','alphaModFix','alphaBiLevel','alphaRepl'],A)&&
           !link.children.length&&all(s,'prstGeom',A).every(g=>g.attrs.prst==='rect')
-        if(plain&&thumbnail&&images++<8)row.thumb=thumbnail(parts[media])
+        if(plain&&thumbnail&&(!onlyThumbnail||row.key===onlyThumbnail)&&images++<8)row.thumb=thumbnail(parts[media],!!onlyThumbnail)
         row.edit='move'
         // Element offsets change when someone edits an earlier title. Bind
         // the picture itself, its bitmap, page and transform instead.
@@ -152,13 +152,13 @@ export function parseMove(text,page){
 }
 const overlap=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*
   Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y))
-export function inspectOffice(raw,type,page=1,thumbnail){
+export function inspectOffice(raw,type,page=1,thumbnail,onlyThumbnail){
   const parts=unpack(raw)
   const input=type==='pptx'?'ppt/presentation.xml':type==='docx'?'word/document.xml':type==='xlsx'?'xl/workbook.xml':null
   ensure(input&&parts[input])
   const rel=xml(parts['_rels/.rels'],'Relationships').children.filter(r=>r.attrs.Type===ns.rel+'/officeDocument')
   ensure(rel.length===1&&rel[0].attrs.Target.replace(/^\//,'')===input)
-  const data=type==='pptx'?slide(parts,page,thumbnail):type==='docx'?paragraphs(parts,page):sheet(parts,page)
+  const data=type==='pptx'?slide(parts,page,thumbnail,onlyThumbnail):type==='docx'?paragraphs(parts,page):sheet(parts,page)
   const source=sha(raw)
   const {items,...rest}=data
   const view={source,...rest,items:items.map(({anchors,related,...publicFields})=>publicFields)}
