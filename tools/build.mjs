@@ -41,7 +41,7 @@ const pt=JSON.parse(fs.readFileSync('assets/monaco-pt-br.json','utf8'))
 if(JSON.parse(fs.readFileSync('node_modules/monaco-editor/package.json')).version!==pt.version)throw Error('Review Monaco pt-BR message IDs before upgrading')
 fs.appendFileSync(root+'/'+editorPacks.get('pt-br'),'\nglobalThis._VSCODE_NLS_MESSAGES='+JSON.stringify(pt.messages)+';\n')
 for(const [k,v] of [['pdf','pdf'],['worker-pdf','pdf.worker']])fs.copyFileSync('node_modules/pdfjs-dist/build/'+v+'.min.mjs',root+'/'+k+'.js')
-const workers={'worker-office':'src/office-worker.mjs','worker-editor':vs+'editor/editor.worker.js',...Object.fromEntries(['ts','json','css','html'].map(k=>['worker-'+k,vs+'languages/features/'+(k==='ts'?'typescript':k)+'/'+k+'.worker.js']))}
+const workers={'worker-clip':'src/video-worker.mjs','worker-office':'src/office-worker.mjs','worker-editor':vs+'editor/editor.worker.js',...Object.fromEntries(['ts','json','css','html'].map(k=>['worker-'+k,vs+'languages/features/'+(k==='ts'?'typescript':k)+'/'+k+'.worker.js']))}
 const skillDocs=["techcode-environment","techcode-research","techcode-github","techcode-documents","techcode-extensions","techcode-xiumi-article","techcode-text-stats","techcode-json-check","techcode-web-verify","techcode-file-compare"].map(id=>fs.readFileSync('assets/builtin/'+id+'/SKILL.md','utf8'))
 const guide=fs.readFileSync('assets/builtin/techcode-plain-language/SKILL.md','utf8')
 const expression=['ZH','EN'].map(tag=>{
@@ -66,6 +66,7 @@ for(const r of results) for(const file of Object.keys(r.metafile.inputs)){
 }
 let legal='TechCode © 2026 TechABJ (@Zeruik). Third-party components retain their own licenses.\nVS Code Codicons by Microsoft, unmodified. https://github.com/microsoft/vscode-codicons | CC BY 4.0 https://creativecommons.org/licenses/by/4.0/\n'
 legal+='\nTechCode desktop core: MPL-2.0. Corresponding source and license scope:\nhttps://github.com/Zeruik/TechCode/tree/v'+version+'\n'
+legal+='\nMediabunny '+meta.devDependencies.mediabunny+' (MPL-2.0), unmodified source including src/ is available at:\nhttps://registry.npmjs.org/mediabunny/-/mediabunny-'+meta.devDependencies.mediabunny+'.tgz\n'
 legal+=fs.readFileSync('LICENSE.scope.md','utf8')+'\n'+fs.readFileSync('LICENSE','utf8')+'\n'
 for(const dir of used){
   if(!fs.existsSync(dir))continue

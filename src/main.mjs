@@ -1,3 +1,4 @@
+import {chooseVideoCopy} from './video-io.mjs'
 import {expressionChange} from './expression.mjs'
 import {importPickedFiles} from './picked-files.mjs'
 import {proposeApi} from './logic-api.mjs'
@@ -735,6 +736,12 @@ async function action(op,a={}){
       const port=s?.confirmed&&companion.active(s)&&s.state==='online'?[...s.ports.values()].find(v=>v.root===p.project&&v.allowed(p.chat)):null
       const run=()=>companion.reviews.local({root:p.project,thread:p.chat,port},a)
       return ['open','slide','status','revoke','cancel'].includes(a.action)?run():guard(run)
+    }
+    case 'videoCopy':{
+      const root=p.project, chat=p.chat
+      return guard(()=>chooseVideoCopy(a,options=>dialog.showOpenDialog(win,{
+        title:tr(a.op==='read'?'打开剪辑清单':'选择新副本的保存目录'),...options
+      }),()=>!win.isDestroyed() && root===store.prefs.project && chat===store.prefs.chat))
     }
     case 'phoneClip':{
       const s=companion.session
@@ -1516,7 +1523,7 @@ async function start(){
   protocol.handle('techcode',req=>{
     const u=new URL(req.url),f=u.pathname.slice(1)
     if(req.method==='GET'&&u.host==='desktop'&&f.startsWith('local-wall-'))return privatePicture(dir,store.prefs.privateWall,f)
-    if(req.method!=='GET'||u.host!=='desktop'||!(wallAssets.has(f)||editorAssets.has(f)||/^(index\.html|(ui|monaco|pdf|worker-(ts|css|html|json|editor|office|pdf))\.(js|css)|(openai|deepseek|local)\.svg|(xiaohong|xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
+    if(req.method!=='GET'||u.host!=='desktop'||!(wallAssets.has(f)||editorAssets.has(f)||/^(index\.html|(ui|monaco|pdf|worker-(ts|css|html|json|editor|office|clip|pdf))\.(js|css)|(openai|deepseek|local)\.svg|(xiaohong|xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
     const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp',ico:'image/x-icon'}[path.extname(f).slice(1)]
     return new Response(fs.readFileSync(path.join(app.getAppPath(),f)),{headers:{'content-type':type,'x-content-type-options':'nosniff',...(f.startsWith('worker')?{'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'none'"}:{})}})
   })
