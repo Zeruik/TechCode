@@ -10,6 +10,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import {randomInt} from 'node:crypto'
 import {inside} from './paths.mjs'
+import {clipPacer} from './phone-clips.mjs'
 
 const reads=new Set(['device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview','video.read','operation.status','turn.answer','draft.get'])
 const pairWindow=120000, proofWindow=300000, ticketLifetime=3600000
@@ -345,6 +346,7 @@ export class CompanionHost{
         const current=()=>this.active(s)&&s.socket===ws&&ws.readyState===1
         const dispatch=()=>this.dispatch(s,{...args,device:s.device},current)
         try{
+          if(a.op==='video.read'&&!(await (s.clipPacer??=clipPacer())(current)))throw Error()
           // Staging chunks does not mutate a conversation. Validate the live port
           // on every chunk, but do not hold the global UI lock while parsing.
           const staging=a.op==='attachment.add'||a.op==='attachment.cancel'

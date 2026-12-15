@@ -4,6 +4,27 @@ import {digest} from './task-ledger.mjs'
 import {clipName,clipBytes,clipHeader} from './attachments.mjs'
 
 const chunkBytes=96*1024
+// A 96 KiB slice becomes a little over 128 KiB in an encrypted response.
+// The shared relay budgets *all* desktop responses together at 12 MiB/min.
+// Reserve space for controls and history, including after a mid-clip cancel.
+// Each session owns one pacer across its projects. Wait BEFORE opening the
+// file so the live capability, file version and socket are checked again.
+export function clipPacer({clock=()=>performance.now(),delay=ms=>new Promise(r=>setTimeout(r,ms))}={}){
+  const burst=22,period=1120
+  let next=-Infinity,waiting=false
+  return async current=>{
+    if(waiting||!current())return false
+    const now=clock()
+    const ms=next-now
+    if(ms>0){
+      waiting=true
+      try{await delay(Math.ceil(ms))}finally{waiting=false}
+      if(!current())return false
+    }
+    next=Math.max(next,clock()-(burst-1)*period)+period
+    return true
+  }
+}
 const valid=m=>m?.kind==='binary'&&clipName.test(m.name)&&Number.isSafeInteger(m.size)&&m.size>=12&&m.size<=clipBytes&&
   /^[a-f0-9]{64}$/.test(m.sha256)&&/^[a-f0-9-]{36}$/.test(m.id)
 const requireValid=ok=>{if(!ok)throw Error('这份视频不再可用，请在电脑重新共享。')}
