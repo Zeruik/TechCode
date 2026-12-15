@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="local-tools.css">
+  <script defer src="local-tools.js"></script>
+  <title>快应用</title>
+</head>
+<body>
+<header><div><b>TechCode</b><span>快应用</span></div><span class="pill">本机离线</span><button id="close">关闭</button></header>
+<main id="body"></main>
+<div id="notice" role="status" aria-live="polite"></div>
+<dialog aria-labelledby="question"><h2 id="question"></h2><p id="details"></p><div class="actions"><button id="back">返回</button><button id="sure" class="primary">确认</button></div></dialog>
+</body></html>

@@ -140,6 +140,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       <button title="Agent 协作" onClick={()=>modal({type:'pref',tab:'team'})}><I icon={Users}/>Agent 协作{teamFor(s).enabled&&<span className="dot on"/>}</button>
       <button title="任务队列" onClick={()=>modal({type:'queue'})}><I icon={ListChecks}/>任务队列{s.pool.length>0&&<kbd className="count">{s.pool.length}</kbd>}</button>
       <button title="定时任务" onClick={()=>modal({type:'timed'})}><I icon={CalendarClock}/>定时任务</button>
+      {s.os==='Windows'&&<button title="快应用" onClick={()=>act('localTools')}><I icon={Blocks}/>快应用</button>}
       <button title="TechCode 回收站" onClick={()=>modal({type:'recycle'})}><I icon={Trash2}/>TechCode 回收站</button>
       <button title="已归档" onClick={()=>modal({type:'archive'})}><I icon={Archive}/>已归档</button>
       <div className="spacer"/>
@@ -579,7 +580,7 @@ function App(){
   const compose=<div className={'composerWrap width '+(!current?'welcomeBox':'')}>
     {s.computerActive&&<WindowSession session={s.computerActive} stop={()=>act('computer',{kind:'stop'})}/>}
     {!s.pending.length&&<GoalBadge turn={turnGoal} open={openGoal}/>}
-    {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands {...{area,draft,D,focus,act,skills,modal:M}}
+    {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands tools={s.os==='Windows'} {...{area,draft,D,focus,act,skills,modal:M}}
       word={local&&connected&&['ollama','compatible'].includes(s.localService?.kind)&&!s.localService.chatOnly&&mode==='review'&&!files.length&&!chosen.length&&!media.length&&!uploads.busy}/>}
     {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary title={current.followups.map(q=>q.text).join(' · ').slice(0,4000)}>{locked?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}<span className="followPreview queuedPeek truncate" dir="auto">{'· '+current.followups[0].text}</span></summary>
       {current.followups.map((q,i)=><div key={q.id}>

@@ -1,4 +1,5 @@
 {
+"快应用": ["Quick apps", "クイックアプリ", "빠른 앱", "Mini-Apps", "Mini-applications", "Aplicaciones rápidas", "Apps rápidos", "Быстрые приложения", "App rapide"],
 "没有图片": ["No image", "画像なし", "이미지 없음", "Kein Bild", "Aucune image", "Sin imagen", "Sem imagem", "Нет изображения", "Nessuna immagine"],
 "多张图片，需指定": ["Select one of several images", "複数の画像から選択してください", "여러 이미지 중 선택 필요", "Mehrere Bilder, bitte auswählen", "Plusieurs images, précisez laquelle", "Se debe elegir entre varias imágenes", "Selecione uma das imagens", "Выберите одно изображение", "Scegli tra più immagini"],
 "复杂版式或裁剪": ["Complex layout or crop", "複雑な配置または切り抜き", "복잡한 배치 또는 잘린 이미지", "Komplexes Layout oder Zuschnitt", "Disposition complexe ou recadrage", "Diseño complejo o recorte", "Layout complexo ou recorte", "Сложная вёрстка или обрезка", "Layout complesso o ritaglio"],

@@ -74,6 +74,8 @@ import {boardOutline} from './board-outline.mjs'
 import {editorFile,editorContext,codeInfo,openCode} from './editor.mjs'
 import {EditorPacks,registry,marketQuery} from './editor-packs.mjs'
 import {matches,scope} from './companion-state.mjs'
+import {launchId} from './desk-registry.mjs'
+import {createToolWindows} from './desk-controller.mjs'
 
 app.setName('TechCode')
 const windows=process.platform==='win32'
@@ -100,6 +102,11 @@ const homePage='techcode://desktop/index.html'
 let skin=process.argv.includes('--ide')?'dark':''
 const icon=!windows?path.join(app.getAppPath(),'techcode.png'):path.join(app.isPackaged?path.dirname(process.execPath):app.getAppPath(),'techcode.ico')
 let win,store,vault,jobs,engine='',catalog,lock=false,ctrl=false,pet,first
+let toolWindows
+function localTools(){
+  if(!windows||ctrl||updates.installing)throw Error('当前不能打开快应用。')
+  return toolWindows??=createToolWindows(dir,isolated,icon)
+}
 const web=new WebPanel(dir,safeStorage)
 const computer=new Computer(globalShortcut,message=>{
   if(win&&!win.isDestroyed())win.webContents.send('change',{type:'computer',info:computer.state(),message})
@@ -117,6 +124,7 @@ let exitRequest
 function exitScope(){
   const terms=[...shells.sessions].map(([id,p])=>({id,project:p.project,pid:p.pid}))
   const tasks=jobs.summary().map(({id,title,model,waiting})=>({id,title,model,waiting,turn:jobs.get(id)?.chat.turns.at(-1)?.id}))
+  if(toolWindows)tasks.push(...toolWindows.tasks())
   return {terms,tasks,files:[...dirtyFiles.values()],dirty,tray:!!pet.tray}
 }
 function showExit(){
@@ -313,7 +321,7 @@ async function guard(fn){
 let deferredVersion='',installChecking=false,activityAt=Date.now()
 function blocking(){
   const now=Date.now(),info=updates.info
-  return {dirty:dirty||dirtyFiles.size,jobs:jobs.entries.size,terminals:shells.sessions.size,control:ctrl,lock,review:reviews.pending.size,
+  return {dirty:dirty||dirtyFiles.size,jobs:jobs.entries.size+(toolWindows?.tasks().length||0),terminals:shells.sessions.size,control:ctrl,lock,review:reviews.pending.size,
     audio:audio?.pending.size,evolving:evolution.pending,repairs:patchDesk.busy||repairs.pending||repairs.sending,account:accounts.pending,
     naming:titles?.pending?.size,computer:computer.link,scheduling:timers?.busy,
     volatileDraft:!!companion?.drafts?.size&&!secureDrafts(safeStorage)&&companion.draftsList().length>0,
@@ -608,6 +616,7 @@ async function action(op,a={}){
     case 'stopWorker':jobs.get(a.chat)?.job?.controls.get(a.round)?.abort();return true
     case 'pet':return pet.configure(a)
     case 'quick':return pet.showQuick()
+    case 'localTools':return localTools().open(null)
     case 'quit':app.quit();return true
     case 'exitDecision':{
       if(!exitRequest||a.token!==exitRequest.token)return false
@@ -617,7 +626,7 @@ async function action(op,a={}){
       if(a.decision==='exit'){
         if(JSON.stringify(exitScope())!==expected){showExit();return false}
         ctrl=true
-        jobs.stopAll().finally(()=>app.quit())
+        Promise.allSettled([jobs.stopAll(),toolWindows?.stopAll()]).finally(()=>app.quit())
       }
       return true
     }
@@ -1469,7 +1478,7 @@ async function start(){
   let savingBrowser=false,browserSaved=false
   app.on('before-quit',e=>{
     if(updates.installing){e.preventDefault();win.show();return}
-    if(ctrl||!dirty&&!jobs.running&&!shells.sessions.size){
+    if(ctrl||!dirty&&!jobs.running&&!shells.sessions.size&&!toolWindows?.tasks().length){
       if(web.personalSession&&!browserSaved){
         e.preventDefault()
         if(!savingBrowser){
@@ -1521,8 +1530,26 @@ async function start(){
 }
 if(!app.requestSingleInstanceLock())app.quit()
 else{
+  let opening
+  const launch=async(argv)=>{
+    const id=windows?launchId(argv):null
+    if(id!==null){
+      try{
+        if(!id||ctrl)throw Error()
+        localTools().open(id)
+      }catch{
+        dialog.showErrorBox('无法打开快应用','请从 TechCode 侧栏的快应用检查此工具是否已移除或更换。')
+        if(!opening&&BrowserWindow.getAllWindows().length===0)app.quit()
+      }
+      return
+    }
+    if(!opening){opening=start();return opening}
+    await opening
+    if(argv.includes('--pet'))pet?.showQuick()
+    else{pet?.main();if(argv.includes('--ide'))emit({type:'ide'})}
+  }
   app.on('activate',()=>{if(win&&!win.isDestroyed()&&!pet?.quitting)pet?.main()})
-  app.on('second-instance',(_e,argv)=>{if(argv.includes('--pet'))pet?.showQuick();else {pet?.main();if(argv.includes('--ide'))emit({type:'ide'})}})
+  app.on('second-instance',(_e,argv)=>{launch(argv).catch(()=>{})})
   app.on('window-all-closed',()=>app.quit())
-  app.whenReady().then(start).catch(()=>{dialog.showErrorBox('无法启动','请检查本地应用目录和历史文件是否可读。');app.quit()})
+  app.whenReady().then(()=>launch(process.argv)).catch(()=>{dialog.showErrorBox('无法启动','请检查本地应用目录和历史文件是否可读。');app.quit()})
 }

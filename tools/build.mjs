@@ -19,7 +19,8 @@ if(version!==highlightsVersion)throw Error('Update the in-app release highlights
 const root='build/app'
 fs.mkdirSync(root,{recursive:true})
 fs.writeFileSync(root+'/package.json',JSON.stringify({name,productName,version,main:'main.mjs',type:'module'}))
-for(const f of ['index.html','preload.cjs','pdf-task.html','pdf-task-preload.cjs','pdf-task.js'])fs.copyFileSync('src/'+f,root+'/'+f)
+const localTools=['local-tools.html','local-tools.css','local-tools.js','local-tools-preload.cjs']
+for(const f of [...localTools,'index.html','preload.cjs','pdf-task.html','pdf-task-preload.cjs','pdf-task.js'])fs.copyFileSync('src/'+f,root+'/'+f)
 await (await import('sharp')).default('assets/xiaohong.webp').resize(512,512,{fit:'contain',background:'#00000000'}).png().toFile(root+'/techcode.png')
 for(const [id] of illustrated){
   const src='wall-'+id+'.webp'
@@ -76,7 +77,7 @@ if(fs.existsSync('assets/lobehub-license.txt'))legal+=fs.readFileSync('assets/lo
 legal+='\nBrazilian Portuguese editor strings adapted from https://github.com/microsoft/vscode-loc\n'+fs.readFileSync('assets/vscode-loc-license.txt','utf8')
 fs.writeFileSync(root+'/NOTICE.txt',legal)
 if(process.argv.includes('--package')){
-  const allowed=[...wallAssets,'techcode.png','NOTICE.txt','index.html','main.mjs','phone-office-worker.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
+  const allowed=[...localTools,...wallAssets,'techcode.png','NOTICE.txt','index.html','main.mjs','phone-office-worker.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
     'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','pdf.js','worker-pdf.js','pdf-task.html','pdf-task-preload.cjs','pdf-task.js','monaco.js','monaco.css',...editorAssets,...Object.keys(workers).map(x=>x+'.js')]
   const entries=fs.readdirSync(root)
   for(const f of entries){

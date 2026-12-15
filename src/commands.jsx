@@ -1,7 +1,7 @@
 import {useState,useLayoutEffect,useRef} from 'react'
-import {Target,Infinity as InfinityIcon,BookOpen,Users,Puzzle,Clipboard,Globe,CalendarClock,Paperclip,FileText} from 'lucide-react'
+import {Blocks,Target,Infinity as InfinityIcon,BookOpen,Users,Puzzle,Clipboard,Globe,CalendarClock,Paperclip,FileText} from 'lucide-react'
 import {tr,language} from './i18n.mjs'
-export function Commands({area,draft,D,focus,modal,act,skills,word}){
+export function Commands({area,draft,D,focus,modal,act,skills,word,tools}){
   const box=useRef(),[pick,P]=useState(0),[dismissed,H]=useState(false)
   const q=draft.slice(1).toLowerCase()
   const items=[
@@ -17,6 +17,7 @@ export function Commands({area,draft,D,focus,modal,act,skills,word}){
     ['research','联网','联网搜索',Globe,()=>D(language()==='zh-CN'?'/联网 ':'/research ')],
     ['web','浏览器','浏览器',Globe,()=>act('browser')],
     ['schedule','定时','定时任务',CalendarClock,()=>modal({type:'timed'})],
+    ...(tools?[['tools','快应用','快应用',Blocks,()=>act('localTools')]]:[]),
     ...skills.slice(0,100).map(r=>[r.name,'',r.name,Puzzle,()=>modal({type:'ext',name:r.name}),true])
   ].filter(([key,zh,name])=>key.toLowerCase().startsWith(q)||zh.toLowerCase().startsWith(q)||tr(name).toLowerCase().includes(q)).slice(0,14)
   function choose(i){D('');focus();items[i][4]()}

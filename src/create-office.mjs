@@ -35,7 +35,12 @@ function word(paragraphs,limit=1000,verbatim=false,figures){
     ...(numbers?{'word/numbering.xml':['wordprocessingml.numbering',numbers]}:{})
   }}
 }
-function sheet(rows){
+// Only for the offline CSV importer. Keep quoted line breaks and tabs in
+// their original cells, without relaxing the model-facing Office contract.
+function csvText(value){
+  return value.split(/([\r\n\t])/).map(part=>/^[\r\n\t]$/.test(part)?'&#'+part.charCodeAt(0)+';':esc(part)).join('')
+}
+function sheet(rows,fromCsv=false){
   if(!Array.isArray(rows)||!rows.length||rows.length>500)throw invalid()
   const widths=[]
   let count=0
@@ -49,7 +54,7 @@ function sheet(rows){
       for(let k=j+1;k;k=Math.floor((k-1)/26))col=String.fromCharCode(65+(k-1)%26)+col
       const prefix='<c r="'+col+(i+1)+'"'
       // Explicit inline strings. Even "=..." stays literal, never emitted as an <f> or a hyperlink.
-      if(typeof v==='string')return prefix+' t="inlineStr"><is><t xml:space="preserve">'+esc(s)+'</t></is></c>'
+      if(typeof v==='string')return prefix+' t="inlineStr"><is><t xml:space="preserve">'+(fromCsv?csvText(s):esc(s))+'</t></is></c>'
       if(v!==0&&(Math.abs(v)<1e-307||Math.abs(v)>1e307))throw invalid()
       return prefix+' t="n"><v>'+s+'</v></c>'
     }).join('')
@@ -147,13 +152,13 @@ function pptx(slides){
   })
   return {after:list.map((s,i)=>(i+1)+'. '+s.title+(s.bullets.length?'\n'+s.bullets.map(b=>'   - '+b).join('\n'):'')).join('\n'),parts}
 }
-export function makeOffice(args,{verbatim=false}={}){
+export function makeOffice(args,{verbatim=false,fromCsv=false}={}){
   const {file_path:name,paragraphs,rows,slides}=args,raw=JSON.stringify(args)
   if(raw.length>150000||Object.keys(args).length!==2)throw invalid()
   checkSecrets(raw)
   const docx=/\.docx$/i.test(name),pptxFile=/\.pptx$/i.test(name)
   if(!docx&&!pptxFile&&!/\.xlsx$/i.test(name))throw invalid()
-  return packOffice(docx?word(paragraphs,1000,verbatim):pptxFile?pptx(slides):sheet(rows),docx,pptxFile)
+  return packOffice(docx?word(paragraphs,1000,verbatim):pptxFile?pptx(slides):sheet(rows,fromCsv),docx,pptxFile)
 }
 function packOffice({after,parts},docx,pptxFile){
   if(!after.trim())throw invalid()
