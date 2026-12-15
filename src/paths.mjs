@@ -4,7 +4,13 @@ export const fileKey=p=>process.platform==='win32'?p.toLowerCase():p
 const fileErr='请选择项目内的普通文件或文件夹。'
 let dataRoot
 export const protectData=folder=>{dataRoot=path.resolve(folder).toLowerCase()}
-const inData=p=>dataRoot&&(p.toLowerCase()===dataRoot||p.toLowerCase().startsWith(dataRoot+path.sep))
+function inData(file){
+  if(!dataRoot)return false
+  const p=file.toLowerCase()
+  if(p===dataRoot||p.startsWith(dataRoot+path.sep))return true
+  // A failed first-run migration can leave a private sibling of Data.
+  return p.startsWith(dataRoot+'-')&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(p.slice(dataRoot.length+1).split(path.sep,1)[0])
+}
 export function safeProject(p){
   if(path.resolve(p).split(path.sep).some(part=>privateFile.test(part)))throw Error('请选择普通工作目录。')
   if(inData(path.resolve(p)))throw Error('TechCode 私有数据不能作为项目。')
@@ -56,7 +62,7 @@ export function toolCheck(root,tool,args,mode){
 }
 export function listing(root,folder){
   const full=inside(root,folder)
-  const list=fs.readdirSync(full,{withFileTypes:true}).filter(x=>!privateFile.test(x.name)&&!x.isSymbolicLink())
+  const list=fs.readdirSync(full,{withFileTypes:true}).filter(x=>!inData(path.join(full,x.name))&&!privateFile.test(x.name)&&!x.isSymbolicLink())
   list.sort((a,b)=>Number(b.isDirectory())-Number(a.isDirectory())||a.name.localeCompare(b.name,'zh-CN'))
   return {more:list.length>300,items:list.slice(0,300).map(d=>({name:d.name,dir:d.isDirectory(),path:path.relative(root,path.join(full,d.name))}))}
 }

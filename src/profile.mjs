@@ -2,6 +2,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
+import {renameWithRetry} from './replace-file.mjs'
 
 // Keep user work beside the installation, outside both resources and Source.
 // Project is created at runtime, so it isn't in the installer's removal log.
@@ -15,6 +16,25 @@ export function prepareProject(folder){
   const resolved=fs.realpathSync.native(folder)
   if(resolved.toLowerCase()!==folder.toLowerCase())throw Error('默认项目路径已更改。')
   return resolved
+}
+
+function identity(dir){
+  const s=fs.lstatSync(dir,{bigint:true})
+  if(!s.isDirectory()||s.isSymbolicLink())throw Error('数据目录已变更。')
+  return s.dev+':'+s.ino
+}
+function publish(from,to,id){
+  // Recheck both names on every retry. In particular, a second instance
+  // starting up cannot turn a transient lock into a destructive overwrite.
+  renameWithRetry(from,to,()=>{
+    if(identity(from)!==id||fs.lstatSync(to,{throwIfNoEntry:false}))throw Error('数据目录已变更。')
+  })
+}
+function ownProfile(dir){
+  const marker=path.join(dir,'.techcode-data')
+  const stat=fs.lstatSync(marker,{throwIfNoEntry:false})
+  return stat?.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size>=8&&stat.size<=12&&
+    fs.readFileSync(marker,'utf8').trim()==='TechCode'
 }
 
 // The encrypted vault and Electron's "Local State" must move together.
@@ -32,7 +52,7 @@ export function profileDirectory(base){
   }
   if(old&&recognized(legacy)){
     if(!old.isDirectory()||old.isSymbolicLink())throw Error('请检查旧版用户目录。')
-    fs.renameSync(legacy,dir)
+    publish(legacy,dir,identity(legacy))
   }else fs.mkdirSync(dir,{recursive:true})
   return dir
 }
@@ -49,34 +69,45 @@ export function installData(root,base){
   const dest=path.join(fs.realpathSync.native(root),'Data')
   if(fs.existsSync(dest)){
     prepareProject(dest)
-    if(!fs.existsSync(path.join(dest,'.techcode-data')))throw Error('Data 文件夹已存在，请检查其内容。')
+    if(!ownProfile(dest))throw Error('Data 文件夹已存在，请检查其内容。')
     return dest
   }
   const legacy=process.platform==='win32'&&['TechCode','ClaudeCodeCodex'].map(n=>path.join(base,n)).find(d=>fs.existsSync(path.join(d,'preferences.json'))||fs.existsSync(path.join(d,'vault.json')))
   const stage=dest+'-'+randomUUID()
   fs.mkdirSync(stage,{mode:0o700})
-  protect(stage)
-  if(legacy){
-    // Only application state is needed. Never transfer Electron caches or lockfiles.
-    prepareProject(legacy)
-    const copy=(src,dst)=>{
-      const stat=fs.lstatSync(src)
-      if(stat.isSymbolicLink())throw Error('不支持迁移链接。')
-      if(stat.isDirectory()){
-        fs.mkdirSync(dst)
-        for(const f of fs.readdirSync(src))copy(path.join(src,f),path.join(dst,f))
-      }else{
-        const bytes=fs.readFileSync(src)
-        fs.writeFileSync(dst,bytes,{flag:'wx'})
-        if(!bytes.equals(fs.readFileSync(dst)))throw Error('迁移校验失败。')
+  const id=identity(stage)
+  try{
+    protect(stage)
+    if(legacy){
+      // Only application state is needed. Never transfer Electron caches or lockfiles.
+      prepareProject(legacy)
+      const copy=(src,dst)=>{
+        const stat=fs.lstatSync(src)
+        if(stat.isSymbolicLink()||!stat.isDirectory()&&(!stat.isFile()||stat.nlink>1))throw Error('不支持迁移链接或特殊文件。')
+        if(stat.isDirectory()){
+          fs.mkdirSync(dst)
+          for(const f of fs.readdirSync(src))copy(path.join(src,f),path.join(dst,f))
+        }else{
+          const bytes=fs.readFileSync(src)
+          fs.writeFileSync(dst,bytes,{flag:'wx'})
+          if(!bytes.equals(fs.readFileSync(dst)))throw Error('迁移校验失败。')
+        }
+      }
+      for(const name of ['Local State','vault.json','preferences.json','note-privacy','pet.json','catalog.json','chats','usage.json','schedules.json']){
+        const from=path.join(legacy,name)
+        if(fs.existsSync(from))copy(from,path.join(stage,name))
       }
     }
-    for(const name of ['Local State','vault.json','preferences.json','note-privacy','pet.json','catalog.json','chats','usage.json','schedules.json']){
-      const from=path.join(legacy,name)
-      if(fs.existsSync(from))copy(from,path.join(stage,name))
-    }
+    fs.writeFileSync(path.join(stage,'.techcode-data'),'TechCode\n',{flag:'wx'})
+    publish(stage,dest,id)
+    return dest
+  }catch(e){
+    // This per-attempt sibling was created exclusively above. Never recurse
+    // into the original, a pre-existing leftover, or a substituted path.
+    try{
+      if(identity(stage)===id&&fs.realpathSync.native(stage)===stage&&path.dirname(stage)===path.dirname(dest))
+        fs.rmSync(stage,{recursive:true,maxRetries:2,retryDelay:25})
+    }catch{}
+    throw e
   }
-  fs.writeFileSync(path.join(stage,'.techcode-data'),'TechCode\n')
-  fs.renameSync(stage,dest)
-  return dest
 }
