@@ -283,3 +283,31 @@ test('a thread authority cycle stales even a prepared start whose model and last
   assert(port.handle({...operation,id:randomUUID(),revision:after.revision}).accepted)
   assert.equal(writes,1)
 })
+test('WPS review is local to the approved receipt, does not follow a same-name replacement or expand a phone grant',t=>{
+  const {desk,root,local,remote,share,thread}=setup(t)
+  const read=body=>desk.local({root,thread:null},{name:'三个页.pptx',...body})
+  const file=path.join(root,'三个页.pptx')
+  fs.writeFileSync(file,makeOffice({file_path:'a.pptx',slides:[
+    {title:'Start',bullets:['A']},{title:'Old',bullets:['B']},{title:'End',bullets:['C']}
+  ]}).bytes)
+  const open=read({action:'open',page:2})
+  const pick=read({action:'begin',page:2,source:open.view.source,identity:open.identity,
+    prior:open.prior,priorRevision:open.priorRevision,pinned:'257/2'})
+  const preview=read({...pick,action:'preview',draft:{key:'257/2',edit:'replace',text:'New'}})
+  assert.throws(()=>desk.presentation(root,null,{...preview,name:'三个页.pptx'}))
+  const done=read({...preview,action:'accept'})
+  const args={name:'三个页.pptx',task:done.task,revision:done.revision,sha256:done.receipt.sha256}
+  const proof=desk.presentation(root,null,args)
+  assert.equal(proof.target.textDigest,sha('New'))
+  assert.equal(proof.same(),true)
+  assert.throws(()=>desk.presentation(root,thread,args))
+  assert.throws(()=>desk.presentation(root,null,{...args,revision:1}))
+  assert.throws(()=>desk.presentation(root,null,{...args,name:'other.pptx'}))
+  assert.throws(()=>remote('readPresentation',share(),{...args,confirmed:true}))
+  const copy=path.join(root,done.relative)
+  fs.renameSync(copy,copy+'.previous')
+  fs.copyFileSync(copy+'.previous',copy)
+  assert.equal(proof.same(),false)
+  fs.writeFileSync(copy,'changed')
+  assert.throws(()=>desk.presentation(root,null,args))
+})

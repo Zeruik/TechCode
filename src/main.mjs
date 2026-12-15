@@ -63,6 +63,7 @@ import {installedTarget,installNative} from './native-update.mjs'
 import {WebPanel} from './browser.mjs'
 import {Computer} from './desktop.mjs'
 import {ordinaryWrite} from './ordinary-write.mjs'
+import {verifyPresentation} from './presentation-check.mjs'
 import {desktopLaunchApps,launchDesktopApp} from './desktop-launch.mjs'
 let openingWindow
 import {fullConsent} from './full-consent.mjs'
@@ -321,10 +322,11 @@ async function guard(fn){
   lock=true
   try{return await fn()}finally{lock=false}
 }
+let presentationCheck=null
 let deferredVersion='',installChecking=false,activityAt=Date.now()
 function blocking(){
   const now=Date.now(),info=updates.info
-  return {dirty:dirty||dirtyFiles.size,jobs:jobs.entries.size+(toolWindows?.tasks().length||0),terminals:shells.sessions.size,control:ctrl,lock,review:reviews.pending.size,
+  return {dirty:dirty||dirtyFiles.size,jobs:jobs.entries.size+(toolWindows?.tasks().length||0),terminals:shells.sessions.size,control:ctrl,lock:lock||!!presentationCheck,review:reviews.pending.size,
     audio:audio?.pending.size||!!talk?.room,evolving:evolution.pending,repairs:patchDesk.busy||repairs.pending||repairs.sending,account:accounts.pending,
     naming:titles?.pending?.size,computer:computer.link,scheduling:timers?.busy,
     volatileDraft:!!companion?.drafts?.size&&!secureDrafts(safeStorage)&&companion.draftsList().length>0,
@@ -723,7 +725,37 @@ async function action(op,a={}){
       return inspectWrites(p.project,current.turns.find(t=>t.id===a.turn),file=>dirtyFiles.has(dirtyKey(file)))
     }
     case 'reviewDesk':{
+      if(a.action==='cancelPresentation'){
+        if(presentationCheck?.id===a.request)presentationCheck.controller.abort()
+        return true
+      }
       if((a.thread||null)!==(p.chat||null)||a.project!==p.project)throw Error('请回到指定对话并重新选择文件。')
+      if(a.action==='readPresentation'){
+        const project=p.project,thread=p.chat,id=a.request
+        const present=()=>!win.isDestroyed()&&!win.webContents.isDestroyed()&&
+          (isolated||win.isVisible()&&win.isFocused())&&project===store.prefs.project&&thread===store.prefs.chat
+        if(!windows||!present()||a.confirmed!==true||typeof id!=='string'||!/^[0-9a-f-]{36}$/.test(id))
+          throw Error('请回到桌面确认。')
+        if(presentationCheck||ctrl||lock)return {status:'busy'}
+        const probe=companion.reviews.presentation(project,thread,a)
+        if(!probe)return {status:'unsupported'}
+        const controller=new AbortController()
+        presentationCheck={controller,id}
+        const cancel=()=>controller.abort()
+        win.once('hide',cancel)
+        win.webContents.once('render-process-gone',cancel)
+        try{
+          return await verifyPresentation({target:probe.target,signal:controller.signal,
+            valid:()=>present()&&probe.same(),
+            onPhase:phase=>win.webContents.send('change',{type:'readPresentation',id,phase})})
+        }finally{
+          if(!win.isDestroyed()){
+            win.removeListener('hide',cancel)
+            win.webContents.removeListener('render-process-gone',cancel)
+          }
+          presentationCheck=null
+        }
+      }
       if(a.action==='chooseCellBook')return guard(async()=>{
         const picked=await dialog.showOpenDialog(win,{defaultPath:p.project,properties:['openFile'],filters:[{name:'Excel',extensions:['xlsx']}]})
         if(picked.canceled||!picked.filePaths.length)return null
@@ -1443,7 +1475,7 @@ async function start(){
     const badge=nativeImage.createFromPath(path.join(app.getAppPath(),'techcode.png'))
     if(!badge.isEmpty())computer.badge=badge.resize({width:32,height:32}).toPNG().toString('base64')
   }
-  for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>{openingWindow?.abort();computer.stop(true);web.revoke()})
+  for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>{presentationCheck?.controller.abort();openingWindow?.abort();computer.stop(true);web.revoke()})
   for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>companion.pause(event))
   for(const event of ['resume','unlock-screen'])powerMonitor.on(event,()=>companion.resume(event))
   if(!isolated&&app.isPackaged)companion.restoreUpgrade(app.getVersion())
@@ -1527,7 +1559,7 @@ async function start(){
     if(pet.stay)pet.background()
     else setImmediate(()=>app.quit())
   })
-  win.on('closed',()=>{runChoice?.controller.abort();companion.stop();accounts.close();repairs.cancel();patchDesk.cancel();evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
+  win.on('closed',()=>{presentationCheck?.controller.abort();runChoice?.controller.abort();companion.stop();accounts.close();repairs.cancel();patchDesk.cancel();evolution.cancel();reviews.cancel();titles.cancel();shells.close();web.close();pet.close()})
   win.once('ready-to-show',()=>{
     if(process.argv.includes('--start-hidden'))return
     win.show()

@@ -85,7 +85,65 @@ function Decisions({review}){
     </li>)}</ol>
   </details>
 }
-function Summary({row,submit,act,select,project}){
+function AppReadback({row,invoke}){
+  const [phase,show]=useState('idle'),[checked,result]=useState(null)
+  const live=useRef(null)
+  const cancel=()=>{
+    const id=live.current
+    live.current=null
+    if(id)invoke('cancelPresentation',{request:id}).catch(()=>{})
+  }
+  useEffect(()=>{
+    const off=window.desktop.listen(e=>{
+      if(e.type==='readPresentation'&&e.id===live.current&&['started','opened'].includes(e.phase))show(e.phase)
+    })
+    return ()=>{off();cancel()}
+  },[])
+  const inspect=async()=>{
+    if(live.current)return
+    const id=live.current=crypto.randomUUID()
+    show('request')
+    result(null)
+    try{
+      const note=await invoke('readPresentation',{request:id,confirmed:true,task:row.task,
+        revision:row.revision,sha256:row.receipt.sha256})
+      if(live.current===id)result({...note,at:Date.now()})
+    }catch{if(live.current===id)result({status:'interrupted'})}
+    finally{
+      if(live.current===id){live.current=null;show('idle')}
+    }
+  }
+  const pending=['request','started','opened'].includes(phase)
+  const messages={
+    request:tr('已请求启动 WPS'),started:tr('WPS 已启动，正在核对副本'),
+    opened:tr('已打开指定副本，正在核对对象'),verified:tr('WPS 已读回目标页和对象'),
+    unavailable:tr('未找到可用的 WPS 演示'),untrusted:tr('无法验证 WPS 的安装来源'),
+    unsupported:tr('此副本仅支持结构核对'),elevated:tr('请使用普通用户权限启动 TechCode。'),
+    busy:tr('无法确认独立窗口，请稍后重试'),wrongTarget:tr('窗口或文件不匹配，未通过'),
+    mismatch:tr('目标页或对象不匹配，未通过'),changed:tr('副本已变化，请重新核对'),
+    unreadable:tr('WPS 未能只读打开副本'),timedOut:tr('预览超时。')
+  }
+  const ok=checked?.status==='verified'
+  return <section className="rExternal">
+    <div className="rLine">
+      {!pending&&phase!=='consent'&&<button onClick={()=>show('consent')}>用 WPS 复核</button>}
+      {pending&&<button onClick={()=>{cancel();show('idle');result({status:'interrupted'})}}>停止等待</button>}
+      <small role="status" className={ok?'passed':''}>
+        {pending?messages[phase]:checked?(messages[checked.status]||tr('结果待核对')):tr('仅核对了文件结构')}
+        {ok&&' · '+new Date(checked.at).toLocaleTimeString()}
+      </small>
+    </div>
+    {phase==='consent'&&<>
+      <p>启动 WPS 演示，只读打开此副本。WPS 可能记录最近文件。不会核对视觉排版。</p>
+      <div className="rLine">
+        <button onClick={()=>show('idle')}>取消</button>
+        <button className="primary" onClick={inspect}>确认只读打开</button>
+      </div>
+    </>}
+    {checked&&!pending&&<small>{checked.opened?tr('已打开指定副本'):tr('未确认目标')}</small>}
+  </section>
+}
+function Summary({row,submit,act,select,project,invoke}){
   const [checking,C]=useState(false)
   const unknown=['writing','unknown'].includes(row.state)
   return <div className={'rResult '+(unknown||row.changed?'warn':'')}>
@@ -97,6 +155,8 @@ function Summary({row,submit,act,select,project}){
       <small>SHA-256</small><code>{row.receipt?.sha256}</code>
     </>}
     <div>{row.copy}</div>
+    {!unknown&&!row.changed&&row.type==='pptx'&&row.receipt?.verified&&!row.receipt.checked?.length&&navigator.platform.includes('Win')&&
+      <AppReadback key={row.task+':'+row.revision} {...{row,invoke}}/>}
     <div className="rLine">
       {unknown?<button className="primary" onClick={()=>submit('check')}>核对已有副本</button>:
         <button className="primary" onClick={()=>select(row.relative)}>打开副本</button>}
@@ -246,7 +306,7 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     </div>
     {issue&&!stale&&<p role="alert" className="rIssue">{issue}</p>}
     {state?.conflict&&<button onClick={()=>select(state.conflict)}>继续核对 · {basename(state.conflict)}</button>}
-    {done&&<Summary {...{row:review,submit,act,select,project}}/>}
+    {done&&<Summary {...{row:review,submit,act,select,project,invoke}}/>}
     {stale&&<section className="rReview rChanged">
       <div role="alert"><strong>{review.staleRule?tr('规则已变化，请重新预演。'):review.staleCell?tr('表格已改变，请重新核对。'):tr('底稿已改变')}</strong>
         {!review.staleRule&&!review.staleCell&&<code>{review.source.slice(0,8)} → {view.source.slice(0,8)}</code>}</div>

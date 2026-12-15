@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import {presentationTarget} from './presentation-check.mjs'
 import {randomUUID} from 'node:crypto'
 import {checkSecrets} from './attachments.mjs'
 import {inside} from './paths.mjs'
@@ -302,6 +303,30 @@ export class ReviewDesk{
       if(!fits())for(const item of view.items)delete item.thumb
     }
     ensure(fits(),'页面内容过多，请在电脑选择一个对象。')
+  }
+
+  // Called only from the foreground desktop command. Never exposed to a
+  // paired phone or an agent. Revalidate after slow application discovery.
+  presentation(root,thread,args){
+    const fetch=()=>{
+      const ctx=this.context(root,thread),r=this.load(ctx)
+      ensure(!ctx.remote&&r?.task===args.task&&r?.revision===args.revision&&r?.name===args.name&&
+        r.state==='verified'&&r.receipt?.verified&&r.receipt.sha256===args.sha256&&
+        typeOf(r.output)==='pptx'&&!this.busy(ctx,r),expired)
+      available(root,r.output)
+      const copy=regular(root,r.output)
+      ensure(copy.source===r.receipt.sha256,expired)
+      return {r,copy,file:inside(root,r.output)}
+    }
+    const {r,copy,file}=fetch()
+    const info=presentationTarget(copy.raw,r.receipt,r.page,r.key)
+    if(!info)return
+    return {target:{...info,file},same:()=>{
+      try{
+        const next=fetch()
+        return next.file===file&&next.copy.identity===copy.identity&&next.r.key===r.key&&next.r.page===r.page
+      }catch{return false}
+    }}
   }
 
   local({root,thread,port},a){

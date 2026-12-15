@@ -76,3 +76,7 @@
 .rDesk .cellSample{margin-top:8px}.rDesk .cellSample strong{white-space:pre-wrap;user-select:text}
 .cellCaption,.cellSource [role=status]{padding:6px 9px;border-radius:8px;background:var(--tone);min-width:0}
 @media(prefers-reduced-transparency:reduce){.cellMap{background:var(--card)}}
+.rExternal{display:grid;gap:8px;border-block:1px solid var(--line);padding-block:11px;line-height:1.5}
+.rExternal small{color:var(--mute);flex:1 1 10em}
+.rExternal .passed{color:var(--green)}
+.rExternal p{font-size:13px;margin:0}
