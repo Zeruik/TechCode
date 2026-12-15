@@ -16,7 +16,7 @@ export const maxDocSize=16*1024*1024
 // Inspect the directory before allocating. Reject duplicates, disguised
 // active content, encryption, ambiguous paths, ZIP64 and oversized entries.
 // A second, independent central directory CRC check covers every decoded part.
-export function unpack(raw){
+function directory(raw,office){
   const data=Buffer.from(raw.buffer,raw.byteOffset,raw.byteLength)
   ensure(data.length>=22&&data.length<=maxDocSize)
   let end=data.length-22
@@ -33,7 +33,7 @@ export function unpack(raw){
     const local=data.readUInt32LE(at+42),name=decode.decode(data.subarray(at+46,at+46+n))
     const key=name.normalize('NFC').toLowerCase()
     ensure(!(flags&0x41)&&[0,8].includes(method)&&n>=1&&n<=400&&!badName.test(name)&&!keys.has(key))
-    ensure(!/(_xmlsignatures\/|\.bin$|(?:^|\/)(?:embeddings|activex|externallinks)\/)/.test(key),'文档含有签名、外部链接或嵌入对象。仅支持预览。')
+    if(office)ensure(!/(_xmlsignatures\/|\.bin$|(?:^|\/)(?:embeddings|activex|externallinks)\/)/.test(key),'文档含有签名、外部链接或嵌入对象。仅支持预览。')
     ensure(length<=12*1024*1024&&(total+=length)<=40*1024*1024&&(method!==0||packed===length))
     ensure(local+30<=start&&data.readUInt32LE(local)===0x04034b50&&data.readUInt16LE(local+6)===flags&&
       data.readUInt16LE(local+8)===method&&data.readUInt16LE(local+26)===n&&
@@ -47,11 +47,30 @@ export function unpack(raw){
   }
   bounds.sort((a,b)=>a[0]-b[0])
   ensure(at===end&&bounds.every(([pos],i)=>i===0?pos===0:pos>=bounds[i-1][1]))
+  return entries
+}
+
+function readEntry(e){
+  const bytes=e.method===0?e.payload:inflateRawSync(e.payload,{maxOutputLength:Math.max(1,e.length)})
+  ensure(bytes&&bytes.length===e.length&&crc32(bytes)===e.crc,'文档内部校验失败，未生成副本。')
+  return bytes
+}
+
+// Validate the archive envelope but decode only the EDA manifest requested by
+// the user. Unrelated entries are neither inflated nor treated as file paths.
+export function boardManifest(raw){
+  const entry=directory(raw,false).get('project.json')
+  if(!entry)return null
+  if(entry.length>512*1024)return {oversized:true}
+  return {text:decode.decode(readEntry(entry))}
+}
+
+export function unpack(raw){
+  const entries=directory(raw,true)
   const parts=Object.create(null)
   ensure(entries.has('[Content_Types].xml')&&entries.has('_rels/.rels'))
   for(const [name,e] of entries){
-    const bytes=e.method===0?e.payload:inflateRawSync(e.payload,{maxOutputLength:Math.max(1,e.length)})
-    ensure(bytes&&bytes.length===e.length&&crc32(bytes)===e.crc,'文档内部校验失败，未生成副本。')
+    const bytes=readEntry(e)
     parts[name]=bytes
     if(name.endsWith('.rels')){
       const root=xml(bytes,'Relationships')

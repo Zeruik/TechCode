@@ -30,7 +30,16 @@
 .mediaDialog h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:16px}
 .mediaDialog pre{border:1px solid var(--line);padding:14px;margin:0;white-space:pre-wrap;word-break:break-word;min-height:0;overflow:auto;font:13px/1.65 ui-monospace,monospace;border-radius:12px;background:var(--nav);user-select:text}
 .mediaDialog img{object-fit:contain;min-height:0;max-width:100%;max-height:min(72vh,680px);width:auto;height:auto;align-self:center;border-radius:8px}
-.mediaDialog footer{display:flex;justify-content:flex-end;gap:10px}
+.mediaDialog footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
+.boardSummary{border:1px solid var(--line);background:var(--nav);border-radius:14px;padding:16px;overflow:auto;font-size:13px;overflow-wrap:anywhere}
+.boardSummary header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.boardSummary p,.boardSummary dt{color:var(--sub);line-height:1.5}
+.boardSummary dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;margin:14px 0}
+.boardSummary dl div{border-radius:10px;background:var(--card);padding:12px}
+.boardSummary dd{margin:4px 0;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.boardSummary small{margin:6px 0 0}
+.boardSummary>small{font-family:monospace}
+.boardSummary [role=alert]{color:var(--accent)}
 .pop.attachmentsPop,.pop.sitesPop{width:min(270px,95vw)}
 .snippet .snippetName{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .markdown .snippet{min-width:0}

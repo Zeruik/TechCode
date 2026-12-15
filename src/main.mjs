@@ -70,6 +70,7 @@ import {globalShortcut,powerMonitor,nativeImage} from 'electron'
 import {visionFor} from './providers.mjs'
 import {officialDocs} from './official-models.mjs'
 import {sites,checkMedia,noVision,scopePdfs} from './attachments.mjs'
+import {boardOutline} from './board-outline.mjs'
 import {editorFile,editorContext,codeInfo,openCode} from './editor.mjs'
 import {EditorPacks,registry,marketQuery} from './editor-packs.mjs'
 import {matches,scope} from './companion-state.mjs'
@@ -695,6 +696,7 @@ async function action(op,a={}){
       const {width,height}=picture.getSize(),scale=Math.min(1,400/width,280/height)
       return 'data:image/jpeg;base64,'+picture.resize({width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))}).toJPEG(77).toString('base64')
     }
+    case 'boardOutline':return boardOutline(a)
     case 'exportBinary':
       if(!p.chat||a.chat!==p.chat||a.project!==p.project)throw Error('项目已改变，请重新打开。')
       return store.exportBinary(a.chat,a.turn,a.id,a.project)

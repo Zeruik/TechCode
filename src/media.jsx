@@ -78,6 +78,8 @@ async function prepare(file){
       return {name,image:canvas.toDataURL('image/jpeg',0.91).split(',')[1]}
     }finally{bitmap.close()}
   }
+  // A textual engineering project is still a local-only original.
+  if(/\.epro$/i.test(name)&&file.size<=8*1024*1024)return {name,raw:new Uint8Array(await file.arrayBuffer()).toBase64()}
   if(ext==='xls'&&file.size<=8*1024*1024)return {name,raw:new Uint8Array(await file.arrayBuffer()).toBase64()}
   if(!office.test(name)&&!clipName.test(name)&&file.size>8*1024*1024)throw Error('大文件请从加号菜单选择「引用本机文件」。')
   const bytes=new Uint8Array(await file.arrayBuffer())
@@ -227,7 +229,8 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
     </span>)}{busy&&<small className="inline"><LoaderCircle size={13}/>正在读取附件…</small>}</div>
     {remove&&!!media.length&&<small className="mediaNote" role="status">
       {media.some(m=>clipName.test(m.name))&&tr('视频最大 24 MB。模型看不到画面，可从预览选取单帧。分享到手机会使用流量。')}
-      {media.some(m=>m.raw!=null)?tr('二进制原件仅保存在本机会话。'):!vision&&media.some(m=>m.image)?tr(noVision):tr('点击预览。发送后，本轮模型可见附件内容。')}
+      {media.some(m=>m.raw!=null)&&<>{tr('原件只向模型提供文件名。另附的文字和摘要会随消息发送。')}{' '}</>}
+      {media.some(m=>m.raw==null)&&(!vision&&media.some(m=>m.image)?tr(noVision):!media.some(m=>m.raw!=null)||media.some(m=>m.image)?tr('点击预览。发送后，本轮模型可见附件内容。'):null)}
       {media.some(m=>office.test(m.name))&&tr('仅提取预览文字，可能不完整。')}
     </small>}
   </>
@@ -278,6 +281,35 @@ export function ClipPane({modal,close,uploads,locked,covered}){
     </div>
   </section>
 }
+function BoardPreview({file,stored,add}){
+  const [outline,set]=useState(null),[reading,busy]=useState(false)
+  async function inspect(){
+    if(reading)return
+    busy(true)
+    try{set(await call('boardOutline',{name:file.name,raw:file.raw}))}
+    catch{set({issue:'unreadable'})}
+    finally{busy(false)}
+  }
+  const issue=outline?.issue&&tr(({format:'未找到支持的工程清单。',limit:'工程清单超过 512 KB，已停止读取。',unreadable:'无法校验工程清单，请检查文件是否损坏或加密。'})[outline.issue])
+  const rows=outline&&!issue?[
+    ['原理图',outline.schematics,outline.schematicLabels],
+    ['图纸页数',outline.pages,[]],['PCB',outline.pcbs,outline.pcbLabels]
+  ]:[]
+  const summary=rows.map(([label,n])=>tr(label)+'  '+n).join('\n')
+  return <section className="boardSummary" aria-busy={reading}>
+    <header><strong>EasyEDA Pro · .epro</strong><small>{tr(stored?'已保存到本机会话':'发送后保存到本机会话')}</small></header>
+    <p>{tr('仅读取本机清单，不运行工程。统计摘要不含原件和对象名。')}</p>
+    {!outline?<button className="btn" disabled={reading} onClick={inspect}>{tr('查看工程清单')}</button>
+      :issue?<div role="alert">{issue}</div>:<>
+        <dl>{rows.map(([label,n,names])=><div key={label}><dt>{tr(label)}</dt><dd>{n}</dd>
+          {!!names.length&&<small>{names.join(' · ')}</small>}</div>)}</dl>
+        {add&&<button className="btn" onClick={()=>add({name:'EDA-summary.txt',text:'EasyEDA Pro · project.json\n'+summary})}>
+          {tr('将统计摘要添加到草稿')}</button>}
+      </>}
+    {outline?.digest&&<small>SHA-256　{outline.digest}</small>}
+  </section>
+}
+
 export function MediaPreview({modal,close,uploads,locked}){
   const m=modal.data
   const [range,setRange]=useState(m.pdfScope==='all'?'':m.pdfScope||String(modal.suggested||''))
@@ -309,7 +341,11 @@ export function MediaPreview({modal,close,uploads,locked}){
     {pdf&&modal.restore&&<small>{tr('本轮范围 ·')} {m.pdfScope?pdfScopeLabel(m.pdfScope):tr('旧附件未记录页码')}</small>}
     {office.test(m.name)&&<small>仅提取预览文字，可能不完整。</small>}
     {/\.xlsx$/i.test(m.name)&&<small>可见工作表 · 最多 500 行 × 100 列 · 不计算公式</small>}
-    {video?<Video file={video} name={m.name} onFrame={locked?undefined:async frame=>{if(await uploads.apply([frame]))close()}}/>:m.raw!=null?<p>{tr(modal.restore?'已保存到本机会话':'发送后保存到本机会话')}{' · '}{tr('暂无预览')}</p>:m.image?<img alt={m.name} src={url(m)}/>:<pre>{editable?excerpt||tr('选择页码后可在这里预览发送内容。'):m.text}</pre>}
+    {m.raw&&/\.epro$/i.test(m.name)?<BoardPreview file={m} stored={modal.restore} add={locked?undefined:async row=>{
+      if(uploads.media.some(x=>/^EDA-summary(?:-\d+)?\.txt$/.test(x.name)&&x.text===row.text)){setSaved(tr('草稿已有同名附件。'));return}
+      for(let i=2;uploads.media.some(x=>x.name===row.name);i++)row.name='EDA-summary-'+i+'.txt'
+      if(await uploads.apply([row]))close()
+    }}/>:video?<Video file={video} name={m.name} onFrame={locked?undefined:async frame=>{if(await uploads.apply([frame]))close()}}/>:m.raw!=null?<p>{tr(modal.restore?'已保存到本机会话':'发送后保存到本机会话')}{' · '}{tr('暂无预览')}</p>:m.image?<img alt={m.name} src={url(m)}/>:<pre>{editable?excerpt||tr('选择页码后可在这里预览发送内容。'):m.text}</pre>}
     {saved&&<p role="status">{saved}</p>}
     <footer>{m.raw!=null&&modal.source&&<button className="btn" onClick={async()=>{
       try{setSaved(await call('exportBinary',modal.source))}catch(e){setSaved(e.message)}
