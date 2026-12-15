@@ -135,3 +135,72 @@ test('links and query syntax never become templates, regex or paths',async t=>{
   assert.equal(result.rows.length,2)
   assert.ok(result.rows.every(r=>r.byName))
 })
+
+test('source lines and excerpts point to original text after compatibility expansion and composition',async t=>{
+  const {a,lookup,args}=sample(t)
+  const cases=[['ﬃ'.repeat(90),'蓝靛羽毛'],['A\u030a'.repeat(105),'画眉鸟'],['İ'.repeat(120),'㍿'],['A𐐁B','橘猫']]
+  for(const [prefix,needle] of cases){
+    const context=prefix+'\n短行\n\n'+needle+'\n不应落到这一行\n'
+    fs.writeFileSync(path.join(a,'原版.md'),context)
+    const results=await lookup.search({...args,query:needle.normalize('NFKC')})
+    assert.equal(results.rows.length,1)
+    const [row]=results.rows
+    assert.equal(row.line,4)
+    assert(row.excerpt.includes(needle))
+    assert(row.excerpt.isWellFormed())
+    assert.deepEqual(await lookup.check({id:args.id,hit:row.id}),row)
+  }
+})
+test('related words require opt-in, are labelled, ranked below literal matches and obey scope',async t=>{
+  const {a,b,lookup,args}=sample(t)
+  fs.writeFileSync(path.join(a,'check.md'),'退出码为 3')
+  fs.writeFileSync(path.join(a,'Exit Code.md'),'unrelated')
+  fs.writeFileSync(path.join(b,'Exit Code.md'),'wrong root')
+  const input={id:args.id,roots:[args.roots[0]],query:'退出码'}
+  const exact=await lookup.search(input)
+  assert.equal(exact.rows.length,1)
+  assert.equal(exact.rows[0].name,'check.md')
+  const both=await lookup.search({...input,related:true})
+  assert.deepEqual(both.rows.map(r=>r.name),['check.md','Exit Code.md'])
+  assert.equal(both.rows[1].related,'exit code')
+  assert(!both.rows[0].related)
+  assert.equal((await lookup.check({id:input.id,hit:both.rows[1].id})).related,'exit code')
+  assert.deepEqual((await lookup.search({...input,query:'找不到的概念',related:true})).rows,[])
+  await assert.rejects(lookup.check({id:input.id,hit:both.rows[1].id}))
+})
+
+test('English dictionary terms respect word boundaries, ordinary substring search remains available',async t=>{
+  const {a,lookup,args}=sample(t)
+  fs.writeFileSync(path.join(a,'archive.txt'),'subcachepool\nNo value')
+  fs.writeFileSync(path.join(a,'metadata.md'),'stage1cache\nRead from cache now.')
+  const exact=await lookup.search({...args,query:'cache'})
+  assert.equal(exact.rows.length,2)
+  const result=await lookup.search({...args,query:'缓存',related:true})
+  assert.equal(result.rows.length,1)
+  assert.equal(result.rows[0].line,2)
+  assert.equal(result.rows[0].related,'cache')
+})
+
+test('discarded data counts towards the scan cap and cancellation between open and read prevents consumption',async t=>{
+  const {a,lookup,args}=sample(t)
+  const roots=[args.roots[0]]
+  for(let n=0;n<53;n++){
+    const file=path.join(a,'skip-'+n+'.txt')
+    fs.writeFileSync(file,Buffer.alloc(1))
+    fs.truncateSync(file,512*1024)
+  }
+  let bytes=0,cancel=false
+  const open=fs.promises.open.bind(fs.promises)
+  t.mock.method(fs.promises,'open',async (...params)=>{
+    const handle=await open(...params),read=handle.read.bind(handle)
+    if(cancel)lookup.close(args.id)
+    handle.read=async(...a)=>{const x=await read(...a);bytes+=x.bytesRead;return x}
+    return handle
+  })
+  const result=await lookup.search({...args,roots,memory:false,pdf:false,query:'NOT PRESENT'})
+  assert(result.partial)
+  assert(bytes<=24*1024*1024&&bytes>=23*1024*1024)
+  bytes=0;cancel=true
+  await assert.rejects(lookup.search({...args,roots:[args.roots[1]],memory:false,pdf:false}))
+  assert.equal(bytes,0)
+})

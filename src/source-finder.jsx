@@ -8,6 +8,7 @@ function Browser({s}){
   const [view,opened]=useState(null),[folders,select]=useState([]),[pdf,includePdf]=useState(false),[memory,includeNotes]=useState(true)
   const [term,query]=useState(''),[response,display]=useState(null),[busy,wait]=useState(false),[error,warn]=useState('')
   const [checked,confirm]=useState(''),[epoch,reload]=useState(0)
+  const [related,setRelated]=useState(false)
   const counter=useRef(0)
   const close=id=>{if(id)call('lookupClose',{id}).catch(()=>{})}
   useEffect(()=>{
@@ -35,7 +36,7 @@ function Browser({s}){
     if(!hit)display(null)
     try{
       const result=hit?await call('lookupCheck',{id:view.id,hit}):
-        await call('lookupQuery',{id:view.id,roots:folders,memory,pdf,query:term})
+        await call('lookupQuery',{id:view.id,roots:folders,memory,pdf,related,query:term})
       if(n!==counter.current)return
       if(hit)confirm(result.id)
       else display(result)
@@ -56,6 +57,7 @@ function Browser({s}){
           <span dir="auto">{dir}</span>
         </label>)}
         <p className="fine">目录只读 UTF-8 的 TXT 和 Markdown，单个文件最多 512 KB。跳过隐藏目录、链接和敏感内容。</p>
+        <label className="toggle"><input type="checkbox" checked={related} onChange={e=>{clear();setRelated(e.target.checked)}}/>包含常用近义词</label>
         <div className="lookupBar">
           <div className="inputField"><Search size={15}/><input type="search" maxLength={100} aria-label={tr('查找来源')} value={term}
             onChange={e=>{clear();query(e.target.value)}} placeholder={tr('文件名或原文片段')}/></div>
@@ -76,6 +78,7 @@ function Browser({s}){
             <b>{row.kind==='memory'?<BookOpen size={15}/>:<FileText size={15}/>} {row.name||tr('项目记忆')}</b>
             <span className="fine" dir="ltr">
             {row.page&&<>P{row.page} · </>}{row.byName?tr('名称'):('L'+row.line)} · #{row.version.slice(0,12)}
+            {row.related&&<> · {tr('匹配词')} “{row.related}”</>}
             </span>
           </div>
           {base&&<div className="fine lookupPath" dir="auto">{base.dir}</div>}
