@@ -34,3 +34,16 @@
 .docNote{color:var(--mute);padding:6px 10px;font-size:12px}.docRef{cursor:pointer;text-decoration:underline;color:light-dark(#14508a,#81bcee)}
 .pageRetry{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;font-size:13px;margin-block:20px}
 .pageRetry .inline{color:var(--red);min-height:38px}
+
+.documents .docActions>button:not(.iconBtn){border-radius:8px;min-height:32px;padding:5px 8px;line-height:1.4}
+.documents .docActions>button:hover{background:var(--sel)}
+.documents .docActions button[aria-pressed=true]{background:var(--sel);color:var(--warm)}
+.paperWell.pageWords{padding:0 14px 16px}
+.pageWordBar{position:sticky;top:0;display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:9px 0;background:var(--nav);border-bottom:1px solid var(--line);user-select:none}
+.pageWordBar strong{font-size:13px;color:var(--sub);margin-inline-end:auto}
+.pageWordBar button{max-width:100%;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:var(--card);font-size:13px}
+.pageWordBar button:hover,.pageWordBar button:focus-visible{color:var(--warm);border-color:currentColor}
+.pageWords small{display:block;color:var(--sub);font-size:12px;margin:12px 0;line-height:1.5;user-select:none}
+.pageWords pre{scroll-margin-top:62px;user-select:text;font:inherit;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:12px;tab-size:4}
+.pageWords p[role=alert]{margin:32px 8px;font-size:14px;text-align:center}
+.pageWords [role=status]{display:block;padding-block:18px}

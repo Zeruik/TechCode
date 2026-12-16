@@ -1,3 +1,5 @@
+import {pageWords,selectedExcerpt} from './page-words.mjs'
+import {tr} from './i18n.mjs'
 import {paintPage} from './page-frame.mjs'
 import {Video} from './video.jsx'
 import {Intent,MapSlide} from './intent.jsx'
@@ -60,7 +62,31 @@ function PageFrame({pdf,page,width,zoom,retry}){
     <canvas ref={canvas} aria-hidden={state!=='shown'} style={state==='shown'?undefined:{display:'none'}}/>
   </div>
 }
-function Pdf({bytes,width,zoom}){
+function PageText({pdf,page,zoom,write,notify,retry}){
+  const [result,setResult]=useState(null),node=useRef()
+  useEffect(()=>pageWords({pdf,page,finish:setResult}),[pdf,page])
+  const reason=result?.error
+  const selected=()=>{
+    const text=selectedExcerpt(node.current,window.getSelection())
+    if(!text)return notify('请先在预览区选中文字')
+    write(text,page)
+  }
+  return <div className="paperWell pageWords" aria-busy={!result}>
+    {!result?<span role="status">正在读取…</span>:reason?<p role="alert">
+      {tr(reason==='empty'?'本页没有可提取的文字。':reason==='long'?'本页文字过长，请改用文件引用。':'本页暂时无法显示。')}
+      {reason==='failed'&&<button className="inline" onClick={retry}><RefreshCw size={15}/>重试</button>}
+    </p>:<>
+      <div className="pageWordBar">
+        <strong>{tr('第 {n} 页').replace('{n}',page)}</strong>
+        <button onMouseDown={e=>e.preventDefault()} onClick={selected} title="将选中的预览文字加入输入框">摘录</button>
+        <button onClick={()=>write(result.text,page)}>摘录本页</button>
+      </div>
+      <small>仅在本机预览。文字顺序可能与原页不同。</small>
+      <pre ref={node} tabIndex={0} style={{fontSize:(zoom||1)*15}}>{result.text}</pre>
+    </>}
+  </div>
+}
+function Pdf({bytes,width,zoom,words,write,notify}){
   const [pdf,D]=useState(null),[page,P]=useState(1),[error,E]=useState(''),[attempt,again]=useState(0)
   useEffect(()=>{
     let alive=true,task
@@ -84,7 +110,7 @@ function Pdf({bytes,width,zoom}){
     })().catch(()=>{if(alive){stop();E('PDF 已加密或无法预览。')}}).finally(()=>clearTimeout(timer))
     return stop
   },[bytes])
-  return <>{pdf?<PageFrame key={[page,width,zoom,attempt].join(':')} {...{pdf,page,width,zoom}} retry={()=>again(n=>n+1)}/>:
+  return <>{pdf&&words?<PageText key={page+':'+attempt} {...{pdf,page,zoom,write,notify}} retry={()=>again(n=>n+1)}/>:pdf?<PageFrame key={[page,width,zoom,attempt].join(':')} {...{pdf,page,width,zoom}} retry={()=>again(n=>n+1)}/>:
     <div className="paperWell"><span role={error?'alert':'status'}>{error||'正在加载'}</span></div>}
     <div className="pageNav"><IconBtn label="上一页" icon={ChevronLeft} disabled={page===1} onClick={()=>P(page-1)}/>
       {page} / {pdf?.numPages||'…'}<IconBtn label="下一页" icon={ChevronRight} disabled={!pdf||page>=pdf.numPages} onClick={()=>P(page+1)}/></div></>
@@ -132,7 +158,19 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
   // while a read is still in flight. Do not combine two document revisions.
   const ticket=JSON.stringify([scope,active])
   const {view,error}=loaded?.ticket===ticket?loaded:{}
-  useEffect(()=>{R(null);P(null)},[scope])
+  const [wordScope,setWordScope]=useState('')
+  const words=scope===wordScope
+  const write=(value,page)=>{
+    const label=tr('文件摘录 ·')+' '+name+(page?' · '+tr('第 {n} 页').replace('{n}',page):'')
+    if(append(label+'\n'+value)!==false)B(false)
+  }
+  const excerpt=()=>{
+    const area=node.current?.querySelector('.sheetBody,.paperWell')
+    const value=selectedExcerpt(area,window.getSelection())
+    if(value)write(value)
+    else notify('请先在预览区选中文字')
+  }
+  useEffect(()=>{R(null);P(null);setWordScope('')},[scope])
   useEffect(()=>{
     let live=true
     const reads=new AbortController()
@@ -168,7 +206,10 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
     <header className="docActions">
       {canReview&&<button className="inline intentToggle" onClick={()=>R({scope,page:position?.page})}><Focus size={15}/>意图锁</button>}
       {presentation&&!reading&&<button className="inline" onClick={()=>P(null)}>位置示意</button>}
-      <button className="inline" onClick={()=>{B(false);add([name])}} title="引用文件"><Paperclip size={15}/>引用文件</button><button title="将选中的预览文字加入输入框" onMouseDown={e=>e.preventDefault()} onClick={()=>{const v=window.getSelection();if(!v?.toString()||!node.current.contains(v.anchorNode))return notify('请先在预览区选中文字');B(false);append('文件摘录 · '+name+'\n'+v.toString())}}>摘录</button><span className="spacer"/>
+      <button className="inline" onClick={()=>{B(false);add([name])}} title="引用文件"><Paperclip size={15}/>引用文件</button>
+      {view?.bytes?<button className="inline" aria-pressed={words} onClick={()=>setWordScope(words?'':scope)}>{tr(words?'查看原页':'本页文字')}</button>:
+        view&&!view.video&&!view.picture&&!view.svg&&<button title="将选中的预览文字加入输入框" onMouseDown={e=>e.preventDefault()} onClick={excerpt}>摘录</button>}
+      <span className="spacer"/>
       <select aria-label="预览缩放" value={zoom} onChange={e=>Z(+e.target.value)}>
         <option value={0}>自动</option>{[.5,.75,1,1.25,1.5,2].map(t=><option key={t} value={t}>{t*100}%</option>)}
       </select>
@@ -177,7 +218,7 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
     </header>
     {error?<div role="alert" className="quiet"><p>{error}</p>{reading&&<button className="inline" onClick={textOnly}>文字预览</button>}</div>:view?.layout?
       <SlideReader data={view.layout} zoom={zoom} onPage={showPage} onText={textOnly}/>:view?<>
-      {view.video?<Video key={name} file={view.video} name={name}/>:view.sheets?<Grid sheets={view.sheets} zoom={zoom||1}/>:view.bytes?<Pdf bytes={view.bytes} width={width} zoom={zoom}/>:<div className="paperWell">
+      {view.video?<Video key={name} file={view.video} name={name}/>:view.sheets?<Grid sheets={view.sheets} zoom={zoom||1}/>:view.bytes?<Pdf key={scope} bytes={view.bytes} {...{width,zoom,words,write,notify}}/>:<div className="paperWell">
         {view.blocks?<Papers blocks={view.blocks} zoom={zoom||Math.min(1,(width-36)/794)}/>:view.picture||view.svg?<img alt={basename(name)} src={view.svg||view.picture} style={zoom?{zoom}:{maxWidth:'100%',maxHeight:'78vh',objectFit:'contain'}}/>:<div className="mdDoc" style={{zoom:zoom||1}}><Markdown value={view.markdown||''}/></div>}
       </div>}
       <small className="docNote">{view.note} · 本地预览</small>

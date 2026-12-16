@@ -45,6 +45,8 @@
 
 每行最后的 `12` 表示每段至少 12 个汉字。模型需支持结构化生成。中断后在原项目、原对话选回同一模型，用原清单点「重试」。先看恢复了几段，再批准后续写入。草稿改变或缺失时先核对备份，避免覆盖人工修改。
 
+如果只想摘一句话，在桌面右侧的 PDF 预览翻到目标页，点「本页文字」，选中文字后点「摘录」。也可以点「摘录本页」。带页码的文字会追加到输入框，发送前请和原页对照。扫描页没有文字时可返回「查看原页」。
+
 PDF 选页限制应用内这份附件的读取范围。终端和其他程序仍按各自权限访问原件。详见 [PDF 选页](210-pdf-and-phone-verification.md) 和 [Word 清单、插图与续写](210-word-verification.md)。
 
 ## 用手机接手
@@ -94,6 +96,7 @@ Check the destination and text, then select **Allow once**. Open `observations.t
 ### Document exercises
 
 - **PDF** — Attach a multipage PDF with selectable text. Choose **Select pages**, enter `2`, review the extracted text and click **Apply pages**. Ask for the exact heading on the selected page and compare it with the original. Terminals and external programs retain independent file permissions. [PDF scope](210-pdf-and-phone-verification.md#english-quick-guide)
+- **Quote a passage** — In the desktop PDF preview, turn to the page and choose **Page text**. Select a passage and use the excerpt button, or choose **Add page to draft**. Check the page number and reading order against **Original page** before you send. Scanned pages may have no selectable text.
 - **Word** — In a regular desktop work chat with an Ollama model that supports structured generation, type `/word`. Try the [six-paragraph Chinese example](#文档练习) without other attachments or instructions. If interrupted, use **Retry** with the original project, chat, model and chapter list. Check the recovered count and approve the merge separately. Open the DOCX and verify both headings and paragraphs 1–6. [Chapter guide](210-word-verification.md#quick-start)
 
 ### Connect your phone
