@@ -37,7 +37,6 @@ import {editorAssets} from './editor-locales.mjs'
 import {localStamp,localProfile} from './local-profile.mjs'
 import {discoverLocal,inspectModel,localItems} from './local-transport.mjs'
 import {gitBash} from './actions.mjs'
-import {refreshApps} from './research.mjs'
 import {version,avatars,agentName,policyFor,taskOptions,teamKey,validateTeam} from './team.mjs'
 import {Metrics} from './metrics.mjs'
 import {config,propose,accept,newProject,shareRows} from './workflows.mjs'
@@ -1428,8 +1427,6 @@ async function start(){
   if(store.fresh)store.newChat()
   titles=new Titles(store,jobs,request,metrics,emit)
   jobs.nameChat=(id,key)=>titles.run(id,key).catch(()=>{})
-  // Warm the open-window list so the first turn already knows what is running.
-  refreshApps().catch(()=>{})
 
   jobs.runtime={discover:scan,readPdf,
     accountMCP:{tools:()=>accounts.tools(),run:(...args)=>accounts.run(...args)},

@@ -19,7 +19,6 @@ import {fullConsent} from './full-consent.mjs'
 import {sensitive} from './extensions.mjs'
 import {editorContext} from './editor.mjs'
 import {editorHint} from './context.mjs'
-import {refreshApps,recentApps} from './research.mjs'
 import {createRun,advanceRun,mayCommit,uncertainEffect,mayAffect,markStorageFailure} from './run-state.mjs'
 
 // An adapter can yield no visible follow-up after an approved document was written.
@@ -269,11 +268,7 @@ export class Jobs{
       inside(chat.project,'.')
       this.store.save(chat)
       const pending=()=>t.inserts?.filter(i=>!i.used)||[]
-      // The cached open-window names keep this turn instant; the list is
-      // refreshed for the next message instead of delaying the current one.
-      const openApps=t.companion?[]:recentApps()
-      if(!t.companion)refreshApps().catch(()=>{})
-      return agent({...chat,chatId:chat.id,...t,...attachments,openApps,enableWordSections:true,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
+      return agent({...chat,chatId:chat.id,...t,...attachments,enableWordSections:true,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
         canRemember:()=>current()&&!omitNotes(t),
         priorPdf:(turn,item)=>this.store.mediaPreview(chat.id,turn,item),
         hasInserts:()=>pending().length>0,steer:()=>{

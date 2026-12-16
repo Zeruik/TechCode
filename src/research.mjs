@@ -28,22 +28,6 @@ function openApps(){
     {windowsHide:true,timeout:8000,maxBuffer:32000},(err,out)=>resolve(err?[]:
       cleanApps(out.split(/\r?\n/).map(s=>s.trim())))))
 }
-// The prompt carries this short list so a weaker model does not answer that it
-// cannot see local windows. Names only, and cached for a minute so a turn does
-// not wait on a process query every time.
-let appCache={at:0,names:[]},appLoading=null
-export function recentApps(){
-  return process.platform==='win32'?appCache.names.slice():[]
-}
-export function refreshApps(maxAge=60000){
-  if(process.platform!=='win32')return Promise.resolve([])
-  if(Date.now()-appCache.at<maxAge)return Promise.resolve(appCache.names)
-  appLoading??=openApps()
-    .then(names=>(appCache={at:Date.now(),names},names))
-    .catch(()=>(appCache={at:Date.now(),names:[]},[]))
-    .finally(()=>{appLoading=null})
-  return appLoading
-}
 export async function readPublicText(c,url,limit){
   c.signal.throwIfAborted()
   const signal=AbortSignal.any([c.signal,AbortSignal.timeout(20000)])
@@ -116,8 +100,21 @@ export async function research(c,tool,a,ask){
     const indicators=['.git','package.json','Cargo.toml','pyproject.toml','go.mod','CMakeLists.txt','README.md'].filter(x=>fs.existsSync(path.join(c.project,x)))
     const info={os:process.platform,arch:process.arch,cpus:os.availableParallelism(),ramGiB:Math.round(os.totalmem()/2**30),techcode:version,project:c.project,indicators}
     if(a.windows===true){
-      info.openApps=await openApps()
-      info.note='这里只有进程名，没有窗口标题或屏幕内容。要操作某个窗口，请在输入框的「＋ → 连接应用窗口」中选择。'
+      // Binding a window narrows discovery to the same lease. Losing the
+      // lease cannot silently widen it to a machine-wide enumeration.
+      if(c.computer){
+        if(!c.computer.matches(c))throw Error('本轮没有共享窗口。')
+        info.openApps=cleanApps(c.computer.link.windows.map(w=>w.app))
+        info.note='这里只列出本轮选中的应用，不含其他窗口。'
+      }else{
+        const local=c.provider==='local'&&c.mode==='review'&&!!c.allowFull?.()
+        await ask('向当前模型提供有窗口的应用进程名，不含标题或画面。',undefined,local)
+        if(local&&!c.allowFull())throw Error('当前权限已变更。')
+        info.openApps=await openApps()
+        c.signal.throwIfAborted()
+        if(local&&!c.allowFull())throw Error('当前权限已变更。')
+        info.note='这里只有进程名，没有窗口标题或屏幕内容。要操作某个窗口，请在输入框的「＋ → 连接应用窗口」中选择。'
+      }
     }
     return JSON.stringify(info)
   }

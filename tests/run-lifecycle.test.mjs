@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {Store,put} from '../src/store.mjs'
+import {runAgent} from '../src/framework.mjs'
 import {Scheduler} from '../src/jobs.mjs'
 import {TaskLedger} from '../src/task-ledger.mjs'
 import {createRun,advanceRun,projectRun,replayRun,runSummary} from '../src/run-state.mjs'
@@ -287,4 +288,31 @@ test('mobile errors and device changes persist the hold in the first terminal sn
     assert.equal(latest.draft,'later')
     assert.equal(latest.paused,true)
   }
+})
+
+
+test('a pending stop can interrupt a durably started job before the model session starts',async t=>{
+  const {store}=sample(t)
+  let calls=0
+  const run=new Scheduler(store,()=>{},null,opts=>runAgent({...opts,chatOnly:true,emit(event){
+    if(event.type==='session'){calls++;throw Error('model started')}
+    opts.emit(event)
+  }}))
+  const chat=store.begin('stop at dispatch',[])
+  let observed
+  const stop=new Promise(resolve=>setImmediate(()=>{
+    observed=store.get(chat.id)?.turns.at(-1)?.status
+    run.stop(chat.id)
+    resolve()
+  }))
+  run.enqueue(chat,'')
+  const job=run.get(chat.id).job
+  await stop
+  await job.done
+  assert.equal(calls,0)
+  assert.equal(observed,'running')
+  const saved=store.get(chat.id)
+  assert.equal(saved.turns.at(-1).status,'stopped')
+  assert.ok(saved.paused)
+  assert.ok(!saved.session)
 })

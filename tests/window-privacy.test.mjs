@@ -6,7 +6,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {Computer,stopKey} from '../src/desktop.mjs'
-import {runAgent} from '../src/framework.mjs'
+import {execute} from '../src/actions.mjs'
+import {runAgent,identity} from '../src/framework.mjs'
 
 // No OS windows. Only the fixture's selected target is ever in scope.
 async function picker(t,{native,vision=true,register=true}={}){
@@ -144,4 +145,28 @@ test('vision disabled permits only the selected control list on a text-only conn
   assert.ok(requests.at(-1).includes(f.visible))
   assert.deepEqual(f.calls,['inspect'])
   assert.deepEqual(privacy(),[false,false])
+})
+
+
+test('process discovery is bounded by the selected session, even for a full-access model',async t=>{
+  const f=await picker(t)
+  const c={...f.c,openApps:[f.denied],lead:{name:'Example'},project:process.cwd()}
+  const read=()=>execute(c,{name:'Environment',input:{windows:true}})
+  assert.ok(!identity(c).includes(f.denied))
+  const info=JSON.parse(await read())
+  assert.deepEqual(info.openApps,['Test'])
+  f.computer.stop()
+  await assert.rejects(read(),/共享窗口/)
+  assert.deepEqual(f.calls,[])
+})
+
+test('cloud discovery requires an explicit decision before reading process names',async()=>{
+  let decisions=0
+  const c={mode:'review',provider:'deepseek',project:process.cwd(),signal:new AbortController().signal,
+    allowFull:()=>true,announce(){},confirm:async()=>{decisions++;return false}}
+  const read=(windows)=>execute(c,{name:'Environment',input:{windows}})
+  assert.equal(JSON.parse(await read(false)).openApps,undefined)
+  assert.equal(decisions,0)
+  await assert.rejects(read(true),/用户拒绝/)
+  assert.equal(decisions,1)
 })
