@@ -23,6 +23,8 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 These screens show a synthetic deck on a Windows candidate and an Android emulator. Find [available builds on the website](https://zeruik.top/#download).
 
+[Send a video from Android or share one from your computer](docs/transfer-3.0.md#english). To keep a turn in your chat history while excluding it from automatic summaries, [skip memory before you send](docs/memory-3.0.md).
+
 [Try object review](docs/review-3.0.md#english-walkthrough) · [Read the task map](docs/task-map-3.0.md) · [Pair a device](docs/connection-3.0.md) · [Check a slide against Excel](docs/linked-cells-3.0.md) · [Manage memory](docs/memory-3.0.md) · [Quick apps for Windows](docs/quick-apps-3.0.md#first-run-on-windows)
 
 <a id="2101--pick-up-a-task-on-your-phone"></a>
