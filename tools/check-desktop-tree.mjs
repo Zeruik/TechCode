@@ -1,5 +1,6 @@
 // Check the staged Git tree. Never print a secret or its surrounding source.
 import {execFileSync} from 'node:child_process'
+import {validImage} from './review-artwork.mjs'
 const git=(...args)=>execFileSync('git',args,{maxBuffer:100*1024*1024,encoding:'utf8'})
 const errors=[]
 const allowed=/^(?:(?:src|assets|tools|tests|docs)\/|companion\/channel\.mjs$|\.github\/workflows\/desktop\.yml$|(?:README(?:\.en)?|CHANGELOG|CONTRIBUTING|LICENSE\.scope)\.md$|LICENSE$|package(?:-lock)?\.json$|\.git(?:ignore|attributes)$)/
@@ -12,15 +13,19 @@ const files=git('ls-files','-s','-z').split('\0').filter(Boolean).map(line=>{
   return {name,hash}
 })
 if(!errors.length){
-  const texts=files.filter(({name})=>!(/\.(?:ico|icns|png|webp|jpe?g|woff2?|ttf)$/i.test(name)))
-  const results=execFileSync('git',['cat-file','--batch'],{input:texts.map(f=>f.hash+'\n').join(''),maxBuffer:128*1024*1024})
+  const inputs=files.filter(({name})=>!(/\.(?:icns|jpe?g|woff2?|ttf)$/i.test(name)))
+  const results=execFileSync('git',['cat-file','--batch'],{input:inputs.map(f=>f.hash+'\n').join(''),maxBuffer:128*1024*1024})
   let at=0
-  for(const {name,hash} of texts){
+  for(const {name,hash} of inputs){
     const e=results.indexOf(10,at)
     const [id,type,n]=results.subarray(at,e).toString('ascii').split(' ')
     if(id!==hash||type!=='blob'||!Number.isSafeInteger(+n))throw Error('Unexpected staged entry')
     const content=results.subarray(e+1,e+1+Number(n))
     at=e+Number(n)+2
+    if(/\.(?:ico|png|webp)$/i.test(name)){
+      if(!validImage(name,content))errors.push('review artwork format or metadata: '+name)
+      continue
+    }
     if(content.includes(0)||identifiers.test(content.toString('utf8')))errors.push('review staged content: '+name)
   }
 }

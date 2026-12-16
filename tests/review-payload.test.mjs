@@ -46,3 +46,24 @@ test('unsafe packed inputs fail without printing their bytes or paths',async t=>
       error.message.startsWith('Desktop payload rejected')&&!error.message.includes(sample)&&!error.message.includes(home))
   }
 })
+
+
+test('a fake icon header or a tagged PNG nested in a Windows icon never ships',async t=>{
+  const fileName=new URL('../assets/techcode.ico',import.meta.url)
+  const source=fs.readFileSync(fileName)
+  const {file,names}=await pack(t,{'app.ico':source})
+  assert.equal(reviewPayload(file,manifest.version,names).images,1)
+  const tagged=Buffer.from(source)
+  const frame=tagged.readUInt32LE(18)
+  assert.equal(tagged.toString('ascii',frame+12,frame+16),'IHDR')
+  tagged.write('iTXt',frame+12,'ascii')
+  for(const item of [source.subarray(0,22),tagged,Buffer.concat([source,Buffer.from('hidden')])]){
+    const bad=await pack(t,{'app.ico':item})
+    assert.throws(()=>reviewPayload(bad.file,manifest.version,bad.names),/image or metadata/)
+  }
+})
+test('a malformed manifest cannot echo private fields through a parser exception',async t=>{
+  const bad=await pack(t,{'package.json':'{"private-field"::0}'})
+  assert.throws(()=>reviewPayload(bad.file,manifest.version,bad.names),
+    e=>e.message.includes('identity')&&!e.message.includes('private-field'))
+})

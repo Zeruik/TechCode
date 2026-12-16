@@ -1,5 +1,6 @@
 import {listPackage,extractFile,statFile} from '@electron/asar'
 import os from 'node:os'
+import {validImage} from './review-artwork.mjs'
 import {createHash} from 'node:crypto'
 
 // Check actual release bytes after ASAR assembly. Never reflect matched values,
@@ -40,31 +41,11 @@ export function reviewPayload(file,version,expected){
   if(expectedNames&&(expectedNames.size!==names.size||[...expectedNames].some(n=>names.get(n.toLowerCase())!==n)))fail('missing file')
   for(const f of ['index.html','preload.cjs','package.json','main.mjs','ui.js','NOTICE.txt'])
     if(names.get(f.toLowerCase())!==f)fail('required file')
-  const meta=JSON.parse(extractFile(file,'package.json').toString())
-  if(meta.name!=='techcode'||meta.main!=='main.mjs'||meta.productName!=='TechCode'||meta.version!==version)fail('identity')
+  let meta
+  try{meta=JSON.parse(extractFile(file,'package.json').toString())}catch{fail('identity')}
+  if(meta?.name!=='techcode'||meta.main!=='main.mjs'||meta.productName!=='TechCode'||meta.version!==version)fail('identity')
   const notices=extractFile(file,'NOTICE.txt').toString()
   if(!notices.includes('MPL-2.0')||!notices.includes('github.com/Zeruik/TechCode/tree/v'+version+'\n'))fail('license')
   summary.digest=sha.digest('hex')
   return summary
-}
-
-function validImage(name,b){
-  // Inspect chunk boundaries. A compressed pixel stream can contain the
-  // letters EXIF by chance, which is not a metadata chunk.
-  if(/\.ico$/i.test(name))return b.length>=22&&b.readUInt32LE(0)===65536&&b.readUInt16LE(4)>0
-  const png=/\.png$/i.test(name)
-  let pos=png?8:12
-  if(png?!b.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')):
-    b.toString('ascii',0,4)!=='RIFF'||b.toString('ascii',8,12)!=='WEBP'||b.readUInt32LE(4)!==b.length-8)return false
-  let pixels=false,end=false
-  while(pos+8<=b.length){
-    const len=png?b.readUInt32BE(pos):b.readUInt32LE(pos+4)
-    const tag=png?pos+4:pos
-    const kind=b.toString('ascii',tag,tag+4)
-    if(['EXIF','eXIf','iTXt','tEXt','XMP ','zTXt'].includes(kind)||end)return false
-    if(kind==='IEND')end=true
-    if(png?kind==='IDAT':['VP8 ','VP8L','ANMF'].includes(kind))pixels=true
-    pos+=len+(png?12:8+(len%2))
-  }
-  return pixels&&pos===b.length&&(!png||end)
 }
