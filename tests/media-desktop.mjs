@@ -153,22 +153,18 @@ try{
   const snip=w.locator('.snippet').last()
   await snip.locator('[aria-expanded=true]').click()
   assert(!await snip.locator('pre').isVisible())
-  const clip=await w.evaluate(async()=>{
-    const canvas=document.createElement('canvas')
-    canvas.width=64;canvas.height=32
-    const ctx=canvas.getContext('2d'),stream=canvas.captureStream(15)
-    const recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'}),parts=[]
-    recorder.ondataavailable=e=>parts.push(e.data)
-    const finished=new Promise(resolve=>recorder.onstop=resolve)
-    recorder.start()
-    for(const color of ['red','blue','green']){
-      ctx.fillStyle=color;ctx.fillRect(0,0,64,32)
-      await new Promise(resolve=>setTimeout(resolve,150))
-    }
-    recorder.stop();await finished;stream.getTracks().forEach(track=>track.stop())
-    return new Uint8Array(await new Blob(parts).arrayBuffer()).toBase64()
-  })
-  fs.writeFileSync(doc('sample.webm'),Buffer.from(clip,'base64'))
+  // Synthetic three-colour 64×32 VP8. Recording a hidden canvas during the
+  // test can give a header without any frames if Chromium skips painting.
+  const clip=Buffer.from(
+    'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAIOEU2bdLlNu4tTq4QVSalmU6yBbk27i1Or'+
+    'hBZUrmtTrIGTTbuLU6uEH0O2dVOsgdRNu4xTq4QcU7trU6yCAfzsrgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'+
+    'AAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBEiYRDlzwITYCGQ2hyb21lV0GGQ2hyb21lFlSua7yuuteBAXPFhycoE1cAD4aD'+
+    'gQFV7oEBhoVWX1ZQOOCdsIFAuoEgU8CBAVWwkFWxgQFVuYECVbqBDVW7gQEfQ7Z1AQAAAAAAARzngQCg8aHCgQAAAHADAJ0B'+
+    'KkAAIAAABwiFhYiZhIgBJBATrVAfwB/QEDwkzNNdPQD+/uu8v/lPY4r6P/Kfv/+T3Z40pol/+TgAdaGqpqjugQGlo5ACAJ0B'+
+    'KkAAIAAABwiFhYiZhIgBJBAANoPH4jRMAP7/uoMAoNKhsYEAlgARAgAAEAkgAMAA2r+gYAECDhwA/v+neT//ye7PGlNEv/ye'+
+    '7/86+a6ji6m9RAB1oZmml+6BAaWS0QEAABAJIADAAMLBf6AARCAA+4EAoNChr4EBLgARAgAAEAkgAMAA2r+gYADR43wA/vuw'+
+    'K/+/EFOKSp/9+Iv/5Yfj+pPP/lYgdaGZppfugQGlktEBAAAQCSAAwADCwX+gAEQgAPuBlhxTu2uNu4uzgQC3hveBAfGB1A==','base64')
+  fs.writeFileSync(doc('sample.webm'),clip)
   await w.locator('span.docRef[title="sample.webm"]').click()
   await w.waitForFunction(()=>document.querySelector('.documents video')?.videoWidth===64)
   await w.locator('span.docRef[title="sample.svg"]').click()
@@ -197,38 +193,26 @@ try{
   await w.getByText('正文 <花> & 草',{exact:true}).first().waitFor()
   await button('result.xlsx').click()
   for(const label of ['003','42','=1+1'])await w.getByText(label,{exact:true}).first().waitFor()
-  // A supported container can decode just audio (e.g. a missing video codec).
-  // Use an in-memory oscillator with no microphone or speaker access.
-  const soundOnly=await w.evaluate(async()=>{
-    const context=new AudioContext()
-    try{
-      const dest=context.createMediaStreamDestination()
-      const osc=context.createOscillator()
-      osc.connect(dest)
-      const recorder=new MediaRecorder(dest.stream,{mimeType:'audio/webm;codecs=opus'}),parts=[]
-      recorder.ondataavailable=e=>parts.push(e.data)
-      const finished=new Promise(resolve=>recorder.onstop=resolve)
-      await context.resume()
-      osc.start()
-      recorder.start()
-      await new Promise(resolve=>setTimeout(resolve,400))
-      recorder.stop()
-      osc.stop()
-      await finished
-      return new Uint8Array(await new Blob(parts).arrayBuffer()).toBase64()
-    }finally{await context.close()}
-  })
-  const noPicture=doc('without-picture.webm')
-  fs.writeFileSync(noPicture,Buffer.from(soundOnly,'base64'))
-  await draft.locator('input[type=file]').setInputFiles(noPicture)
-  await draft.getByRole('button',{name:'without-picture.webm',exact:true}).click()
-  const pane=w.locator('.clipPane')
-  await pane.getByText('当前播放器无法解码此视频。',{exact:false}).waitFor()
-  assert.equal(await pane.getByRole('button',{name:'将当前画面加入草稿'}).count(),0)
-  assert.equal(await pane.locator('video,.clipEdits').count(),0)
-  assert.deepEqual(fs.readFileSync(noPicture),Buffer.from(soundOnly,'base64'))
-  await pane.getByRole('button',{name:'关闭视频'}).click()
-  await draft.locator('.mediaChip button').last().click()
+  // Synthetic silent Opus has audio but no picture, just like a video
+  // container with a missing video decoder. Also cover broken input.
+  const silence=Buffer.from(
+    'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAEiEU2bdLlNu4tTq4QVSalmU6yBbk27i1Or'+
+    'hBZUrmtTrIGTTbuLU6uEH0O2dVOsgddNu4xTq4QcU7trU6yCARDsrgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'+
+    'AAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBEiYRC7KsCTYCGQ2hyb21lV0GGQ2hyb21lFlSua7+uvdeBAXPFh8RbsdaKMmSD'+
+    'gQKGhkFfT1BVU2Oik09wdXNIZWFkAQIAAIC7AAAAAADhjbWERzuAAJ+BAmJkgSAfQ7Z1AQAAAAAAAC3ngQCjjIEAAID/A//+'+
+    '//7//qOMgQA6gP8D//7//v/+o4yBAHaA/wP//v/+//4cU7trjbuLs4EAt4b3gQHxgdc=','base64')
+  for(const [name,data] of [['without-picture.webm',silence],['truncated.webm',clip.subarray(0,36)]]){
+    fs.writeFileSync(doc(name),data)
+    await draft.locator('input[type=file]').setInputFiles(doc(name))
+    await draft.getByRole('button',{name,exact:true}).click()
+    const pane=w.locator('.clipPane')
+    await pane.getByText('当前播放器无法解码此视频。',{exact:false}).waitFor()
+    assert.equal(await pane.getByRole('button',{name:'将当前画面加入草稿'}).count(),0)
+    assert.equal(await pane.locator('video,.clipEdits').count(),0)
+    assert.deepEqual(fs.readFileSync(doc(name)),data)
+    await pane.getByRole('button',{name:'关闭视频'}).click()
+    await draft.locator('.mediaChip button').last().click()
+  }
   await draft.locator('input[type=file]').setInputFiles(doc('sample.webm'))
   await draft.getByRole('button',{name:'sample.webm',exact:true}).click()
   await w.getByRole('button',{name:'将当前画面加入草稿'}).click()
