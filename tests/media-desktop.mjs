@@ -197,6 +197,38 @@ try{
   await w.getByText('正文 <花> & 草',{exact:true}).first().waitFor()
   await button('result.xlsx').click()
   for(const label of ['003','42','=1+1'])await w.getByText(label,{exact:true}).first().waitFor()
+  // A supported container can decode just audio (e.g. a missing video codec).
+  // Use an in-memory oscillator with no microphone or speaker access.
+  const soundOnly=await w.evaluate(async()=>{
+    const context=new AudioContext()
+    try{
+      const dest=context.createMediaStreamDestination()
+      const osc=context.createOscillator()
+      osc.connect(dest)
+      const recorder=new MediaRecorder(dest.stream,{mimeType:'audio/webm;codecs=opus'}),parts=[]
+      recorder.ondataavailable=e=>parts.push(e.data)
+      const finished=new Promise(resolve=>recorder.onstop=resolve)
+      await context.resume()
+      osc.start()
+      recorder.start()
+      await new Promise(resolve=>setTimeout(resolve,400))
+      recorder.stop()
+      osc.stop()
+      await finished
+      return new Uint8Array(await new Blob(parts).arrayBuffer()).toBase64()
+    }finally{await context.close()}
+  })
+  const noPicture=doc('without-picture.webm')
+  fs.writeFileSync(noPicture,Buffer.from(soundOnly,'base64'))
+  await draft.locator('input[type=file]').setInputFiles(noPicture)
+  await draft.getByRole('button',{name:'without-picture.webm',exact:true}).click()
+  const pane=w.locator('.clipPane')
+  await pane.getByText('当前播放器无法解码此视频。',{exact:false}).waitFor()
+  assert.equal(await pane.getByRole('button',{name:'将当前画面加入草稿'}).count(),0)
+  assert.equal(await pane.locator('video,.clipEdits').count(),0)
+  assert.deepEqual(fs.readFileSync(noPicture),Buffer.from(soundOnly,'base64'))
+  await pane.getByRole('button',{name:'关闭视频'}).click()
+  await draft.locator('.mediaChip button').last().click()
   await draft.locator('input[type=file]').setInputFiles(doc('sample.webm'))
   await draft.getByRole('button',{name:'sample.webm',exact:true}).click()
   await w.getByRole('button',{name:'将当前画面加入草稿'}).click()

@@ -228,7 +228,7 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
       {remove&&<IconBtn icon={X} size={14} label={tr('移除')+' '+m.name} disabled={busy} onClick={()=>remove(m)}/>}
     </span>)}{busy&&<small className="inline"><LoaderCircle size={13}/>正在读取附件…</small>}</div>
     {remove&&!!media.length&&<small className="mediaNote" role="status">
-      {media.some(m=>clipName.test(m.name))&&tr('视频最大 24 MB。模型看不到画面，可从预览选取单帧。分享到手机会使用流量。')}
+      {media.some(m=>clipName.test(m.name))&&tr('视频最大 24 MB。原片不会发给模型。能播放时可选取单帧。分享到手机会使用流量。')}
       {media.some(m=>m.raw!=null)&&<>{tr('原件只向模型提供文件名。另附的文字和摘要会随消息发送。')}{' '}</>}
       {media.some(m=>m.raw==null)&&(!vision&&media.some(m=>m.image)?tr(noVision):!media.some(m=>m.raw!=null)||media.some(m=>m.image)?tr('点击预览。发送后，本轮模型可见附件内容。'):null)}
       {media.some(m=>office.test(m.name))&&tr('仅提取预览文字，可能不完整。')}
@@ -265,7 +265,7 @@ export function ClipPane({modal,close,uploads,locked,covered}){
     <Video file={video} name={m.name} covered={covered} onFrame={locked?undefined:frame=>uploads.apply([frame])}/>
     <div className="clipBody">
       <strong>本地预览</strong>
-      <p>视频最大 24 MB。模型看不到画面，可从预览选取单帧。分享到手机会使用流量。</p>
+      <p>视频最大 24 MB。原片不会发给模型。能播放时可选取单帧。分享到手机会使用流量。</p>
       {source&&<>
         {grant&&<div className="clipPeer"><Smartphone size={15}/>{tr('设备')} {grant.device}
           {grant.allowed&&<ShieldCheck size={16}/>}</div>}

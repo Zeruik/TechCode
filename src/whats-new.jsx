@@ -21,7 +21,7 @@ export function WhatsNew({close,go}){
           在电脑选中幻灯片里的图片，在手机核对移动前后的位置。确认后另存副本，原稿保留。
         </Feature>
         <Feature icon={Clapperboard} title="双端收发视频">
-          视频最大 24 MB。模型看不到画面，可从预览选取单帧。分享到手机会使用流量。
+          视频最大 24 MB。原片不会发给模型。能播放时可选取单帧。分享到手机会使用流量。
         </Feature>
         <Feature icon={ShieldCheck} title="本轮不计入记忆">
           发送前开启，跳过本轮自动摘要。对话记录仍保留在电脑上。
