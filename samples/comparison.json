@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "version": "3.0.0",
+  "sample": "Letters from the Hills",
+  "input": "a878376ee459ee11dc51e3d6955f379ef21dd191a3341c3880b49a6e9255bafa",
+  "output": "aac4285560ae16ab6384726739f8c1c9965639b7af17f66d8902f57a4a2c010d",
+  "parts": 19,
+  "unchanged": 18,
+  "changed": [
+    "ppt/slides/slide2.xml"
+  ],
+  "slide": 2,
+  "object": "257/7",
+  "field": "x",
+  "unit": "mm",
+  "before": 40,
+  "after": 45,
+  "sampleData": true
+}
