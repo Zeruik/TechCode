@@ -7,6 +7,7 @@ import {createRun,recoverRun,markStorageFailure} from './run-state.mjs'
 import fs from 'node:fs'
 import {indexWork} from './work-map.mjs'
 import {indexScope} from './scope-version.mjs'
+import {indexNotes} from './rolling-memory.mjs'
 import {omitNotes,availableNotes,requestsPrivacy,inheritedPrivacy} from './turn-privacy.mjs'
 import {transferPlan,materialize,continuationTitle} from './model-transfer.mjs'
 import {holdInserts} from './phone-policy.mjs'
@@ -221,7 +222,7 @@ export class Store{
   }
   index(c){
     applyNoteBlocks(c,this.prefs)
-    this.notes.set(c.id,availableNotes(c))
+    this.notes.set(c.id,indexNotes(c))
     const tail=c.turns.at(-1)
     if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.filter(t=>!omitNotes(t)).flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c

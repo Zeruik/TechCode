@@ -224,3 +224,54 @@ test('a crash before the settings mirror is committed does not reactivate memory
   store.save(c)
   assert(!plain(reopen().get(c.id)).includes(sign))
 })
+
+test('a new model connection cannot silently inherit another endpoint’s automatic project excerpts',t=>{
+  const {store,reopen,project}=setup(t)
+  const endpoint={kind:'compatible',url:'http://127.0.0.1:17001/api/v1'}
+  const other={...endpoint,url:'http://127.0.0.1:17002/api/v1'}
+  const entry=(id,options={})=>({provider:id,project,turns:[{...options}]})
+  const save=(provider,mark,options={})=>{
+    if(provider==='relay')store.change({relay:options.relay})
+    store.newInWorkspace(project)
+    store.select(provider,provider==='openai'?'gpt-6.2-astra':'demo',options.localService)
+    const c=store.begin(mark,[]),turn=c.turns.at(-1)
+    turn.status='done';turn.end=Date.now();turn.items=[{kind:'text',content:'reply stays local'}]
+    updateNotes(c,turn,store.prefs)
+    store.save(c)
+    return c
+  }
+  store.change({memories:{[project]:'Project convention'}})
+  const alpha=save('local','ALPHA314',{localService:endpoint})
+  save('local','BRAVO782',{localService:other})
+  // Neither today's default nor a connection in a later turn identifies an
+  // older excerpt whose originating endpoint can no longer be verified.
+  const legacy=save('local','UNBOUND162',{localService:endpoint})
+  delete legacy.turns[0].localService
+  store.save(legacy)
+  save('relay','GATE277',{relay:'https://gateway.example/first'})
+  save('openai','CEDAR225')
+  for(const db of [store,reopen()]){
+    // Executing conversations, including background jobs, are not the selected tab.
+    const see=(expected,c)=>{
+      const n=effectiveNotes(db,c)
+      assert.deepEqual(n.memory.match(/ALPHA314|BRAVO782|GATE277|CEDAR225/g)||[],expected)
+      assert(n.memory.includes('Project convention'))
+      assert(!n.memory.includes('UNBOUND162'))
+      assert(!n.memory.includes('reply stays local'))
+    }
+    see(['ALPHA314'],entry('local',{model:'demo-v2',localService:{...endpoint,url:'http://localhost:17001/api/v1/',context:4096}}))
+    see(['BRAVO782'],entry('local',{localService:other}))
+    see([],entry('local',{localService:{...endpoint,kind:'ollama'}}))
+    see([],entry('local',{localService:{...endpoint,url:endpoint.url+'/test'}}))
+    see([],entry('local'))
+    see([],entry('local',{localService:{...endpoint,url:'!'}}))
+    see(['GATE277'],entry('relay',{relay:'https://gateway.example/first'}))
+    see([],entry('relay',{relay:'https://gateway.example/second'}))
+    see([],entry('relay'))
+    see(['CEDAR225'],entry('openai'))
+    see([],entry('deepseek'))
+    assert(effectiveNotes(db,db.get(alpha.id)).chatMemory.includes('ALPHA314'))
+    assert(!JSON.stringify([...db.history.values()]).includes('17001'))
+    assert(!JSON.stringify([...db.notes.values()]).includes('17001'))
+  }
+})

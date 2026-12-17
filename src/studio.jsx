@@ -189,7 +189,7 @@ function Notes({s,act,notify}){
     </div>}
     {single&&!s.chat?<p className="fine">发送第一条消息后，就可以保存当前对话专用的记忆。</p>:<>
       <label className="toggle"><input type="checkbox" checked={s.autoNotes!==false} onChange={e=>act('autoNotes',{enabled:e.target.checked})}/>自动更新记忆（所有对话）</label>
-      <p className="fine">每轮成功后在本机提取摘要。项目内共享任务与写入记录，回复摘录只留在本对话。下轮会随请求交给所选模型。关闭后暂停记录和引用。</p>
+      <p className="fine">自动摘要只在同一项目、同一模型连接内复用。回复摘录只留在当前对话。关闭后暂停提取和引用。</p>
       {auto&&<details><summary>查看自动摘要 · {num(auto.length)} / 4,000</summary><p className="wrap" style={{whiteSpace:'pre-wrap'}}>{auto}</p></details>}
       <NoteSources key={JSON.stringify([scope,s.chat,s.project])} {...{s,act,scope,notify}}/>
       <p className="fine">对话与项目各限 4,000 字，合计最多 8,000 字。手写优先，较早的自动记录会让位。</p>

@@ -11,14 +11,14 @@ const base=fs.mkdtempSync(path.resolve('qa/local-')),project=path.join(base,'Pro
 fs.mkdirSync(project)
 new Store(path.join(base,'TechCode'),project).change({autoModels:false,autoTitles:false,theme:'dark'})
 const model='localtest/model'
-const servers=[]
+const servers=[],observed=[]
 let failures=0
 async function fixture(tag){
   const server=http.createServer(async(req,res)=>{
     let body=''
     for await(const b of req)body+=b
-    assert(!req.headers.authorization)
-    if(body&&tag==='Bravo')assert(!body.includes('Alpha'))
+    observed.push({tag,auth:!!req.headers.authorization,alpha:body.includes('Alpha'),bravo:body.includes('Bravo'),
+      resumed:body.includes('Resume original workspace')})
     if(!req.url.endsWith('/models')&&failures>0){failures--;res.writeHead(503);res.end();return}
     res.setHeader('content-type','application/json')
     res.end(JSON.stringify(req.url.endsWith('/models')?{data:[{id:model}]}:
@@ -34,7 +34,7 @@ let app
 try{
   const a=await fixture('Alpha'),b=await fixture('Bravo')
   app=await _electron.launch({executablePath,args:[...(dev?[path.resolve('build/app')]:[]),'--start-hidden'],
-    env:{...process.env,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1',LOCALAPPDATA:base}})
+    env:{...process.env,USERPROFILE:base,HOME:base,APPDATA:base,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1',LOCALAPPDATA:base}})
   const w=await app.firstWindow(),win=await app.browserWindow(w),errors=[]
   await win.evaluate(x=>x.webContents.setBackgroundThrottling(false))
   w.setDefaultTimeout(8000)
@@ -79,9 +79,24 @@ try{
   assert.equal(retried.length,2);assert.equal(retried.at(-1).attempts.length,2)
   assert.equal(retried.at(-1).prompt,'Edited original request')
   assert.equal(await composer.inputValue(),'Keep my other draft')
-  const state=await rpc('open',{id:old})
+  await w.locator('.mainLink[title="Hello Alpha"]').first().click()
+  await w.getByText('Reply Alpha',{exact:true}).waitFor()
+  const state=await rpc('init')
+  assert.equal(state.chat,old)
   assert.equal(state.localService.url,a)
   assert.equal(state.current.turns.length,1)
+  assert(!observed.some(r=>r.auth||r.tag==='Bravo'&&r.alpha),'unexpected credentials or crossed endpoints')
+  // A fix must not simply discard all project summaries. On the original
+  // endpoint a *new* conversation should still receive its project context.
+  await w.locator('.projectLink.active').getByRole('button',{name:'在项目中新建对话'}).click()
+  await w.getByText('Reply Alpha',{exact:true}).waitFor({state:'hidden'})
+  assert.equal((await rpc('init')).chat,null)
+  await composer.fill('Resume original workspace')
+  await click('发送')
+  await w.getByText('Reply Alpha',{exact:true}).waitFor()
+  assert.notEqual((await rpc('init')).chat,old)
+  assert(observed.some(r=>r.tag==='Alpha'&&r.resumed&&r.alpha))
+  assert(!observed.some(r=>r.auth||(r.tag==='Alpha'?r.bravo:r.alpha)))
   assert.deepEqual(errors,[])
   console.log('Isolated UI, local chat and endpoint restore passed')
 }finally{

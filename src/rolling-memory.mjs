@@ -1,5 +1,31 @@
 import {omitNotes,availableNotes} from './turn-privacy.mjs'
-import {hasSecret} from './providers.mjs'
+import {hasSecret,providers,relayURL} from './providers.mjs'
+import {endpointKey} from './local-profile.mjs'
+
+const bindings=new WeakMap()
+function target(provider,connection){
+  try{
+    if(provider==='local')return connection?.localService?endpointKey(connection.localService):null
+    if(provider==='relay')return relayURL(connection?.relay)
+    return typeof provider==='string'&&Object.hasOwn(providers,provider)?provider:null
+  }catch{return null}
+}
+// Resolve each note against its originating turn, including after a restart.
+// Do not put endpoints into history rows, saved notes or renderer payloads.
+export function indexNotes(chat){
+  const notes=availableNotes(chat)
+  if(notes.length&&(chat.provider==='local'||chat.provider==='relay')){
+    const byId=new Map(notes.map(n=>[n.turn,n]))
+    for(const n of notes)bindings.delete(n)
+    for(const turn of chat.turns){
+      const n=byId.get(turn.id)
+      if(!n?.shared||turn.transferred||turn.borrowed||turn.chatOnly||turn.status!=='done')continue
+      const key=target(chat.provider,turn)
+      if(key)bindings.set(n,key)
+    }
+  }
+  return notes
+}
 
 // Extractive notes only. No second model request and no attachment/tool bodies.
 function excerpt(value,n){
@@ -37,9 +63,18 @@ export function effectiveNotes(store,chat){
   const recent=[]
   const local=availableNotes(chat).filter(r=>p.noteBlocks?.[chat?.id]?.[r.turn]!=='all')
   const own=new Set(local.map(r=>r.turn))
-  if(!solo&&p.autoNotes!==false)for(const row of store.history.values()){
-    if(row.standalone||row.project!==root||row.archived)continue
-    for(const note of store.notes?.get(row.id)||[])if(note.root===root&&note.shared&&!p.noteBlocks?.[row.id]?.[note.turn])recent.push(note)
+  // A project may have conversations with many hosts. The executing turn,
+  // not the foreground tab, determines which automatic excerpts it may see.
+  const provider=chat?.provider??p.provider,last=chat?.turns?.at(-1)
+  const profile=last&&!last.transferred?last:chat?.options
+  const receiver=target(provider,chat?.provider?profile:p)
+  const custom=provider==='local'||provider==='relay'
+  if(!solo&&receiver&&p.autoNotes!==false)for(const row of store.history.values()){
+    if(row.provider!==provider||row.standalone||row.project!==root||row.archived)continue
+    for(const note of store.notes?.get(row.id)||[]){
+      if(custom&&bindings.get(note)!==receiver)continue
+      if(note.root===root&&note.shared&&!p.noteBlocks?.[row.id]?.[note.turn])recent.push(note)
+    }
   }
   const roll=(fixed,lines)=>bounded(lines,4000-fixed.length-(fixed?1:0))
   const shared=roll(project,recent.sort((a,b)=>b.at-a.at).map(r=>r.shared))
