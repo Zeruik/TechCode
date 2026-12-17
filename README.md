@@ -13,6 +13,24 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 | 手机升级、连接电脑或找不到配对码 | [手机端更新](docs/companion-2.9.md#安卓应用内更新) · [扫码或输入配对名](docs/companion-2.9.md#用配对名连接电脑) · [排查连接](docs/companion-2.9.md#排查连接) |
 | 切换项目、管理权限或更新 | [对话与项目](#对话与项目) · [权限与数据](#权限与数据) · [软件升级](#软件升级) |
 
+## 3.0.1 · 手机纯对话按需联网
+
+[桌面版更新说明](https://github.com/Zeruik/TechCode/releases/tag/v3.0.1) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.1) · [按设备下载](https://zeruik.top/#download)
+
+电脑和 Android 都升级后，保持「纯对话」就可以连续问三句。
+
+| 你发的消息 | 小红怎样处理 |
+| --- | --- |
+| 你能做啥呀 | 直接介绍当前能做的事 |
+| 今天上海什么温度 | 查公开天气，显示城市、当地更新时间和来源 |
+| 你是谁呀 | 直接回答，这一句不沿用前一条搜索 |
+
+只想这次不查，发消息时加上“不要联网”。也可以在手机「更多 → 设置 → 纯对话 · 按需联网」关闭自动查询。关闭后，使用云模型的消息仍会发给你选的模型服务。[查看查询范围和排队规则](docs/phone-queue.md)
+
+在电脑工作对话里说“把示例.pptx 第 2 页第一张图片右移 5 毫米”，先看图片与移动距离，确认后另存。Android 仅 Wi-Fi 更新在短暂切换网络后会重新检查连接，保留手动暂停或取消的选择。
+
+Windows 已从 3.0.0 同目录升级验证。Android 15 模拟器核验了覆盖安装、连接与草稿。小米等安卓真机、统信及银河麒麟原生桌面未测。
+
 ## 3.0.0 · 革新
 
 [桌面版更新说明](https://github.com/Zeruik/TechCode/releases/tag/v3.0.0) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.0) · [按设备下载](https://zeruik.top/#download)

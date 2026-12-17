@@ -1,6 +1,6 @@
 # 手机接力 · 两端的连接信息
 
-适用于 3.0.0。要下载当前可安装的版本，请以[官网](https://zeruik.top/)和 [GitHub 发行记录](https://github.com/Zeruik/TechCode/releases)为准。桌面和 Android 分开更新。
+适用于 3.0 系列。两端升级到 3.0.1 后，[手机纯对话会按需查询公开资料](phone-queue.md)。要下载当前可安装的版本，请以[官网](https://zeruik.top/)和 [GitHub 发行记录](https://github.com/Zeruik/TechCode/releases)为准。桌面和 Android 分开更新。
 
 ## 先核对两端
 

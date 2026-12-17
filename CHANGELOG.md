@@ -2,6 +2,16 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 3.0.1 · 按需联网 / Automatic lookup
+
+[桌面版 / Desktop](https://github.com/Zeruik/TechCode/releases/tag/v3.0.1) · [安卓预览版 / Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.1)
+
+- 手机纯对话逐条判断是否需要公开资料。问助手身份或能力直接回答，天气按需查询。可[单条拒绝或关闭自动查询](docs/phone-queue.md)。
+- 电脑在工作对话中识别指定页、图片和位移，生成意图锁预览。修正核对依据重复显示，继续保留原稿。
+- Android 更新遇到短暂切网会重新检查 Wi-Fi，保留暂停和取消选择。
+
+Chat checks each message independently. The desktop offers a preview for targeted slide moves before saving a copy. Wi-Fi-only downloads on Android recover after a network change unless you pause or cancel.
+
 ## 3.0.0 · 革新
 
 [桌面版 / Desktop](https://github.com/Zeruik/TechCode/releases/tag/v3.0.0) · [安卓预览版 / Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.0)

@@ -13,6 +13,18 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 | Update or connect a phone | [Android updates](docs/companion-2.9.md#android-in-app-updates) · [Scan or pair by name](docs/companion-2.9.md#english-quick-start) · [Troubleshooting](docs/companion-2.9.md#pairing-troubleshooting) |
 | Manage projects, permissions and updates | [Chats and projects](#chats-and-projects) · [Permissions and private data](#permissions-and-private-data) · [Updates](#updates) |
 
+## 3.0.1 · Automatic lookup in mobile Chat
+
+[Desktop release notes](https://github.com/Zeruik/TechCode/releases/tag/v3.0.1) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.1) · [Download by platform](https://zeruik.top/en.html#download)
+
+Update both devices, stay in Chat and try three messages in a row. Ask what the assistant can do, ask for today's temperature in Shanghai, then ask who the assistant is. Only the weather request needs a live lookup. The answer includes the location, local update time and source.
+
+Ask the assistant not to search for one turn, or disable automatic lookup in More → Settings. Messages still go to the configured model provider when you use a cloud model. [Phone scope and queue rules](docs/phone-queue.md)
+
+In a desktop work chat, identify a PowerPoint file, slide, picture and move distance. Check the preview before saving a new copy. On Android, Wi-Fi-only updates recheck the connection after a brief interruption and respect manual pauses and cancellations.
+
+We tested a Windows upgrade from 3.0.0 and verified pairing and an unsent draft after an Android 15 emulator update. Physical Android devices, including Xiaomi phones, and native UOS and Kylin desktops are untested.
+
 ## 3.0.0 · One change across two devices
 
 [Desktop release notes](https://github.com/Zeruik/TechCode/releases/tag/v3.0.0) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.0) · [Choose a download](https://zeruik.top/#download)

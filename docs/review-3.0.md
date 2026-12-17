@@ -1,6 +1,6 @@
 # 意图锁 · 只移动一张图
 
-这份练习适用于 TechCode 3.0。只想在电脑操作时直接用「预览差异」和「确认并另存」。手机接力还需要电脑和 Android 两边都具备此功能。[English walkthrough](#english-walkthrough)
+这份练习适用于 TechCode 3.0。自 3.0.1 起，也可在电脑工作对话中输入文件名、页号、图片顺序和移动距离，例如“把示例.pptx 第 2 页第一张图片右移 5 毫米”。打开预览并核对目标后再确认另存。只想在电脑操作时直接用「预览差异」和「确认并另存」。手机接力还需要电脑和 Android 两边都具备此功能。[English walkthrough](#english-walkthrough)
 
 ## 准备一份可以丢掉的演示稿
 
