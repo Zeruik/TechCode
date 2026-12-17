@@ -1,6 +1,6 @@
 # 意图锁 · 只移动一张图
 
-这份练习适用于 TechCode 3.0 候选。只想在电脑操作时直接用「预览差异」和「确认并另存」。手机接力还需要电脑和 Android 两边都具备此功能。[English walkthrough](#english-walkthrough)
+这份练习适用于 TechCode 3.0。只想在电脑操作时直接用「预览差异」和「确认并另存」。手机接力还需要电脑和 Android 两边都具备此功能。[English walkthrough](#english-walkthrough)
 
 ## 准备一份可以丢掉的演示稿
 

@@ -13,7 +13,9 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 | 手机升级、连接电脑或找不到配对码 | [手机端更新](docs/companion-2.9.md#安卓应用内更新) · [扫码或输入配对名](docs/companion-2.9.md#用配对名连接电脑) · [排查连接](docs/companion-2.9.md#排查连接) |
 | 切换项目、管理权限或更新 | [对话与项目](#对话与项目) · [权限与数据](#权限与数据) · [软件升级](#软件升级) |
 
-## 3.0.0 候选 · 革新
+## 3.0.0 · 革新
+
+[桌面版更新说明](https://github.com/Zeruik/TechCode/releases/tag/v3.0.0) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.0) · [按设备下载](https://zeruik.top/#download)
 
 **“第 2 页的山水图往右挪 5 毫米，标题别动。”** 在电脑上选中图片，把这一处交给手机。手机核对横坐标从 40 到 45 毫米，确认后电脑写出新副本，再打开核对。原稿保留。中途改了底稿，要先重新预览。
 
@@ -21,7 +23,9 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 | --- | --- | --- |
 | ![演示文稿第 2 页的山水画与同名干扰图](docs/desktop-select.webp) | ![手机显示目标 257/7 的位移和两个可选操作](docs/android-diff.webp) | ![重新打开副本，目标横坐标变为 45 毫米](docs/desktop-reopen.webp) |
 
-截图来自 Windows 候选和 Android 模拟器，使用合成演示稿。请在[官网查看可安装版本](https://zeruik.top/#download)。
+用[示例原稿](https://zeruik.top/samples/Atlas.pptx)试一次。电脑和手机都升级后，打开同一个已授权的项目对话。在电脑上打开演示稿，进入「意图锁」选中第 2 页的图片，选择「手机核对」。在手机上看过差异后再确认另存。你可以下载[结果副本](https://zeruik.top/samples/Atlas-reviewed.pptx)和[改动清单](https://zeruik.top/samples/comparison.json)，对照第 2 页的图片和其他两页。
+
+截图使用合成演示稿。Windows 已验证从 2.11.2 原目录升级。Android 15 模拟器验证了覆盖安装和保留配对，小米等安卓真机未测。统信 UOS 和银河麒麟为试验包，原生桌面待验证。
 
 想把现场视频交给电脑处理？[从手机发送，或在电脑点「发给当前手机」](docs/transfer-3.0.md)。想保留聊天记录，同时跳过这一轮的自动摘要？发送前打开[「本轮不计入记忆」](docs/memory-3.0.md)。
 

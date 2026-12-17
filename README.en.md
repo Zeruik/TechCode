@@ -13,7 +13,9 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 | Update or connect a phone | [Android updates](docs/companion-2.9.md#android-in-app-updates) · [Scan or pair by name](docs/companion-2.9.md#english-quick-start) · [Troubleshooting](docs/companion-2.9.md#pairing-troubleshooting) |
 | Manage projects, permissions and updates | [Chats and projects](#chats-and-projects) · [Permissions and private data](#permissions-and-private-data) · [Updates](#updates) |
 
-## 3.0.0 candidate · One change across two devices
+## 3.0.0 · One change across two devices
+
+[Desktop release notes](https://github.com/Zeruik/TechCode/releases/tag/v3.0.0) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.0) · [Choose a download](https://zeruik.top/#download)
 
 **“Move the landscape on slide 2 five millimetres to the right. Keep the title.”** Select the picture on the desktop. Review the change from 40 to 45 mm on Android. The desktop saves a copy after approval and reopens it for verification. If someone changes the original, review the new version first.
 
@@ -21,7 +23,9 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 | --- | --- | --- |
 | ![Two pictures with the same name on a slide](docs/desktop-select.webp) | ![Android shows the proposed move for object 257/7](docs/android-diff.webp) | ![The reopened copy has X at 45 mm](docs/desktop-reopen.webp) |
 
-These screens show a synthetic deck on a Windows candidate and an Android emulator. Find [available builds on the website](https://zeruik.top/#download).
+Try it with the [sample deck](https://zeruik.top/samples/Atlas.pptx). Update both apps and open the same authorized project chat. On desktop, open the deck, choose the picture on slide 2 in Intent Lock and request a phone review. Check the change on your phone before approving a separate copy. Compare your result with the [reviewed copy](https://zeruik.top/samples/Atlas-reviewed.pptx) and [change list](https://zeruik.top/samples/comparison.json).
+
+The screenshots use synthetic data. We verified an in-place upgrade from 2.11.2 on Windows and checked pairing retention on an Android 15 emulator. Physical Android devices, including Xiaomi phones, are untested. The experimental UOS and Kylin packages still need testing on their native desktops.
 
 [Send a video from Android or share one from your computer](docs/transfer-3.0.md#english). To keep a turn in your chat history while excluding it from automatic summaries, [skip memory before you send](docs/memory-3.0.md).
 

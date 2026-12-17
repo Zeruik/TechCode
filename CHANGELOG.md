@@ -2,15 +2,17 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
-## 3.0.0 · 革新 / Candidate
+## 3.0.0 · 革新
+
+[桌面版 / Desktop](https://github.com/Zeruik/TechCode/releases/tag/v3.0.0) · [安卓预览版 / Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.0)
 
 - 在电脑选择演示文稿的一张图片，手机核对修改范围、移动距离和副本，再确认另存。原稿变化后需重新核对。[操作示例](docs/review-3.0.md)
-- 电脑和 Android 可双向收发 24 MB 以内的视频。手机播放缓存会自动清理，需要长期保留时请点「保存到文件」。[双端步骤](docs/transfer-3.0.md)
+- 电脑和 Android 可双向收发 24 MiB 以内的视频。手机播放缓存会自动清理，需要长期保留时请点「保存到文件」。[双端步骤](docs/transfer-3.0.md)
 - 发送前可选「本轮不计入记忆」。本轮仍会发给所选模型，电脑保留聊天记录，后续自动摘要和模型上下文跳过这一轮。[记忆与清除](docs/memory-3.0.md)
 - 工作图分别标出收到回执、已验证和结果待核对。切换模型时可以先看交接轮数和回执数量，原始工具记录和操作授权留在原对话。
 - Windows 的窗口连接默认仅指引。需要代操作时，可以明确选择允许操作。
 - Review an individual slide object on Android and save a verified copy on the desktop. If the source changes, review it again. [Walkthrough](docs/review-3.0.md#english-walkthrough)
-- Share videos up to 24 MB between Android and the desktop. Use Save to file to keep a copy after the playback cache clears. [Video steps](docs/transfer-3.0.md#english)
+- Share videos up to 24 MiB between Android and the desktop. Use Save to file to keep a copy after the playback cache clears. [Video steps](docs/transfer-3.0.md#english)
 - Skip memory for one turn. The selected model still receives this request and the computer keeps its history. Future context and automatic summaries exclude this turn. [Memory controls](docs/memory-3.0.md)
 - Follow the task map to distinguish a tool receipt from a verified output. Review the handoff scope before switching providers. Previous approvals stay with the original thread.
 - Windows starts in Guide only. Choose Allow control to authorize input for selected windows.
