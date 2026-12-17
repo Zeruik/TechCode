@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto'
+import {setTimeout as delay} from 'node:timers/promises'
 import {modelStep} from './gateway.mjs'
 import {releaseDomain,releaseSummary} from './chat-evidence.mjs'
 import {publicKeywords,readPublicText} from './research.mjs'
@@ -22,14 +23,40 @@ function weatherCity(query){
   if(!name||/我|你|附近|这里|公司|路|街|村|宿舍|地址|姓名|电话|邮箱|隐私|新闻|天气|今天|明天|后天|..和..|以及|home|address|phone/iu.test(name))throw Error(invalidCity)
   return name
 }
+function checkGrant(c){
+  c.signal.throwIfAborted()
+  if(c.phoneLive&&!c.phoneLive())throw Error('手机授权已失效，本次联网已停止。')
+  if(c.hasInserts?.())throw Error('收到新要求，本次联网已停止。请单独发送公开关键词。')
+}
+// Only retry connection failures before the weather service sends a
+// response. The GET URL, original deadline and permission remain fixed.
+function weatherReader(c){
+  return {signal:c.signal,async request(url,options){
+    try{return await c.request(url,options)}
+    catch(error){
+      const code=error.cause?.code??error.code
+      if(!['ECONNRESET','ETIMEDOUT','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT'].includes(code))throw error
+      checkGrant(c)
+      await delay(450,undefined,{signal:options.signal})
+      checkGrant(c)
+      options.signal.throwIfAborted()
+      return c.request(url,options)
+    }
+  }}
+}
 async function read(c,url,source,json=false){
+  checkGrant(c)
+  const ctx=json&&source==='Open-Meteo'&&c.companion&&c.chatOnly&&c.lookup==='auto'?weatherReader(c):c
+  let text
   try{
-    const text=await readPublicText(c,url,json?64000:800000)
-    return json?JSON.parse(text):text
+    text=await readPublicText(ctx,url,json?64000:800000)
+    if(json)text=JSON.parse(text)
   }catch{
-    c.signal.throwIfAborted()
+    checkGrant(c)
     throw Error(source+' 请求失败。请检查网络或稍后重试，未切换到其他服务。')
   }
+  checkGrant(c)
+  return text
 }
 // WMO weather interpretation codes used by the Open-Meteo forecast endpoint.
 const conditions={0:'晴',1:'大致晴朗',2:'多云',3:'阴',45:'雾',48:'雾凇',
@@ -155,7 +182,7 @@ export async function phoneSearch(c,choice){
       if(privateText.test(query.normalize('NFKC'))||c.key&&query.includes(c.key))throw Error('请仅发送公开关键词，移除路径、链接、联系方式和敏感信息。')
       if(c.hasInserts?.())throw Error('收到新要求，本次联网已停止。请单独发送公开关键词。')
       evidence=source==='Bing'?await bing(c,query):source==='Open-Meteo'?await weather(c,query):await combined(c,query.match(mixed))
-      signal.throwIfAborted()
+      checkGrant(c)
       emit({type:'toolResult',callId,text:evidence.source,failed:false,...(source!=='Bing'?{directSource:source}:{})})
     }catch(err){
       signal.throwIfAborted()
@@ -183,7 +210,7 @@ export async function phoneSearch(c,choice){
     if(c.phoneLive&&!c.phoneLive())throw Error('手机授权已失效，已停止总结。')
     const answer=await modelStep({model:c.model,system,messages,tools:[]},
       {...c,usage:u=>emit({type:'usage',provider:c.provider,model:c.model,...u})},()=>{})
-    signal.throwIfAborted()
+    checkGrant(c)
     if(!answer.length||answer.some(b=>b.type!=='text')||!answer.some(b=>b.text?.trim()))
       throw Error('本轮只允许联网查资料。模型未返回可核对的文字，未执行其他操作。')
     const text=answer.map(b=>b.text).join('').trim()

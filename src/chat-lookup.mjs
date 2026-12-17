@@ -75,8 +75,21 @@ export function lookupStatus(t){
   const q=normalized(t.prompt).replace(/[!?。！？，,.~ ]+$/u,'')
   const zh=/^(?:(?:小红|嗨|你好|请问)[, ]*)?(?:(?:你|您|小红|TechCode|这个助手|纯对话)(?:现在|到底|还|也)?)?(?:能不能|可不可以|能|会|可以|支持)(?:(?:自动|自己|按需)?(?:联网|上网)(?:搜(?:索)?|查(?:询)?)?(?:资料|天气|新闻)?|查(?:询)?天气)(?:吗|么|嘛|呢|不|呀|啊)?$/iu
   const en=/^can you (?:go online|(?:browse|search|access) (?:the )?(?:web|internet)|check (?:the )?weather)$/iu
-  if(!zh.test(q)&&!en.test(q))return
   const auto=t.lookup==='auto'
+  // A capability overview describes what this client actually offers, even
+  // with a model that has never encountered TechCode or its mobile settings.
+  if(aboutAssistant(q)&&/做|干|本领|功能|能力|会什么|what can you do/iu.test(q)){
+    const name=t.lead?.name||'小红'
+    if(/^what /iu.test(q))return 'I’m '+name+', your TechCode assistant. I can explain code, summarize, translate and help you write.\n\n'+
+      (auto?'I can look up public information when needed without switching modes. Try “Will it rain in Shanghai tomorrow?” I’ll include the source or say if I can’t verify it.':
+        'Automatic lookup is off for this message.')+
+      '\n\nTo change a file or control an app, use Work with permission from the computer.'
+    return '我是 TechCode 的'+name+'。可以帮你写作、翻译、读懂代码，或整理你发来的资料。\n\n'+
+      (auto?'我会按需查询公开资料。比如直接问“上海明天会下雨吗”，不用切换模式。查到会附上来源，查不到会告诉你。':
+        '本条消息未启用按需联网。')+
+      '\n\n纯对话不会操作电脑。要修改文件或操作软件，可以切到「工作」，按电脑授权范围执行。'
+  }
+  if(!zh.test(q)&&!en.test(q))return
   if(en.test(q))return auto?
     'Yes. I can look up public information when needed in chat. Try asking “Will it rain in Shanghai tomorrow?” I’ll check the forecast and include the source if available. I haven’t run a search for this reply.':
     'Automatic lookup is off for this message. I haven’t run a search or checked any live data.'

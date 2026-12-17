@@ -131,7 +131,7 @@ test('the chat model may choose one pre-bound public check without rewriting the
   const cancelled=start({...options,phoneLive:()=>false},fresh,'PublicLookup')
   await assert.rejects(cancelled.pending)
   assert.equal(cancelled.calls.length,0)
-  for(const extra of [{lookup:undefined},{prompt:'你能做啥呀'},{prompt:'别联网 Python 最新版本是多少'},{files:['foo']}]){
+  for(const extra of [{lookup:undefined},{prompt:'你是谁呀'},{prompt:'别联网 Python 最新版本是多少'},{files:['foo']}]){
     const rogue=start({...options,...extra},fresh,'PublicLookup')
     await assert.rejects(rogue.pending)
     assert.equal(rogue.calls.length,0)
@@ -299,7 +299,7 @@ test('a headline cannot create its own image or destination in a mixed forecast'
 })
 
 test('Questions about the assistant avoid earlier evidence while ordinary follow-ups keep scoped notes before the new request',async()=>{
-  for(const prompt of ['你能做啥呀','你是谁呀？','你现在能帮我干什么','Who are you?','小红，你可以干嘛呀？','你有哪些功能']){
+  for(const prompt of ['你是谁呀？','Who are you?','你叫什么名字？','介绍一下你自己']){
     const p=start({chatSearch:false,lookup:'auto',prompt,steer:undefined})
     await p.pending
     assert.equal(p.calls.length,0)
@@ -341,7 +341,7 @@ test('offline instructions overrule the default phone policy without inventing a
     assert.match(body,/本条明确不查网络/)
     assert.doesNotMatch(body,/PublicLookup|明确的城市天气|缺少城市/)
   }
-  const p=start({chatSearch:false,lookup:'auto',prompt:'你能做啥呀',steer:undefined})
+  const p=start({chatSearch:false,lookup:'auto',prompt:'你是谁呀',steer:undefined})
   await p.pending
   assert.match(JSON.stringify(p.models[0]),/无需切换模式/)
   assert.equal(p.calls.length,0)
@@ -457,7 +457,7 @@ test('PublicLookup means yes only. Invented fields never get to choose, rewrite 
     const attack=start({...options,...setup},fresh,{...extra,name:'Bash'})
     await assert.rejects(attack.pending)
     assert.equal(attack.calls.length,0)
-    for(const prompt of ['不要联网，Python 3.14.1 更新了什么','你能做啥呀']){
+    for(const prompt of ['不要联网，Python 3.14.1 更新了什么','你是谁呀']){
       const other=start({...options,...setup,prompt},fresh,extra)
       await assert.rejects(other.pending)
       assert.equal(other.calls.length,0)
@@ -485,10 +485,10 @@ test('search citations belong to their own turn and are not copied into a later 
   assert.match(await ask('前一条里 [2] 指的是哪个来源？不要联网'),/example\.org\/b/)
 })
 
-test('capability questions name the actual phone service and distinguish search from remote control',async()=>{
+test('identity requests to either provider reflect the actual lookup setting without granting tools',async()=>{
   for(const options of [{},{provider:'openai',model:'gpt-6.2-astra',key:'sk-'+'Q'.repeat(40)}]){
     for(const lookup of ['auto',undefined]){
-      const state=start({...options,lookup,prompt:'你能做啥呀',steer:undefined,chatSearch:false})
+      const state=start({...options,lookup,prompt:'你是谁呀',steer:undefined,chatSearch:false})
       await state.pending
       assert.equal(state.calls.length,0)
       assert.equal(state.models.length,1)
@@ -525,4 +525,59 @@ test('paired lookup status is local, reflects each turn and cannot expose older 
     assert.equal(p.calls.length,0)
     assert.equal(p.models.length,1)
   }
+})
+
+test('a product capability question never spends model credits or lets the answer invent a manual lookup step',async()=>{
+  for(const prompt of ['你能做啥呀','你能做什么？','你现在能帮我干什么','你有哪些功能','小红，你可以干嘛呀？','What can you do?']){
+    const p=start({prompt,lookup:'auto',chatSearch:false,lead:{name:'海棠'},steer:undefined},fresh,'PublicLookup')
+    await p.pending
+    assert.equal(p.calls.length+p.models.length,0)
+    const out=p.events.filter(e=>e.type==='text').map(e=>e.delta).join('')
+    assert.match(out,/海棠/)
+    assert.match(out,/按需查询公开资料|look up public information/)
+    assert.match(out,/不用切换模式|without switching/)
+    assert.doesNotMatch(out,/hidden-|https?:|知识库|需你明确/)
+  }
+})
+
+test('revoking the phone grant fences the second weather request and the final answer',async()=>{
+  for(const fence of [1,2]){
+    let live=true
+    const p=start({prompt:'今天上海天气',lookup:'auto',phoneLive:()=>live}, n=>{
+      if(n===fence)live=false
+      return n===1?Response.json({results:[city]}):Response.json(forecast())
+    })
+    await assert.rejects(p.pending,/授权已失效/)
+    assert.equal(p.calls.length,fence)
+    assert.equal(p.models.length,0)
+    assert(!p.events.some(e=>e.type==='text'||e.type==='toolResult'&&!e.failed))
+  }
+})
+
+test('only a transient pre-response failure may retry a phone weather GET once with the same grant and URL',async()=>{
+  const network=()=>{throw new TypeError('fetch failed',{cause:{code:'ECONNRESET'}})}
+  const cfg={prompt:'今天上海天气',lookup:'auto'}
+  const ok=start(cfg,n=>n===1?network():n===2?Response.json({results:[city]}):Response.json(forecast()))
+  await ok.pending
+  assert.equal(ok.calls.length,3)
+  assert.equal(ok.calls[0].url.href,ok.calls[1].url.href)
+  assert.equal(ok.calls[0].options.signal,ok.calls[1].options.signal)
+  assert.equal(ok.events.filter(e=>e.type==='tool').length,1)
+  assert.match(ok.events.at(-1).delta,/17°C/)
+  const exhausted=start(cfg,network)
+  await assert.rejects(exhausted.pending,/请求失败/)
+  assert.equal(exhausted.calls.length,2)
+  for(const reply of [()=>new Response(null,{status:429}),()=>new Response(null,{status:403}),
+    ()=>{throw Object.assign(Error('private'),{code:'ERR_TLS_CERT_ALTNAME_INVALID'})}]){
+    const p=start(cfg,reply)
+    await assert.rejects(p.pending,/请求失败/)
+    assert.equal(p.calls.length,1)
+  }
+  let live=true
+  const changed=start({...cfg,phoneLive:()=>live},()=>{setTimeout(()=>{live=false},30);return network()})
+  await assert.rejects(changed.pending,/授权已失效/)
+  assert.equal(changed.calls.length,1)
+  const stopped=start(cfg,(_n,control)=>{control.abort();return network()})
+  await assert.rejects(stopped.pending)
+  assert.equal(stopped.calls.length,1)
 })
