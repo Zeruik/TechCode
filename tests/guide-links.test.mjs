@@ -19,7 +19,7 @@ test('first installs use the verified download index and do not pin a superseded
 })
 
 test('both languages have a navigable walkthrough and every local link resolves',()=>{
-  const check=new Set([...guides,'CHANGELOG.md','docs/review-3.0.md','docs/windows-controls.md'])
+  const check=new Set([...guides,'CHANGELOG.md','docs/review-3.0.md','docs/windows-controls.md','docs/handoff-3.1.md','docs/phone-queue.md','docs/private-link.md','docs/scheduled-weather.md'])
   const failures=[]
   for(const file of check){
     const body=read(file)

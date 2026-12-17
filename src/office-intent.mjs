@@ -1,5 +1,7 @@
 import {ensure,unpack,xml,one,children,descendants,ns,positionOf,literal,relationship,sha,patchParts,escapeXml,verifyParts,repack} from './office-parts.mjs'
 
+import {coord,formulaRefs as refs,plainNumber,trialValues} from './sheet-math.mjs'
+
 const P=ns.slide,A=ns.drawing,W=ns.word,X=ns.sheet
 const conflict='底稿、页面或对象已变化，请重新选择并核对。'
 const generic='此对象的结构较复杂，当前只支持查看。'
@@ -176,7 +178,7 @@ export function inspectOffice(raw,type,page=1,thumbnail,onlyThumbnail,focusThumb
   const source=sha(raw)
   const {items,...rest}=data
   const view={source,...rest,items:items.map(({anchors,related,...publicFields})=>publicFields)}
-  return {parts,view,items,catalog:data.catalog}
+  return {parts,view,items,catalog:data.catalog,inputs:data.inputs}
 }
 // For an explicitly chosen set of slides, reuse the parsed package and
 // never expose its relationships, anchors or binary parts to the renderer.
@@ -191,7 +193,7 @@ export function previewOffice(doc,request){
   ensure(source===view.source&&page===view.page&&typeof key==='string',conflict)
   const row=items.find(s=>s.key===key)
   ensure(row&&row.edit&&edit===row.edit&&row.anchors,conflict)
-  let field,before,after,changes,warning='',related=[]
+  let field,before,after,changes,warning='',related=[],estimates
   if(edit==='move'){
     const {axis,delta}=parseMove(request.instruction,page)
     before=row.rect[axis]
@@ -215,10 +217,10 @@ export function previewOffice(doc,request){
     if(text.length>row.text.length)warning='内容变长，请在办公软件中检查换行和版式。'
     changes=[{...row.anchors.text,to:escapeXml(text)}]
   }else{
-    ;({field,before,after,changes,warning,related}=editCell(doc,row,request.text))
+    ;({field,before,after,changes,warning,related,estimates}=editCell(doc,row,request.text))
   }
   const diff={source,type:view.type,page,key,edit,field,before,after,warning,related}
-  return {diff,changes,version:sha(JSON.stringify(diff))}
+  return {diff,changes,version:sha(JSON.stringify(diff)),estimates}
 }
 export function verifyOffice(doc,plan,bytes){
   verifyParts(doc.parts,bytes,plan.changes)
@@ -247,46 +249,6 @@ export function renderOffice(doc,plan){
 
 // Excel edits leave formatting, leading zeros, shared strings and dates
 // alone. We can invalidate a known dependency, never assert a recalculation.
-const address=/^([A-Z]{1,3})([1-9]\d{0,6})$/
-function coord(s){
-  const m=address.exec(s)
-  ensure(m&&+m[2]<=1048576)
-  const col=[...m[1]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)
-  ensure(col<=16384)
-  return [col,+m[2]]
-}
-function refs(raw){
-  const s=raw.trim().toUpperCase()
-  ensure(s.length>0&&s.length<=240&&/^[A-Z0-9$:.+*/()\- ]+$/.test(s))
-  const terms=s.match(/SUM\(|\$?[A-Z]{1,3}\$?[1-9]\d{0,6}|\d+(?:\.\d+)?|[():+*/-]/g)
-  ensure(terms&&terms.join('')===s.replaceAll(' ','')&&terms.length<=80)
-  const areas=[]
-  let i=0
-  function expr(){
-    function atom(){
-      if(terms[i]==='-')i++
-      const a=terms[i++]
-      if(a==='('){
-        expr()
-        ensure(terms[i++]===')')
-      }else if(a==='SUM('){
-        const start=coord(terms[i++]?.replaceAll('$',''))
-        ensure(terms[i++]===':')
-        const end=coord(terms[i++]?.replaceAll('$',''))
-        ensure(terms[i++]===')'&&start[0]<=end[0]&&start[1]<=end[1])
-        areas.push([start,end])
-      }else if(!/^\d+(?:\.\d+)?$/.test(a)){
-        const c=coord(a?.replaceAll('$',''))
-        areas.push([c,c])
-      }
-    }
-    atom()
-    while(['+','-','*','/'].includes(terms[i])){i++;atom()}
-  }
-  expr()
-  ensure(i===terms.length)
-  return ([x,y])=>areas.some(([[x1,y1],[x2,y2]])=>x>=x1&&x<=x2&&y>=y1&&y<=y2)
-}
 // Excel stores an index, not the actual label, in a shared-string cell. Only
 // resolve referenced entries. Keep the workbook's own styles and serials intact.
 function cellDisplay(parts,book){
@@ -296,7 +258,7 @@ function cellDisplay(parts,book){
   const xf=children(by(styles,'cellXfs',X),'xf',X)
   const modern=['1','true'].includes(by(book,'workbookPr',X)?.attrs.date1904)
   const values=new Map()
-  return (c,raw,exact=false)=>{
+  function display(c,raw,exact=false){
     const fmt=xf[c.attrs.s??0]?.attrs.numFmtId,mask=formats.get(fmt)
     ensure(!mask?.includes(';'),'含有分段显示规则的表格请在原应用中核对。')
     if(c.attrs.t==='s'){
@@ -321,6 +283,16 @@ function cellDisplay(parts,book){
     }
     return clean(raw,120)
   }
+  // Treat custom formats and inherited styles as display-only. Dates, padded
+  // identifiers, percentages or masked values must never become plain inputs.
+  const parents=children(by(styles,'cellStyleXfs',X),'xf',X)
+  const general=style=>style&&(!style.attrs.numFmtId||style.attrs.numFmtId==='0')&&!by(style,'protection',X)
+  display.plain=c=>{
+    if(!styles)return c.attrs.s===undefined||c.attrs.s==='0'
+    const style=xf[c.attrs.s??0]
+    return general(style)&&(style.attrs.xfId===undefined||general(parents[style.attrs.xfId]))
+  }
+  return display
 }
 function sheet(parts,page,onCell){
   const file='xl/workbook.xml',book=xml(parts[file],'workbook',X)
@@ -347,13 +319,16 @@ function sheet(parts,page,onCell){
   const cells=rows.flatMap(r=>children(r,'c',X))
   const indexed=new Set()
   ensure(cells.length<=12000&&all(table,'f',X).length<=200)
-  const data=[],display=cellDisplay(parts,book)
+  const data=[],display=cellDisplay(parts,book),inputs=new Map()
+  const plain=rows.every(r=>r.attrs.s===undefined&&r.attrs.customFormat===undefined)&&
+    all(table,'col',X).every(c=>c.attrs.style===undefined)
+  const first=(page-1)*32
   for(const c of cells){
     const name=c.attrs.r,point=coord(name)
     ensure(!indexed.has(name))
     indexed.add(name)
     const formula=by(c,'f',X),cache=by(c,'v',X)
-    const row={kind:'cell',name,key:'cell/'+name,text:display(c,cache?.text||''),reason:'仅允许修改普通算术公式。'}
+    const row={kind:'cell',name,key:'cell/'+name,text:display(c,cache?.text||''),reason:'此单元格仅供预览。'}
     if(formula){
       const reason='本表包含外部引用、数组或无法追踪的公式，只支持预览。'
       ensure(!formula.children.length&&!Object.keys(formula.attrs).length&&(!c.attrs.t||c.attrs.t==='n')&&
@@ -365,11 +340,23 @@ function sheet(parts,page,onCell){
       const anchors={text:literal(parts,part,formula)}
       if(cache&&cache.text)anchors.cache=literal(parts,part,cache)
       Object.assign(row,{edit:'formula',reason:'',anchors,related:{point,reads}})
+    }else if(plain&&display.plain(c)&&(!c.attrs.t||c.attrs.t==='n')&&
+      Object.keys(c.attrs).every(k=>['r','s','t'].includes(k))&&c.children.length===1&&
+      cache&&!cache.hasAttributes&&!cache.children.length&&plainNumber(cache.text)&&row.text===cache.text){
+      inputs.set(point.join(','),Number(cache.text))
+      // Decode spans only for visible cells, not for the entire sheet.
+      if(data.length>=first&&data.length<first+32){
+        try{
+          const text=literal(parts,part,cache)
+          if(text.value===cache.text)Object.assign(row,{edit:'number',reason:'',anchors:{text},related:{point}})
+        }catch{/* Leave non-literal XML read-only. */}
+      }
     }
     onCell?.(c,cache,formula,display,list[0].attrs.name)
     data.push(row)
   }
   const state=pane('xlsx',Math.ceil(data.length/32),page,data.slice(32*(page-1),32*page),{sheetName:clean(list[0].attrs.name)})
+  Object.defineProperty(state,'inputs',{value:inputs})
   Object.defineProperty(state,'catalog',{value:data.filter(r=>r.edit==='formula')})
   return state
 }
@@ -403,17 +390,23 @@ export function cellInputs(raw,addresses){
 }
 
 function editCell(doc,row,text){
-  ensure(typeof text==='string'&&text.startsWith('=')&&text.length<=241&&row.text!==text)
+  const numeric=row.edit==='number'
   let reads
-  try{reads=refs(text.slice(1))}catch{ensure(false,'仅支持普通单元格的四则运算和 SUM 区间。')}
+  if(numeric){
+    ensure(plainNumber(text)&&Number(text)!==Number(row.text),'请输入新的普通数字，最多 15 位。不含千分位、单位、公式或前导零。')
+  }else{
+    ensure(row.edit==='formula'&&typeof text==='string'&&text.startsWith('=')&&text.length<=241&&row.text!==text)
+    try{reads=refs(text.slice(1))}catch{ensure(false,'仅支持普通单元格的四则运算和 SUM 区间。')}
+  }
   const affected=new Set([row])
   for(const r of affected){
     for(const entry of doc.catalog)if(!affected.has(entry)&&entry.related.reads(r.related.point))affected.add(entry)
   }
-  ensure(![...affected].some(r=>reads(r.related.point)),'公式会产生循环引用。')
-  const changes=[{...row.anchors.text,to:escapeXml(text.slice(1))}]
+  if(!numeric)ensure(![...affected].some(r=>reads(r.related.point)),'公式会产生循环引用。')
+  const estimates=trialValues(doc,row,numeric?Number(text):reads,affected)
+  const changes=[{...row.anchors.text,to:numeric?text:escapeXml(text.slice(1))}]
   for(const ref of affected)if(ref.anchors.cache)changes.push({...ref.anchors.cache,to:''})
-  return {field:'formula',before:row.text,after:text,changes,
+  return {field:numeric?'number':'formula',before:row.text,after:text,changes,estimates,
     related:[...affected].slice(1).map(e=>e.name),
-    warning:'目标及关联公式的旧缓存值将清空，未重算。请用表格软件重新计算并核对。'}
+    warning:numeric?(affected.size>1?'关联公式的旧值将清空，请在表格软件中重算。':''):'目标及关联公式的旧缓存值将清空，未重算。请用表格软件重新计算并核对。'}
 }

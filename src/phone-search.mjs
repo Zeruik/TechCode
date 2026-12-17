@@ -1,8 +1,9 @@
 import {randomUUID} from 'node:crypto'
 import {modelStep} from './gateway.mjs'
+import {releaseDomain,releaseSummary} from './chat-evidence.mjs'
 import {publicKeywords,readPublicText} from './research.mjs'
 import {sensitive} from './extensions.mjs'
-import {optionalLookup,publicLookup} from './chat-lookup.mjs'
+import {optionalLookup,resolvedLookup} from './chat-lookup.mjs'
 import {estimate,limitLoop,windowFor} from './context.mjs'
 
 // A phone grants one lookup of the text shown at Send. No model can choose a
@@ -114,6 +115,8 @@ async function bing(c,query){
   }
   if(!rows.length)throw Error(news?'Bing 未返回符合日期的新闻。请换用具体的公开事件或主题。':'Bing 未取得可核对的搜索结果。请更换公开关键词再试。')
   if(news)rows.sort((a,b)=>b.published.localeCompare(a.published))
+  const domain=releaseDomain(query)
+  if(domain)return releaseSummary(domain,rows,now)
   const items=rows.slice(0,4)
   return {data:items.map(({url,...row})=>row),source:'Bing '+(news?'新闻':'网页')+'检索 · '+new Date(now).toLocaleString('sv-SE')+
     '\n'+items.map(({published,url},i)=>'['+(i+1)+'] '+(published?published.slice(0,16).replace('T',' ')+' UTC · ':'')+url).join('\n')}
@@ -121,7 +124,7 @@ async function bing(c,query){
 
 // A mixed request like "今天上海什么温度 然后查一下今天有什么时政" must
 // never send the whole message to a geocoder or let a model expand the query.
-const mixed=/^(.{2,44}?)(?:[，,。\s]*)(?:然后|再帮我|顺便|另外)(?:再|也)?(?:查一下|查查|查询|查|看看|帮我查一下)?(?:今天|今日)(?:有(?:什么|哪些))?(时政(?:新闻)?|新闻|头条|要闻|热点)[？?。!！]*$/u
+const mixed=/^(.{2,44}?)(?:[，,。\s]*)(?:然后|再帮我|顺便|另外)(?:再|也)?(?:查一下|查查|查询|查|看看|帮我查一下)?(?:今天|今日)(?:有(?:什么|哪些))?(时政(?:新闻)?|新闻|头条|要闻|热点|快讯|时事)[？?。!！]*$/u
 async function combined(c,match){
   const question=match[1].trim()
   weatherCity(question)
@@ -141,7 +144,7 @@ export async function phoneSearch(c,choice){
   try{
     signal.throwIfAborted();c.onRun?.()
     const callId=randomUUID()
-    const request=choice?optionalLookup(c)===choice?choice:null:c.lookup==='auto'?publicLookup(c.prompt):c.prompt
+    const request=choice?optionalLookup(c)===choice?choice:null:c.lookup==='auto'?resolvedLookup(c):c.prompt
     if(!request)throw Error('本条消息不适合公开查询，未联网。')
     if(c.phoneLive&&!c.phoneLive())throw Error('手机授权已失效，未联网。')
     const source=weatherWords.test(request)?mixed.test(request)?'Open-Meteo + Bing':'Open-Meteo':'Bing'
@@ -158,6 +161,10 @@ export async function phoneSearch(c,choice){
       signal.throwIfAborted()
       emit({type:'toolResult',callId,text:err.message,failed:true})
       throw err
+    }
+    if(evidence.summary){
+      emit({type:'text',part:randomUUID(),delta:evidence.summary+'\n\n'+evidence.source})
+      return
     }
     // The city, dates, readings and optional headlines are complete here.
     // A model can swap cities or temperatures while using only source numbers.

@@ -9,6 +9,8 @@ import os from 'node:os'
 import {pathToFileURL} from 'node:url'
 import {unzipSync} from 'fflate'
 import {makeOffice} from '../src/create-office.mjs'
+import {inspectOffice,previewOffice,renderOffice} from '../src/office-intent.mjs'
+import {unpack,repack} from '../src/office-parts.mjs'
 
 const examples=[
   {file_path:'sources.docx',paragraphs:['网页标题：Example Domain，网址：https://example.com/','PDF 第 2 页编号：LINEN-8736'],
@@ -29,14 +31,48 @@ const contents=buf=>{ // Ignore ZIP timestamps, compare all uncompressed parts.
 }
 const run=(file,args)=>execFileSync(file,args,{encoding:'utf8',timeout:90000})
 const clean=s=>s.normalize('NFKC').replace(/\s+/gu,'')
+function quote(){
+  const parts=unpack(makeOffice({file_path:'quote.xlsx',rows:[['0002',2,3,5,10,62]]}).bytes)
+  const sheet='xl/worksheets/sheet1.xml'
+  parts[sheet]=Buffer.from(Buffer.from(parts[sheet]).toString()
+    .replace('<v>5</v>','<f>SUM($B$1:C1)</f><v>5</v>')
+    .replace('<v>10</v>','<f>D1*2</f><v>10</v>')
+    .replace('<v>62</v>','<f>2+20*3</f><v>62</v>'))
+  return repack(parts)
+}
+function revise(raw,type,page,key,before,text){
+  const doc=inspectOffice(raw,type,page)
+  const item=doc.items.find(row=>row.key===key)
+  assert.equal(item?.text,before)
+  const plan=previewOffice(doc,{source:doc.view.source,page,key,edit:item.edit,text})
+  const result=renderOffice(doc,plan)
+  assert.ok(result.verified.verified)
+  return result.bytes
+}
+function* samples(){
+  for(const {pages,...request} of examples){
+    const name=request.file_path
+    const buf=Buffer.from(makeOffice(request).bytes)
+    yield {name,buf,pages}
+    if(name==='sources.docx'){
+      const copy=revise(buf,'docx',1,'p/2','PDF 第 2 页编号：LINEN-8736','PDF 第 2 页编号：GARDEN-3029')
+      yield {name:'updated.docx',buf:copy,pages:[['Example Domain','https://example.com/','PDF 第 2 页编号','GARDEN-3029']],exclude:'LINEN-8736'}
+    }
+    if(name==='talk.pptx'){
+      const copy=revise(buf,'pptx',2,'257/2','Calibration','Measurement')
+      yield {name:'revised.pptx',buf:copy,pages:[pages[0],['Measurement','第二页','BLUE-CEDAR-7192'],pages[2]],exclude:'Calibration'}
+    }
+  }
+  // The edited sheet must recalculate outside TechCode, without cached results.
+  const copy=revise(quote(),'xlsx',1,'cell/B1','2','10')
+  yield {name:'recalculated.xlsx',buf:copy,pages:[['0002','10','3','13','26','62']]}
+}
 function proof(){
   const buildOnly=process.argv.includes('--describe')
   const work=fs.mkdtempSync(path.join(os.tmpdir(),'techcode-office-'))
   const out=path.resolve('office-verification')
   if(!buildOnly)fs.mkdirSync(out)
-  for(const {pages,...request} of examples){
-    const {file_path:name}=request
-    const buf=Buffer.from(makeOffice(request).bytes)
+  for(const {pages,name,buf,exclude} of samples()){
     console.log('Uncompressed parts SHA-256',name,contents(buf))
     if(buildOnly)continue
     const input=path.join(work,name),stem=path.parse(name).name
@@ -50,6 +86,8 @@ function proof(){
     assert.equal(pageText.length,pages.length,'Unexpected page count: '+name)
     pages.forEach((expected,i)=>{
       const text=clean(pageText[i])
+      if(exclude)assert.ok(!text.includes(exclude),name+' kept the original text')
+      if(name==='recalculated.xlsx')assert.deepEqual(pageText[i].trim().split(/\s+/u),expected)
       let last=0
       for(const label of expected){
         const found=text.indexOf(clean(label),last)

@@ -24,7 +24,14 @@ export class WorkLease {
   }
   expire(){
     const r=this.row
-    if(open.has(r?.state)&&(this.now()>=r.expires||!r.port.valid()||!r.port.allowed(r.thread)))this.end('expired')
+    if(!open.has(r?.state))return
+    if(this.now()>=r.expires||!r.port.valid()||!r.port.allowed(r.thread))return this.end('expired')
+    if(r.state!=='running'){
+      // A desktop decision must still refer to the exact idle project and model.
+      // Losing the grant once cannot be undone by switching the settings back.
+      try{if(r.port.pendingWork(r.thread,r.revision))return}catch{}
+      this.end()
+    }
   }
   schedule(){
     clearTimeout(this.alarm)
@@ -50,7 +57,7 @@ export class WorkLease {
       menu&&permitted(menu,a.selection)&&a.selection.provider===chat.provider)
     const expires=Math.min(this.now()+120000,this.until||Infinity)
     requireValid(expires>this.now())
-    this.row={port,task:taskKey(port,chat,a),thread:chat.id,id:randomUUID(),expires,text,model:a.selection.model,
+    this.row={port,revision:a.revision,task:taskKey(port,chat,a),thread:chat.id,id:randomUUID(),expires,text,model:a.selection.model,
       omitMemory:a.omitMemory===true,provider:chat.provider,title:safe(chat.title,100),state:'requested'}
     this.schedule()
     this.notify?.(true)
@@ -77,9 +84,13 @@ export class WorkLease {
     return {id:r.id,expires:r.expires}
   }
   permits(port,chat){
+    this.expire()
     const t=chat.turns.at(-1),r=this.row
-    return !!(r?.state==='running'&&t?.workPermit?.id===r.id&&r.port===port&&t.companion===port.device&&
-      t.model===r.model&&chat.provider===r.provider&&r.thread===chat.id&&this.now()<r.expires&&this.eligible(port,chat))
+    if(r?.state!=='running'||r.port!==port||r.thread!==chat.id||t?.workPermit?.id!==r.id)return false
+    const granted=!!(t.companion===port.device&&t.phoneTrusted&&!t.chatOnly&&t.mode==='review'&&
+      t.model===r.model&&chat.provider===r.provider&&this.eligible(port,chat))
+    if(!granted)this.end()
+    return granted
   }
   revoke(id,port,thread){
     const r=this.row

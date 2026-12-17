@@ -32,3 +32,9 @@ In **Model connections**, choose a provider, enter its own key and verify it. Ve
 - **Teams**　By default the lead can delegate on the same platform and choose an avatar. To switch worker providers, choose one in the team settings and save. It receives assignments, project paths and data read by workers. Workers need a supported reasoning level above off or minimal. The lead cannot change your provider choice.
 - **Local models**　Install models and start the local server first. Ollama tuning adjusts batch size, threads and default context for RAM, model size and CPU. Explicit context settings take priority. Leave GPU layers blank to let [Ollama](https://github.com/ollama/ollama/blob/main/docs/faq.mdx) place the model, or use 0 for CPU only. Tuning is optional and never changes drivers or system settings. Speed and capacity depend on hardware.
 - **Speech**　Select transcription and playback separately under **Settings → Voice**. Recording and playback can send audio or text to the selected provider and incur charges. MiniMax and Grok can refresh voice lists automatically when the panel opens or manually. Other supported providers use bundled voices. A dash means TechCode has no speech integration for that provider. Another provider or system playback can still be selected.
+
+## 老对话与型号变更 / Model changes
+
+2026-12-18 核对直连目录时，部分 [Kimi 老型号](https://platform.kimi.com/docs/models) 只对原有账户开放，部分已停用。[OpenAI 的下线时间表](https://developers.openai.com/api/docs/deprecations)对型号和快照分别生效。旧对话保留原始 ID。看到「即将下线」或「已下线」时，请刷新账户目录，选定要使用的型号后再继续。内置参考无法证明你的账户有权限或余额。
+
+The desktop reference was checked on December 18, 2026. [Kimi](https://platform.kimi.com/docs/models) restricts some older IDs to existing accounts. [OpenAI](https://developers.openai.com/api/docs/deprecations) lists specific names and snapshots by retirement date. The original ID stays in history. Refresh your account list and choose your replacement. Reference entries do not establish entitlement or credit.

@@ -9,7 +9,9 @@ function Compare({chat,t,close,notify}){
   const [targets,show]=useState(null),[id,pick]=useState(''),[source,select]=useState('prompt')
   const [text,input]=useState((t.prompt||'').slice(0,500)),[replace,choose]=useState(''),[preview,update]=useState(null)
   const [busy,setBusy]=useState(false),[error,warn]=useState('')
-  const args={chat,turn:t.id,target:id,part:source,text:text.trim(),mode:replace?'replace':'add',replace}
+  const [saved,collect]=useState([])
+  const picks=text.trim()?[...saved,{part:source,text:text.trim()}]:saved
+  const args={chat,turn:t.id,target:id,...picks[0],extra:picks.slice(1),mode:replace?'replace':'add',replace}
   useEffect(()=>{
     let alive=true
     call('decision',{chat,turn:t.id,action:'targets'}).then(list=>{
@@ -46,8 +48,17 @@ function Compare({chat,t,close,notify}){
       {!preview?<><label>摘取内容<select className="inputField" disabled={busy} value={source} onChange={e=>{
         const v=e.target.value;select(v);input((v==='prompt'?t.prompt:reply).slice(0,500))
       }}><option value="prompt">我的消息</option>{reply&&<option value="reply">助手回复</option>}</select></label>
+      {!!saved.length&&<div className="decisionQuotes">{saved.map((p,i)=><div key={i}>
+        <span>{p.part==='reply'?tr('助手回复'):tr('我的消息')}</span><span>{p.text}</span>
+        <button disabled={busy} onClick={()=>collect(old=>old.filter((_,k)=>k!==i))}>{tr('移除')}</button>
+      </div>)}</div>}
       <textarea rows={4} className="inputField" maxLength={500} disabled={busy} value={text} aria-label={tr('引用原文')} onChange={e=>input(e.target.value)}/>
-      {!!target.refs.length&&<label>已有引用<select className="inputField" disabled={busy} value={replace} onChange={e=>choose(e.target.value)}>
+      <div className="decisionCount"><span>{picks.map(p=>p.text).join('\n').length} / 1500</span>
+        {!replace&&saved.length<3&&<button disabled={busy||!text.trim()} onClick={()=>{
+           collect(picks);input('');warn('')
+        }}>{tr('再摘一段')}</button>}
+      </div>
+      {!!target.refs.length&&<label>已有引用<select className="inputField" disabled={busy||!!saved.length} value={replace} onChange={e=>choose(e.target.value)}>
         <option value="">各自保留</option>
         {target.refs.map(r=><option key={r.id} value={r.id}>{tr('替换')} · {r.excerpt.slice(0,48)} · {r.id.slice(0,6)}</option>)}
       </select></label>}</>:<>
@@ -55,13 +66,15 @@ function Compare({chat,t,close,notify}){
         <strong>共同起点</strong><p className="origin">{preview.anchor}</p>
         <strong>目标当前内容</strong><p className="current">{preview.current}</p>
         {preview.before.filter(a=>!a.expired).map(a=><p key={a.id} className={replace===a.id?'removed':'kept'}>{replace===a.id?'− ':'= '}{a.excerpt}</p>)}
-        <strong>新引用</strong><p className="excerpt">+ {preview.excerpt}</p>
+        <strong>新引用</strong>{preview.selection.map((p,i)=><p key={i} className="excerpt">
+          <small>{p.part==='prompt'?tr('我的消息'):tr('助手回复')}</small>{'\n'}+ {p.text}
+        </p>)}
       </div></>}
     </>}
     {error&&<p role="alert" className="notice bad">{error}</p>}
     <footer><button className="btn" disabled={busy} onClick={close}>取消</button>
       {preview&&<button className="btn" disabled={busy} onClick={()=>update(null)}>返回修改</button>}
-      {target&&<button className="btn primary" disabled={busy||!args.text} onClick={ask}>{preview?tr('确认引用'):tr('对照预览')}</button>}
+      {target&&<button className="btn primary" disabled={busy||!picks.length} onClick={ask}>{preview?tr('确认引用'):tr('对照预览')}</button>}
     </footer>
   </Dialog>,document.body)
 }

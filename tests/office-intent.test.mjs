@@ -317,3 +317,59 @@ test('detected Office owner files block acceptance even after the preview',t=>{
   }
   assert.equal(call('accept',a).state,'verified')
 })
+
+const numbers='xl/worksheets/sheet1.xml'
+function invoice(){
+  const parts=unpack(makeOffice({file_path:'quote.xlsx',rows:[['0002',2,3,5,10,62]]}).bytes)
+  change(parts,numbers,'<v>5</v>','<f>SUM($B$1:C1)</f><v>5</v>')
+  change(parts,numbers,'<v>10</v>','<f>D1*2</f><v>10</v>')
+  change(parts,numbers,'<v>62</v>','<f>2+20*3</f><v>62</v>')
+  return parts
+}
+test('a literal input changes only that number and stale downstream caches, with a bounded local estimate',()=>{
+  const raw=repack(invoice()),before=sha(raw),doc=inspectOffice(raw,'xlsx')
+  assert.equal(doc.items[0].edit,undefined)
+  assert.equal(doc.items[1].edit,'number')
+  const plan=preview(doc,'cell/B1',{text:'10'})
+  assert.deepEqual(plan.diff.related,['D1','E1'])
+  assert.deepEqual(plan.estimates,[{name:'D1',before:5,after:13},{name:'E1',before:10,after:26}])
+  assert.equal(plan.changes.length,3)
+  const rendered=renderOffice(doc,plan)
+  assert.equal(sha(raw),before)
+  assert.equal(rendered.verified.unchanged,rendered.verified.parts-1)
+  const copy=inspectOffice(rendered.bytes,'xlsx')
+  assert.deepEqual(copy.items.map(r=>r.text),['0002','10','3','=SUM($B$1:C1)','=D1*2','=2+20*3'])
+  assert.deepEqual(copy.items.slice(3).map(r=>r.cached),['','','62'])
+  assert.equal(copy.items[1].edit,'number')
+  for(const value of ['','2','2.0','01',' 4','5.','-0','-0.00','1e7','=C1+1','4%','12,00','2026/01/02','1.5元','0x10','1\n','<v>0</v>','1234567890123456',false,null,3])
+    assert.throws(()=>preview(doc,'cell/B1',{text:value}),'must reject '+String(value))
+  const next=preview(doc,'cell/B1',{text:'-0.25'})
+  assert.equal(next.estimates[1].after,5.5)
+  assert.throws(()=>previewOffice(doc,{source:doc.view.source,page:1,key:'cell/B1',edit:'formula',text:'=C1+1'}))
+})
+test('estimates use arithmetic precedence without formula execution and never read stale or unavailable values',()=>{
+  const doc=inspectOffice(repack(invoice()),'xlsx')
+  assert.deepEqual(preview(doc,'cell/D1',{text:'=B1+C1*2'}).estimates,
+    [{name:'D1',before:5,after:8},{name:'E1',before:10,after:16}])
+  assert.equal(preview(doc,'cell/F1',{text:'=-(1+5)/2'}).estimates[0].after,-3)
+  for(const text of ['=1/0','=B1+A1','=Y7+1','=SUM(A5:XFD900000)']){
+    const plan=preview(doc,'cell/D1',{text})
+    assert.deepEqual(plan.estimates.map(s=>s.after),[null,null])
+    assert.deepEqual(plan.estimates.map(s=>s.before),[5,10])
+  }
+  const original=invoice()
+  change(original,numbers,'<v>5</v>','<v>77</v>')
+  assert.equal(preview(inspectOffice(repack(original),'xlsx'),'cell/B1',{text:'10'}).estimates[0].before,5)
+})
+test('noncanonical numbers and inherited or ambiguous styles stay read-only',()=>{
+  for(const c of ['<c r="B1" s="1" t="n"><v>2</v></c>','<c r="B1" t="n"><v>002</v></c>',
+    '<c r="B1" t="b"><v>1</v></c>','<c r="B1" t="n" cm="1"><v>2</v></c>',
+    '<c r="B1" t="n"><v>2</v><v>3</v></c>']){
+    const p=invoice();change(p,numbers,'<c r="B1" t="n"><v>2</v></c>',c)
+    const doc=inspectOffice(repack(p),'xlsx')
+    assert.equal(doc.items[1].edit,undefined)
+    assert.equal(preview(doc,'cell/C1',{text:'10'}).estimates[0].before,null)
+  }
+  const p=invoice();change(p,numbers,'<row r="1">','<row r="1" s="1" customFormat="1">')
+  assert.equal(inspectOffice(repack(p),'xlsx').items[1].edit,undefined)
+})

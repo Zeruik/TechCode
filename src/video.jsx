@@ -2,7 +2,14 @@ import {useEffect,useState,useRef} from 'react'
 import {ClipEditor} from './clip-editor.jsx'
 import {us} from './video-edits.mjs'
 import {basename} from './widgets.jsx'
-export function Video({file,name,onFrame,covered}){
+function frame(v,edge){
+  const canvas=document.createElement('canvas'),scale=Math.min(1,edge/Math.max(v.videoWidth,v.videoHeight))
+  canvas.width=Math.max(1,Math.round(v.videoWidth*scale))
+  canvas.height=Math.max(1,Math.round(v.videoHeight*scale))
+  canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height)
+  return canvas
+}
+export function Video({file,name,onFrame,covered,poster}){
   const [source,setSource]=useState(''),[failed,setFailed]=useState(false)
   const [duration,setDuration]=useState(0)
   const player=useRef(null),[ready,setReady]=useState(false)
@@ -17,12 +24,23 @@ export function Video({file,name,onFrame,covered}){
     setDuration(0);setReady(false);setFailed(false);setSource(url)
     return ()=>URL.revokeObjectURL(url)
   },[file])
+  // A poster belongs to the explicit phone share only, never to the prompt.
+  useEffect(()=>{
+    if(!poster||!source||!ready||failed)return
+    poster.current=()=>{
+      const v=player.current
+      if(v?.src!==source||!v.videoWidth||!v.videoHeight||v.readyState<2)return
+      try{
+        const raw=frame(v,144).toDataURL('image/png').split(',')[1]
+        if(raw?.length<=65536)return raw
+      }catch{}
+    }
+    return ()=>{poster.current=null}
+  },[poster,source,ready,failed])
   function capture(){
     const v=player.current
     if(!v?.videoWidth||!v.videoHeight||v.readyState<2)return
-    const canvas=document.createElement('canvas'),scale=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight))
-    canvas.width=Math.max(1,Math.round(v.videoWidth*scale));canvas.height=Math.max(1,Math.round(v.videoHeight*scale))
-    canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height)
+    const canvas=frame(v,1280)
     onFrame({name:basename(name).slice(0,180)+'-'+v.currentTime.toFixed(2)+'s.jpg',image:canvas.toDataURL('image/jpeg',0.88).split(',')[1]})
   }
   // A local container can reach loadeddata with only an audio decoder.

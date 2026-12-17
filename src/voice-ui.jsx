@@ -45,8 +45,10 @@ export async function encode(blob){
   const ctx=new OfflineAudioContext(1,1,16000)
   const buf=await ctx.decodeAudioData(await blob.arrayBuffer())
   const raw=buf.getChannelData(0),pcm=new Int16Array(raw.length)
-  for(let i=0;i<raw.length;i++)pcm[i]=Math.round(Math.max(-1,Math.min(1,raw[i]))*32767)
-  return wave(new Uint8Array(pcm.buffer),16000)
+  try{
+    for(let i=0;i<raw.length;i++)pcm[i]=Math.round(Math.max(-1,Math.min(1,raw[i]))*32767)
+    return wave(new Uint8Array(pcm.buffer),16000)
+  }finally{pcm.fill(0);raw.fill(0)}
 }
 export function MicButton({s,append,configure,notify,trigger}){
   const [state,S]=useState(''),ref=useRef(),add=useRef();add.current=append

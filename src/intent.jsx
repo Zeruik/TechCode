@@ -9,7 +9,7 @@ import './layout-tool.css'
 
 const mm=n=>+(n/36000).toFixed(3)+' mm'
 const label=r=>r.key.split('/').at(-1)
-const prop=v=>v.field==='x'||v.field==='y'?v.field.toUpperCase():v.field==='formula'?'ƒx':'Aa'
+const prop=v=>v.field==='x'||v.field==='y'?v.field.toUpperCase():v.field==='formula'?'ƒx':v.field==='number'?v.key.replace(/^cell\//,''):'Aa'
 const cachedValue=item=>item.cached?tr('上次保存的值')+' · '+item.cached:tr('未重算')
 function FormulaGrid({view,focused,choose,disabled,pinned}){
   const rows=new Map(),cols=new Set()
@@ -21,7 +21,7 @@ function FormulaGrid({view,focused,choose,disabled,pinned}){
   }
   const order=[...cols].sort((a,b)=>a.length-b.length||a.localeCompare(b))
   return <>
-    <div className="rLine"><b>{view.sheetName}</b><small>{tr('选择公式单元格')}</small></div>
+    <div className="rLine"><b>{view.sheetName}</b><small>{view.items.some(c=>c.edit==='number')?tr('选择数值或公式'):tr('选择公式单元格')}</small></div>
     <div className="rGrid" tabIndex={0} role="region" aria-label={view.sheetName}>
       <table>
         <thead><tr><th>ƒx</th>{order.map(col=><th scope="col" key={col}>{col}</th>)}</tr></thead>
@@ -33,7 +33,7 @@ function FormulaGrid({view,focused,choose,disabled,pinned}){
             return <td key={col}>{cell.edit?
               <button className="rRow" disabled={disabled||!!pinned&&pinned!==cell.key} aria-pressed={focused===cell.key}
                 title={cell.text} onClick={()=>choose(cell)}>
-                <span><code>#{cell.name}</code> {cell.text}<small>{cachedValue(cell)}</small></span>
+                <span><code>#{cell.name}</code> {cell.text}<small>{cell.edit==='number'?tr('数值 · 仅电脑端'):cachedValue(cell)}</small></span>
               </button>:<span title={cell.text}>{cell.text}</span>}</td>
           })}
         </tr>)}</tbody>
@@ -59,12 +59,27 @@ export function MapSlide({view,focused,choose,diff,pinned}){
     })}
   </div>
 }
+function Estimates({rows}){
+  if(!rows?.length)return null
+  const show=n=>n===null?tr('无法试算'):String(n)
+  return <section className="rEstimate">
+    <b>{tr('本机试算')}</b>
+    <small>{tr('按原始数值估算，不写入文件。')}</small>
+    <div tabIndex={0} role="region" aria-label={tr('本机试算')}>
+      {rows.map(row=><div className="rEstimateRow" key={row.name}>
+        <code>{row.name}</code><span>{show(row.before)}</span>
+        <ArrowRight size={14} aria-hidden="true"/>
+        <strong>{show(row.after)}</strong>
+      </div>)}
+    </div>
+  </section>
+}
 function Difference({diff:d}){
   const val=v=>d.edit==='move'?mm(v):v
   return <div className="rDiff">
     {d.series?<SeriesRows diff={d}/>:<div className="rLine"><b>{prop(d)}</b><span>{val(d.before)}</span><ArrowRight size={15}/><strong>{val(d.after)}</strong></div>}
     {!!d.related.length&&<p>{tr('关联公式待重算')}　{d.related.join(' · ')}</p>}
-    {!!d.warning&&<p>{d.warning}</p>}
+    {!!d.warning&&<p>{d.edit==='number'?tr(d.warning):d.warning}</p>}
     <p><LockKeyhole size={13}/> 其余内容锁定 · 另存后逐项核对</p>
   </div>
 }
@@ -233,7 +248,11 @@ export function Intent({s,name,back,select,act,firstPage=1}){
         if(!stopped&&stamp===gate.current&&(r.revision!==review.revision||r.until!==review.until)){
           if(r.state==='preview'&&(dirty.current||review.state==='preview'&&r.revision!==review.revision)){
             // Retire the visible save button instead of changing its target.
-            put(r);handoff(true);S(false);E('')
+            // Hold the version the person actually saw, even after several
+            // incoming revisions. Never keep slide images in the notice.
+            const move=review.diff?.edit==='move'&&!review.diff.series
+            const prior={key:review.key,revision:review.revision,...move?{field:review.diff.field,after:review.diff.after}:{}}
+            put(r);handoff(old=>old||prior);S(false);E('')
           }
           else{assign(r);E('')}
         }
@@ -289,6 +308,7 @@ export function Intent({s,name,back,select,act,firstPage=1}){
   useEffect(()=>{
     if(activeView)panel.current?.scrollTo({top:0})
   },[activeView,review?.version,review?.state])
+  const numberEdit=edit==='number'
   const isMove=edit==='move'
   const stale=review?.stale
   const disabled=pending||busy||!!state?.conflict
@@ -318,7 +338,11 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     {view&&!state?.conflict&&(!done||terminal)&&<>
       {incoming?<section className="rReview rChanged" key={review.revision}>
         <div role="alert">{tr('手机更新了预览。请先核对差异。')}</div>
-        <code>#{key} → #{review.key} · V{review.revision}</code>
+        <code>{key&&key!==review.key?'#'+key+' → ':''}#{review.key} · V{review.revision}</code>
+        {review.diff?.edit==='move'&&!review.diff.series&&<div className="rLine rProposals">
+          {incoming.key===review.key&&incoming.field&&<span>V{incoming.revision} · {prop(incoming)} {mm(incoming.after)}</span>}
+          <strong>V{review.revision} · {prop(review.diff)} {mm(review.diff.after)}</strong>
+        </div>}
         {dirty.current&&text&&<p style={{overflowWrap:'anywhere',userSelect:'text'}}>{text}</p>}
         <button onClick={()=>assign(review)} disabled={busy}>{tr('核对新预览')}</button>
       </section>:<>
@@ -345,9 +369,9 @@ export function Intent({s,name,back,select,act,firstPage=1}){
       </div>}
       {!inspecting&&!view.items.some(r=>r.edit)&&<p>此页仅可预览</p>}
       {selected&&!stale&&!inspecting&&<div className="rForm">
-        <label htmlFor="objectEdit">{edit==='formula'?tr('公式')+' · '+selected.name:selected.kind==='paragraph'?selected.name:selected.name+' · #'+label(selected)}</label>
+        <label htmlFor="objectEdit">{numberEdit?tr('数值 · 仅电脑端')+' · '+selected.name:edit==='formula'?tr('公式')+' · '+selected.name:selected.kind==='paragraph'?selected.name:selected.name+' · #'+label(selected)}</label>
         {edit==='formula'&&<small>{cachedValue(selected)}</small>}
-        <textarea id="objectEdit" rows={isMove?2:3} aria-label={isMove?'移动指令':'替换内容'} value={text} onChange={e=>{dirty.current=true;T(e.target.value)}}
+        <textarea id="objectEdit" rows={isMove||numberEdit?2:3} aria-label={numberEdit?tr('数值 · 仅电脑端')+' '+selected.name:isMove?'移动指令':'替换内容'} value={text} onChange={e=>{dirty.current=true;T(e.target.value)}}
           placeholder={isMove?'例如，右移 5 mm':''} maxLength={isMove?100:1800}/>
         <div className="rLine">
           {isMove&&<>{['← 5 mm','→ 5 mm'].map(v=><button key={v} onClick={()=>{dirty.current=true;T(v)}}>{v}</button>)}</>}
@@ -362,10 +386,12 @@ export function Intent({s,name,back,select,act,firstPage=1}){
         <small>#{diff.key} · V{review.revision}</small>
         {review.binding&&<small className="cellCaption">{tr('表格来源')} · {review.binding.book} / {review.binding.cell} · {review.binding.source}</small>}
         <Difference diff={diff}/>
+        <Estimates rows={review.estimates}/>
         {!diff.series&&<details key={'proof-'+review.version} className="rProof">
           <summary>{tr('核对依据')} · <code>{review.version.slice(0,10)}</code></summary>
           <small>{tr('底稿版本')} {diff.source.slice(0,10)} · #{diff.key} · {diff.field}</small>
           <p>{diff.edit==='move'?tr('仅改变指定坐标。图片未越出页面，与可测对象的重叠面积未增加。'):
+            diff.edit==='number'?tr('仅修改所选数值。原表保留，副本需要重新计算。'):
             diff.edit==='formula'?tr('仅替换指定公式并清除相关旧值。请在表格软件中重算。'):tr('仅替换所选文字。请在办公软件中检查实际排版。')}</p>
         </details>}
         {view.type==='pptx'&&diff.edit==='move'&&!diff.series&&!shareActive&&<LayoutTool sample key={'layout-'+review.version} {...{view,review,state,invoke,run,busy}}/>}
@@ -379,16 +405,17 @@ export function Intent({s,name,back,select,act,firstPage=1}){
       </>}
       {(pending||state.shareable)&&<div className="rLine rFooter">
         {shareActive?<button onClick={()=>submit('revoke')} disabled={busy}><Smartphone size={14}/> 停止共享</button>:
-          (pending?review.shareable:state.shareable)&&!incoming&&!stale&&<button onClick={()=>S(!sharing)} disabled={busy}><Smartphone size={14}/> 手机核对</button>}
+          (pending?review.shareable:state.shareable)&&!numberEdit&&!incoming&&!stale&&<button onClick={()=>S(!sharing)} disabled={busy}><Smartphone size={14}/> 手机核对</button>}
         {pending&&!incoming&&<button onClick={()=>submit('cancel')} disabled={busy}>取消预览</button>}
       </div>}
       {shareActive&&<small>#{review.device} · {new Date(review.until).toLocaleTimeString()}</small>}
-      {sharing&&<div className="rReview">
+      {sharing&&!numberEdit&&<div className="rReview">
         <b>{(pending?review.pinned:selected)?'仅共享选中对象':'共享本页可见内容'}</b>
         <p>允许当前受信手机在 10 分钟内预览修改并确认另存一次。原件保留。</p>
+        <small>切换模型、任务身份或权限后需重新共享。预览会保留。</small>
         <button className="primary" onClick={()=>submit('share')} disabled={busy}>确认共享</button>
       </div>}
-      {!state.shareable&&!pending&&<small>如需手机核对，请连接受信手机并打开工作对话。</small>}
+      {!state.shareable&&!pending&&!numberEdit&&<small>如需手机核对，请连接受信手机并打开工作对话。</small>}
     </>}
     <Decisions review={review}/>
     {busy&&<small role="status">正在核对…</small>}

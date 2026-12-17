@@ -11,7 +11,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 const [outTree,version,opt,phase='trial']=process.argv.slice(2)
-assert(['2.11.2','3.0.0','3.0.1'].includes(version))
+assert(['2.11.2','3.0.0','3.0.1','3.1.0'].includes(version))
 assert(['trial','series','idle','soak'].includes(phase))
 const optN=Number(opt)
 assert(Number.isInteger(optN)&&optN>=1&&optN<=180)

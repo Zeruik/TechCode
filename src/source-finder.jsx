@@ -9,20 +9,36 @@ function Browser({s}){
   const [term,query]=useState(''),[response,display]=useState(null),[busy,wait]=useState(false),[error,warn]=useState('')
   const [checked,confirm]=useState(''),[epoch,reload]=useState(0)
   const [related,setRelated]=useState(false)
-  const counter=useRef(0)
+  const counter=useRef(0),scope=useRef(0),results=useRef(null)
   const close=id=>{if(id)call('lookupClose',{id}).catch(()=>{})}
   useEffect(()=>{
     let live=true,id
     call('lookupOpen',{chat:s.chat,project:s.project}).then(data=>{
       id=data.id
-      if(live)opened(data)
+      if(live){scope.current=0;opened(data)}
       else close(id)
     }).catch(e=>{if(live)warn(e.message)})
     return ()=>{live=false;counter.current++;close(id)}
   },[epoch,s.chat,s.project])
 
+  useEffect(()=>{
+    if(!response&&!error)return
+    const target=results.current?.querySelector('article')??results.current
+    if(target){
+      const frame=requestAnimationFrame(()=>target.scrollIntoView({block:'nearest',inline:'nearest'}))
+      return ()=>cancelAnimationFrame(frame)
+    }
+  },[response,error])
+
   function clear(){
-    counter.current++
+    const n=++counter.current
+    if(view&&(response||busy)){
+      // Discard every hit at the IPC boundary, including responses still in flight.
+      const id=view.id,epoch=++scope.current
+      call('lookupInvalidate',{id,epoch}).catch(()=>false).then(ok=>{
+        if(!ok&&n===counter.current){close(id);opened(null);warn(tr('来源或检索范围已变化。请重新打开并核对。'))}
+      })
+    }
     wait(false);confirm('');display(null);warn('')
   }
   function reset(){
@@ -35,8 +51,8 @@ function Browser({s}){
     wait(true);confirm('');warn('')
     if(!hit)display(null)
     try{
-      const result=hit?await call('lookupCheck',{id:view.id,hit}):
-        await call('lookupQuery',{id:view.id,roots:folders,memory,pdf,related,query:term})
+      const result=hit?await call('lookupCheck',{id:view.id,epoch:scope.current,hit}):
+        await call('lookupQuery',{id:view.id,epoch:scope.current,roots:folders,memory,pdf,related,query:term})
       if(n!==counter.current)return
       if(hit)confirm(result.id)
       else display(result)
@@ -63,12 +79,13 @@ function Browser({s}){
             onChange={e=>{clear();query(e.target.value)}} placeholder={tr('文件名或原文片段')}/></div>
           <button className="btn primary" type="submit" disabled={!eligible||!term.trim()}>查找来源</button>
         </div>
+        {related&&<p className="fine">空格分隔 2 至 5 个词，每词至少两个字。仅匹配同一来源中包含全部词的结果，原文优先。</p>}
       </fieldset>
     </form>}
-    {busy&&<button className="btn" onClick={reset}>取消</button>}
-    {error&&<div role="alert"><p className="fine">{error}</p>
+    {busy&&<div role="status"><span className="fine">正在核对本机来源…</span> <button type="button" className="btn" onClick={clear}>取消</button></div>}
+    {error&&<div ref={results} role="alert"><p className="fine">{error}</p>
       <button className="btn" onClick={reset}>重新选择</button></div>}
-    {response&&<div aria-live="polite">
+    {response&&<div ref={results} aria-live="polite">
       {!response.rows.length&&<p className="fine">未找到匹配的来源</p>}
       {response.partial&&<p className="fine">只显示部分结果。有内容未读取或超过检索上限。</p>}
       {response.rows.map(row=>{
@@ -78,6 +95,7 @@ function Browser({s}){
             <b>{row.kind==='memory'?<BookOpen size={15}/>:<FileText size={15}/>} {row.name||tr('项目记忆')}</b>
             <span className="fine" dir="ltr">
             {row.page&&<>P{row.page} · </>}{row.byName?tr('名称'):('L'+row.line)} · #{row.version.slice(0,12)}
+            {row.matches&&<> · {tr('匹配词')} {row.matches.join(' + ')}</>}
             {row.related&&<> · {tr('匹配词')} “{row.related}”</>}
             </span>
           </div>

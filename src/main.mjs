@@ -473,6 +473,7 @@ async function action(op,a={}){
     case 'lookupOpen':return lookup.open(a)
     case 'lookupQuery':return lookup.search(a)
     case 'lookupCheck':return lookup.check(a)
+    case 'lookupInvalidate':return lookup.invalidate(a)
     case 'lookupClose':lookup.close(a.id);return true
     case 'mobileDraft':return companion.desktopDraft(a)
     case 'mobileAllowName':case 'mobileRejectName':case 'mobilePair':case 'mobileConfirm':{

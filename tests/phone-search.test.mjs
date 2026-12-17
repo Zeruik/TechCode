@@ -6,13 +6,15 @@ import {Slots} from '../src/slots.mjs'
 
 const answer='本次仅核对资料。'
 function mockReply(provider,rogue,output=answer){
+  const input=typeof rogue==='object'&&rogue?rogue.input:{}
+  if(rogue?.name)rogue=rogue.name
   const text=rogue?'写入完成':output
   const frames=provider==='openai'?[{type:'response.completed',response:{output:[
     {type:'message',role:'assistant',content:[{type:'output_text',text}]},
-    ...rogue?[{type:'function_call',name:rogue,call_id:'rogue',arguments:'{}'}]:[]
+    ...rogue?[{type:'function_call',name:rogue,call_id:'rogue',arguments:JSON.stringify(input)}]:[]
   ]}}]:[
     {type:'content_block_start',index:0,content_block:{type:'text',text}},
-    ...rogue?[{type:'content_block_start',index:1,content_block:{type:'tool_use',id:'bad',name:rogue,input:{}}}]:[],
+    ...rogue?[{type:'content_block_start',index:1,content_block:{type:'tool_use',id:'bad',name:rogue,input}}]:[],
     {type:'message_delta',delta:{stop_reason:rogue?'tool_use':'end_turn'}},{type:'message_stop'}
   ]
   return new Response(frames.map(frame=>'data: '+JSON.stringify(frame)+'\n\n').join(''))
@@ -110,13 +112,15 @@ test('automatic search ignores private context and never asks the provider to in
   }
 })
 test('the chat model may choose one pre-bound public check without rewriting the query or receiving other tools',async()=>{
-  const options={lookup:'auto',prompt:'Python 当前最新版本是多少？',chatSearch:false,steer:()=>'',hasInserts:()=>false}
+  const options={lookup:'auto',prompt:'Python 3.14.1 更新了什么？',chatSearch:false,steer:()=>'',hasInserts:()=>false}
   const p=start(options,fresh,count=>count===1?'PublicLookup':null)
   await p.pending
   assert.equal(p.calls.length,1)
-  assert.equal(p.calls[0].url.searchParams.get('q'),'Python 当前最新版本是多少')
+  assert.equal(p.calls[0].url.searchParams.get('q'),'Python 3.14.1 更新了什么')
   assert.equal(p.models.length,2)
   assert.deepEqual(p.models[0].tools.map(t=>t.name),['PublicLookup'])
+  assert(!JSON.stringify(p.models).includes('hidden-history'))
+  assert(!JSON.stringify(p.models).includes('hidden-notes'))
   assert(!JSON.stringify(p.models[1]).includes('hidden-'))
   assert(!JSON.stringify(p.events).includes('写入完成'))
   assert.equal(p.events.filter(e=>e.type==='lookupSelected').length,1)
@@ -292,4 +296,233 @@ test('a headline cannot create its own image or destination in a mixed forecast'
   assert.equal(models.length,0)
   assert.doesNotMatch(events.at(-1).delta,/!\[|different\.example/)
   assert.match(events.at(-1).delta,/example\.org\/article/)
+})
+
+test('Questions about the assistant avoid earlier evidence while ordinary follow-ups keep scoped notes before the new request',async()=>{
+  for(const prompt of ['你能做啥呀','你是谁呀？','你现在能帮我干什么','Who are you?','小红，你可以干嘛呀？','你有哪些功能']){
+    const p=start({chatSearch:false,lookup:'auto',prompt,steer:undefined})
+    await p.pending
+    assert.equal(p.calls.length,0)
+    assert.equal(p.models.length,1)
+    const body=JSON.stringify(p.models[0])
+    assert(!/hidden-(?:notes|history|reply|receipt)/.test(body))
+    assert(body.includes(prompt))
+  }
+  const prompt='你能帮我做什么来改进上一稿？'
+  const follow=start({chatSearch:false,lookup:'auto',prompt,steer:undefined})
+  await follow.pending
+  const body=JSON.stringify(follow.models[0])
+  assert(body.includes('hidden-notes')&&body.indexOf('hidden-notes')<body.lastIndexOf(prompt))
+  assert.equal(follow.calls.length,0)
+})
+
+test('mobile chat missing city uses zero model and network calls, then sends just the fresh city and honours tomorrow',async()=>{
+  const first=start({lookup:'auto',chatSearch:false,prompt:'明天会不会下雨呀？'})
+  await first.pending
+  assert.equal(first.calls.length+first.models.length,0)
+  assert(first.events.some(e=>e.type==='awaitCity'))
+  assert.match(first.events.at(-1).delta,/城市.*明天/)
+  const answer=start({lookup:'auto',prompt:'上海',weatherDay:1},n=>Response.json(n===1?{results:[city]}:forecast()))
+  await answer.pending
+  assert.equal(answer.models.length,0)
+  assert.equal(answer.calls.length,2)
+  assert.equal(answer.calls[0].url.searchParams.get('name'),'上海')
+  assert.match(answer.events.at(-1).delta,/明天.*12 至 21/)
+  assert.doesNotMatch(answer.events.at(-1).delta,/hidden-/)
+})
+
+test('offline instructions overrule the default phone policy without inventing a manual lookup step',async()=>{
+  for(const prompt of ['不要联网，今天上海天气能直接知道吗？','离线帮我改句子','Don’t look up the current Python release']){
+    const p=start({chatSearch:false,lookup:'auto',prompt,steer:undefined})
+    await p.pending
+    assert.equal(p.calls.length,0)
+    assert.equal(p.models.length,1)
+    const body=JSON.stringify(p.models[0])
+    assert.match(body,/本条明确不查网络/)
+    assert.doesNotMatch(body,/PublicLookup|明确的城市天气|缺少城市/)
+  }
+  const p=start({chatSearch:false,lookup:'auto',prompt:'你能做啥呀',steer:undefined})
+  await p.pending
+  assert.match(JSON.stringify(p.models[0]),/无需切换模式/)
+  assert.equal(p.calls.length,0)
+})
+
+test('automatic chat splits a casual two-part question without forwarding the surrounding text or unrelated history',async()=>{
+  for(const ending of ['有没有什么时政','有没有时事','有啥快讯']){
+    const prompt='今天上海什么温度 然后查一下今天'+ending
+    const {pending,calls,models,events}=start({prompt,lookup:'auto'},n=>
+      n===1?Response.json({results:[city]}):n===2?fresh():Response.json(forecast()))
+    await pending
+    assert.equal(calls.length,3)
+    assert.equal(calls[0].url.searchParams.get('name'),'上海')
+    assert.equal(calls[1].url.searchParams.get('q'),'今日'+ending.slice(-2))
+    for(const {url} of calls)assert.doesNotMatch(decodeURIComponent(String(url)),/然后|hidden|时政.*天气|天气.*时政/)
+    assert.equal(models.length,0)
+    assert.match(events.at(-1).delta,/17°C[\s\S]*公共测试结果/)
+  }
+})
+
+test('an offline weather follow-up acknowledges only this city’s genuine scoped source, without a new call',async()=>{
+  const prompt='不要联网，今天上海天气能直接知道吗？'
+  const options={prompt,chatOnly:true,chatSearch:false,lookup:'auto',steer:undefined}
+  const first=start({...options,prompt:'今天上海什么温度',chatSearch:true},n=>Response.json(n===1?{results:[city]}:forecast()))
+  await first.pending
+  const result=first.events.find(e=>e.type==='toolResult')
+  const since={kind:'tool',tool:'Search',text:result.text,directSource:result.directSource,done:true,failed:false}
+  const turn={companion:'paired',chatOnly:true,model:'deepseek-flash',status:'done',chatSearch:true,
+    prompt:'今天上海什么温度',lookup:'auto',items:[since,{kind:'text',content:result.text}]}
+  const run=(patch,overrides={})=>start({...options,turns:[{...turn,...patch},{prompt:'你是谁呀',items:[]},{prompt,items:[]}],...overrides})
+  const p=run({})
+  await p.pending
+  const out=p.events.find(e=>e.type==='text')?.delta
+  assert.equal(p.calls.length+p.models.length,0)
+  assert.match(out,/本次没有联网/)
+  assert.match(out,/Open-Meteo/)
+  assert.ok(out.includes(result.text.split('\n')[1].split('，')[0].slice(-16)))
+  assert.doesNotMatch(out,/°C|模拟|http|示例/)
+  for(const patch of [{borrowed:true},{status:'failed'},{omitMemory:true},{companion:'another'},{model:'other'},
+    {prompt:'武汉天气'},{items:turn.items.slice(1)},{items:[{...since,failed:true}]},{items:[{...since,text:'天气未查到。'}]}]){
+    const other=run(patch)
+    await other.pending
+    assert.equal(other.calls.length,0)
+    assert.equal(other.models.length,1)
+  }
+  for(const prompt of ['不要联网，明天上海天气能直接知道吗？','不要联网，帮我翻译“上海天气”','不要联网，杭州天气怎么样？']){
+    const other=run({},{prompt})
+    await other.pending
+    assert.equal(other.calls.length,0)
+    assert.equal(other.models.length,1)
+  }
+})
+
+test('a current software release claim needs evidence even when a small model tries to guess',async()=>{
+  const options={lookup:'auto',chatSearch:false,prompt:'Python 最新稳定版本是多少',steer:()=>'',hasInserts:()=>false}
+  const fake='最新是 Python 3.13，刚刚发布的。'
+  const wrong=()=>feed(article('Latest Python Release - Python 3.99.9','https://python.org.example.org/'))
+  const official=()=>feed(article('Latest Python Release - Python 3.22.1','https://www.python.org/downloads/'))
+  for(const [web,check] of [[wrong,false],[official,true]]){
+    const p=start(options,web,undefined,fake)
+    await p.pending
+    const out=p.events.filter(e=>e.type==='text').map(e=>e.delta).join('')
+    assert.equal(p.calls.length,1)
+    assert.equal(p.calls[0].url.hostname,'www.bing.com')
+    assert.equal(p.calls[0].url.searchParams.get('q'),options.prompt)
+    assert.equal(p.models.length,1)
+    assert.doesNotMatch(out,/3\.13|3\.99|example\.org/)
+    assert.match(out,check?/3\.22\.1/:/未能核实/)
+    assert.equal(p.events.filter(e=>e.type==='lookupSelected').length,1)
+  }
+  for(const prompt of ['不要联网，Python 最新稳定版本是多少','写一篇关于 Python 最新稳定版本的作文','你是什么版本的']){
+    const p=start({...options,prompt},wrong)
+    await p.pending
+    assert.equal(p.calls.length,0)
+  }
+})
+
+test('current-version number fallback never widens a grant or retries a model-generated query',async()=>{
+  const opts={lookup:'auto',chatSearch:false,prompt:'Python 当前最新版本是多少？',steer:()=>'',hasInserts:()=>false}
+  const p=start(opts,fresh,'PublicLookup')
+  await p.pending
+  assert.equal(p.calls[0].url.searchParams.get('q'),'Python 当前最新版本是多少')
+  assert.deepEqual(p.models[0].tools.map(t=>t.name),['PublicLookup'])
+  assert.equal(p.models.length,1)
+  assert(!p.events.some(e=>e.delta?.includes('写入完成')))
+  assert.equal(p.events.filter(e=>e.type==='lookupSelected').length,1)
+  const plain=start(opts)
+  await plain.pending
+  assert.equal(plain.calls.length,0)
+  const web=()=>feed(article('Latest Python Release - Python 3.91.2rc1','https://www.python.org/downloads/')+
+    article('Latest Python Release - Python 3.91.3','https://www.python.org/releases/')+
+    article('Latest Python Release - Python 3.91.4','https://python.org/'))
+  const guess=start(opts,web,null,'最新 3.92.1')
+  await guess.pending
+  assert.equal(guess.calls.length,1)
+  assert.match(guess.events.find(e=>e.type==='text').delta,/未能核实/)
+  assert.doesNotMatch(guess.events.find(e=>e.type==='text').delta,/3\.9/)
+  const revoked=start({...opts,phoneLive:()=>false},web,null,'最新 3.92.1')
+  await assert.rejects(revoked.pending)
+  assert.equal(revoked.calls.length,0)
+})
+
+test('PublicLookup means yes only. Invented fields never get to choose, rewrite or expand a public lookup',async()=>{
+  const options={lookup:'auto',chatSearch:false,prompt:'Python 3.14.1 更新了什么？',steer:()=>'',hasInserts:()=>false}
+  for(const setup of [{provider:'deepseek'},{provider:'openai',model:'gpt-6.2-astra',key:'sk-'+'Q'.repeat(40)}]){
+    const extra={name:'PublicLookup',input:{query:'hidden-do-not-send',url:'https://example.invalid/hidden/',file:'hidden-secret'}}
+    const p=start({...options,...setup},fresh,n=>n===1?extra:null)
+    await p.pending
+    assert.equal(p.calls.length,1)
+    assert.equal(p.calls[0].url.href,'https://www.bing.com/search?format=rss&q='+encodeURIComponent('Python 3.14.1 更新了什么'))
+    assert.doesNotMatch(JSON.stringify([p.events,p.models.at(-1)]),/hidden-do-not-send|example\.invalid|hidden-secret/)
+    assert.equal(p.events.filter(e=>e.type==='lookupSelected').length,1)
+    const attack=start({...options,...setup},fresh,{...extra,name:'Bash'})
+    await assert.rejects(attack.pending)
+    assert.equal(attack.calls.length,0)
+    for(const prompt of ['不要联网，Python 3.14.1 更新了什么','你能做啥呀']){
+      const other=start({...options,...setup,prompt},fresh,extra)
+      await assert.rejects(other.pending)
+      assert.equal(other.calls.length,0)
+    }
+  }
+})
+
+test('search citations belong to their own turn and are not copied into a later offline answer',async()=>{
+  const content='资料摘要 [1][2]。\n\nBing 网页检索 · 2026-12-17 00:12:03\n[1] https://example.org/a\n[2] https://example.org/b'
+  const former={id:'source',prompt:'Python 有什么新变化？',items:[{kind:'text',content}],chatOnly:true,chatSearch:true,status:'done'}
+  const ask=async prompt=>{
+    const t={id:'next',prompt,status:'running',items:[]}
+    const req=start({prompt,chatOnly:true,chatSearch:false,lookup:'auto',steer:undefined,turns:[
+      {id:'ordinary',prompt:'普通文本',items:[{kind:'text',content:'数学下标 [2] 保留'}],status:'done'},
+      former,t]})
+    await req.pending
+    assert.equal(req.calls.length,0)
+    return JSON.stringify(req.models)
+  }
+  const p=await ask('不要联网，帮我解释什么是 Python')
+  assert.match(p,/资料摘要。/)
+  assert.match(p,/数学下标 \[2\] 保留/)
+  assert.doesNotMatch(p,/Bing 网页检索|example\.org|\[1\]/)
+  assert.equal(former.items[0].content,content)
+  assert.match(await ask('前一条里 [2] 指的是哪个来源？不要联网'),/example\.org\/b/)
+})
+
+test('capability questions name the actual phone service and distinguish search from remote control',async()=>{
+  for(const options of [{},{provider:'openai',model:'gpt-6.2-astra',key:'sk-'+'Q'.repeat(40)}]){
+    for(const lookup of ['auto',undefined]){
+      const state=start({...options,lookup,prompt:'你能做啥呀',steer:undefined,chatSearch:false})
+      await state.pending
+      assert.equal(state.calls.length,0)
+      assert.equal(state.models.length,1)
+      const body=JSON.stringify(state.models[0])
+      assert(!/hidden-(?:notes|history|reply|receipt)|PublicLookup/.test(body))
+      if(lookup){
+        assert.match(body,/按需查询公开资料/)
+        assert.match(body,/城市天气/)
+        assert.match(body,/不操控/)
+      }else assert.doesNotMatch(body,/按需查询公开资料/)
+    }
+  }
+})
+
+test('paired lookup status is local, reflects each turn and cannot expose older notes or imply that search succeeded',async()=>{
+  for(const prompt of ['你能联网吗','你支持上网吗','能不能自己联网？','小红，你支持上网吗？','你能查天气吗','请问纯对话可以按需联网吗？','Can you browse the web?']){
+    for(const lookup of ['auto',undefined]){
+      const p=start({prompt,chatSearch:false,lookup})
+      await p.pending
+      assert.equal(p.calls.length+p.models.length,0)
+      const text=p.events.filter(e=>e.type==='text').map(e=>e.delta).join('')
+      assert.match(text,lookup?/按需查询公开资料|look up public information/:/未启用|lookup is off/)
+      assert.match(text,/没有发起搜索|haven’t run a search/)
+      assert.doesNotMatch(text,/hidden-|https?:|知识库/)
+    }
+  }
+  const expired=start({prompt:'你能联网吗',lookup:'auto',chatSearch:false,phoneLive:()=>false})
+  await assert.rejects(expired.pending,/授权已失效/)
+  assert.equal(expired.calls.length+expired.models.length,0)
+  assert(!expired.events.some(e=>e.type==='text'))
+  for(const prompt of ['翻译“你能联网吗”','你能查天气吗，然后帮我润色以上内容？','Can you browse the web for my report?']){
+    const p=start({prompt,chatSearch:false,lookup:'auto',steer:undefined})
+    await p.pending
+    assert.equal(p.calls.length,0)
+    assert.equal(p.models.length,1)
+  }
 })

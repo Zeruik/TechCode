@@ -5,6 +5,8 @@ import {NoteRecords} from './note-records.mjs'
 import {replaceFile} from './replace-file.mjs'
 import {createRun,recoverRun,markStorageFailure} from './run-state.mjs'
 import fs from 'node:fs'
+import {indexWork} from './work-map.mjs'
+import {indexScope} from './scope-version.mjs'
 import {omitNotes,availableNotes,requestsPrivacy,inheritedPrivacy} from './turn-privacy.mjs'
 import {transferPlan,materialize,continuationTitle} from './model-transfer.mjs'
 import {holdInserts} from './phone-policy.mjs'
@@ -223,9 +225,13 @@ export class Store{
     const tail=c.turns.at(-1)
     if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.filter(t=>!omitNotes(t)).flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c
-    this.history.set(id,{id,title,provider,project,pinned,updated,standalone,archived,unread,
+    const row={id,title,provider,project,pinned,updated,standalone,archived,unread,
       parent:c.fork?.schema===1?c.fork.chat:null,phoneHome:c.phoneHome,lastPrompt:tail?.borrowed?undefined:tail?.prompt?.slice(0,200),lastState:tail?.status,lastModel:tail?.model,lastEffort:tail?.effort,lastChatOnly:!!tail?.chatOnly,
-      goalState:tail?.goal?.state,accepted:!!tail?.accepted})}
+      goalState:tail?.goal?.state,accepted:!!tail?.accepted}
+    indexScope(this.history.get(id),row,c)
+    this.history.set(id,row)
+    indexWork(row,tail)
+  }
   isLoose(root){
     const parent=path.dirname(root).toLowerCase(),name=path.basename(root)
     return parent===this.loose.toLowerCase()&&/^\d{8}-chat-[0-9a-f]{8}$/.test(name)||
@@ -510,7 +516,7 @@ export class Store{
       // strips the route. Inserts, retries and other devices do not inherit it.
       if(queued&&next.companion&&queued.device===next.companion&&queued.route?.kind==='chat'&&
           queued.route.lookup==='auto'&&queued.text===prompt&&next.chatOnly)next.lookup='auto'
-      if(!prior&&next.lookup==='auto')Object.assign(next,chatLookup(next))
+      if(!prior&&next.lookup==='auto')Object.assign(next,chatLookup(next,queued?null:c.turns.at(-1)))
       if(omitNotes(next)||omitNotes(prior)||queued?.omitMemory===true||requestsPrivacy(queued?.text)||inheritedPrivacy(c,next.goal)){
         next.omitMemory=true
         if(!c.turns.length&&!c.phoneHome&&c.titleSource!=='manual'){

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {publicLookup,chatLookup,optionalLookup} from '../src/chat-lookup.mjs'
+import {publicLookup,chatLookup,optionalLookup,weatherQuestion,resolvedLookup} from '../src/chat-lookup.mjs'
 
 test('small talk, questions about TechCode and transformations stay in chat',()=>{
   for(const q of ['你能做啥呀','你能做什么？','你是谁','你能查天气吗？','你能联网吗','新闻是什么','教我怎么查询天气',
@@ -42,4 +42,92 @@ test('only a matching request can grant a new public lookup',()=>{
   for(const prompt of ['你能做啥呀','今天不联网，Python 版本是多少','你能不能介绍你的最新版本','Python 是什么',
     '把 Python 最新版本翻译成英文','我今天的比赛怎么样','最新政策和我的联系方式','查一下我电脑上最新的版本'])
     assert.equal(optionalLookup({...t,prompt}),null,prompt)
+})
+
+test('short colloquial weather requests never forward an instruction, generic noun, identifier or missing city as a place',()=>{
+  for(const [prompt,query] of [
+    ['今天上海带伞吗','上海今天天气'],['上海今天的天气咋样','上海今天天气'],
+    ['帮我看下明天杭州天气','杭州明天天气'],['你帮我查下上海天气','上海今天天气'],
+    ['想知道上海天气','上海今天天气'],['重庆今天天气怎样，出门要带伞吗','重庆今天天气'],
+    ['能帮我看看明天上海天气吗','上海明天天气'],['深圳明日会下雨不','深圳明天天气'],
+    ['请问上海明天热不热','上海明天天气'],['杭州今天有雨吗','杭州今天天气'],
+    ['weather in San Francisco tomorrow','weather in San Francisco tomorrow']
+  ])assert.equal(publicLookup(prompt),query,prompt)
+  for(const prompt of ['电脑温度','手机温度','室温几度','最新天气','最高气温','外面几度','上海同事张三天气',
+    '会不会下雨','下不下雨','这几天会不会下雨','昨天上海天气','我的公司天气','weather in lab unit',
+    'weather in someone','weather in the house','weather in the office','今天体感温度','不要查上海天气',
+    '今天上海台风出门开车安全吗','想知道我同事的名字','帮我看看天气','华东项目温度']){
+    assert.equal(publicLookup(prompt),null,prompt)
+  }
+})
+
+test('a bare city completes one just-asked question on this phone and thread only, never an old or edited instruction',()=>{
+  const t={at:1000,prompt:'明天会不会下雨',lookup:'auto',chatOnly:true,model:'small',companion:'mine',status:'done',awaitCity:true}
+  assert.equal(weatherQuestion(t),1)
+  const next={at:1300,chatOnly:true,lookup:'auto',companion:'mine',prompt:'上海',model:'small'}
+  assert.deepEqual(chatLookup(next),{})
+  assert.equal(resolvedLookup({...next,...chatLookup(next,t)}),'上海明天天气')
+  for(const patch of [{companion:'else'},{borrowed:true},{awaitCity:undefined},{inserts:[{}]},{status:'error'},{at:-600000},{model:'different'},{lookup:undefined}])
+    assert.deepEqual(chatLookup(next,{...t,...patch}),{})
+  for(const patch of [{prompt:'上海 公司'},{prompt:'李某某'},{prompt:'北京和上海'},{prompt:'上海别联网'},{media:[{}]},{files:['a']},{plan:true},{prompt:'上海\n'}])
+    assert.deepEqual(chatLookup({...next,...patch},t),{})
+  for(const prompt of ['电脑温度','你能做啥呀','你能查天气吗','天气这两个字用英语怎么说','别联网 明天天气','测试会下雨吗'])
+    assert.equal(weatherQuestion({...t,prompt}),undefined)
+  assert.equal(resolvedLookup({...next,weatherDay:99}),null)
+  assert.equal(resolvedLookup({...next,weatherDay:1,prompt:'上海之外的资料'}),null)
+})
+
+test('natural refusals, including curly apostrophes and spaces, never grant a public query',()=>{
+  for(const prompt of ['Don’t search the latest Python version','Python 最新版本别联网','Python 最新版本先不要再去搜','Python 最新版别 联 网','Python 最近更新不用外部检索',
+    '不使用网络查今天的新闻','离线分析一下今年科技展会','Python 最新版 别用网页','Python 最新发布 不能到网上找']){
+    assert.equal(publicLookup(prompt),null,prompt)
+    assert.equal(optionalLookup({prompt,chatOnly:true,companion:'A',lookup:'auto'}),null,prompt)
+  }
+})
+
+test('spoken phone requests keep the two sources separate and avoid location guessing',()=>{
+  const msg={at:123,chatOnly:true,lookup:'auto',companion:'p'}
+  for(const [prompt,query] of [
+    ['今天上海什么温度 然后查一下今天有没有什么时政','上海今天天气 然后今天时政'],
+    ['上海今天气温怎么样？还有今天有啥新闻','上海今天天气 然后今天新闻'],
+    ['小红，今天上海会下雨吗','上海今天天气'],
+    ['麻烦帮我查一下今天上海有没有雨','上海今天天气'],
+    ['你能告诉我今天上海天气吗','上海今天天气'],
+    ['上海今天下雨吗？出门要带伞吗','上海今天天气'],
+    ['今天上海天气顺便讲一下新闻','上海今天天气 然后今天新闻'],
+    ['今天上海有没有什么新闻呀','今日上海新闻'],
+    ['最近有没有什么科技新闻','最新科技新闻']
+  ]){
+    assert.equal(publicLookup(prompt),query,prompt)
+    assert.deepEqual(chatLookup({...msg,prompt}),{chatSearch:true},prompt)
+  }
+  for(const prompt of ['你能做啥呀','小红，你能告诉我你能做什么吗','你能告诉我天气怎么查吗','小红，今天我家有没有雨',
+    '今天天气然后查一下今天有没有什么时政','帮我翻译上海今天气温怎么样？还有今天有啥新闻',
+    '告诉我今天上海有没有雨，再查一下工号','上海天气还有昨天的新闻','上海天气，顺便说一下我收到的消息',
+    '今天上海什么温度 然后查一下今天有没有什么时政，别上网','上海天气顺便查一下同事的邮箱',
+    '上海气温还有今天新闻，不要查天气','小红把今天上海天气发给客户']){
+    assert.equal(publicLookup(prompt),null,prompt)
+    assert.equal(optionalLookup({...msg,prompt}),null,prompt)
+  }
+  assert.equal(weatherQuestion({...msg,prompt:'小红，明天有没有雨呀？'}),1)
+})
+
+test('an explicit product version is a model decision, never a general dotted identifier',()=>{
+  const t={chatOnly:true,lookup:'auto',companion:'phone'}
+  for(const [prompt,query] of [
+    ['帮我查一下 DeepSeek V4.1 发布了吗？','DeepSeek V4.1 发布了吗'],
+    ['GPT-6.3 Astra 出了吗','GPT-6.3 Astra 出了吗'],
+    ['Python 3.14.1 更新了什么','Python 3.14.1 更新了什么']
+  ]){
+    assert.equal(publicLookup(prompt),null,prompt)
+    assert.equal(optionalLookup({...t,prompt}),query,prompt)
+    assert.equal(optionalLookup({...t,prompt,files:['local']}),null,prompt)
+    assert.equal(optionalLookup({...t,prompt,lookup:'off'}),null,prompt)
+  }
+  for(const prompt of ['Python 3.14.1','Python 192.168.0.1 发布了吗','DeepSeek V4.12345678 发布了吗',
+    'Python 3.14.private 有更新吗','Python 3.14.1.1 更新了什么','GPT-6.3 Astra 出了吗，别查',
+    '帮我查一下 DeepSeek V4.1 发布了吗？我有内部文档','写一篇 Python 3.14 发布了吗',
+    '新版本从 a.co 发布了吗','文件里 Python 3.14 发布了吗','你是 GPT-6.3 吗']){
+      assert.equal(optionalLookup({...t,prompt}),null,prompt)
+  }
 })

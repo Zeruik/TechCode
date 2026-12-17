@@ -13,22 +13,33 @@ export function WhatsNew({close,go}){
   return <Dialog title="本次更新" styleName="whatsNew" close={close}>
     <div className="featureScroll" tabIndex={0}>
       <div className="featureIntro">
-        <div><span>TechCode · {highlightsVersion}</span><h3>聊天时按需查资料</h3></div>
+        <div><span>TechCode · {highlightsVersion}</span><h3>接着做，也能退一步</h3></div>
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
       <ul>
-        <Feature icon={FileSearch} title="手机纯对话自动判断">
-          问“小红能做什么”直接回答，问“上海今天几度”查询天气。手机设置里可关闭按需联网。
+        <Feature icon={Smartphone} title="手机接力">
+          重新连接后回到上次的对话。在「工作」查看进度，核对并停止手机发起的任务。
         </Feature>
         <Feature icon={Scan} title="意图锁">
-          在工作对话说“把示例.pptx 第 2 页第一张图片右移 5 毫米”。点预览核对目标，确认后另存副本，原稿保留。
+          在手机上比较两种图片位置。核对后另存副本，保留原稿。授权变化时需要重新确认。
         </Feature>
-        <Feature icon={Smartphone} title="Android 更新续传">
-          手机更新到本版后，仅 Wi-Fi 下载遇到短暂切网时会重新检查网络。手动暂停或取消仍然有效。
+        <Feature icon={FileSearch} title="手机纯对话自动判断">
+          日常对话直接回答。查天气没说地点时先问城市，不读取手机位置。
         </Feature>
       </ul>
       <details className="releaseHistory">
         <summary>从旧版升级</summary>
+        <ul>
+          <Feature icon={FileSearch} title="手机纯对话自动判断">
+            问“小红能做什么”直接回答，问“上海今天几度”查询天气。手机设置里可关闭按需联网。
+          </Feature>
+          <Feature icon={Scan} title="意图锁">
+            在工作对话说“把示例.pptx 第 2 页第一张图片右移 5 毫米”。点预览核对目标，确认后另存副本，原稿保留。
+          </Feature>
+          <Feature icon={Smartphone} title="Android 更新续传">
+            手机更新到本版后，仅 Wi-Fi 下载遇到短暂切网时会重新检查网络。手动暂停或取消仍然有效。
+          </Feature>
+        </ul>
         <p><b>双端收发视频</b></p>
         <p>视频最大 24 MB。原片不会发给模型。能播放时可选取单帧。分享到手机会使用流量。</p>
         <p><b>本轮不计入记忆</b></p>

@@ -1,0 +1,61 @@
+# 在电脑和手机之间接着做 · 3.1
+
+[English](#english) · [配对](connection-3.0.md) · [队列与按需联网](phone-queue.md) · [视频](transfer-3.0.md)
+
+建议把桌面和 Android 都更新到 3.1 再按下面的步骤体验。正在进行的任务仍在电脑上运行。让电脑保持联网、清醒，保持 TechCode 打开。
+
+## 1. 先试一次纯对话
+
+用同一个对话连续发送下面几句。不需要在「纯对话」和「工作」之间来回切换。
+
+| 你发的消息 | 应当看到什么 |
+| --- | --- |
+| 你能做啥呀 | 小红介绍能力，不调用搜索 |
+| 明天会下雨吗 | 如果没说地点，会问城市 |
+| 上海 | 紧接上条，按城市查明天的天气，显示来源和数据时间 |
+| 你是谁呀 | 直接回答，不套用上一条天气来源 |
+| 不要联网，帮我润色这句话 | 本次不查公开资料 |
+
+在手机设置中关闭「纯对话 · 按需联网」可以停用新消息的公开查询。使用云模型时，模型仍会接收需要处理的内容。查询天气不需要手机定位。遇到断网、来源过期或地点不明，请核对提示。
+
+问「Python 最新稳定版本是多少」时，电脑只在 Bing 返回的官方页面摘要里核对版本号。没有明确、一致的依据时会提示未能核实。检索时间和软件发布时间可能不同。
+
+## 2. 同时连两台电脑
+
+在「更多」核对电脑的设备编号。同名电脑也要分开配对。在「工作」里点「核对并停止」之前，看清电脑、对话和本轮要求。断线时先查回执。切回原电脑时，检查输入框和暂停队列，再决定发送哪条消息。离线草稿需要手动带回。
+
+手机只能在电脑授予的范围内处理任务。准备自用 HTTPS 网关的用户可阅读[专属中继设置](private-link.md)。这项功能默认关闭，适合能自行管理证书和访问范围的用户。
+
+## 3. 比较两种排版，再决定要哪一种
+
+1. 下载[三页示例](https://zeruik.top/samples/Atlas.pptx)。在桌面打开项目中的副本，选中第 2 页的目标图片。按[意图锁练习](review-3.0.md)把选中对象交给手机核对。遇到同名图片时先核对对象编号。
+2. 试试向右移动 5 毫米，再向左移动 5 毫米。在手机上点「预览差异」和「切回上一方案预览」。图片原本的 X 坐标是 40 毫米，两种方案的 X 坐标分别是 45 和 35 毫米。
+3. 在电脑上核对当前预览。若手机更新了方案，点「核对新预览」。底稿、授权或模型有变化时，按提示重新选取或共享。确认后另存并打开副本，检查标题及第 1、3 页。位置示意只用于核对移动范围，最终排版以办公软件打开的副本为准。
+
+只在电脑上处理多页时，可以「从这次移动提取规则」并保存到当前项目。一次从当前页预演最多 12 页。逐页勾选目标，跳过匹配不明确的页面。有关联单元格时，先「核对数据」，在表格变化后重新预览。
+
+### 在电脑上试算改价的影响
+
+用一个只有单张工作表的 XLSX 副本练习。在 B1 输入 2，C1 输入 3，D1 输入 `=SUM(B1:C1)`，E1 输入 `=D1*2`，保持常规格式。在 TechCode 的「意图锁」中选 B1，改成 10 并预览。检查 D1 从 5 变为 13、E1 从 10 变为 26。可以取消，也可以确认另存，在表格软件里打开副本重算。
+
+本机只试算普通数值、四则运算和简单 SUM 范围。无法确定输入时会显示「无法试算」。副本保留公式，清除受影响公式的旧缓存，不把估算值写入文件。日期、带前导零的编号和特殊格式保留原样。手机共享范围不包含普通数值编辑。
+
+## 4. 需要时再打开的工具
+
+- **对话分支**。从指定轮次分支，对照预览后只引用选中的结论。原始来源失效时先核实，必要时移除引用。
+- **查找来源**。按空格分隔 2 至 5 个词查找同一来源，每词至少两个字。打开前会核对文件和范围。
+- **视频**。手机点「接收并播放」后才取回原件。大文件需要时间，请保留连接。「保存到文件」导出到系统，清除应用缓存不会删除已导出的文件。桌面上的剪辑清单可保存选段和字幕，另存 WebM。声音定位只标出可能的声响，建议回听。
+- **通话实验**。发送或保留摘要前核对文字。设备、音频驱动和模型都会影响体验，声响提示不能用于确认身份。
+
+## English
+
+Keep the computer connected, awake and running TechCode. Update both desktop and Android to 3.1 for these steps.
+
+1. In Chat, ask “What can you do?” and then “What is the weather in Shanghai today?”. Only the second question needs a public lookup. You can turn automatic lookup off in settings. Cloud model requests are separate. A weather lookup uses a city name without accessing phone GPS. When asked about the current stable Python version, TechCode checks the official website snippets returned by Bing. It reports when the version cannot be verified.
+2. In More, compare device IDs when two computers have the same name. In Work, check the computer, conversation and task before stopping a run. After reconnecting, check its receipt before retrying. You choose when to bring an offline draft into the composer.
+3. Try the [sample deck](https://zeruik.top/samples/Atlas.pptx) on a copy. Select the picture on slide 2 by its object ID and [share that selection](review-3.0.md) with your phone. Compare moving 5 mm right or left from X = 40 mm. Return to the previous preview to compare X = 45 and 35 mm. Review the latest proposal on desktop, save a separate copy and check the title and slides 1 and 3. Select and share again if the original or access changes.
+4. On desktop, a saved placement rule can preview up to 12 slides at a time. Check the selected objects and review linked spreadsheet data again after an edit. In conversation branches, review specific conclusions before citing them. Recheck unavailable sources.
+5. [Video transfers](transfer-3.0.md) begin when requested. Saving a file exports a separate copy. Clearing the temporary cache keeps that export. Playback depends on your decoder. Listen before trusting an experimental sound marker. Voice features depend on the device and model.
+6. A [private relay](private-link.md) is optional. Use a private network you manage and a trusted HTTPS gateway. It does not change website, update or model traffic.
+
+7. On desktop, try a single-sheet workbook with general-format inputs B1 = 2 and C1 = 3. Use `=SUM(B1:C1)` in D1 and `=D1*2` in E1. Preview B1 = 10 and check the estimates for D1 (5 to 13) and E1 (10 to 26). The copy retains formulas and clears affected cached results. Recalculate in a spreadsheet application. Special formats, dates and padded identifiers stay read-only. Numeric input editing is desktop-only.

@@ -37,29 +37,45 @@ export function readDecisions(db,dest){
   }
   return current
 }
+// Only exact, non-overlapping excerpts of the chosen turn are eligible.
+// A batch stores offsets and fingerprints and commits in one transcript save.
+function selection(t,a){
+  if(!['add','replace'].includes(a.mode)||!visible(t))stop()
+  const extra=a.extra===undefined?[]:a.extra
+  if(!Array.isArray(extra)||extra.length>3||extra.length&&a.mode!=='add')stop()
+  const result=[]
+  for(const pick of [a,...extra]){
+    if(!pick||!['prompt','reply'].includes(pick.part))stop()
+    const {part,text}=pick
+    const start=typeof text==='string'&&text.trim()&&text.length<=500?refText(t,part).indexOf(text):-1
+    if(start<0)throw Error('请从这条消息原文中摘取 1–500 字。')
+    if(result.some(p=>p.part===part&&p.start<start+text.length&&start<p.start+p.text.length))
+      throw Error('两段引用有重叠，请重新选择。')
+    result.push({part,text,start})
+  }
+  return result
+}
 function draft(db,source,a){
   if(source?.fork?.schema!==1||source.archived)stop()
-  const t=row(source,a.turn)
-  if(!visible(t)||!['prompt','reply'].includes(a.part))stop()
-  const value=refText(t,a.part),start=value.indexOf(a.text)
-  if(typeof a.text!=='string'||!a.text.trim()||a.text.length>500||start<0)throw Error('请从这条消息原文中摘取 1–500 字。')
+  const t=row(source,a.turn),quotes=selection(t,a)
   const dest=db.get(a.target),base=anchors(source,dest)
-  if(!['add','replace'].includes(a.mode))stop()
   const before=readDecisions(db,dest),replacing=a.mode==='replace'?before.find(v=>v.id===a.replace&&!v.expired):null
   if(a.mode==='replace'&&!replacing)stop()
-  const event={source:source.id,epoch:source.fork.epoch,turn:t.id,stamp:stamp(t),part:a.part,
-    start,length:a.text.length,hash:revision(a.text),destination:dest.id,scope:scope(dest),
-    anchor:stamp(base),replace:replacing?.id||null}
-  const same=e=>!e.revoked&&e.source===source.id&&e.turn===t.id&&e.part===a.part&&e.hash===event.hash&&e.stamp===event.stamp
+  const common={source:source.id,epoch:source.fork.epoch,turn:t.id,stamp:stamp(t),
+    destination:dest.id,scope:scope(dest),anchor:stamp(base),replace:replacing?.id||null}
+  const events=quotes.map(({part,text,start})=>({...common,part,start,length:text.length,hash:revision(text)}))
+  const same=e=>!e.revoked&&e.source===source.id&&e.turn===t.id&&e.stamp===common.stamp&&
+    events.some(item=>e.part===item.part&&e.hash===item.hash)
   if(items(dest).some(same))throw Error('已引用这段内容。')
-  if(items(dest).length>=200||before.length-(replacing?1:0)>=12||
-    before.filter(v=>!v.expired&&v.id!==event.replace).reduce((n,v)=>n+v.excerpt.length+1,a.text.length)>1500)
+  const kept=before.filter(v=>v.id!==common.replace)
+  const characters=kept.filter(v=>!v.expired).map(v=>v.excerpt).concat(quotes.map(q=>q.text)).join('\n').length
+  if(kept.length+quotes.length>12||characters>1500)
     throw Error('本对话的引用已满。请先移除不用的引用。')
   const latest=dest.turns.findLast(visible)
-  const receipt=revision([event,db.prefs.forkKeys?.[source.id],db.prefs.forkKeys?.[dest.id],source.updated,
+  const receipt=revision([events,db.prefs.forkKeys?.[source.id],db.prefs.forkKeys?.[dest.id],source.updated,
     dest.updated,dest.title,dest.turns.at(-1)?.id,latest?stamp(latest):null,dest.memory,items(dest),before])
-  return {dest,event,preview:{receipt,title:dest.title,anchor:refText(base,'reply').slice(0,300),
-    current:latest?refText(latest,'reply').slice(0,300):'',before,excerpt:a.text}}
+  return {dest,events,preview:{receipt,title:dest.title,anchor:refText(base,'reply').slice(0,300),
+    current:latest?refText(latest,'reply').slice(0,300):'',before,excerpt:a.text,selection:quotes.map(({part,text})=>({part,text}))}}
 }
 export function decisionAction(db,a,busy=()=>false){
   const here=db.get(db.prefs.chat)
@@ -96,24 +112,35 @@ export function decisionAction(db,a,busy=()=>false){
     anchors(here,dest)
     const seen=items(dest).find(e=>e.id===a.receipt)
     if(seen){
-      if(seen.source!==here.id||seen.turn!==a.turn||seen.hash!==revision(a.text)||seen.part!==a.part||
-        (seen.replace||null)!==(a.mode==='replace'?a.replace:null)||documentAt(db,dest,seen,new Map()).excerpt!==a.text)stop()
+      const quotes=selection(row(here,a.turn),a),cache=new Map()
+      if((seen.batchSize||1)!==quotes.length)stop()
+      for(const [i,{part,text}] of quotes.entries()){
+        const e=i?items(dest).find(v=>v.id===revision([a.receipt,i])):seen
+        if(!e||e.source!==here.id||e.turn!==a.turn||e.hash!==revision(text)||e.part!==part||
+          (e.replace||null)!==(a.mode==='replace'?a.replace:null)||documentAt(db,dest,e,cache).excerpt!==text)stop()
+      }
       return {id:seen.id,duplicate:true}
     }
   }
-  const {dest,event,preview}=draft(db,here,a)
+  const {dest,events,preview}=draft(db,here,a)
   idle(dest)
   if(a.action==='preview')return preview
   if(a.action!=='commit'||a.receipt!==preview.receipt)stop()
   const at=Date.now()
-  if(event.replace)items(dest).find(e=>e.id===event.replace).revoked=at
-  event.id=preview.receipt
-  event.at=at
-  event.epoch=db.prefs.forkKeys?.[here.id]
-  event.targetEpoch=db.prefs.forkKeys?.[dest.id]
-  if(!event.epoch||!event.targetEpoch)stop()
-  dest.decisions=[...items(dest),event]
+  for(const [i,event] of events.entries()){
+    if(event.replace)items(dest).find(e=>e.id===event.replace).revoked=at
+    event.id=i?revision([preview.receipt,i]):preview.receipt
+    if(events.length>1)event.batchSize=events.length
+    event.at=at
+    event.epoch=db.prefs.forkKeys?.[here.id]
+    event.targetEpoch=db.prefs.forkKeys?.[dest.id]
+    if(!event.epoch||!event.targetEpoch)stop()
+  }
+  // Keep a bounded set of tombstones. A receipt hashes the pre-commit list,
+  // so late requests for an evicted tombstone still fail the revision check.
+  let discard=Math.max(0,items(dest).length+events.length-200)
+  dest.decisions=items(dest).filter(e=>!e.revoked||discard--<=0).concat(events)
   dest.compression=null
   db.save(dest)
-  return {id:event.id,duplicate:false}
+  return {id:preview.receipt,duplicate:false}
 }

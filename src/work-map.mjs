@@ -137,3 +137,15 @@ export function workMap(t,{manual=false,limit=24}={}){
     return {v:1,reason:'manual',phase:'unknown',total:0,nodes:[],check:1}
   }
 }
+
+// Bound history-card memory to the row lifetime. Never attach the source
+// turn, prompts or a file name to a mobile overview. UI-only, no grants.
+const overview=new WeakMap()
+export function indexWork(row,turn){
+  if(!turn?.execution||turn.borrowed||turn.status==='running')return
+  const projection=workMap(turn,{limit:3})
+  if(projection)overview.set(row,projection)
+}
+export function overviewFor(row,running){
+  return running?workMap(running,{limit:3}):overview.get(row)
+}

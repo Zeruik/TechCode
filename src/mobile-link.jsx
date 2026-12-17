@@ -3,7 +3,7 @@ import {Smartphone,RefreshCw,ShieldCheck,FolderPlus,Settings2,ChevronDown,QrCode
 import {call} from './widgets.jsx'
 import {tr} from './i18n.mjs'
 import {preferredRelay} from './mobile-preference.mjs'
-import {validRelay} from './link-wire.mjs'
+import {privateRelay,validRelay} from './link-wire.mjs'
 
 const validName=/^[a-z0-9][a-z0-9-]{5,23}$/
 
@@ -49,10 +49,12 @@ export function MobileLink(){
   const connections=link.connections||[],usable=connections.filter(c=>c.selectable)
   const enabled=usable.filter(c=>selected.includes(c.token)),local=enabled.find(c=>c.id==='local')
   const all=usable.length>0&&enabled.length===usable.length,cloud=enabled.filter(c=>c.id!=='local').map(c=>c.token)
+  const [localHub,setLocalHub]=useState(false)
   const automatic=!custom
   const legacyLease=link.automatic&&days>0&&link.state==='online'&&!link.leaseUntil
   const address=origin.trim().replace(/\/$/,'')
-  const blocked=badName?'配对名需 6–24 位，只用英文字母、数字和连字符，首位不能是连字符。':!shareAll&&!project?'请选择一个项目，或新建接力项目。':custom&&!address?'请填写专属地址，或切换为自动连接。':custom&&!validRelay(address)?'仅填写 Workers HTTPS 地址，使用默认端口 443，无需填写端口或路径。':''
+  const canHost=custom&&privateRelay(address)
+  const blocked=badName?'配对名需 6–24 位，只用英文字母、数字和连字符，首位不能是连字符。':!shareAll&&!project?'请选择一个项目，或新建接力项目。':custom&&!address?'请填写专属地址，或切换为自动连接。':custom&&!validRelay(address)?'请输入受支持的 HTTPS 中继地址，不含端口或路径。':''
   useEffect(()=>{
     let here=true
     call('init').then(s=>{
@@ -95,7 +97,7 @@ export function MobileLink(){
         const dir=await call(op)
         setProjects(v=>[...v,dir]);P(dir);share(false)
       }else if(op==='mobileForget'){
-        await call(op);S('');O('');R(false);customize(false)
+        await call(op);S('');O('');R(false);setLocalHub(false);customize(false)
       }else if(op==='mobileIdentity')I(await call(op))
       else if(op==='mobileWorkDecision'){
         await call(op,{id:link.work.id,revoke:true})
@@ -104,7 +106,7 @@ export function MobileLink(){
         await call(op,{requestId:link.nameRequest})
         L(await call('mobileStatus'))
       }else{
-        const args=op==='mobilePair'?{automatic,origin:automatic?undefined:address,control:!!local,localToken:local?.token,trustedPhone:trustedPhone&&enabled.length>0,
+        const args=op==='mobilePair'?{automatic,localHub:canHost&&localHub,origin:automatic?undefined:address,control:!!local,localToken:local?.token,trustedPhone:trustedPhone&&enabled.length>0,
           cloud,project:shareAll?undefined:project,all:shareAll,...(automatic?{name,days}:{days:0})}
           :op==='mobileConfirm'?{code:link.code,remember}:undefined
         const response=await call(op,args)
@@ -127,15 +129,20 @@ export function MobileLink(){
     {link.state==='off'?<>
       {expanded&&<section className="relayAdvanced">
         <div className="relayMode">
-          <button aria-pressed={!custom} disabled={!!busy} onClick={()=>customize(false)}><Cloud size={15}/>自动连接</button>
+          <button aria-pressed={!custom} disabled={!!busy} onClick={()=>{setLocalHub(false);customize(false)}}><Cloud size={15}/>自动连接</button>
           <button aria-pressed={custom} disabled={!!busy} onClick={()=>customize(true)}><Link2 size={15}/>专属中继</button>
         </div>
         {!custom?<p className="fine">自动连接时，也可在手机输入配对名。电脑确认请求后，在手机填入电脑显示的配对码。</p>:<>
-          <input className="formText relayAddress" autoComplete="off" spellCheck={false} aria-label="中继地址" value={origin} placeholder="https://techcode-link.example.workers.dev" onChange={e=>O(e.target.value)}/>
+          <input className="formText relayAddress" autoComplete="off" spellCheck={false} aria-label="中继地址" value={origin} placeholder="https://techcode-link.example.workers.dev" onChange={e=>{O(e.target.value);setLocalHub(false)}}/>
+          <small className="fine">*.workers.dev · tc-link.example.org · computer.tailnet.ts.net</small>
+          {canHost&&<>
+            <label className="toggle"><input type="checkbox" disabled={!!busy} checked={localHub} onChange={e=>setLocalHub(e.target.checked)}/>本次启用本机接力</label>
+            {localHub&&<p className="fine">仅监听本机。请先在私有网络配置受信的 HTTPS 反向代理，断开后停止。<br/><code>WSS 443 /link → 127.0.0.1:43278/link</code></p>}
+          </>}
           <div className="split"><label className="toggle"><input type="checkbox" checked={remember} onChange={e=>R(e.target.checked)}/>记住已确认的中继地址</label>
             {saved&&<button className="link" disabled={!!busy} onClick={()=>run('mobileForget')}>清除地址</button>}</div>
-          <button className="link" onClick={()=>run('mobileIdentity')}>查看部署用电脑公钥</button>
-          {identity&&<code style={{display:'block',userSelect:'all',overflowWrap:'anywhere'}}>{identity}</code>}
+          {!(canHost&&localHub)&&<button className="link" onClick={()=>run('mobileIdentity')}>查看部署用电脑公钥</button>}
+          {!(canHost&&localHub)&&identity&&<code style={{display:'block',userSelect:'all',overflowWrap:'anywhere'}}>{identity}</code>}
         </>}
       </section>}
       <div className="relayScope">
@@ -196,6 +203,7 @@ export function MobileLink(){
       {(!badName&&(blocked||link.blocked||link.issue))&&<p role="alert">{blocked?tr(blocked):link.issue==='busy'?'连接请求过多，请稍后重试。':link.issue==='expired'?'配对码已过期，请重新生成。':
         link.issue==='attempts'?'四位确认码已连续输错 5 次，本次配对已取消。请重新生成。':
         link.issue==='upgradePhone'?'手机应用不支持四位确认码。请先更新手机端，再重新配对。':
+        link.issue==='hub'?'本机接力不可用，请检查端口 43278。':
         link.issue==='linkVersion'?'接力协议不兼容。请更新电脑和手机，再重新配对。':
         custom?'中继拒绝连接，请核对部署地址与电脑公钥。':'无法建立通道，请检查电脑时间和网络。'}</p>}
       <div className="relaySubmit">
@@ -205,6 +213,7 @@ export function MobileLink(){
       <div className="relayCurrent">
         <b className="pathLine">{link.all?tr('全部项目')+' · '+tr('独立对话'):link.root||project}</b>
         <small>{link.automatic?tr('自动连接'):link.origin} · {link.control?tr('可用连接 · ')+link.allowed?.join('、'):tr('只读')}</small>
+        {link.localHub&&<small>本机接力 · WSS 443 /link</small>}
         {link.state==='online'&&<small>{tr('手机端')} {link.peerInfo?'v'+link.peerInfo.app:'· '+tr('未提供')} · {link.peerInfo&&tr('接力协议')+' '+link.peerInfo.wire+' · '}WSS 443</small>}
         {link.control&&<small>共享对话的文字草稿会双向同步。请勿输入密钥等敏感内容。</small>}
         {link.leaseUntil>0&&<small>{tr('允许重连至')} {new Date(link.leaseUntil).toLocaleString(document.documentElement.lang)}</small>}

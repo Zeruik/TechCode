@@ -28,3 +28,16 @@
 .voiceRoom :is(button,input,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 @media (max-height:600px){.dialog.voiceRoom{display:block}.roomFeed{max-height:none}}
 @media (forced-colors:active){.roomBar .roomPost{border:1px solid ButtonText}.roomBar button[aria-pressed=true]{outline:2px solid Highlight}}
+
+.voiceRoom .roomTrace{flex:0 1 auto;min-height:30px;max-height:min(18vh,115px);overflow:auto;padding:5px 9px;border-radius:9px;background:var(--nav);font-size:12px;color:var(--sub);line-height:1.7}
+.voiceRoom .roomTrace summary{cursor:pointer;color:inherit}
+.voiceRoom .roomTrace time{font-variant-numeric:tabular-nums}
+.voiceRoom .roomConsent{justify-content:space-between}
+.voiceRoom .roomConsent label{flex:1;min-width:135px}
+.voiceRoom .roomEnd{min-height:0;overflow:auto}
+.voiceRoom .roomEnd [role=alert]{color:var(--accent)}
+@media(max-height:680px),(max-width:475px){
+  .dialog.voiceRoom{overflow:auto}
+  .voiceRoom .roomFeed{min-height:86px}
+  .voiceRoom .roomInput,.voiceRoom .roomBar{gap:5px}
+}

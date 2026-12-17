@@ -73,6 +73,7 @@ export function listScopes(s,a){
   const scopeId=a.scopeId??'all'
   const page=Number.isSafeInteger(a.page)&&a.page>0?a.page:0
   let phoneHome=s.control&&['all','standalone'].includes(scopeId)?{id:'draft',fresh:true,title:'手机端',phoneHome:true}:null
+  let resumeRow
   const counts=base(),rows=[],projects=[{id:'all',name:'全部对话',count:0},{id:'standalone',name:'独立对话',count:0}]
   for(const port of s.ports.values()){
     if(!port.valid())continue
@@ -84,6 +85,7 @@ export function listScopes(s,a){
     if(port.standalone)projects[1].count+=count
     else projects.push({...first.project,count})
     if(scopeId!=='all'&&scopeId!==(port.standalone?'standalone':port.project))continue
+    if(!page&&s.control&&first.resumeRow)resumeRow=first.resumeRow
     for(const k of Object.keys(counts))counts[k]+=first.counts[k]
     for(let i=0;i<=page&&i*30<first.total;i++){
       const batch=i?port.handle({...req,page:i}):first
@@ -94,7 +96,7 @@ export function listScopes(s,a){
   requireValid(project)
   if(a.op==='project.list')return projects
   rows.sort((a,b)=>(b.updated||0)-(a.updated||0)||a.id.localeCompare(b.id))
-  return {project,phoneHome,projects,scopeId,counts,control:s.control,canCreate:s.control,
+  return {project,phoneHome,...(resumeRow?{resumeRow}:{}),projects,scopeId,counts,control:s.control,canCreate:s.control,
     total:counts[a.filter||'all']||0,rows:rows.slice(page*30,page*30+30)}
 }
 export function newDraft(host,s,a){

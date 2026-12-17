@@ -616,3 +616,28 @@ for(const secure of [true,false])test('a replacement folder at the old path cann
   assert.equal(checked.text,'isolated draft')
   assert(checked.omitMemory)
 })
+
+test('A cold phone can locate an older conversation without expanding a grant or loading its messages',async t=>{
+  const {dispatch,store,a}=await fixture(t)
+  const head=await dispatch('thread.list')
+  const project=head.rows.find(r=>r.id==='one').project
+  const resumeAt={project,thread:'one'}
+  for(let i=0;i<36;i++)store.history.set('more'+i,{id:'more'+i,title:'Recent',updated:1000+i,project:a})
+  const found=await dispatch('thread.list',{resumeAt})
+  assert(!found.rows.some(r=>r.id==='one'))
+  assert.deepEqual(found.resumeRow,{id:'one',title:'one',project,kind:'work',phoneHome:false})
+  for(const args of [{query:'Recent'},{filter:'active'},{scopeId:head.rows.find(r=>r.id==='two').project},
+    {resumeAt:{project,thread:'two'}},{page:1}]){
+    assert(!(await dispatch('thread.list',{resumeAt,...args})).resumeRow)
+  }
+  store.history.get('one').archived=true
+  assert(!(await dispatch('thread.list',{resumeAt})).resumeRow)
+  store.history.delete('one')
+  assert(!(await dispatch('thread.list',{resumeAt})).resumeRow)
+})
+test('A read-only guest cannot use a reconnect hint to retrieve an out-of-list thread',async t=>{
+  const {dispatch}=await fixture(t,{control:false})
+  const head=await dispatch('thread.list')
+  const project=head.rows.find(r=>r.id==='one').project
+  assert(!(await dispatch('thread.list',{resumeAt:{project,thread:'one'}})).resumeRow)
+})

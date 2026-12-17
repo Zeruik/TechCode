@@ -121,9 +121,18 @@ const synonyms=[
   ['检查点','checkpoint'],['缓存','cache'],
   ['定时任务','计划任务','scheduled task'],['源代码','源码','source code']
 ]
-function termsFor(q,related){
+function variants(q,related){
   const group=related===true&&synonyms.find(o=>o.includes(q))
   return group?[q,...group.filter(k=>k!==q)]:[q]
+}
+// Only a bounded, explicit list of terms can match a passage. Evaluate all
+// groups in one authorised source, never across files or different PDF pages.
+function termsFor(q,related){
+  const phrase=variants(q,related)
+  const parts=related===true&&phrase.length===1?[...new Set(q.split(/\s+/u))]:[]
+  const groups=parts.length>=2&&parts.length<=5&&parts.every(p=>p.length>=2&&/[\p{L}\p{N}]/u.test(p))
+    ?parts.map(p=>variants(p,true)):[]
+  return {phrase,groups}
 }
 // Compatibility normalization may change string length. Map a match back to
 // original grapheme boundaries only when its offsets differ. Do not slice a
@@ -150,19 +159,32 @@ function locate(text,q,expanded){
 }
 function rank(record,terms,preview=true){
   const {text,...ref}=record,title=fold(record.name),body=fold(text)
-  for(const q of terms){
-    const exact=locate(title,q,terms.length>1)>=0,start=locate(body,q,terms.length>1)
-    if(!exact&&start===-1)continue
-    const hit={...ref,id:randomUUID(),byName:exact,...(q===terms[0]?{}:{related:q})}
-    if(!preview)return hit
-    const [point,end]=start===-1?[0,0]:originalBounds(text,start,q)
-    const line=text.slice(0,point).split('\n').length
-    let left=Math.max(0,point-68),right=end+110
-    if(/[\uDC00-\uDFFF]/.test(text[left]))left--
-    if(/[\uDC00-\uDFFF]/.test(text[right]))right++
-    return {...hit,line,
-      excerpt:(left?'…':'')+text.slice(left,right).trim()+(right<text.length?'…':'')}
+  function find(options,group=false){
+    for(const q of options){
+      const boundary=group||options.length>1
+      const exact=locate(title,q,boundary)>=0,start=locate(body,q,boundary)
+      if(exact||start>=0)return {q,exact,start}
+    }
   }
+  let anchor=find(terms.phrase),matches
+  if(!anchor&&terms.groups.length){
+    const all=terms.groups.map(opts=>find(opts,true))
+    if(all.some(x=>!x))return
+    matches=all.map(x=>x.q)
+    anchor=all.find(x=>x.start>=0)||all[0]
+  }
+  if(!anchor)return
+  const {q,exact,start}=anchor
+  const reason=matches?{matches}:q!==terms.phrase[0]?{related:q}:{}
+  const hit={...ref,id:randomUUID(),byName:exact,...reason}
+  if(!preview)return hit
+  const [point,end]=start===-1?[0,0]:originalBounds(text,start,q)
+  const line=text.slice(0,point).split('\n').length
+  let left=Math.max(0,point-68),right=end+110
+  if(/[\uDC00-\uDFFF]/.test(text[left]))left--
+  if(/[\uDC00-\uDFFF]/.test(text[right]))right++
+  return {...hit,line,
+    excerpt:(left?'…':'')+text.slice(left,right).trim()+(right<text.length?'…':'')}
 }
 
 export class LocalLookup {
@@ -184,7 +206,7 @@ export class LocalLookup {
     if(hash(old||null)!==hash(saved))this.store.change({sourceIds:{...p.sourceIds,[a.project]:saved}})
     const id=randomUUID()
     const exclude=p.projects.filter(r=>r!==p.project&&path.isAbsolute(r)&&dirs.some(d=>overlap(d,r)))
-    this.session={id,projectId:saved.id,chat:p.chat,project:p.project,stamp:stamp(this.store,a),roots,hits:new Map(),rev:0,exclude}
+    this.session={id,projectId:saved.id,chat:p.chat,project:p.project,stamp:stamp(this.store,a),roots,hits:new Map(),rev:0,epoch:0,exclude}
     return {id,projectId:saved.id,roots:roots.map(({id,dir})=>({id,dir}))}
   }
   current(id,rev){
@@ -196,10 +218,23 @@ export class LocalLookup {
       return s
     }catch{this.close(id);throw Error(changed)}
   }
-  async search({id,query,roots=[],memory:includeMemory=false,pdf=false,related=false}){
-    const s=this.current(id,this.session?.rev)
-    const rev=++s.rev
+  invalidate({id,epoch}){
+    const s=this.session
+    if(!s||s.id!==id||!Number.isSafeInteger(epoch)||epoch<=s.epoch)return false
+    s.epoch=epoch
+    this.#retire(s)
+    return true
+  }
+  #retire(s){
+    s.rev++
     s.hits.clear()
+    s.query=null
+  }
+  async search({id,epoch=0,query,roots=[],memory:includeMemory=false,pdf=false,related=false}){
+    const s=this.current(id,this.session?.rev)
+    match(epoch===s.epoch)
+    this.#retire(s)
+    const rev=s.rev
     match(typeof query==='string'&&query.trim()&&query.length<=100&&Array.isArray(roots)&&roots.length<=s.roots.length)
     const allowed=s.roots.filter(r=>roots.includes(r.id))
     match(allowed.length===roots.length)
@@ -212,7 +247,7 @@ export class LocalLookup {
       const row=rank(record,q,false)
       if(!row)return
       top.push(row)
-      top.sort((a,b)=>Number(!!a.related)-Number(!!b.related)||Number(b.byName)-Number(a.byName)||(b.at||0)-(a.at||0)||a.source.localeCompare(b.source))
+      top.sort((a,b)=>Number(!!a.matches)-Number(!!b.matches)||Number(!!a.related)-Number(!!b.related)||Number(b.byName)-Number(a.byName)||(b.at||0)-(a.at||0)||a.source.localeCompare(b.source))
       if(top.length>24){partial=true;top.pop()}
     }
     if(includeMemory===true)memory(this.store,s).forEach(add)
@@ -269,21 +304,22 @@ export class LocalLookup {
     for(const {id:hit,excerpt,...ref} of top){
       validRequest()
       s.hits.set(hit,ref)
-      const row=await this.check({id,hit})
+      const row=await this.check({id,hit,epoch})
       rows.push(row)
     }
     validRequest()
     return {rows,partial}
   }
-  async check({id,hit}){
+  async check({id,hit,epoch=0}){
     const s=this.current(id,this.session?.rev),rev=s.rev
+    match(s.epoch===epoch)
     const ref=s.hits.get(hit)
     match(ref)
     try{return await this.#readHit(s,rev,hit,ref)}
     catch(error){
       // Even if the user restores the old bytes or an older attachment
       // becomes visible again, a failed result needs a new search.
-      if(s.hits.get(hit)===ref)s.hits.delete(hit)
+      if(s.rev===rev&&s.hits.get(hit)===ref)this.#retire(s)
       throw error
     }
   }

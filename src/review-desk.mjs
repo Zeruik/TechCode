@@ -9,6 +9,7 @@ import {mobileMode,safe} from './phone-policy.mjs'
 import {maxDocSize,ensure,sha} from './office-parts.mjs'
 import {inspectOffice,previewOffice,renderOffice,verifyOffice} from './office-intent.mjs'
 import {CellLinks} from './cell-links.mjs'
+import {scopeVersion} from './scope-version.mjs'
 import {slideRequest,slideTarget} from './slide-request.mjs'
 import {layoutRule,proposedRule,layoutSurvey,surveyPlan,seriesPlan} from './slide-recipe.mjs'
 
@@ -240,6 +241,10 @@ export class ReviewDesk{
     const chat=this.store.get(ctx.thread)
     return !!chat&&mobileMode(chat)==='review'&&!chat.archived&&chat.project===ctx.root
   }
+  authority(port,ctx){
+    return token([port.device,port.epoch,port.revoked?.get(ctx.thread),
+      scopeVersion(this.store,this.store.get(ctx.thread))])
+  }
   grant(ctx,r){
     const g=this.grants.get(ctx.scope)
     if(!g)return
@@ -248,15 +253,19 @@ export class ReviewDesk{
       else this.grants.delete(ctx.scope)
       return
     }
+    if(g.identity!==this.authority(g.port,ctx)){
+      this.end(ctx,'authority')
+      return
+    }
     return g
   }
   badge(port,thread){
     try{
       if(!this.grants.size)return
+      if(this.grants.get(token([port.root,thread]))?.port!==port)return
       const ctx=this.context(port.root,thread)
-      if(this.grants.get(ctx.scope)?.port!==port)return
       const r=this.load(ctx),g=this.grant(ctx,r)
-      if(g)return {...publicDiff(r),until:g.until,access:g.access}
+      if(g)return {...publicDiff(r),until:g.until,access:g.access,remainingMs:Math.max(0,g.until-this.now())}
     }catch{return}
   }
   stopPort(port){
@@ -271,6 +280,7 @@ export class ReviewDesk{
     if(ctx.remote)ensure(grant?.port===port,expired)
     const summary={...publicDiff(r),trail:r.trail.slice(-8),until:grant?.until||0,
       ...(ctx.remote?{}:{file:r.name,relative:r.output,shareable:this.canGrant(port,ctx),device:grant?token(grant.port.device).slice(0,8):undefined})}
+    if(ctx.remote)summary.trail=summary.trail.filter(e=>e.rev>=grant.since&&(!r.pinned||!e.object||e.object===r.pinned))
     if(r.state==='verified'){
       try{summary.changed=regular(ctx.root,r.output).source!==r.receipt.sha256}
       catch{summary.changed=true}
@@ -287,11 +297,21 @@ export class ReviewDesk{
       summary.shareable=false
     }
     const view=doc.view
+    if(r.draft?.edit==='number'||view.items.some(x=>x.key===r.pinned&&x.edit==='number'))summary.shareable=false
+    // Editing literal inputs is desktop-only. A shared sheet remains a
+    // formula review, including on older phones. No trial totals cross it.
+    if(grant&&view.type==='xlsx')for(const row of view.items)if(row.edit==='number')delete row.edit
     if(r.pinned&&ctx.remote)view.items=view.items.filter(row=>row.key===r.pinned)
     if(ctx.remote){
       this.safePage(view,r)
     }
-    return {...summary,view,...(r.version?{diff:this.plan(doc,r).diff}:{}),previous:(!ctx.remote&&r.undo?.length)||0}
+    const plan=r.version?this.plan(doc,r):null
+    // Only a proposal already in this grant and for this same object can
+    // cross devices. The private desktop undo stack stays on the desktop.
+    const prior=ctx.remote&&this.alternative(grant,r)
+    return {...summary,view,...(plan?{diff:plan.diff}:{}),...(prior?{alternative:prior.diff}:{}),
+      ...(!ctx.remote&&plan?.estimates?.length?{estimates:plan.estimates}:{}),
+      previous:(!ctx.remote&&r.undo?.length)||0}
   }
   safePage(view,r){
     const text=JSON.stringify(view.items.map(({thumb,...row})=>row))
@@ -437,6 +457,7 @@ export class ReviewDesk{
       ensure(!r.draft?.binding,'关联表格的预览仅在电脑上核对。')
       ensure(this.canGrant(port,ctx)&&['pick','preview'].includes(r.state),unavailable)
       const view=this.readSource(ctx,r,true,true).view
+      ensure(r.draft?.edit!=='number'&&!view.items.some(x=>x.key===r.pinned&&x.edit==='number'),'数值修改仅在电脑上核对。')
       if(r.pinned)view.items=view.items.filter(row=>row.key===r.pinned)
       this.safePage(view,r)
       for(const str of [path.basename(r.name),r.draft?.text||'']){
@@ -445,7 +466,7 @@ export class ReviewDesk{
       }
       this.append(ctx,r,r.state,'share')
       this.notices.delete(port)
-      this.grants.set(ctx.scope,{port,task:r.task,access:randomUUID(),until:this.now()+600000})
+      this.grants.set(ctx.scope,{port,task:r.task,since:r.revision,identity:this.authority(port,ctx),access:randomUUID(),until:this.now()+600000})
     }else if(op==='check'){
       ensure(r.state==='unknown'||r.state==='writing',expired)
       this.checkCopy(ctx,r)
@@ -458,6 +479,11 @@ export class ReviewDesk{
     }else this.act(ctx,r,port,op,a)
     return this.detail(ctx,r,port)
   }
+  alternative(grant,r){
+    const old=grant?.prior
+    if(old&&r.state==='preview'&&old.revision===r.revision&&old.current===r.version&&old.diff.key===r.key&&
+      old.diff.edit===r.draft?.edit&&old.diff.version!==r.version)return old
+  }
   remote(port,a){
     const ctx={...this.context(port.root,a.thread),remote:true}
     const r=this.load(ctx)
@@ -466,6 +492,7 @@ export class ReviewDesk{
     if(a.op==='intent.view')return this.detail(ctx,r,port)
     const cmd=a.op.slice('intent.'.length)
     ensure(['preview','accept','cancel'].includes(cmd),expired)
+    ensure(a.restoreVersion===undefined||cmd==='preview'&&!Object.hasOwn(a,'draft'),expired)
     try{
       return port.ledger.once(port.device,a.id,a,()=>{
         this.act(ctx,r,port,cmd,a,valid)
@@ -491,9 +518,16 @@ export class ReviewDesk{
     const doc=this.readSource(ctx,r)
     if(op==='preview'||op==='undo'&&!ctx.remote){
       ensure(r.draft?.edit!=='series',expired)
-      const draft=op==='undo'?r.undo?.at(-1):a.draft
+      const grant=ctx.remote&&this.grant(ctx,r)
+      let draft=op==='undo'?r.undo?.at(-1):a.draft
+      if(a.restoreVersion!==undefined){
+        const old=this.alternative(grant,r)
+        ensure(old&&old.diff.version===a.restoreVersion,expired)
+        draft=old.draft
+      }
       ensure(draft&&(!r.pinned||draft.key===r.pinned),expired)
       const {key,edit,instruction,text}=draft
+      if(edit==='number')ensure(!ctx.remote&&!this.grant(ctx,r),'请先停止共享，再在电脑上修改数值。')
       ensure(typeof key==='string'&&key.length<80&&typeof edit==='string'&&
         (edit==='move'?typeof instruction==='string'&&text===undefined:typeof text==='string'&&instruction===undefined))
       const proposed={key,edit,...(edit==='move'?{instruction}:{text})}
@@ -504,6 +538,12 @@ export class ReviewDesk{
         proposed.binding=this.cells.validate(ctx,draft.binding,text)
       }
       const plan=this.draftPlan(doc,r,proposed)
+      if(a.restoreVersion!==undefined)ensure(plan.version===a.restoreVersion,expired)
+      let prior
+      if(grant&&r.draft&&r.key===key&&r.draft.edit===edit&&plan.version!==r.version){
+        const {field,after}=this.plan(doc,r).diff
+        prior={current:plan.version,revision:r.revision+1,draft:r.draft,diff:{version:r.version,key,edit,field,after}}
+      }
       ensure(valid(),expired)
       if(op==='undo')r.undo.pop()
       else if(r.draft)r.undo=[...(r.undo||[]).slice(-3),r.draft]
@@ -512,8 +552,10 @@ export class ReviewDesk{
       r.version=plan.version
       r.pictureStamp=doc.items.find(row=>row.key===key)?.pictureStamp
       this.append(ctx,r,'preview',op)
+      if(grant)grant.prior=prior
       return
     }
+    if(r.draft?.edit==='number')ensure(!ctx.remote&&!this.grant(ctx,r),expired)
     ensure(op==='accept'&&r.state==='preview'&&a.version&&a.version===r.version&&a.key===r.key,expired)
     this.checkRule(ctx,r)
     const plan=this.plan(doc,r)
@@ -527,6 +569,8 @@ export class ReviewDesk{
     ensure(valid()&&!this.busy(ctx,r),expired)
     const current=regular(ctx.root,r.name)
     ensure(current.source===r.source&&current.identity===r.identity&&inside(ctx.root,r.output,true)===file&&valid(),expired)
+    const permission=this.grants.get(ctx.scope)
+    if(permission)delete permission.prior
     r.expected=verified.sha256
     this.append(ctx,r,'writing','accept')
     try{

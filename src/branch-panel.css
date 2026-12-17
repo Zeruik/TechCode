@@ -17,3 +17,11 @@
 .decisionCheck .decisionView .removed{text-decoration:line-through;color:var(--warm)}
 .decisionCheck .decisionView .excerpt{border-left:2px solid var(--warm);padding-left:10px}
 .decisionCheck footer{margin-top:14px;display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+
+.decisionQuotes>div,.decisionCount{display:flex;align-items:baseline;gap:10px;margin:8px 0;line-height:1.55}
+.decisionQuotes :is(span:first-child,button),.decisionCount{font-size:12px;color:var(--muted);flex-shrink:0}
+.decisionQuotes span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;max-height:6em;overflow:auto}
+.decisionCount{justify-content:space-between}
+.decisionCheck :is(.decisionQuotes,.decisionCount) button{color:var(--warm);padding:4px 0}
+.decisionCheck button:disabled{opacity:.6}
+.decisionCheck .decisionView small{color:var(--muted)}

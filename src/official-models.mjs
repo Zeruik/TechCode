@@ -1,13 +1,13 @@
 // Desk reference data, not a promise of access. Never synthesize a returned
 // account model, reroute a request, or infer a proxy's behavior from its name.
-export const catalogDate='2026-12-15'
+export const catalogDate='2026-12-18'
 export const officialDocs=Object.freeze({
   openai:'https://developers.openai.com/api/docs/models',
   deepseek:'https://api-docs.deepseek.com/quick_start/pricing',
   glm:'https://docs.bigmodel.cn/cn/guide/start/model-overview',
   kimi:'https://platform.kimi.com/docs/models',
   minimax:'https://platform.minimax.io/docs/api-reference/text-anthropic-api',
-  mimo:'https://mimo.mi.com/docs/quick-start/model',
+  mimo:'https://mimo.mi.com/docs/en-US/quick-start/model',
   anthropic:'https://platform.claude.com/docs/en/about-claude/models/overview',
   grok:'https://docs.x.ai/developers/models'
 })
@@ -29,10 +29,24 @@ const docs={
   anthropic:tier(['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5','claude-fable-5-2'],long,1000000),
   grok:tier(['grok-4.7','grok-4.6'],long.slice(0,-1),500000)
 }
+// Apply end-of-life notices to the exact listed names and snapshots only.
+// Never rewrite a saved model or infer a sunset date for a custom suffix.
+const label=(status,ids)=>Object.fromEntries(ids.map(id=>[id,status]))
 const former={
+  openai:{
+    ...label('retired',['gpt-5','gpt-5-2025-08-07','gpt-5-mini','gpt-5-mini-2025-08-07',
+      'gpt-5-nano','gpt-5-nano-2025-08-07','gpt-5-pro','gpt-5-pro-2025-10-06',
+      'o3','o3-2025-04-16','o3-pro','o3-pro-2025-06-10']),
+    ...label('restricted',['gpt-4o','gpt-4o-2024-08-06','gpt-4o-2024-11-20','gpt-4o-mini','gpt-4o-mini-2024-07-18',
+      'gpt-4.1','gpt-4.1-2025-04-14','gpt-4.1-mini','gpt-4.1-mini-2025-04-14','gpt-5.3-codex',
+      'gpt-5.4-nano','gpt-5.4-nano-2026-03-17','gpt-5.1','gpt-5.1-2025-11-13'])
+  },
   deepseek:{'deepseek-v4-flash':'deepseek-flash','deepseek-v4-flash-vision-exp':'deepseek-flash'},
   kimi:{'kimi-k2.6':'restricted','kimi-k2.7-code':'restricted','kimi-k2.7-code-highspeed':'restricted',
-    'kimi-k2.5':'retired','moonshot-v1-8k':'retired','moonshot-v1-32k':'retired','moonshot-v1-128k':'retired','moonshot-v1-auto':'retired'},
+    ...label('retired',['kimi-k2.5','moonshot-v1-8k','moonshot-v1-32k','moonshot-v1-128k','moonshot-v1-auto',
+      'moonshot-v1-8k-vision-preview','moonshot-v1-32k-vision-preview','moonshot-v1-128k-vision-preview',
+      'kimi-k2-0905-preview','kimi-k2-0711-preview','kimi-k2-turbo-preview','kimi-k2-thinking','kimi-k2-thinking-turbo',
+      'kimi-latest','kimi-thinking-preview'])},
   mimo:{'mimo-v2.5':'retired','mimo-v2.5-pro':'retired'}
 }
 export const directDefaults=id=>Object.hasOwn(docs,id)?Object.keys(docs[id]):[]

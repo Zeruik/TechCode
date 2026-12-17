@@ -1,11 +1,12 @@
 import {randomUUID} from 'node:crypto'
 import {omitNotes} from './turn-privacy.mjs'
+import {scopeVersion} from './scope-version.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {safe,writable,phoneNotes,phonePolicy,mobileMode,mayRemember} from './phone-policy.mjs'
 import {digest} from './task-ledger.mjs'
 import {runSummary} from './run-state.mjs'
-import {workMap} from './work-map.mjs'
+import {workMap,overviewFor} from './work-map.mjs'
 import {hasSecret} from './providers.mjs'
 import {permitted} from './mobile-models.mjs'
 import {inside} from './paths.mjs'
@@ -73,12 +74,14 @@ export class TaskPort{
   // Make actions prepared before a lock or a permission change stale, even
   // when the same phone reconnects and the chat itself did not change.
   suspend(){
+    if(this.lease?.row?.port===this)this.lease.end()
     this.epoch=randomUUID()
     this.revoked.clear()
     this.uploads.clear()
     this.reviews?.stopPort(this)
   }
   retire(thread,chat){
+    if(this.lease?.row?.port===this&&this.lease.row.thread===thread)this.lease.end()
     this.revoked.set(thread,randomUUID())
     this.clips.forget(thread,chat)
   }
@@ -124,6 +127,16 @@ export class TaskPort{
     return {host:this.hostCode||digest(['host',this.ledger.id,this.device]).slice(0,8),device:digest(this.device).slice(0,8),
       project:this.standalone?'独立对话':safe(this.store.prefs.projectTitles?.[this.root]?.title||path.basename(this.root),80),
       all:!!this.all,until:this.lease?.until||null}
+  }
+  revision(chat,menu){
+    const last=chat.turns.at(-1),options=chat.options||last
+    return digest([menu,scopeVersion(this.store,chat),this.trustedPhone,this.epoch,this.revoked.get(chat.id),chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.paused,chat.followups?.map(x=>[x.id,x.device,x.text,x.route])])
+  }
+  pendingWork(thread,revision){
+    if(!this.control||!this.trustedPhone||this.jobs.get(thread)||!this.allowed(thread))return false
+    const chat=this.store.get(thread)
+    return !!(chat?.turns?.length&&!chat.archived&&chat.id===thread&&chat.project===this.root&&
+      !chat.followups?.length&&mobileMode(chat)==='review'&&this.revision(chat,this.menu?.(chat,false))===revision)
   }
   capabilities(chat){
     return {...this.phone,scope:this.scope(),home:!!chat.phoneHome,
@@ -203,9 +216,16 @@ export class TaskPort{
         const active=!!e,archived=!!c.archived
         const state=outcome(last?.status||c.lastState,last?.goal?.state||c.goalState,c.accepted)
         const waiting=!!e?.job?.requests?.length
-        const tags={all:true,active,waiting:waiting||!archived&&state==='review',archive:archived}
+        const review=this.control&&!archived&&this.reviews?.badge?.(this,c.id)?.state
+        const attention=['pick','preview','writing','unknown'].includes(review)
+        const tags={all:true,active,waiting:waiting||attention||!archived&&state==='review',archive:archived}
         for(const key of Object.keys(tags))if(tags[key])counts[key]++
-        if(tags[filter])rows.push({id:c.id,title,lastPrompt:safe(last?.prompt||c.lastPrompt,120),archived,active,waiting,provider:safe(c.provider,40),
+        if(tags[filter])rows.push({id:c.id,title,
+          ...(a.overview===true?{
+            pulse:overviewFor(c,last),
+            ...(this.control&&!archived&&last?.companion===this.device&&typeof last.id==='string'&&/^[a-zA-Z0-9_-]{1,96}$/.test(last.id)?
+              {stopTurn:last.id}:{})
+          }:{}),...(attention?{review}:{}),lastPrompt:safe(last?.prompt||c.lastPrompt,120),archived,active,waiting,provider:safe(c.provider,40),
           model:safe(last?.model||c.lastModel,150),effort:safe(last?.effort||c.lastEffort,32),
           kind:(last?.chatOnly??c.lastChatOnly)?'chat':'work',
           updated:amount(c.updated),outcome:state,pinned:!!c.pinned})
@@ -215,7 +235,14 @@ export class TaskPort{
       const phoneHome=!this.control||!this.menu?null:home?
         this.allowed(home.id)?{id:home.id,title:safe(home.title,100),project:this.project,phoneHome:true,provider:home.provider}:null:
         {id:'draft',fresh:true,title:'手机端',phoneHome:true}
-      return {project,phoneHome,control:this.control,canCreate:!!(this.control&&this.menu),counts,
+      // Return only a heading from the filtered, already authorised rows.
+      // The client will fetch a fresh, permission-checked history separately.
+      let resumeRow
+      if(this.control&&page===0&&!needle&&filter==='all'&&a.resumeAt?.project===this.project){
+        const row=rows.find(r=>r.id===a.resumeAt.thread&&!r.archived)
+        if(row)resumeRow={id:row.id,title:row.title,project:this.project,kind:row.kind,phoneHome:row.id===phoneHome?.id}
+      }
+      return {project,phoneHome,...(resumeRow?{resumeRow}:{}),control:this.control,canCreate:!!(this.control&&this.menu),counts,
         total:rows.length,rows:rows.slice(page*30,page*30+30)}
     }
     if(a.op==='thread.draft'||a.op==='thread.start'||uploading&&a.thread==null){
@@ -246,7 +273,7 @@ export class TaskPort{
     const options=chat.options||last
     const menu=this.menu?.(chat,!!e)
     const queue=queueState(this,chat,e,menu)
-    const revision=digest([menu,this.trustedPhone,this.epoch,this.revoked.get(chat.id),chat.id,last.id,last.status,chat.archived,options.model,options.mode,options.access,options.effort,last.goal,chat.provider,options.localService,chat.paused,chat.followups?.map(x=>[x.id,x.device,x.text,x.route])])
+    const revision=this.revision(chat,menu)
     const mine=last.companion===this.device
     const canStart=this.control&&!chat.archived&&(menu?menu.providers.length>0:chat.provider==='local')&&!e&&(!chat.followups?.length||chat.followups.every(row=>row.device===this.device))
     if(uploading)return this.upload(a,revision,canStart)
@@ -266,7 +293,9 @@ export class TaskPort{
         if(!phone.review)phone.reviewEnd=this.reviews.ended?.(this,chat.id)
       }
       if(this.lease&&this.control)phone.work=this.lease.describe(this,chat)
-      phone.policy.running=e&&mine&&!queue.stopping?(last.chatOnly||last.mode==='read'||mobileMode(chat)==='read'?'read':last.phoneAccess||'ask'):null
+      phone.policy.running=e&&mine&&!queue.stopping?(
+        last.chatOnly||last.mode==='read'||last.phoneAccess==='read'||mobileMode(chat)==='read'?'read':
+        last.phoneTrusted&&phone.policy.choices.includes(last.phoneAccess)?last.phoneAccess:'ask'):null
       const end=Math.max(0,chat.turns.length-page*4)
       const items=chat.turns.slice(Math.max(end-4,0),end).map(t=>({
         id:t.id,...(omitNotes(t)?{omitMemory:true}:{}),state:t.status,execution:runSummary(t),model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,1600),

@@ -11,7 +11,8 @@ import fs from 'node:fs'
 import {randomInt} from 'node:crypto'
 import {inside} from './paths.mjs'
 import {clipPacer} from './phone-clips.mjs'
-import {validRelay,peerInfo,wire} from './link-wire.mjs'
+import {openHub} from './private-hub.mjs'
+import {privateRelay,validRelay,peerInfo,wire} from './link-wire.mjs'
 
 const reads=new Set(['device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview','video.read','operation.status','turn.answer','draft.get'])
 const pairWindow=120000, proofWindow=300000, ticketLifetime=3600000
@@ -19,7 +20,7 @@ export const sharedRelay='https://techcode-connect.baiyuhx04.workers.dev'
 
 export function relayOrigin(value,testing){
   if(!validRelay(value)&&!(testing&&/^http:\/\/127\.0\.0\.1:\d+$/.test(value)&&new URL(value).origin===value))
-    throw Error('请输入自己的 Workers HTTPS 地址。')
+    throw Error('请核对专属中继的 HTTPS 地址。')
   return value
 }
 export class CompanionHost{
@@ -137,7 +138,7 @@ export class CompanionHost{
       this.stop()
       return {state:'off',blocked:this.blocked,issue:this.issue,connections:this.models.connections()}
     }
-    return {state:s.state,background:s.confirmed&&s.background===true&&s.socket?.readyState===1,automatic:s.automatic,origin:s.origin,root:s.root,code:s.confirmed||s.proof?null:s.channel?.code,
+    return {state:s.state,background:s.confirmed&&s.background===true&&s.socket?.readyState===1,automatic:s.automatic,localHub:s.localHub,origin:s.origin,root:s.root,code:s.confirmed||s.proof?null:s.channel?.code,
       ...(s.confirmed?{peerInfo:s.peerInfo||null}:{}),
       ...(s.state==='proof'&&s.proof?{verificationCode:s.proof.code,attemptsLeft:s.proof.left}:{}),
       all:s.all,name:s.name,nameRequest:s.nameRequest,pin:s.pin,nameError:s.nameError,leaseUntil:s.leaseUntil,work:s.work?.panel(),
@@ -163,6 +164,14 @@ export class CompanionHost{
       try{s.socket.send(s.channel.seal({revoked:true,reason}));s.socket.close(1000)}
       catch{s.socket.terminate()}
     }else s.socket?.terminate()
+    // Revoke before draining the final encrypted notice. No more work can run.
+    if(s.hub){
+      if(s.socket?.readyState===2){
+        const shutdown=setTimeout(s.hub.close,250)
+        shutdown.unref()
+        s.socket.once('close',()=>{clearTimeout(shutdown);s.hub.close()})
+      }else s.hub.close()
+    }
     if(!s.confirmed||!s.device)return
     this.jobs.clearPhoneGrants?.(s.device)
     for(const [id,e] of [...this.jobs.entries])if(e.chat.turns.at(-1)?.companion===s.device)this.jobs.stop(id)
@@ -176,7 +185,7 @@ export class CompanionHost{
     return choice?.provider===chat.provider&&choice.model===t.model&&choice.effort===t.effort
   }
   close(){this.stop();this.store.ledger?.close();this.store.ledger=null}
-  async pair({origin,project,control,cloud,localToken,automatic=false,all=false,days=0,name,trustedPhone=false}){
+  async pair({origin,project,control,cloud,localToken,automatic=false,localHub=false,all=false,days=0,name,trustedPhone=false}){
     const grants=this.models.authorize(control,cloud,localToken)
     if(automatic===true)origin=sharedRelay
     else if(origin===sharedRelay)throw Error('请使用自动连接。')
@@ -188,17 +197,29 @@ export class CompanionHost{
       sameFolder(this.store,r.folder)&&!entries.some(e=>e.root===r.folder.root))entries.push(r.folder)
     const root=entries[0]?.root
     relayOrigin(origin,this.testing)
+    if(typeof automatic!=='boolean'||typeof localHub!=='boolean'||localHub&&(automatic||!privateRelay(origin)))
+      throw Error('请核对专属中继的 HTTPS 地址。')
     this.stop()
     this.blocked=false;this.issue=undefined
     if(this.store.ledgerFailed)throw Error('任务索引不可用，请检查磁盘并重启。')
     this.store.ledger??=new TaskLedger(path.join(this.data,'task-index.sqlite'))
-    const boxSeed=random(),signSeed=random(),key=endpoint(boxSeed),transient=automatic===true?roomIdentity(signSeed):null,room=transient?.publicId||random()
+    const boxSeed=random(),signSeed=random(),key=endpoint(boxSeed),transient=automatic||localHub?roomIdentity(signSeed):null,room=transient?.publicId||random()
     const signer=transient||this.identity(),end=Date.now()+pairWindow
     const phone=signer.ticket(origin,room,'phone',end)
     const fresh=entries.find(e=>e.standalone&&localSlot(this,e.root,null))?.root
-    const s=this.session={origin,root,entries,all,fresh,days,signSeed,boxSeed,key,room,signer:transient,automatic:!!transient,grants,mode:p.mode,
+    const s=this.session={origin,root,entries,all,fresh,days,signSeed,boxSeed,key,room,signer:transient,automatic,localHub,grants,mode:p.mode,
       control:grants.length>0,trustedPhone:trustedPhone===true&&grants.length>0,state:'connecting',end}
     this.expirePair(s,pairWindow)
+    if(localHub){
+      try{
+        const hub=await openHub({origin,publicId:signer.publicId})
+        if(!this.active(s)){hub.close();return this.status()}
+        s.hub=hub
+      }catch{
+        if(this.session===s){this.blocked=true;this.issue='hub';this.stop()}
+        throw Error('本机接力不可用，请检查端口 43278。')
+      }
+    }
     // A lock or revocation during QR generation must not resurrect this session.
     const link='techcode://pair/'+new URL(origin).host+'/#'+phone+'.'+key.pub
     try{s.qr=await QRCode.toString(link,{type:'svg',margin:2,errorCorrectionLevel:'M'})}

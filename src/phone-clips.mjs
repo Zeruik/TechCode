@@ -32,7 +32,14 @@ const requireValid=ok=>{if(!ok)throw Error('这份视频不再可用，请在电
 // A phone can fetch the clips it sent. Desktop clips require a separate,
 // explicit share on this live device and this exact attachment. No path,
 // thumbnail, original bytes or usable grant appears on an unshared turn.
+function posterPNG(text){
+  if(typeof text!=='string'||text.length>65536||!text.startsWith('iVBORw0KGgo'))return
+  const b=Buffer.from(text,'base64')
+  if(b.length<57||b.toString('base64')!==text||b.readUInt32BE(8)!==13||b.toString('ascii',12,16)!=='IHDR')return
+  if([16,20].every(at=>b.readUInt32BE(at)>0&&b.readUInt32BE(at)<=144))return text
+}
 export class PhoneClips{
+  posters=new Map()
   grants=new Map()
   epochs=new Map()
   version=randomUUID()
@@ -42,6 +49,7 @@ export class PhoneClips{
     // A later share must be made explicitly in this thread on this host.
     const previous=chat?.id===thread?new Set(chat.turns.filter(t=>t.media?.some(valid)).map(t=>t.id)):null
     this.epochs.set(thread,{id:randomUUID(),previous})
+    for(const [key,poster] of this.posters)if(poster.thread===thread)this.posters.delete(key)
     this.proof=null
   }
   identity(port,c,t,m){
@@ -54,7 +62,7 @@ export class PhoneClips{
     const own=(!epoch||epoch.previous&&!epoch.previous.has(t.id))&&t.companion===port.device&&m.clipThread===c.id
     const token=this.grants.get(id)?.token??(own?id:null)
     if(!token)return null
-    return {id:m.id,bytes:m.size,sha256:m.sha256,token,chunkBytes,ext:m.name.split('.').pop().toLowerCase()}
+    return {id:m.id,bytes:m.size,sha256:m.sha256,token,chunkBytes,...(this.posters.has(id)?{poster:true}:{}),ext:m.name.split('.').pop().toLowerCase()}
   }
   // Called only through the local desktop IPC. A previous button cannot
   // grant another connection, version or renamed item in a replacement chat.
@@ -68,6 +76,12 @@ export class PhoneClips{
     const inspect=()=>({key:version(),allowed:!!this.describe(port,c,t,m),device:digest(port.device).slice(0,8),sha256:m.sha256})
     if(a.allow===undefined)return inspect()
     requireValid(a.key===version()&&typeof a.allow==='boolean')
+    this.posters.delete(key)
+    const png=a.allow&&posterPNG(a.poster)
+    if(png){
+      if(this.posters.size>=12)this.posters.delete(this.posters.keys().next().value)
+      this.posters.set(key,{thread:c.id,png})
+    }
     this.grants.set(key,{token:a.allow?randomUUID():false,revision:randomUUID()})
     this.proof=null
     return inspect()
@@ -94,6 +108,7 @@ export class PhoneClips{
     const i=a.index
     requireValid(a.checkOnly===undefined||a.checkOnly===true&&i===0)
     requireValid(Number.isSafeInteger(i)&&i>=0&&i<Math.ceil(m.size/chunkBytes))
+    requireValid(a.posterOnly===undefined||a.posterOnly===true&&i===0&&!a.checkOnly&&meta.poster)
     const offset=chunkBytes*i
     const data=Buffer.alloc(Math.min(chunkBytes,m.size-offset))
     const fd=fs.openSync(port.store.mediaFile(chat.id,m),fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0))
@@ -101,9 +116,10 @@ export class PhoneClips{
       const identity=s=>[s.dev,s.ino,s.size,s.ctimeNs,s.mtimeNs].join('/')
       const st=fs.fstatSync(fd,{bigint:true}),stamp=identity(st)
       requireValid(st.isFile()&&st.nlink===1n&&st.size===BigInt(m.size)&&fs.readSync(fd,data,0,data.length,offset)===data.length)
-      requireValid(createHash('sha256').update(data).digest('hex')===this.verify(fd,m,meta.token,stamp,a.checkOnly)[i])
+      requireValid(createHash('sha256').update(data).digest('hex')===this.verify(fd,m,meta.token,stamp,a.checkOnly||a.posterOnly)[i])
       requireValid(stamp===identity(fs.fstatSync(fd,{bigint:true})))
       requireValid(i!==0||clipHeader(m.name,data))
+      if(a.posterOnly)return {id:m.id,token:meta.token,sha256:m.sha256,poster:this.posters.get(this.identity(port,chat,t,m)).png}
       if(a.checkOnly)return {id:m.id,bytes:m.size,verified:true,token:meta.token,sha256:m.sha256}
       return {index:i,chunk:data.toString('base64')}
     }finally{fs.closeSync(fd)}

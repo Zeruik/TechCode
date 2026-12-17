@@ -66,3 +66,21 @@ test('account refusal and outage do not replace last good results or change the 
   }
   assert.equal(sent,4)
 })
+
+test('account aliases keep their original IDs but retired models cannot move to recent',()=>{
+  for(const [provider,gone,end] of [
+    ['kimi',['kimi-latest','kimi-k2-0711-preview','kimi-k2-thinking','moonshot-v1-128k-vision-preview'],'kimi-k2.7-code'],
+    ['openai',['gpt-5','gpt-5-pro-2025-10-06','gpt-5-mini','o3','o3-2025-04-16'],'gpt-4o-mini-2024-07-18']
+  ]){
+    const rows=[...gone,end].map(id=>({id}))
+    const state={models:{[provider]:gone[0]},history:rows.flatMap(r=>Array(3).fill({provider,lastModel:r.id}))}
+    const before=structuredClone({state,rows})
+    const groups=groupedModels(state,provider,rows)
+    assert.deepEqual(groups.map(g=>[g.section,g.items.map(r=>r.id)]),[['restricted',[end]],['retired',gone]])
+    assert.deepEqual({state,rows},before)
+    assert.equal(officialModel('relay',end),null)
+  }
+  assert.equal(officialModel('openai','gpt-4o-mini-fine-tuned').stage,'unknown')
+  assert.equal(officialModel('openai','gpt-5-2027-02-01').stage,'unknown')
+  assert.equal(officialModel('openai','gpt-5.4-mini').stage,'stable')
+})

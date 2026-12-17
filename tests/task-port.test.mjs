@@ -11,7 +11,7 @@ import {TaskPort} from '../src/task-port.mjs'
 import {relayOrigin} from '../src/companion-host.mjs'
 import {execute} from '../src/actions.mjs'
 import {createRun,advanceRun} from '../src/run-state.mjs'
-import {workMap} from '../src/work-map.mjs'
+import {indexWork,workMap} from '../src/work-map.mjs'
 
 test('Companion binds packets to both keys, channel, direction and increasing counter',()=>{
   const a=endpoint(),b=endpoint(),room=random()
@@ -125,11 +125,12 @@ test('a phone cannot grant its own task access or reuse a consent after content,
   assert.throws(()=>submit({}))
   assert.equal(runs,1)
   assert.equal(permit.id,card.id)
-  c.turns.push({...turn,workPermit:permit,model:'mock'})
+  c.turns.push({...turn,workPermit:permit,model:'mock',mode:'review',phoneTrusted:true})
   assert.equal(port.lease.permits(port,c),true)
   c.options.mode='read'
   assert.equal(port.lease.permits(port,c),false)
   c.options.mode='review'
+  assert.equal(port.lease.permits(port,c),false,'restoring review must not revive a revoked permit')
   now=permit.expires
   assert.equal(port.lease.permits(port,c),false)
   assert.equal(port.lease.panel(),null)
@@ -349,4 +350,85 @@ test('mobile receipts distinguish a direct public lookup from a model merely nam
   }
   tool.directSource='user strings are not sources'
   assert.equal(read(),undefined)
+})
+
+test('the phone stops showing automatic write permission when the desktop withdraws trust',t=>{
+  const {port,c,turn,call,jobs}=fixture(t)
+  port.trustedPhone=true
+  c.options={mode:'review'}
+  Object.assign(turn,{mode:'review',status:'running',phoneTrusted:true,phoneAccess:'auto'})
+  jobs.get=()=>({chat:c})
+  const policy=()=>call('thread.history').phone.policy
+  assert.equal(policy().running,'auto')
+  turn.phoneTrusted=false
+  assert.equal(policy().running,'ask')
+  c.options.mode='read'
+  assert.equal(policy().running,'read')
+})
+test('changing project task, model, queue or session invalidates pending and approved permits',t=>{
+  const {port,c,call,req}=fixture(t)
+  const selection={provider:'local',model:'mock',effort:'none'}
+  port.menu=()=>({selection,providers:[{id:'local',models:[{id:'mock',levels:['none']}]}]})
+  port.trustedPhone=true
+  c.options={mode:'review',model:'mock'}
+  const lease=port.lease=new WorkLease()
+  t.after(()=>lease.end())
+  const request=()=>{
+    call('work.request',{...req(),kind:'work',selection,text:'A single task'})
+    return lease.panel().id
+  }
+  const first=request()
+  c.options.model='other'
+  assert.throws(()=>lease.decide(first,true))
+  assert.equal(lease.panel(),null)
+  c.options.model='mock'
+  const second=request()
+  lease.decide(second,true)
+  c.followups=[{text:'queued',device:port.device,id:randomUUID()}]
+  assert.equal(call('thread.history').phone.work.state,'revoked')
+  delete c.followups
+  assert.throws(()=>call('turn.start',{...req(),selection,text:'A single task',kind:'work',permission:'ask',permit:second}))
+  const third=request()
+  port.retire(c.id,c)
+  assert.throws(()=>lease.decide(third,true))
+  const fourth=request()
+  port.suspend()
+  assert.throws(()=>lease.decide(fourth,true))
+})
+
+test('work list discloses bounded progress only on request, stops are bound to the original device and turn',t=>{
+  const {c,call,turn,port,jobs}=fixture(t)
+  createRun(turn)
+  advanceRun(turn,'start','request')
+  turn.items=Array.from({length:8},(_,n)=>({kind:'tool',tool:n%2?'Write':'Read',id:'internal'+n,summary:'internal-file',text:'internal-result',done:true}))
+  turn.status='running'
+  jobs.get=()=>({chat:c,job:{requests:[]}})
+  let stopped=0
+  jobs.stop=()=>stopped++
+  const flow=()=>call('thread.list',{overview:true}).rows[0]
+  assert.equal(call('thread.list').rows[0].pulse,undefined)
+  assert.equal(call('thread.list',{overview:'yes'}).rows[0].stopTurn,undefined)
+  const snapshot=flow()
+  assert.equal(snapshot.stopTurn,turn.id)
+  assert.equal(snapshot.pulse.nodes.length,3)
+  assert.equal(snapshot.pulse.total,8)
+  assert.doesNotMatch(JSON.stringify(snapshot.pulse),/internal/)
+  port.control=false
+  assert.equal(flow().stopTurn,undefined)
+  port.control=true
+  turn.companion='other'
+  assert.equal(flow().stopTurn,undefined)
+  turn.companion='paired'
+  const prior=turn.id
+  c.turns.push({id:'t2',status:'running',items:[],companion:'paired'})
+  assert.throws(()=>call('turn.interrupt',{turn:prior,id:randomUUID()}))
+  assert.equal(stopped,0)
+  c.turns.pop()
+  jobs.get=()=>null
+  turn.status='done'
+  advanceRun(turn,'verify','result')
+  advanceRun(turn,'pass','verified')
+  indexWork(c,turn)
+  assert.equal(flow().stopTurn,undefined)
+  assert.equal(flow().pulse.phase,'done')
 })

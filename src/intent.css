@@ -80,3 +80,18 @@
 .rExternal small{color:var(--mute);flex:1 1 10em}
 .rExternal .passed{color:var(--green)}
 .rExternal p{font-size:13px;margin:0}
+
+.rProposals{font:12px var(--mono);line-height:1.55;color:var(--sub)}
+.rProposals span,.rProposals strong{padding:5px 8px;border-radius:8px;overflow-wrap:anywhere;user-select:text}
+.rProposals span{background:color-mix(in srgb,var(--sub) 8%,transparent)}
+.rProposals strong{background:color-mix(in srgb,var(--warm) 10%,transparent);color:var(--fg)}
+
+.rEstimate{min-width:0;margin:3px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.rEstimate>b{display:block;padding:10px 12px 2px}
+.rEstimate>small{display:block;color:var(--sub);padding:1px 12px 8px}
+.rEstimate>[role=region]{max-height:min(22vh,182px);overflow:auto;overscroll-behavior:contain}
+.rEstimate>[role=region]:focus-visible{outline:2px solid var(--warm);outline-offset:-3px}
+.rEstimateRow{display:grid;grid-template-columns:minmax(3.8em,auto) minmax(0,1fr) 14px minmax(0,1fr);gap:7px;align-items:center;padding:7px 12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;border-top:1px solid var(--line2)}
+.rEstimateRow :is(span,svg){color:var(--sub)}
+.rEstimateRow code{font-size:12px}
+.rEstimateRow strong{font-weight:600;color:var(--warm)}

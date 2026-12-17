@@ -232,3 +232,56 @@ test('a waiting run cannot start with a withdrawn source, and a running consumer
     assert.doesNotMatch(JSON.stringify(db.get(id)),/WithdrawMe/)
   }
 })
+
+test('bringing back a selection checks each quote, records once and allows independent withdrawal',t=>{
+  const {db,source,other,request,reopen,preview,commit}=related(t)
+  const partial={...request(),text:'同名图片 7',extra:[{part:'reply',text:'右移 5 毫米'}]}
+  const p=preview(partial)
+  assert.deepEqual(p.selection,[{part:'prompt',text:partial.text},...partial.extra])
+  assert.throws(()=>commit({...partial,extra:[]},p))
+  assert.equal(db.get(other.id).citations,undefined)
+  assert.equal(commit(partial,p).duplicate,false)
+  const fresh=reopen()
+  const replay=()=>decisionAction(fresh,{...partial,action:'commit',receipt:p.receipt})
+  for(let n=0;n<100;n++)assert.equal(replay().duplicate,true)
+  const get=()=>fresh.get(other.id)
+  assert.equal(get().citations.length,2)
+  assert.deepEqual(get().citations.map(q=>q.excerpt),[partial.text,partial.extra[0].text])
+  assert.doesNotMatch(fs.readFileSync(path.join(fresh.dir(other.id),'chat.json'),'utf8'),/右移 5 毫米|NeverReplay/)
+  assert.throws(()=>decisionAction(fresh,{...partial,extra:[],action:'commit',receipt:p.receipt}))
+  fresh.open(other.id)
+  decisionAction(fresh,{action:'remove',chat:other.id,id:get().citations[1].id})
+  assert.deepEqual(get().citations.map(q=>q.excerpt),[partial.text])
+  fresh.open(source.id)
+  assert.throws(replay)
+  assert.equal(get().citations.length,1)
+})
+test('a selection cannot import unverified, duplicate, overlapping, changed or previously withdrawn content',t=>{
+  const {db,request,preview,commit,source,other}=related(t)
+  const a={...request(),text:'同名图片 7'}
+  for(const extra of [[{part:'reply',text:'NeverReplay'}],[{part:'prompt',text:'同名图片 7'}],
+    [{part:'prompt',text:'图片 7 右移'}],[{part:'summary',text:'同名'}],true,[null],Array(5).fill({part:'prompt',text:'右移'})]){
+    assert.throws(()=>preview({...a,extra}))
+  }
+  const pick={...a,extra:[{part:'reply',text:'右移 5 毫米'}]}
+  const p=preview(pick)
+  db.change({noteBlocks:{[source.id]:{[a.turn]:'all'}}})
+  assert.throws(()=>commit(pick,p))
+  assert.equal(db.get(other.id).citations,undefined)
+})
+test('discarding the oldest withdrawn references cannot make old approvals usable again',t=>{
+  const {db,request,preview,commit,other}=related(t)
+  const a=request(),p=preview(a)
+  commit(a,p)
+  const c=db.get(other.id),first=c.decisions[0]
+  first.revoked=Date.now()
+  for(let n=1;n<200;n++)c.decisions.push({...first,id:'removed'+n})
+  db.save(c)
+  const next=preview(a)
+  assert.notEqual(next.receipt,p.receipt)
+  commit(a,next)
+  assert.throws(()=>commit(a,p))
+  const after=db.get(other.id)
+  assert.equal(after.citations.length,1)
+  assert(after.decisions.length<=200)
+})

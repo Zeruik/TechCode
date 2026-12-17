@@ -180,3 +180,31 @@ test('video export confirmation returns a bounded receipt without bytes and rech
   grant(false)
   assert.throws(()=>call('video.read',body))
 })
+
+test('an optional current-frame poster is requested separately and cannot outlive a clip grant',t=>{
+  const {port,call,chat,turn,m,info,grant,read,bytes}=setup(t)
+  const target={chat:chat.id,turn:turn.id,id:m.id}
+  const thumbnail='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const share=poster=>port.clips.share(port,{...target,poster,key:port.clips.share(port,target).key,allow:true})
+  for(const bad of [null,'file:///test',thumbnail.repeat(1000),thumbnail.slice(0,21)+'YYs'+thumbnail.slice(24)]){
+    share(bad)
+    assert.equal(info().poster,undefined)
+    assert.deepEqual(read(info()),bytes.subarray(0,98304))
+  }
+  share(thumbnail)
+  const meta=info()
+  assert.equal(meta.poster,true)
+  assert.ok(!JSON.stringify(call('thread.history')).includes(thumbnail))
+  const args={token:meta.token,item:m.id,index:0,sha256:m.sha256,posterOnly:true}
+  const reply=call('video.read',args)
+  assert.equal(reply.poster,thumbnail)
+  assert.equal(reply.chunk,undefined)
+  for(const change of [{checkOnly:true},{index:1},{sha256:'0'.repeat(64)}])assert.throws(()=>call('video.read',{...args,...change}))
+  grant(false)
+  assert.equal(port.clips.posters.size,0)
+  assert.throws(()=>call('video.read',args))
+  share(thumbnail)
+  port.retire(chat.id,chat)
+  assert.equal(port.clips.posters.size,0)
+  assert.throws(()=>call('video.read',args))
+})

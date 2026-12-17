@@ -242,6 +242,7 @@ const fileSize=m=>{
 export function ClipPane({modal,close,uploads,locked,covered}){
   const {data:m,source}=modal
   const video=useMemo(()=>decode(m.name.split('.').pop().toLowerCase(),Uint8Array.fromBase64(m.raw)).video,[m])
+  const poster=useRef(null)
   const [grant,set]=useState(null),[busy,wait]=useState(false),[note,show]=useState('')
   useEffect(()=>{
     let active=true
@@ -253,7 +254,7 @@ export function ClipPane({modal,close,uploads,locked,covered}){
     wait(true)
     try{
       const current=grant||await call('phoneClip',source)
-      const value=grant?await call('phoneClip',{...source,key:current.key,allow:!current.allowed}):current
+      const value=grant?await call('phoneClip',{...source,key:current.key,allow:!current.allowed,...(!current.allowed&&{poster:poster.current?.()})}):current
       set(value)
       show(!grant?'':tr(value.allowed?'当前手机可接收这份视频。':'已停止共享。已导出的文件仍归对方保管。'))
     }catch(error){set(null);show(error.message)}
@@ -262,10 +263,10 @@ export function ClipPane({modal,close,uploads,locked,covered}){
   return <section className="documents clipPane">
     <header><Film size={16}/><strong className="truncate" title={m.name}>{m.name}</strong>
       <span>{fileSize(m)}</span><IconBtn icon={X} label="关闭视频" onClick={close}/></header>
-    <Video file={video} name={m.name} covered={covered} onFrame={locked?undefined:frame=>uploads.apply([frame])}/>
+    <Video file={video} name={m.name} poster={poster} covered={covered} onFrame={locked?undefined:frame=>uploads.apply([frame])}/>
     <div className="clipBody">
       <strong>本地预览</strong>
-      <p>视频最大 24 MB。原片不会发给模型。能播放时可选取单帧。分享到手机会使用流量。</p>
+      <p>视频最大 24 MB。原片不会发给模型。能播放时可选取单帧。共享时可在手机查看当前帧缩略图或接收原件，会使用流量。</p>
       {source&&<>
         {grant&&<div className="clipPeer"><Smartphone size={15}/>{tr('设备')} {grant.device}
           {grant.allowed&&<ShieldCheck size={16}/>}</div>}

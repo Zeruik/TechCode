@@ -98,7 +98,7 @@ test('foreign manifests, extra files and corrupt active descriptions cannot be c
   assert(!fs.existsSync(history))
 })
 
-test('tampering with current or historical content and removing history blocks all writes',t=>{
+test('tampering with current or historical content and removing history blocks all writes',async t=>{
   const {file,history,svc}=fixture(t)
   const first=svc.commit(a),s=update(svc,first)
   const head=get(file)
@@ -110,7 +110,17 @@ test('tampering with current or historical content and removing history blocks a
   assert.throws(()=>svc.detail(a.name))
   assert.throws(()=>svc.rollback({name:a.name,base:s.digest,version:1}))
   fs.writeFileSync(old,bytes)
-  fs.renameSync(history,history+'-backup')
+  // On Windows a just-written test file can still have an open scanner
+  // handle. Retry only moving this fixture, never the writes under test.
+  for(let n=0;;n++){
+    try{await fs.promises.rename(history,history+'-backup');break}
+    catch(e){
+      if(process.platform!=='win32'||!['EPERM','EBUSY','EACCES'].includes(e.code)||n>=5)throw e
+      await new Promise(resolve=>setTimeout(resolve,25*(n+1)))
+    }
+  }
+  assert.equal(fs.existsSync(history),false)
+  assert.equal(get(path.join(history+'-backup','1.json')),bytes)
   assert.throws(()=>svc.commit(a))
   assert.equal(get(file),head)
 })
