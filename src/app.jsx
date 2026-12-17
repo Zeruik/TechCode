@@ -319,14 +319,17 @@ function App(){
   },[overlay])
   const [selection,chooseAgent]=useState(null)
   const [docs,DOC]=useState([]),[doc,Doc]=useState('')
+  const [intentRequest,invite]=useState(null)
   const [clip,setClip]=useState(null)
   useLayoutEffect(()=>{
     setClip(null)
+    invite(null)
     M(old=>old?.type==='voiceRoom'?null:old)
   },[s?.project,s?.chat])
   useLayoutEffect(()=>{DOC([]);Doc('');AUX(old=>old==='docs'||old==='terminal'?'':old)},[s?.project])
-  function peek(name){
+  function peek(name,review){
     if(!previewable(name))return false
+    invite(review?.task?review:null)
     setClip(null)
     DOC(old=>old.includes(name)?old:[...old.slice(-11),name]);Doc(name)
     showPane('docs');return true
@@ -446,7 +449,7 @@ function App(){
       if(e.type==='web-hide')AUX('')
       if(e.type==='computer'){S(prev=>prev&&({...prev,...e.info}));if(e.message)notify(tr(e.message));return}
       if(e.type==='tty')return
-      if(e.type==='finished'&&e.id!==chatRef.current)notify((e.status==='done'?'已完成':e.status==='error'?'任务失败':'已停止')+' · '+dots(e.title,22))
+      if(e.type==='finished'&&e.id!==chatRef.current)notify((e.intentDraft?tr('意图锁'):e.status==='done'?'已完成':e.status==='error'?'任务失败':'已停止')+' · '+dots(e.title,22))
       if(e.type==='install-error')notify('未能启动安装程序，请从发布记录手动安装。')
       if(e.type==='pet-error')notify('桌宠暂时不可用，请在设置中重新开启。')
       if(e.type==='route'){
@@ -574,7 +577,7 @@ function App(){
   }
   const backFiles=()=>{AUX(code?'agent':'');if(!code)R(true)}
   const docPane=clip?.key===draftKey&&clip?<ClipPane key={clip.source?.id||clip.data.name} modal={clip} uploads={uploads} locked={locked} covered={!!modal||!!pop||s.phoneWork?.state==='requested'}
-    close={()=>{setClip(null);showPane(code?'agent':'')}}/>:doc&&<Documents {...{s,name:doc,files:docs,act,select:peek,hide:()=>showPane(''),back:backFiles,
+    close={()=>{setClip(null);showPane(code?'agent':'')}}/>:doc&&<Documents {...{s,name:doc,files:docs,act,select:peek,intentRequest,hide:()=>showPane(''),back:backFiles,
     append,notify,add:files=>{if(code)showPane('agent');add(files)},remove:name=>{const list=docs.filter(f=>f!==name);DOC(list)
       if(!list.length){Doc('');backFiles()}else if(doc===name)Doc(list.at(-1))
     }}}/>

@@ -12,6 +12,7 @@ import {inside} from './paths.mjs'
 import {queueState} from './phone-queue.mjs'
 import {PhoneUploads} from './mobile-attachments.mjs'
 import {directLookup} from './direct-lookup.mjs'
+import {localConversation} from './chat-lookup.mjs'
 import {PhoneClips} from './phone-clips.mjs'
 
 function check(value){if(!value)throw Error('Stale or unavailable operation')}
@@ -21,6 +22,7 @@ function receipt(t,provider){
   const duration=t.end&&(t.start||t.at)?n(t.end-(t.start||t.at)):undefined
   const tools=(t.items||[]).filter(i=>i.kind==='tool')
   return {source:t.companion?'phone':t.timer?'timer':'desktop',provider:safe(provider,32),...(lookup?{directLookup:lookup}:{}),
+    ...(t.intentDraft&&t.status==='done'&&!t.requests&&!tools.length?{localPreview:'slide'}:{}),
     reported:(t.reported||[]).slice(0,4).filter(v=>/^[A-Za-z0-9][A-Za-z0-9:._/-]{0,150}$/.test(v)&&!hasSecret(v)),
     input:n(t.tokens?.input),output:n(t.tokens?.output),requests:n(t.requests),duration,
     completed:tools.filter(i=>i.done&&!i.failed&&!i.denied).length,failed:tools.filter(i=>i.failed||i.denied).length}
@@ -66,7 +68,7 @@ export class TaskPort{
     this.clips=new PhoneClips()
     this.epoch=randomUUID()
     this.revoked=new Map()
-    this.phone={chat:true,attachments:true,video:1,search:true,handoff:true}
+    this.phone={chat:true,attachments:true,video:1,search:true,autoLookup:1,handoff:true}
   }
   // Make actions prepared before a lock or a permission change stale, even
   // when the same phone reconnects and the chat itself did not change.
@@ -130,12 +132,14 @@ export class TaskPort{
   }
   input(a,chat){
     if(a.permit!==undefined)check(a.op==='turn.start'&&!!this.lease)
-    const chatSearch=a.kind==='search'
-    check(a.kind===undefined||a.kind==='chat'||a.kind==='work'||chatSearch)
-    if(chatSearch)check(a.searchConfirmed===true&&!a.upload&&a.text.trim().length<=200)
+    const manual=a.kind==='search'
+    check(a.kind===undefined||a.kind==='chat'||a.kind==='work'||manual)
+    if(manual)check(a.searchConfirmed===true&&!a.upload&&typeof a.text==='string'&&a.text.trim().length<=200)
+    const chatSearch=manual&&!localConversation(a.text)
+    if(a.lookup!==undefined)check(a.lookup==='auto'&&a.kind==='chat'&&!a.upload&&!a.permit&&!a.resumeQueue&&!a.searchConfirmed)
     const {choices}=phonePolicy(chat,this.trustedPhone,this.device)
     const handoff=a.handoff===true
-    if(handoff)check(chat.id&&a.selection&&chat.provider!==a.selection.provider&&a.op==='turn.start'&&!chatSearch)
+    if(handoff)check(chat.id&&a.selection&&chat.provider!==a.selection.provider&&a.op==='turn.start'&&!manual)
     const phoneAccess=a.permission??(choices.includes('ask')?'ask':'read')
     check(choices.includes(phoneAccess))
     if(phoneAccess==='auto'||phoneAccess==='assist')check(a.kind==='work'&&this.trustedPhone&&a.permissionConfirmed===true&&!handoff)
@@ -143,7 +147,8 @@ export class TaskPort{
     if(phoneHome)check(!chat.id&&a.op==='thread.start'&&!this.home())
     const mediaInput=this.uploads.take(a)
     const workPermit=a.permit===undefined?undefined:this.lease.claim(this,chat,a)
-    return {...(a.omitMemory===true?{omitMemory:true}:{}),phoneHome,chatOnly:chatSearch||a.kind==='chat',chatSearch,handoff,mediaInput,phoneAccess,phoneTrusted:this.trustedPhone&&!handoff,
+    return {...(a.omitMemory===true?{omitMemory:true}:{}),phoneHome,chatOnly:manual||a.kind==='chat',chatSearch,handoff,mediaInput,phoneAccess,phoneTrusted:this.trustedPhone&&!handoff,
+      ...(a.lookup==='auto'?{lookup:'auto'}:{}),
       ...(workPermit?{workPermit}:{})}
   }
   upload(a,revision,canStart){
@@ -359,7 +364,8 @@ export class TaskPort{
         check((a.op==='turn.queue'?queue.canQueue:queue.canSteer)&&e&&mine&&!a.selection&&!a.handoff&&!a.permission&&!a.searchConfirmed)
         if(menu)check(menu.selection?.model===last.model&&menu.selection.effort===last.effort&&
           (chat.provider==='local'||a.cloudConfirmed===true))
-        jobs.followBound(chat.id,last.id,a.op==='turn.queue'?'queue':'insert',a.text,undefined,undefined,this.device,a.omitMemory===true)
+        if(a.lookup!==undefined)check(a.lookup==='auto'&&a.op==='turn.queue'&&last.chatOnly&&!a.upload)
+        jobs.followBound(chat.id,last.id,a.op==='turn.queue'?'queue':'insert',a.text,undefined,undefined,this.device,a.omitMemory===true,a.lookup)
         return
       }
       check(canStart&&a.op==='turn.start')

@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {ReviewDesk} from '../src/review-desk.mjs'
+import {slideRequest,slideTarget} from '../src/slide-request.mjs'
+import {runAgent} from '../src/framework.mjs'
 import assert from 'node:assert/strict'
 import {makeOffice} from '../src/create-office.mjs'
 import {unpack,sha,repack} from '../src/office-parts.mjs'
@@ -14,6 +16,57 @@ const change=(parts,f,from,to)=>{
   parts[f]=Buffer.from(s.replace(from,to))
 }
 const deck='ppt/presentation.xml',p2='ppt/slides/slide2.xml'
+const request='右移5毫米。项目里的海岸样稿.pptx，仅修改第2页第一张图片（对象 ID 7）的位置，标题、其他页和其他对象不要动。请另存成校样.pptx，原件不能覆盖，若能力不足直接说明，不能用新建演示文稿代替。'
+test('an unambiguous move offers a local review without tools or model access',async()=>{
+  const ctx={project:'demo',prompt:request}
+  const req=slideRequest(ctx)
+  assert.deepEqual(req,{name:'海岸样稿.pptx',page:2,rank:1,id:'7',instruction:'右移5毫米'})
+  const events=[]
+  await runAgent({...ctx,controller:new AbortController(),emit:e=>events.push(e),request:()=>assert.fail('model request')})
+  assert.deepEqual(events.map(e=>e.type),['session','intentDraft','text'])
+  assert.match(events.at(-1).delta,/还没有写入文件/)
+  for(const more of [{chatOnly:true},{plan:true},{files:['sample']},{timer:{}},{goal:{}},{worker:'x'},{mediaInput:[{}]}])
+    assert.equal(slideRequest({...ctx,...more}),null)
+  for(const prompt of ['把../演示.pptx第2页的图片右移5mm','把演示.pptx第2、3页的图片右移5mm',
+    '演示.pptx第2页的图片左移5mm又右移5mm','请把演示.pptx第2页和另存.pptx第3页的图片右移5mm',
+    '请把演示.pptx第2页的图片左移0mm','如何把演示.pptx的第2页图片右移5mm？'])
+    assert.equal(slideRequest({project:'sample',prompt}),null,prompt)
+  const {view}=inspectOffice(repack(sample()),'pptx',2)
+  assert.equal(slideTarget(view,req),'257/7')
+  for(const conflicting of [{rank:2},{page:1},{id:'8'},{rank:undefined,id:undefined}])
+    assert.throws(()=>slideTarget(view,{...req,...conflicting}),/图片/)
+})
+test('chat → explicit desktop preview → separate approval, double clicks stay on one reviewed copy',t=>{
+  const root=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'tc-slide-offer-'))
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const thread='thread',name='海岸样稿.pptx',file=path.join(root,name),raw=repack(sample())
+  fs.writeFileSync(file,raw)
+  const turn={id:'turn',prompt:request,status:'done',intentDraft:true}
+  const desk=new ReviewDesk({history:new Map([[thread,{project:root}]]),dir:()=>root,get:()=>({project:root,turns:[turn]})})
+  const call=(action,data={})=>desk.local({root,thread},{action,name,page:2,...data})
+  assert.throws(()=>call('fromTurn',{turn:'wrong'}))
+  turn.status='stopped'
+  assert.throws(()=>call('fromTurn',{turn:'turn'}))
+  turn.status='done'
+  const open=()=>call('fromTurn',{turn:'turn',name:'ignored.pptx',page:3})
+  const info=open()
+  assert.equal(info.name,name)
+  assert.equal(info.page,2)
+  assert.deepEqual(open(),info)
+  const {review}=call('open')
+  assert.equal(review.key,'257/7')
+  assert.equal(review.state,'preview')
+  assert.equal(review.revision,1)
+  assert.equal(fs.readdirSync(root).filter(f=>f.endsWith('.pptx')).length,1)
+  const approved=call('accept',review)
+  assert.equal(approved.state,'verified')
+  const copied=fs.readFileSync(path.join(root,approved.relative))
+  assert.equal(unpack(copied)[p2].toString(),unpack(raw)[p2].toString().replace('x="1440000"','x="1620000"'))
+  assert.deepEqual(fs.readFileSync(file),raw)
+  assert.deepEqual(open(),info)
+  assert.equal(call('open').review.state,'verified')
+  assert.equal(fs.readdirSync(root).filter(f=>f.endsWith('.pptx')).length,2)
+})
 function sample(){
   const parts=unpack(makeOffice({file_path:'A.pptx',slides:[{title:'A'},{title:'Board 🌅'},{title:'C'}]}).bytes)
   const img=(id,x)=>'<p:pic><p:nvPicPr><p:cNvPr id="'+id+'" name="card"/></p:nvPicPr><p:blipFill><a:blip r:embed="rThumb"/></p:blipFill><p:spPr><a:xfrm><a:off x="'+x+'" y="4000000"/><a:ext cx="540000" cy="200000"/></a:xfrm></p:spPr></p:pic>'

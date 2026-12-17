@@ -9,6 +9,7 @@ import {mobileMode,safe} from './phone-policy.mjs'
 import {maxDocSize,ensure,sha} from './office-parts.mjs'
 import {inspectOffice,previewOffice,renderOffice,verifyOffice} from './office-intent.mjs'
 import {CellLinks} from './cell-links.mjs'
+import {slideRequest,slideTarget} from './slide-request.mjs'
 import {layoutRule,proposedRule,layoutSurvey,surveyPlan,seriesPlan} from './slide-recipe.mjs'
 
 const expired='底稿、权限或任务版本已改变。请重新打开预览。'
@@ -332,6 +333,28 @@ export class ReviewDesk{
   local({root,thread,port},a){
     const ctx=this.context(root,thread),r=this.load(ctx)
     const op=a.action
+    if(op==='fromTurn'){
+      ensure(thread&&typeof a.turn==='string',expired)
+      const chat=this.store.get(thread)
+      const turn=chat?.turns.find(t=>t.id===a.turn)
+      ensure(chat?.project===root&&turn?.intentDraft&&turn.status==='done'&&!turn.originProject&&!turn.borrowed,expired)
+      const req=slideRequest({...turn,project:root})
+      ensure(req,expired)
+      const {name,page,instruction}=req
+      if(r?.fromTurn===turn.id){
+        ensure(r.name===name&&r.page===page,expired)
+        return {name,page,task:r.task}
+      }
+      ensure(!r||terminal.has(r.state),'请先在「意图锁」中完成或取消上次预览。')
+      const {raw,identity,source}=regular(root,name)
+      const key=slideTarget(inspectOffice(raw,'pptx',page).view,req)
+      const task=randomUUID(),row={v:1,scope:ctx.scope,task,revision:0,trail:[],name,identity,source,page,
+        output:genericCopy(name,task),pinned:key,state:'pick',fromTurn:turn.id}
+      ensure(!this.busy(ctx,row),busy)
+      this.grants.delete(ctx.scope)
+      this.act(ctx,row,port,'preview',{draft:{key,edit:'move',instruction}})
+      return {name,page,task}
+    }
     if(['getLayout','removeLayout','saveLayout','survey','layoutPreview'].includes(op))return this.rules(ctx,r,port,a)
     if(['cellList','checkCells','cellValue','bindCell','unlinkCell'].includes(op))return this.cells.local(ctx,r,a)
     // Pure, desktop-only read. Never turn the receipt into permission to

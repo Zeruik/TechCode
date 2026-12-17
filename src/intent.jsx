@@ -362,13 +362,13 @@ export function Intent({s,name,back,select,act,firstPage=1}){
         <small>#{diff.key} · V{review.revision}</small>
         {review.binding&&<small className="cellCaption">{tr('表格来源')} · {review.binding.book} / {review.binding.cell} · {review.binding.source}</small>}
         <Difference diff={diff}/>
-        {!diff.series&&<details key={review.version} className="rProof">
+        {!diff.series&&<details key={'proof-'+review.version} className="rProof">
           <summary>{tr('核对依据')} · <code>{review.version.slice(0,10)}</code></summary>
           <small>{tr('底稿版本')} {diff.source.slice(0,10)} · #{diff.key} · {diff.field}</small>
           <p>{diff.edit==='move'?tr('仅改变指定坐标。图片未越出页面，与可测对象的重叠面积未增加。'):
             diff.edit==='formula'?tr('仅替换指定公式并清除相关旧值。请在表格软件中重算。'):tr('仅替换所选文字。请在办公软件中检查实际排版。')}</p>
         </details>}
-        {view.type==='pptx'&&diff.edit==='move'&&!diff.series&&!shareActive&&<LayoutTool sample key={review.version} {...{view,review,state,invoke,run,busy}}/>}
+        {view.type==='pptx'&&diff.edit==='move'&&!diff.series&&!shareActive&&<LayoutTool sample key={'layout-'+review.version} {...{view,review,state,invoke,run,busy}}/>}
         <div>{review.copy}</div>
         <div className="rLine">
           {!review.binding&&!diff.series&&<button onClick={()=>editAgain(true)} disabled={busy}>调整修改</button>}

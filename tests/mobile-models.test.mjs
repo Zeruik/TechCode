@@ -557,6 +557,31 @@ test('phone home persists on the desktop, duplicate tab cannot fork it, authoriz
   assert.equal(store.get(next.thread).turns[0].companion,undefined)
 })
 
+test('the paired desktop chooses the public route afresh for chat, with legacy self-questions kept local',async t=>{
+  const actual=[]
+  const {port,start,history,done,store,c}=fixture(t,ctx=>actual.push(ctx))
+  assert.equal(history().phone.autoLookup,1)
+  for(const [text,params,search] of [
+    ['你能做啥呀',{kind:'search',searchConfirmed:true},false],
+    ['你能做啥呀',{lookup:'auto'},false],
+    ['上海天气',{lookup:'auto'},true],
+    ['谢谢',{lookup:'auto'},false],
+    ['今天上海什么温度',{lookup:'auto'},true],
+    ['今天上海什么温度',{},false],
+    ['别联网，今天上海天气',{lookup:'auto'},false]]){
+    await port.submit({...start(history().selection),kind:'chat',text,...params});await done()
+    const t=store.get(c.id).turns.at(-1)
+    assert.equal(t.prompt,text)
+    assert.equal(!!t.chatSearch,search,text)
+    assert.equal(!!actual.at(-1).chatSearch,search,text)
+    assert.equal(actual.at(-1).chatOnly,true)
+    assert.equal(actual.at(-1).mode,'read')
+  }
+  for(const patch of [{kind:'work'},{kind:'search',searchConfirmed:true},{upload:'abc'},{lookup:true}]){
+    await assert.rejects(port.submit({...start(history().selection),kind:'chat',lookup:'auto',...patch}))
+  }
+})
+
 test('an untrusted phone cannot grant itself auto-write or make a silent search',async t=>{
   const {port,start,history,done,calls,store,c}=fixture(t)
   const req=start(history().selection)
@@ -697,6 +722,23 @@ for(const count of [0,1,2])test('phone stop permits a fresh same-thread turn, ke
     assert.equal(read().queueItems.length,0)
     assert((await act(resume)).duplicate)
   }
+})
+
+test('each queued chat keeps its own search preference across pause and explicit resume',async t=>{
+  const {store,c,act,begin,send,read,stop,complete,started}=heldQueue(t)
+  await begin('普通问题')
+  await act(send('turn.queue',{text:'上海今天天气',lookup:'auto'}))
+  await act(send('turn.queue',{text:'你能做啥呀',lookup:'auto'}))
+  await act(send('turn.queue',{text:'上海今天天气'}))
+  await stop()
+  assert.deepEqual(started,['普通问题'])
+  const state=read()
+  assert.equal(state.queueItems.length,3)
+  await act(send('turn.start',{resumeQueue:state.queueItems[0].id,kind:state.queueKind,selection:state.queueSelection}))
+  await complete()
+  const turns=store.get(c.id).turns.slice(-3)
+  assert.deepEqual(started,['普通问题','上海今天天气','你能做啥呀','上海今天天气'])
+  assert.deepEqual(turns.map(t=>[t.chatOnly,t.lookup,!!t.chatSearch]),[[true,'auto',true],[true,'auto',false],[true,undefined,false]])
 })
 
 test('a queue recall appends the full original to the confirmed draft once, including across reconnect and a lost reply',async t=>{

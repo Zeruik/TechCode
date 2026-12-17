@@ -764,7 +764,7 @@ async function action(op,a={}){
         inside(p.project,relative)
         return relative
       })
-      if(['share','accept','saveLayout','removeLayout','layoutPreview','bindCell','unlinkCell'].includes(a.action)&&!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
+      if(['fromTurn','share','accept','saveLayout','removeLayout','layoutPreview','bindCell','unlinkCell'].includes(a.action)&&!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
       const s=companion.session
       const port=s?.confirmed&&companion.active(s)&&s.state==='online'?[...s.ports.values()].find(v=>v.root===p.project&&v.allowed(p.chat)):null
       const run=()=>companion.reviews.local({root:p.project,thread:p.chat,port},a)

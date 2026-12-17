@@ -40,7 +40,7 @@ function start(opts={},web=fresh,rogue,output){
   params.request=async(url,options)=>{
     if(options.method==='POST'){
       models.push(JSON.parse(options.body))
-      return mockReply(params.provider,rogue,output)
+      return mockReply(params.provider,typeof rogue==='function'?rogue(models.length):rogue,output)
     }
     calls.push({url:new URL(url),options})
     return web(calls.length,controller)
@@ -92,6 +92,49 @@ test('no implicit search in pure chat, no inheritance outside a requested phone 
     assert(!events.some(e=>e.type==='text'||e.type==='tool'&&e.tool!=='Search'))
   }
 })
+test('automatic search ignores private context and never asks the provider to invent live data',async()=>{
+  const one=start({lookup:'auto',prompt:'帮我看看上海今天的天气怎么样呀？'},n=>Response.json(n===1?{results:[city]}:forecast()))
+  await one.pending
+  assert.equal(one.calls.length,2)
+  assert.equal(one.calls[0].url.searchParams.get('name'),'上海')
+  assert.equal(one.models.length,0)
+  assert.match(one.events.at(-1).delta,/上海[\s\S]*17°C/)
+  const news=start({lookup:'auto',prompt:'帮我查一下今天有什么新闻'})
+  await news.pending
+  assert.equal(news.calls[0].url.searchParams.get('q'),'今日新闻')
+  assert.doesNotMatch(JSON.stringify(news.models),/hidden-|帮我查一下/)
+  for(const prompt of ['你能做啥呀','别联网，上海天气','上海天气 我的电话 13800000000']){
+    const bad=start({lookup:'auto',prompt})
+    await assert.rejects(bad.pending,/未联网/)
+    assert.equal(bad.calls.length,0)
+  }
+})
+test('the chat model may choose one pre-bound public check without rewriting the query or receiving other tools',async()=>{
+  const options={lookup:'auto',prompt:'Python 当前最新版本是多少？',chatSearch:false,steer:()=>'',hasInserts:()=>false}
+  const p=start(options,fresh,count=>count===1?'PublicLookup':null)
+  await p.pending
+  assert.equal(p.calls.length,1)
+  assert.equal(p.calls[0].url.searchParams.get('q'),'Python 当前最新版本是多少')
+  assert.equal(p.models.length,2)
+  assert.deepEqual(p.models[0].tools.map(t=>t.name),['PublicLookup'])
+  assert(!JSON.stringify(p.models[1]).includes('hidden-'))
+  assert(!JSON.stringify(p.events).includes('写入完成'))
+  assert.equal(p.events.filter(e=>e.type==='lookupSelected').length,1)
+  const offline=start(options)
+  await offline.pending
+  assert.equal(offline.calls.length,0)
+  assert(offline.events.some(e=>e.delta===answer))
+  const cancelled=start({...options,phoneLive:()=>false},fresh,'PublicLookup')
+  await assert.rejects(cancelled.pending)
+  assert.equal(cancelled.calls.length,0)
+  for(const extra of [{lookup:undefined},{prompt:'你能做啥呀'},{prompt:'别联网 Python 最新版本是多少'},{files:['foo']}]){
+    const rogue=start({...options,...extra},fresh,'PublicLookup')
+    await assert.rejects(rogue.pending)
+    assert.equal(rogue.calls.length,0)
+    assert(!rogue.models[0]?.tools?.length)
+  }
+})
+
 test('a phone note is bounded, labeled reference material only in non-search phone chat',async()=>{
   for(const companion of ['test',undefined]){
     const {pending,calls,models}=start({chatSearch:false,companion,steer:undefined,phoneNotes:'x'.repeat(4000)+'OUT_OF_RANGE'})

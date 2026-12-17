@@ -114,6 +114,8 @@ export class Jobs{
         }
       }
       else if(e.type==='wordProgress'&&!e.worker)t.wordProgress=e.wordProgress
+      else if(e.type==='intentDraft'&&!e.worker)t.intentDraft=true
+      else if(e.type==='lookupSelected'&&t.companion&&t.chatOnly&&t.lookup==='auto')t.chatSearch=true
       else if(e.type==='lead')t.lead=e.person
       else if(e.type==='loadedSkill'){(t.usedSkills??=[]).push(e.ref);this.store.save(chat)}
       else if(e.type==='delegating')t.delegating=e.value
@@ -478,7 +480,7 @@ export class Scheduler{
       entry.key=undefined
       job.done.finally(()=>{
         this.entries.delete(chat.id)
-        this.send({type:'finished',id:chat.id,title:chat.title,status:t.status})
+        this.send({type:'finished',id:chat.id,title:chat.title,status:t.status,...(t.intentDraft&&t.status==='done'?{intentDraft:true}:{})})
         if(t.companion&&!chat.paused&&chat.followups?.length&&!this.mobileAllowed?.(chat)){
           chat.paused=true
           try{this.store.save(chat)}catch{this.send({type:'queue-error'})}
@@ -541,7 +543,7 @@ export class Scheduler{
     if(!id||id!==this.store.prefs.chat)throw Error('对话已切换。')
     return this.followBound(id,last,kind,text,item,editor,undefined,omitMemory)
   }
-  followBound(id,last,kind,text,item,editor,device,omitMemory){
+  followBound(id,last,kind,text,item,editor,device,omitMemory,lookup){
     const e=this.get(id),c=e?.chat||this.store.get(id),t=c.turns.at(-1)
     if(t.workPermit&&e&&kind!=='remove')throw Error('本次授权仅限原任务。请先停止或等待结束。')
     if(t.chatSearch&&(['insert','promote'].includes(kind)||device&&kind==='queue'))throw Error('联网查询不能中途插入新关键词，请等查询结束。')
@@ -567,7 +569,8 @@ export class Scheduler{
     else{
       if(!e||!['running','queued'].includes(t.status)||e.job?.controller?.signal.aborted)throw Error('任务已经结束，请直接发送。')
       if(typeof text!=='string'||!text.trim()||text.length>24000||hasSecret(text))throw Error('消息为空、过长或包含密钥。')
-      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor,...(hide?{omitMemory:true}:{}),...(device?{device,route:{model:t.model,effort:t.effort,kind:t.chatOnly?'chat':'work'}}:{})}
+      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor,...(hide?{omitMemory:true}:{}),...(device?{device,route:{model:t.model,effort:t.effort,kind:t.chatOnly?'chat':'work',
+        ...(lookup==='auto'&&kind==='queue'&&t.chatOnly?{lookup:'auto'}:{})}}:{})}
       if(kind==='queue'){
         if(c.followups.length>=24)throw Error('最多排队 24 条。')
         if(c.paused&&c.followups.length)throw Error('请先处理暂停的排队消息。')

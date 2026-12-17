@@ -145,7 +145,7 @@ function SlideReader({data,zoom,onPage,onText}){
     </div>
   </>
 }
-export function Documents({s,name,files,select,remove,hide,back,add,act,append,notify}){
+export function Documents({s,name,files,select,remove,hide,back,add,act,append,notify,intentRequest}){
   const project=s.project,[loaded,V]=useState(null),[seq,N]=useState(0),[zoom,Z]=useState(0),[big,B]=useState(false)
   const node=useRef(),width=useWidth(node)
   const [review,R]=useState(null),[slide,P]=useState(null)
@@ -170,7 +170,12 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
     if(value)write(value)
     else notify('请先在预览区选中文字')
   }
-  useEffect(()=>{R(null);P(null);setWordScope('')},[scope])
+  useEffect(()=>{
+    const requested=intentRequest?.project===project&&intentRequest?.thread===s.chat&&intentRequest?.name===name&&!seq
+    R(requested?{scope,page:intentRequest.page}:null)
+    P(null)
+    setWordScope('')
+  },[scope,intentRequest])
   useEffect(()=>{
     let live=true
     const reads=new AbortController()

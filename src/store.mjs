@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import {omitNotes,availableNotes,requestsPrivacy,inheritedPrivacy} from './turn-privacy.mjs'
 import {transferPlan,materialize,continuationTitle} from './model-transfer.mjs'
 import {holdInserts} from './phone-policy.mjs'
+import {chatLookup} from './chat-lookup.mjs'
 import {localProfile,savedLocalProfile,localContextKey,endpointKey,chatLocal,modelKey} from './local-profile.mjs'
 import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
@@ -505,6 +506,11 @@ export class Store{
         return m
       })
       const next={...options,media,prompt,files,model,mode:plan?'read':mode,plan,id:randomUUID(),at:c.updated,status:'queued',items:[]}
+      // Each queue row carries its own original decision. A desktop edit
+      // strips the route. Inserts, retries and other devices do not inherit it.
+      if(queued&&next.companion&&queued.device===next.companion&&queued.route?.kind==='chat'&&
+          queued.route.lookup==='auto'&&queued.text===prompt&&next.chatOnly)next.lookup='auto'
+      if(!prior&&next.lookup==='auto')Object.assign(next,chatLookup(next))
       if(omitNotes(next)||omitNotes(prior)||queued?.omitMemory===true||requestsPrivacy(queued?.text)||inheritedPrivacy(c,next.goal)){
         next.omitMemory=true
         if(!c.turns.length&&!c.phoneHome&&c.titleSource!=='manual'){

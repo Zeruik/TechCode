@@ -66,7 +66,7 @@ function Cat(){
   const avatar=s.look?.avatar??defaultAvatar,name=s.look?.name||tr(avatars[avatar])
   const pose=s.count&&!s.confirm?'work':sleep&&!hover?'sleep':'ready'
   const status=s.confirm?s.confirm+tr(' 个任务待确认'):s.count?s.count+tr(' 个任务进行中'):tr(ended==='error'?'任务失败':ended==='done'?'已完成':'')
-  const desc=tr({done:'任务已完成',error:'任务失败',approval:'等待你的确认',queued:'任务排队中',running:'运行中',stopped:'任务已停止',stopping:'正在停止'}[n?.status])
+  const desc=n?.intentDraft?tr('意图锁'):tr({done:'任务已完成',error:'任务失败',approval:'等待你的确认',queued:'任务排队中',running:'运行中',stopped:'任务已停止',stopping:'正在停止'}[n?.status])
   const step=v=>P(tasks[(pos+v+tasks.length)%tasks.length].turn)
   return <>
   {n&&<div className="bubble">

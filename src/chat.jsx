@@ -44,7 +44,7 @@ function ExecutionReceipt({turn:t}){
   return <details className="executionReceipt">
     <summary aria-label={t.companion?'手机发起 · 执行凭证':'执行凭证'}><ChevronRight size={12}/><span>展开详情</span><span>收起详情</span></summary>
     <div>
-      {directLookup(t)?<span>{directLookup(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
+      {(t.intentDraft||directLookup(t))?<span>{t.intentDraft?tr('意图锁'):directLookup(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
       <span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>
       {t.tokens&&<span>输入 {t.tokens.input.toLocaleString()} · 输出 {t.tokens.output.toLocaleString()} Token</span>}
       {count.length>0&&<span>工具成功 {count.filter(i=>i.done&&!i.failed&&!i.denied).length} / {count.length}{failed?' · 失败或拒绝 '+failed:''}</span>}
@@ -245,6 +245,22 @@ function Activity({t,running,peek,showAgents}){
 }
 function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify,showAgents}){
   const [revision,setRevision]=useState(null),sending=useRef(false)
+  const active=useRef(null)
+  useLayoutEffect(()=>{
+    const key={project:s.project,thread:s.chat,turn:t.id}
+    active.current=key
+    return ()=>{active.current=null}
+  },[s.project,s.chat,t.id])
+  const openIntent=async()=>{
+    const key=active.current
+    if(!key||sending.current)return
+    sending.current=true
+    try{
+      const info=await call('reviewDesk',{action:'fromTurn',...key})
+      if(active.current===key)peek(info.name,{...key,...info})
+    }catch(e){if(active.current===key)notify(e.message)}
+    finally{sending.current=false}
+  }
   const wordDraft=/^\/分章写Word\s/iu.test(t.prompt)&&!t.companion&&!t.inserts?.length&&
     (t.wordProgress?.saved>0||t.items.some(i=>i.done&&!i.failed&&i.patch&&['Edit','Write'].includes(i.tool)&&/^techcode-drafts[\\/]w-/.test(i.summary)))
   const retry=async prompt=>{
@@ -276,13 +292,16 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
         <IconBtn size={15} icon={SquarePen} label="放回输入框" disabled={locked} onClick={()=>edit(t)}/>
       </div>
     </div>
-    <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小红'}</b>{directLookup(t)?<><b>{directLookup(t)}</b><span>未调用模型</span></>:<><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}</>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
+    <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小红'}</b>{(t.intentDraft||directLookup(t))?<><b>{t.intentDraft?tr('意图锁'):directLookup(t)}</b><span>未调用模型</span></>:<><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}</>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
     {!!t.context?.count&&<small>已压缩 {t.context.count} 轮历史 · 可在上下文中查看</small>}
     {t.inserts?.map(item=><div className="steer" key={item.id}><small>{item.used?'已插入':running?'等待插入':'未执行'}</small> {item.editor?.name&&<small title={item.editor.name}>{basename(item.editor.name)}</small>} {item.text}</div>)}
     {t.attempts?.length>0&&<details className="runLog"><summary>{tr('之前的尝试')} · {t.attempts.length}</summary>
       {t.attempts.map(a=><section key={a.id}><b>{a.prompt}</b><Activity t={{...a,workers:[]}} running={false}/>{a.workers?.map(w=><details key={w.round||w.name}><summary>{w.name} · {w.task}</summary><p>{w.result}</p></details>)}{a.error&&<p>{a.error}</p>}</section>)}</details>}
     <ProgressMap turn={t}/>
     <Activity t={t} running={running} showAgents={showAgents} peek={!t.originProject||t.originProject===s.project?peek:null}/>
+    {t.intentDraft&&t.status==='done'&&!t.originProject&&!t.borrowed&&<button className="inline pill intentFromTurn" onClick={openIntent}>
+      <I icon={FileDiff} size={15}/>{tr('查看意图锁预览')}
+    </button>}
     {(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name)}
       media={t.items.filter(i=>i.tool==='CreateOffice'&&i.done&&!i.failed&&i.patch).map(i=>({id:i.id,name:i.summary,verifiedParagraphs:i.verifiedParagraphs}))}/>}
     {t.wordProgress&&t.status!=='done'&&<p className="muted inline wordProgress" role="status">

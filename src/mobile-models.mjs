@@ -183,7 +183,7 @@ export class MobileModels{
     const key=await this.vault.key(id,this.store.prefs.relay)
     return {provider:id,key}
   }
-  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{omitMemory=false,chatOnly=false,chatSearch=false,mediaInput=[],phoneHome=false,handoff=false,phoneAccess,phoneTrusted=false,resumeQueue,workPermit}={}){
+  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{omitMemory=false,chatOnly=false,chatSearch=false,lookup,mediaInput=[],phoneHome=false,handoff=false,phoneAccess,phoneTrusted=false,resumeQueue,workPermit}={}){
     const {provider,model}=choice,previous=c.turns.at(-1)||{}
     const destination=provider===c.provider?c.id:null
     let goal
@@ -207,7 +207,7 @@ export class MobileModels{
     }
     const extras={...target,...(omitMemory?{omitMemory:true}:{}),goal,companion:device,mobileDefault:defaultStamp(destination?c:{}),access:'ask',team:null,policy:{writes:false},
       mobileWorkMode:workMode,phoneAccess:phoneAccess||'ask',phoneTrusted,...(workPermit?{workPermit}:{}),
-      ...(chatOnly?{chatOnly:true,...(chatSearch?{chatSearch:true}:{})}:{}),...(mediaInput.length?{mediaInput}:{}),
+      ...(chatOnly?{chatOnly:true,...(chatSearch?{chatSearch:true}:lookup==='auto'?{lookup}:{})}:{}),...(mediaInput.length?{mediaInput}:{}),
       palette:previous.palette,lead:previous.lead||this.store.prefs.lead,compact:true}
     // Background begin leaves desktop navigation and its unsent draft alone.
     // Only a separately confirmed handoff includes a bounded text snapshot.

@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto'
 import {modelStep} from './gateway.mjs'
 import {publicKeywords,readPublicText} from './research.mjs'
 import {sensitive} from './extensions.mjs'
+import {optionalLookup,publicLookup} from './chat-lookup.mjs'
 import {estimate,limitLoop,windowFor} from './context.mjs'
 
 // A phone grants one lookup of the text shown at Send. No model can choose a
@@ -131,7 +132,7 @@ async function combined(c,match){
   if(result.every(r=>r.status==='rejected'))throw Error(forecast.source+' '+headlines.source)
   return {data:{weather:forecast.data,news:headlines.data},source:forecast.source+'\n\n'+headlines.source}
 }
-export async function phoneSearch(c){
+export async function phoneSearch(c,choice){
   if(!c.companion||c.chatOnly!==true||c.chatSearch!==true||c.worker||c.timer||c.plan||c.goal||c.retryOf||
     c.retryNotes||c.mediaInput?.length||c.media?.length||c.files?.length)
     throw Error('请在手机本轮单独发送公开搜索词，不要附带文件或复用旧请求。')
@@ -140,11 +141,14 @@ export async function phoneSearch(c){
   try{
     signal.throwIfAborted();c.onRun?.()
     const callId=randomUUID()
-    const source=weatherWords.test(c.prompt)?mixed.test(c.prompt)?'Open-Meteo + Bing':'Open-Meteo':'Bing'
+    const request=choice?optionalLookup(c)===choice?choice:null:c.lookup==='auto'?publicLookup(c.prompt):c.prompt
+    if(!request)throw Error('本条消息不适合公开查询，未联网。')
+    if(c.phoneLive&&!c.phoneLive())throw Error('手机授权已失效，未联网。')
+    const source=weatherWords.test(request)?mixed.test(request)?'Open-Meteo + Bing':'Open-Meteo':'Bing'
     emit({type:'tool',callId,tool:'Search',summary:'本次联网 · '+source})
     let query,evidence
     try{
-      query=publicKeywords(c.prompt)
+      query=publicKeywords(request)
       if(privateText.test(query.normalize('NFKC'))||c.key&&query.includes(c.key))throw Error('请仅发送公开关键词，移除路径、链接、联系方式和敏感信息。')
       if(c.hasInserts?.())throw Error('收到新要求，本次联网已停止。请单独发送公开关键词。')
       evidence=source==='Bing'?await bing(c,query):source==='Open-Meteo'?await weather(c,query):await combined(c,query.match(mixed))
@@ -169,6 +173,7 @@ export async function phoneSearch(c){
     const part=randomUUID()
     emit({type:'context',info:{...limitLoop(messages,c.window||windowFor(c.provider,c.model),estimate(system),false),part}})
     signal.throwIfAborted()
+    if(c.phoneLive&&!c.phoneLive())throw Error('手机授权已失效，已停止总结。')
     const answer=await modelStep({model:c.model,system,messages,tools:[]},
       {...c,usage:u=>emit({type:'usage',provider:c.provider,model:c.model,...u})},()=>{})
     signal.throwIfAborted()
