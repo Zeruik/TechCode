@@ -14,7 +14,8 @@ for(const root of [a,b]){
   fs.mkdirSync(root)
   fs.writeFileSync(path.join(root,'main.ts'),'export const value = "'+path.basename(root)+'"')
 }
-new Store(path.join(base,'TechCode'),a).change({autoModels:false,autoTitles:false,
+const automatic=!process.argv.includes('--no-autonotes')
+new Store(path.join(base,'TechCode'),a).change({autoModels:false,autoTitles:false,autoNotes:automatic,
   memories:{[a]:'memo-alpha',[b]:'memo-beta'},projectTitles:{[a]:{source:'manual',title:'示例项目'}}})
 const dev=process.argv.includes('--dev')
 const executablePath=path.resolve(dev?'node_modules/electron/dist/electron.exe':process.argv.includes('--install')?'../TechCode.exe':'out/TechCode/TechCode.exe')
@@ -93,7 +94,12 @@ try{
   assert.equal(fresh.access,'auto')
   await click('附带当前文件路径')
   await send('新任务')
-  assert.doesNotMatch(JSON.stringify(await last()),/main.ts|第一份报告|unsent buffer/)
+  // A new thread may see a shared summary from the same project only.
+  const request=JSON.stringify(await last())
+  assert.doesNotMatch(request,/main\.ts|unsent buffer|export const value|我在编辑哪份文件|当前文件有未保存的修改|memo-beta/)
+  const shared=/项目记忆及历史任务摘要[^\\]{0,90}\\nmemo-alpha\\n任务：第一份报告/
+  if(automatic)assert.match(request,shared)
+  assert.doesNotMatch(automatic?request.replace(shared,''):request,/第一份报告/)
   await click('附带当前文件路径')
   const second=await open(b)
   assert.equal(second.chat,null)
@@ -110,7 +116,7 @@ try{
   assert.equal((await open(b)).chat,current.chat)
   await click('工作目录中的对话')
   assert.doesNotMatch(await w.locator('.searchResults').innerText(),/第一份报告/)
-  await click('关闭')
+  await w.getByRole('dialog',{name:'工作目录中的对话'}).getByRole('button',{name:'关闭',exact:true}).click()
   await open(a)
   await click('工作目录中的对话')
   await w.locator('.searchResults button').filter({hasText:'第一份报告'}).click()

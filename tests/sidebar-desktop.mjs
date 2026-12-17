@@ -92,8 +92,18 @@ try{
     assert.equal(measure.lines,1,'the full recycle label should stay on one line')
     assert(measure.overflow<=1,'the recycle label must not be clipped')
   }
-  await size(780,575)
-  await checkRecycle()
+  for(const width of [1010,846,780]){
+    await size(width,575)
+    await checkRecycle()
+    const visible=await w.locator('.rail').evaluate(rail=>{
+      const frame=rail.getBoundingClientRect()
+      return [...rail.querySelectorAll('button')].every(el=>{
+        const box=el.getBoundingClientRect()
+        return box.width>0&&box.left>=frame.left-1&&box.right<=frame.right+1&&el.clientWidth+1>=el.scrollWidth
+      })
+    })
+    assert(visible,'every labeled button must remain inside the rail at width '+width)
+  }
   for(const sel of ['.sidefoot','.rail','.groups','.composer']){
     assert(await w.locator(sel).first().evaluate(el=>el.clientHeight>0&&el.clientWidth+1>=el.scrollWidth),sel)
   }
