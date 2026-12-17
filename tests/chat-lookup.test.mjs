@@ -16,6 +16,7 @@ test('ordinary mobile messages select a narrow live route, independently per mes
     ['深圳明天会不会下雨','深圳明天天气'],['北京未来三天天气预报','北京未来三天天气'],
     ['上海市现在几度','上海今天天气'],['杭州今天天气如何？','杭州今天天气'],
     ['What is the weather in Shanghai today?','weather in Shanghai today'],
+    ['请帮我看一下今天的黄金价格','黄金价格'],['今天有什么大事发生吗','今日要闻'],
     ['今天有什么新闻','今日新闻'],['帮我查一下今日时政','今日时政'],
     ['今天上海什么温度 然后查一下今天有什么时政','上海今天天气 然后今天时政'],
     ['最新科技新闻','最新科技新闻'],['现在美元兑人民币汇率是多少？','美元兑人民币汇率'],
@@ -117,6 +118,7 @@ test('an explicit product version is a model decision, never a general dotted id
   for(const [prompt,query] of [
     ['帮我查一下 DeepSeek V4.1 发布了吗？','DeepSeek V4.1 发布了吗'],
     ['GPT-6.3 Astra 出了吗','GPT-6.3 Astra 出了吗'],
+    ['Android 16 什么时候发布？','Android 16 什么时候发布'],
     ['Python 3.14.1 更新了什么','Python 3.14.1 更新了什么']
   ]){
     assert.equal(publicLookup(prompt),null,prompt)
@@ -129,5 +131,57 @@ test('an explicit product version is a model decision, never a general dotted id
     '帮我查一下 DeepSeek V4.1 发布了吗？我有内部文档','写一篇 Python 3.14 发布了吗',
     '新版本从 a.co 发布了吗','文件里 Python 3.14 发布了吗','你是 GPT-6.3 吗']){
       assert.equal(optionalLookup({...t,prompt}),null,prompt)
+  }
+})
+
+test('umbrella and travel questions extract a city and day without forwarding a sentence',()=>{
+  const common={chatOnly:true,companion:'phone',lookup:'auto'}
+  for(const [prompt,result] of [
+    ['小红帮我看看上海今天多少度','上海今天天气'],
+    ['你能帮忙看一眼上海明天需不需要带伞呀','上海明天天气'],
+    ['明天在上海出门用带雨伞么？','上海明天天气'],
+    ['明天去上海，要下雨不？','上海明天天气'],
+    ['帮我看看今天上海温度多少度，出门需要带伞吗','上海今天天气'],
+    ['小红，今天上海冷吗','上海今天天气'],
+    ['上海今天下雨吗？带不带伞？','上海今天天气'],
+    ['上海今天天气怎么样需要带把伞吗','上海今天天气'],
+    ['上海今天天气怎么样，有什么时政新闻','上海今天天气 然后今天时政新闻'],
+    ['出门要带伞吗，南京？','南京今天天气'],
+    ['现在上海多少度啦？','上海今天天气'],
+    ['帮我看下今天上海的天气，要不要带把伞？','上海今天天气'],
+    ['我明天要去上海，穿什么好？','上海明天天气'],
+    ['今天在北京，要下雨吗','北京今天天气'],
+    ['查一下今天几度，上海','上海今天天气']
+  ]){
+    assert.equal(publicLookup(prompt),result,prompt)
+    assert.deepEqual(chatLookup({...common,prompt}),{chatSearch:true})
+  }
+  for(const [prompt,day] of [['明天用带伞吗',1],['需要带伞吗',0],['后天冷不冷',2]]){
+    assert.equal(publicLookup(prompt),null,prompt)
+    assert.equal(weatherQuestion({...common,prompt}),day,prompt)
+  }
+  for(const prompt of ['别查天气，明天去上海','上海今天冷吗，是一句问话吗','出门要带伞吗，我家','今天上海，明天北京天气',
+    '我要去上班，要带伞吗','我明天要去上海参会，穿什么好','明天去上海办事，查下雨','今天有点冷','上海明早温度多少','天气是什么？','温度是什么',
+    '上海有几个带伞的人','明天去上海的机票多少钱','翻译上海今天冷吗','我家今天冷吗']){
+    assert.equal(publicLookup(prompt),null,prompt)
+    assert.equal(weatherQuestion({...common,prompt}),undefined,prompt)
+  }
+})
+
+test('a timely word alone does not grant automatic lookup for names, local events, instructions or order numbers',()=>{
+  const t={chatOnly:true,companion:'phone',lookup:'auto'}
+  for(const prompt of ['不要去谷歌搜索 NASA 最新发射','请别帮忙查新闻 最新版本是什么',
+    '请只根据上下文解释 NASA 现在的任务','别用 Bing 查询 Python 当前版本','不用上网 Python 今天更新了吗',
+    '帮忙看下这个单号 A6489今天涨价了吗','小明今天的比赛怎么样','校队今天比赛结果',
+    '小雨最近手机价格','现在小林拿冠军了吗','明光小区今天最新政策','公司下周发布什么型号',
+    'FooLab prototype latest release','Project Rivet launch today','Cedar latest price','今天要发布版本了，真开心！']){
+    assert.equal(publicLookup(prompt),null,prompt)
+    assert.equal(optionalLookup({...t,prompt}),null,prompt)
+  }
+  for(const prompt of ['下届世界杯什么时候开幕','现在的英国首相是谁','英伟达最近发布了哪些显卡',
+    '苹果今年最新的手机是哪款','Python 当前最新版本是多少','NASA 最新发射','今天美股开市吗',
+    '下一次奥运会在哪里举办','人民币汇率现在多少','iPhone现在多少钱','Claude Code 最近有什么新功能',
+    'What is the latest Python version','Who is the current US president']){
+    assert.equal(optionalLookup({...t,prompt}),prompt,prompt)
   }
 })

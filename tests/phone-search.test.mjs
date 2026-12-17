@@ -581,3 +581,13 @@ test('only a transient pre-response failure may retry a phone weather GET once w
   await assert.rejects(stopped.pending)
   assert.equal(stopped.calls.length,1)
 })
+
+test('a forced model lookup cannot override a plain-language refusal or turn a private event into a query',async()=>{
+  for(const prompt of ['别用谷歌去查 Python 最新版本','小明今天的比赛怎么样','校队今天比赛结果','不要去谷歌搜索 NASA 最新发射']){
+    const p=start({prompt,lookup:'auto',chatSearch:false,steer:()=>'',hasInserts:()=>false},fresh,n=>n===1?'PublicLookup':null)
+    await assert.rejects(p.pending)
+    assert.equal(p.calls.length,0,prompt)
+    assert(p.models.length&&p.models.every(req=>!req.tools?.length),prompt)
+    assert(!p.events.some(e=>e.type==='lookupSelected'),prompt)
+  }
+})

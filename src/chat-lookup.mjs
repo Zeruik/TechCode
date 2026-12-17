@@ -1,42 +1,75 @@
 import {knownCity} from './city-cues.mjs'
+import {publicTopic} from './lookup-topics.mjs'
 // Pure chat makes a per-message routing decision on the computer. Never
 // extrapolate a public query from history, a file, a draft or model output.
 const privateData=/[\p{Cc}\p{Cf}\p{Cs}\\/@=<>#%:：]|\w+\.\w{2,}|\d(?:[(). -]*\d){6,}|密码|密钥|口令|验证码|配对码|身份证|手机号|银行卡|住址|家庭地址|我家|小区|门牌|用户名|账号|我叫|我的|我们|附近|这里|所在位置|当前位置|姓名|电话|邮件|邮箱|地址|项目|附件|文件|聊天|私密|隐私|个人|内部|保密|草稿|令牌|token|secret|api[ _-]?key|password|passwd|cookie|bearer|authorization|private[ _-]?key|localhost|\b(?:my|our|me|private|file|attachment|nearby|internal|confidential)\b/iu
+const refusal=/(?:不要|不想|不需(?:要)?|别|不必|不能|禁止|拒绝|无需|勿|不准|不许)[^。!?！？\n]{0,18}(?:网|搜|检索|外发|往外发|访问|查|浏览|谷歌|百度|必应|bing|google)/iu
 const optOut=/(?:不(?:要|用|能|许|可|需(?:要)?)?|别|禁止|拒绝|关闭|关掉|无需|不能|跳过|不要再|不可|不允许|勿|不准|先别)\s*(?:(?:使用|调用|用|依赖|再|进行|到|去|外部|公开|实时|自动|帮我|给我)\s*){0,4}(?:网|联\s*网|搜|检索|外发|访问|上网|查|浏览)|离线|只用本地|不出本机|\b(?:offline|don['’]t|do\s+not|without|never|no)\b/iu
 const question=/^(?:请问|你好|小红|hi|hello|请|告诉我|那么|那|介绍一下|说说)*[，, ]*(?:你|您|小红|techcode|这个软件|这个助手|本软件)(?:到底|现在|都|还|可以|能|会|有|是|叫|支持|擅长|究竟|的|怎么|能不能|可不可以|什么)|^(?:what can you do|who are you|how can you help|can you (?:browse|search|check|access) (?:the )?(?:web|internet|weather))\b/iu
 const normalized=s=>typeof s==='string'?s.normalize('NFKC').trim():''
-const askForHelp=/^(?:小红[, ]*)?(?:您|你)(?:能不能|能|可以|可不可以|方便)?(?:(?:帮我|给我)(?=查|搜|看看|上网|联网)|告诉我)/iu
+const askForHelp=/^(?:小红[, ]*)?(?:您|你)(?:能不能|能|可以|可不可以|方便)?(?:(?:帮我|帮忙|给我)(?=查|搜|看|上网|联网)|告诉我)/iu
 // Do not let a model mistake older evidence for a question about its identity.
 export function aboutAssistant(text){
   const q=normalized(text)
   return /^(?:(?:嗨|你好|小红|请问|那么|那)[, ]*)?(?:(?:你|您|小红|TechCode|这个助手)(?:现在|都|到底|还)?(?:是谁|叫什么(?:名字)?|能做(?:什么|啥)|会做(?:什么|啥)|有什么(?:功能|本领|能力)|能帮我(?:做|干)?(?:什么|啥)|能干(?:什么|啥)|(?:会|能|可以)(?:做|干)(?:嘛|啥|什么)|有哪些(?:功能|本领|能力)|(?:能|可以|支持)(?:联网|上网|查询?天气))|你会什么|介绍一下你自己|自我介绍一下|what can you do|who are you|what(?:'s| is) your name)[呀啊吗呢嘛啦吧哦!！。?？~ ]*$/iu.test(q)
 }
-export const lookupDeclined=text=>optOut.test(normalized(text))
+export const lookupDeclined=text=>refusal.test(normalized(text))||optOut.test(normalized(text))
 export function localConversation(text){
   const q=normalized(text)
-  return question.test(q)&&!askForHelp.test(q)||optOut.test(q)||/^(?:你好|您好|在吗|嗨|早上好|谢谢|hello|hi|hey)[!！。?？呀吗啊啦~ ]*$/iu.test(q)
+  return question.test(q)&&!askForHelp.test(q)||lookupDeclined(q)||/^(?:你好|您好|在吗|嗨|早上好|谢谢|hello|hi|hey)[!！。?？呀吗啊啦~ ]*$/iu.test(q)
 }
 
 // These match the whole request. A city is the only user-specified value
 // passed to geocoding, never a coordinate, address or free-form paragraph.
-const weatherIntro=/^(?:小红[,，])?(?:(?:请问|请|我想知道|想知道|问一下|想问下|麻烦|麻烦你|能不能|能否|可以|能)?(?:帮忙|帮我|给我)?(?:查询一下|查一下|查一查|查下|查查|查询|查|看一下|看下|看看|告诉我)?)/u
-const weatherZh=/^(今天|今日|现在|当前|明天|后天|未来三天|这三天)?([\p{Script=Han}]{2,7}?)(?:的)?(今天|今日|现在|当前|明天|后天|未来三天|这三天)?的?(?:什么|多少|最高|最低|会不会|会|有没有|有|要不要|需不需要|需要|要|出门要)?(?:天气预报|天气|气温|温度|多少度|几度|下雨|下不下雨|降雨|下雪|雨|带伞|带雨伞|热不热|冷不冷)(?:怎么样|怎样|如何|咋样|是什么|是多少度?|多少度?|几度|吗|呢|啊|呀|吧|不){0,2}$/u
+const weatherIntro=/^(?:小红,?)?(?:(?:请问|请|我想知道|想知道|问一下|想问下|麻烦你|麻烦|能不能|能否|可以|能)?(?:帮忙|帮我|给我)?(?:查询一下|查一下|查一查|查下|查查|查询|查|看一下|看一眼|看下|看看|告诉我)?)(?:我(?=(?:今天|明天|后天)?(?:出门在|要去|在|到|去)))?/u
 const weatherEn=/^(?:(?:what(?:'s| is) (?:the )?|how(?:'s| is) (?:the )?)?(?:weather|temperature|forecast) (?:in |for )?)([a-z][a-z -]{1,34}?)(?: (today|tomorrow))?$/iu
 const citiesOnly=/我|你|他|她|本地|当地|什么|多少|能否|现在|今天|明天|后天|未来|当前|这里|学校|园区|公司|单位|小区|路|街|村|宿舍|住|姓名|隐私|新闻|天气|查|帮|看看|不是|请|测试|输出|解释|关于|研究|模拟|分析|给|写|讲|翻译|报道|播报|秘密|的|有没有|(?:.+和.+)|以及|home|address|phone|here|please|office/iu
 const reports='(?:时政(?:新闻)?|新闻|头条|要闻|热点|快讯|时事)'
 const bulletin='(?:有没有|有)(?:什么|哪些|啥)'
-const mix=new RegExp('^(.{2,44}?)[,，。?？ ]*(?:然后|再帮我|顺便|另外|还有)(?:再|也)?(?:查一下|查查|查询|查|看看|帮我查一下|讲一下)?(?:今天|今日)?(?:'+bulletin+'|有没有)?('+reports+')(?:吗|呀|呢)?$','u')
+const mix=new RegExp('^(.{2,44}?)(?:[,。? ]*(?:然后|再帮我|顺便|另外|还有)|[,。?](?=(?:今天|今日)?有))(?:再|也)?(?:查一下|查查|查询|查|看看|帮我查一下|讲一下)?(?:今天|今日)?(?:'+bulletin+'|有没有)?('+reports+')(?:吗|呀|呢)?$','u')
 const news=new RegExp('^(?:请问|请)?(?:帮我|给我)?(?:查询一下|查一下|查一查|查下|查查|查询|查|看看|告诉我|说说|整理一下)?(今天|今日|最新|现在|最近|近期|刚刚|实时)?(?:'+bulletin+'|有没有)?的?(国内|国际|世界|科技|体育|财经|人工智能|数码|经济|中国|上海|北京|杭州|广州|深圳)?(今天|今日|最新|现在|最近|近期|实时)?的?(?:'+bulletin+'|有没有)?('+reports+')(?:'+bulletin+'|是什么|汇总|吗|呢|呀)?$','u')
-const live=/^(?:请问|请)?(?:帮我|给我)?(?:查查|查一下|查询|看看|查)?(?:最新|现在|当前|今日|今天|最近|实时)?\s*(DeepSeek|OpenAI|ChatGPT|Claude|Gemini|Codex|Ollama|Qwen|TechCode|小米|华为|微软|苹果|英伟达|特斯拉|谷歌|比亚迪|腾讯|阿里巴巴|黄金|原油|比特币|美元|人民币|欧元|日元|港币|英镑)\s*(?:的)?(兑(?:人民币|美元|欧元|日元|港币|英镑))?\s*(?:的)?(最新|现在|当前|今日|今天|最近|实时)?\s*(?:的)?(消息|新闻|动态|进展|发布会|版本|行情|汇率|价格|股价|金价)(?:是?多少|是?什么|如何|怎么样|有哪些|呢|了|吗|呀)?$/iu
+const live=/^(?:请问|请)?(?:帮我|给我)?(?:查查|查一下|查询|看一看|看一下|看下|看看|查)?(?:(?:最新|现在|当前|今日|今天|最近|实时)的?)?\s*(DeepSeek|OpenAI|ChatGPT|Claude|Gemini|Codex|Ollama|Qwen|TechCode|小米|华为|微软|苹果|英伟达|特斯拉|谷歌|比亚迪|腾讯|阿里巴巴|黄金|原油|比特币|美元|人民币|欧元|日元|港币|英镑)\s*(?:的)?(兑(?:人民币|美元|欧元|日元|港币|英镑))?\s*(?:的)?(最新|现在|当前|今日|今天|最近|实时)?\s*(?:的)?(消息|新闻|动态|进展|发布会|版本|行情|汇率|价格|股价|金价)(?:是?多少|是?什么|如何|怎么样|有哪些|呢|了|吗|呀)?$/iu
 
-function weather(raw){
-  const compact=raw.replaceAll(' ','').replace(weatherIntro,'').replace('明日','明天')
-    .replace(/[,，?？。]?(?:出门)?(?:需要|要不要|要)带雨?伞(?:吗|呢)?$/u,(s,index)=>/天气|气温|下雨/u.test(raw)?'':s)
-  const m=compact.match(weatherZh)
-  if(m&&knownCity(m[2])&&!citiesOnly.test(m[2])&&!(m[1]&&m[3])){
-    const when=m[1]||m[3]||'今天'
-    return knownCity(m[2])+(when.includes('三天')?'未来三天':/明天|后天/.test(when)?when:'今天')+'天气'
+const whenZh=['今天','明天','后天','未来三天']
+const dateCue=/^(今天|今日|现在|当前|明天|后天|未来三天|这三天)/u
+const umbrella=/^(?:出门)?(?:要不要|需要不需要|需不需要|需要|要|用不用|用)?(?:带不带|带)(?:把)?雨?伞(?:吗|呢|么|啊|呀|吧|不)?$/u
+const conditions=/^(?:的)?(?:什么|多少|最高|最低|会不会|会|有没有|有|要)?(?:天气预报|天气|天儿|气温|温度|多少度|几度|下雨|下不下雨|降雨|下雪|雨|热不热|冷不冷|冷|热|穿什么好)(?:怎么样|怎样|如何|咋样|是什么|是多少度?|多少度?|几度|吗|呢|啊|呀|啦|么|吧|不){0,2}$/u
+function weatherText(s){
+  if(umbrella.test(s))return true
+  if(/^(?:热|冷|雨|(?:天气|气温|温度|雨|降雨)是什么)$/u.test(s))return false
+  if(conditions.test(s))return true
+  // Either "天气，带伞吗" or "天气怎么样需要带伞吗". Account for
+  // both halves, including an optional pause, rather than trimming a tail.
+  if(!s.includes('伞')||s.length>36)return false
+  for(let i=2;i<=s.length-2;i++){
+    if(conditions.test(s.slice(0,i))&&umbrella.test(s.slice(i).replace(/^[,?。]/u,'')))return true
   }
+  return false
+}
+const dayIndex=d=>/三天/u.test(d)?3:d==='后天'?2:d==='明天'?1:0
+function chineseWeather(raw){
+  const compact=raw.replaceAll(' ','').replace(weatherIntro,'').replace('明日','明天')
+  const parts=compact.split(/[,?。]/u)
+  const suffix=parts.length===2&&knownCity(parts[1])
+  const body=suffix?parts[0]:compact
+  const cue=dateCue.exec(body)?.[1]
+  const rest=body.slice(cue?.length??0)
+  if(weatherText(rest))return {city:suffix||null,day:dayIndex(cue)}
+  if(suffix)return
+  const place=rest.replace(/^(?:出门)?(?:在|去|要去|到)/u,'')
+  for(let n=Math.min(place.length-1,8);n>=2;n--){
+    const city=knownCity(place.slice(0,n))
+    if(!city||citiesOnly.test(city))continue
+    const question=place.slice(n).replace(/^[,?。]/u,'')
+    const after=dateCue.exec(question)?.[1]
+    if(after&&cue)continue
+    const subject=question.slice(after?.length??0).replace(/^[,?。]/u,'')
+    if(weatherText(subject)||subject==='雨')return {city,day:dayIndex(cue||after)}
+  }
+}
+function weather(raw){
+  const hit=chineseWeather(raw)
+  if(hit?.city)return hit.city+whenZh[hit.day]+'天气'
   const en=raw.match(weatherEn)
   if(en&&knownCity(en[1])&&!citiesOnly.test(en[1]))return 'weather in '+en[1].trim()+' '+(en[2]?.toLowerCase()||'today')
 }
@@ -52,6 +85,7 @@ export function publicLookup(text){
     const first=weather(two[1])
     return first?first+' 然后今天'+two[2]:null
   }
+  if(/^(?:今天|今日)(?:有(?:没有)?(?:什么|啥|哪些))大事(?:发生)?(?:吗|呀|呢)?$/u.test(compact))return '今日要闻'
   const r=compact.match(news)
   if(r&&(r[1]||r[2]||r[3]||/查|看看|告诉我/.test(compact)))
     return (/今天|今日/.test(q)?'今日':'最新')+(r[2]||'')+r[4]
@@ -103,12 +137,12 @@ function eligible(t){
 }
 // A single explicit reply with a city may fill a missing city. Carry the
 // time slot only, never past conversation text, location or model content.
-const whenZh=['今天','明天','后天','未来三天']
 export function weatherQuestion(t){
   if(!eligible(t)||t.chatSearch||typeof t.prompt!=='string'||t.prompt.length>48||localConversation(t.prompt))return
-  const raw=normalized(t.prompt).replace(/[?!。！？，,.~ ]+$/u,'').replace(askForHelp,'').replaceAll(' ','').replace(weatherIntro,'')
-  const hit=/^(今天|今日|明天|明日|后天|现在|未来三天|这三天)?(?:的)?(?:会不会|会|要|要不要|出门要|有没有|有|什么)?(?:下雨|下雪|雨|天气预报|天气|降雨|下不下雨|气温|几度|多少度|带伞)(?:吗|怎么样|如何|呢|啊|呀|多少度?|不|咋样)?$/u.exec(raw)
-  if(hit)return /三天/u.test(hit[1])?3:hit[1]==='后天'?2:/明天|明日/u.test(hit[1])?1:0
+  const raw=normalized(t.prompt).replace(/[?!。！？，,.~ ]+$/u,'').replace(askForHelp,'')
+  if(privateData.test(raw))return
+  const hit=chineseWeather(raw)
+  if(hit&&!hit.city)return hit.day
 }
 export function resolvedLookup(t){
   if(!eligible(t))return null
@@ -132,7 +166,7 @@ export function chatLookup(t,last){
 
 // Only a named product, a short release number and a release question qualify.
 // This is deliberately separate from the general check for domains and paths.
-const releaseQuestion=/^(?:(?:请问|请)?(?:帮我)?(?:查一下|看看|查查)?)\s*((?:DeepSeek|GPT|ChatGPT|Claude|Qwen|Gemini|Python|NodeJS|Ubuntu|Android|Ollama|TechCode)[ -]?v?\d{1,2}\.\d{1,2}(?:\.\d{1,2})?(?: (?:Astra|Pro|Flash|Mini))?)\s*((?:已经|正式)?(?:发布了吗|上线了吗|推出了吗|出了吗|出来了吗|发布了没|更新了什么|有哪些更新|什么时候发布|什么时候上线|何时发布|有哪些新功能|有什么新功能))$/iu
+const releaseQuestion=/^(?:(?:请问|请)?(?:帮我)?(?:查一下|看看|查查)?)\s*((?:DeepSeek|GPT|ChatGPT|Claude|Qwen|Gemini|Python|NodeJS|Ubuntu|Android|Ollama|TechCode)[ -]?v?\d{1,2}(?:\.\d{1,2}){0,2}(?: (?:Astra|Pro|Flash|Mini))?)\s*((?:已经|正式)?(?:发布了吗|上线了吗|推出了吗|出了吗|出来了吗|发布了没|更新了什么|有哪些更新|什么时候发布|什么时候上线|何时发布|有哪些新功能|有什么新功能))$/iu
 // For ambiguous public topics the current model gets one binary choice. Its
 // arguments, the history and notes can never become the text of the query.
 export function optionalLookup(t){
@@ -146,7 +180,5 @@ export function optionalLookup(t){
     !/^[\p{L}\p{N} ·+-]{3,58}$/u.test(q)||/[a-z0-9_-]{22,}/iu.test(q))return null
   // Admit only a short public factual query. An otherwise arbitrary message
   // (including a general knowledge question) must never opt in by accident.
-  const time=/今天|现在|近日|目前|今年|本月|此次|本届|最新|刚刚|近期|最近|下一次|下一届|什么时候|何时|还能|出了没|了吗|现任|\b(?:today|latest|current|still|upcoming|when)\b/iu
-  const topic=/发布|赛事|比赛|赛程|冠军|比分|联赛|奖项|获奖|奥斯卡|上映|票价|开幕|闭幕|展会|奥运|世界杯|发射|航天|卫星|火箭|探测器|票房|通车|政策|版本|更新|上市|售价|涨价|价格|型号|机型|手机|处理器|显卡|系统支持|官方|总理|总统|首相|排行榜|(?:iPhone|iPad|MacBook|Android|Windows|Ubuntu|Python|NodeJS|Linux|OpenAI|Qwen|DeepSeek|Ollama|Gemini|Claude|ChatGPT|GoPro|SpaceX|Starship|Tesla|NASA|FIFA|NBA)|\b(?:price|release|score|version|tournament|winner|president|launch)\b/iu
-  return time.test(q)&&topic.test(q)?q:null
+  return publicTopic(q)?q:null
 }
