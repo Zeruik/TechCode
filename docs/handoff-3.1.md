@@ -17,11 +17,13 @@
 | 你是谁呀 | 直接回答，不套用上一条天气来源 |
 | 不要联网，帮我润色这句话 | 本次不查公开资料 |
 
-试着问「明天去上海，要下雨不？」电脑只拿城市和日期查天气，不会把这句话当成地名。涉及近期公开信息时，例如「下一届世界杯什么时候开幕」，模型可以决定是否查一次，不能改成其他关键词。每条消息独立判断，上一条查过天气，下一条问助手能力也不会跟着搜。
+试着问「明天去上海，要下雨不？」电脑按城市、日期和时段查天气，不会把这句话当成地名。涉及近期公开信息时，例如「下一届世界杯什么时候开幕」，模型可以决定是否查一次，不能改成其他关键词。每条消息独立判断，上一条查过天气，下一条问助手能力也不会跟着搜。
 
 不确定是否属于公开话题时，纯对话会保留在聊天中。你也可以明确说「搜索一下」并只写愿意公开的关键词。请勿把内网地址、订单或未公开的资料放进搜索词。
 
 在手机设置中关闭「纯对话 · 按需联网」可以停用新消息的公开查询。使用云模型时，模型仍会接收需要处理的内容。查询天气不需要手机定位。遇到断网、来源过期或地点不明，请核对提示。
+
+问「上海明早气温多少度」，结果按上海当地时间列出早上 6 点至 9 点的逐小时预报。只说「明早会下雨吗」时，直接回复城市名即可。缺少小时数据时会提示重查。
 
 问「Python 最新稳定版本是多少」时，电脑只在 Bing 返回的官方页面摘要里核对版本号。没有明确、一致的依据时会提示未能核实。检索时间和软件发布时间可能不同。
 
@@ -57,6 +59,8 @@
 Keep the computer connected, awake and running TechCode. Update both desktop and Android to 3.1 for these steps.
 
 1. In Chat, ask “What can you do?” and then “What is the weather in Shanghai today?”. Only the second question needs a public lookup. You can turn automatic lookup off in settings. Cloud model requests are separate. A weather lookup uses a city name without accessing phone GPS. When asked about the current stable Python version, TechCode checks the official website snippets returned by Bing. It reports when the version cannot be verified. For time-sensitive public questions, the model can opt for one lookup using a fixed query. The decision applies to one message. Unrecognized topics stay in chat. If needed, ask to “search for” a few public keywords without including private details.
+
+Ask “Weather in London tomorrow morning” for a forecast from 06:00 to 09:00 in local time. If the service omits a required hour, TechCode reports the gap. For a daily forecast, leave out the time of day.
 2. In More, compare device IDs when two computers have the same name. In Work, check the computer, conversation and task before stopping a run. After reconnecting, check its receipt before retrying. You choose when to bring an offline draft into the composer.
 3. Try the [sample deck](https://zeruik.top/samples/Atlas.pptx) on a copy. Select the picture on slide 2 by its object ID and [share that selection](review-3.0.md) with your phone. Compare moving 5 mm right or left from X = 40 mm. Return to the previous preview to compare X = 45 and 35 mm. Review the latest proposal on desktop, save a separate copy and check the title and slides 1 and 3. Select and share again if the original or access changes.
 4. On desktop, a saved placement rule can preview up to 12 slides at a time. Check the selected objects and review linked spreadsheet data again after an edit. In conversation branches, review specific conclusions before citing them. Recheck unavailable sources.

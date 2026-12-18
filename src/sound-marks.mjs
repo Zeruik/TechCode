@@ -1,5 +1,13 @@
 // Offline acoustic landmarks in an explicitly selected interval. Keep only
 // 10 ms window statistics. No transcript, speaker attribution or command path.
+// Floating timestamps computed at+i/rate may give the same sample
+// different sides of an exact 10 ms boundary in two decoder packets.
+// Snap only arithmetic round-off (at most several machine ULPs).
+// Do not round real sub-microsecond timestamp offsets.
+function timeUs(seconds) {
+  const t=seconds*1e6,whole=Math.round(t)
+  return Math.abs(whole-t)<=Number.EPSILON*Math.max(1,Math.abs(t))*4?whole:t
+}
 const step=10000
 const cap=120
 const invalid=()=>{throw Error('Invalid audio interval')}
@@ -73,7 +81,7 @@ export function soundClock(startUs,endUs) {
     for(let channel=0;channel<planes.length;channel++) {
       const lane=lanes[channel],values=planes[channel]
       for(let i=0;i<frames;i++) {
-        const t=(at+i/rate)*1e6
+        const t=timeUs(at+i/rate)
         if(t<startUs||t>=endUs)continue
         const index=Math.floor((t-startUs)/step)
         const x=values[i]
@@ -91,7 +99,7 @@ export function soundClock(startUs,endUs) {
           lane.span=lane.gap;lane.gap=0;lane.cross++
         }
         const until=Math.min(endUs,startUs+(index+1)*step)
-        if(i+1===frames||(at+(i+1)/rate)*1e6>=until){
+        if(i+1===frames||timeUs(at+(i+1)/rate)>=until){
           const duration=until-(startUs+index*step)
           const b=bins[index],ac=lane.sum-lane.offset*lane.offset/lane.n
           const energy=ac/Math.max(1,rate*duration/1e6)

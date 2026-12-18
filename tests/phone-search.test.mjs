@@ -591,3 +591,78 @@ test('a forced model lookup cannot override a plain-language refusal or turn a p
     assert(!p.events.some(e=>e.type==='lookupSelected'),prompt)
   }
 })
+
+function hourlyForecast(){
+  const a=forecast(),dates=a.daily.time
+  a.hourly_units={time:'iso8601',temperature_2m:'°C',weather_code:'wmo code'}
+  a.hourly={time:dates.flatMap(d=>Array.from({length:24},(_,h)=>d+'T'+String(h).padStart(2,'0')+':00')),
+    temperature_2m:Array.from({length:72},(_,h)=>h%24+.1),weather_code:Array(72).fill(1)}
+  a.hourly.weather_code[31]=61
+  return a
+}
+test('hourly public weather shows the relevant local hours and never quotes the whole day as morning',async()=>{
+  const q={lookup:'auto',prompt:'上海明早气温多少度？'}
+  for(const input of [q,{lookup:'auto',prompt:'上海',weatherDay:1,weatherPeriod:'早上'}]){
+    const p=start(input,n=>Response.json(n===1?{results:[city]}:hourlyForecast()))
+    await p.pending
+    assert.equal(p.calls.length,2)
+    assert.equal(p.models.length,0)
+    assert.equal(p.calls[0].url.searchParams.get('name'),'上海')
+    assert.equal(p.calls[1].url.searchParams.get('hourly'),'temperature_2m,weather_code')
+    assert.equal(p.calls[1].url.searchParams.get('timezone'),'auto')
+    const answer=p.events.at(-1).delta
+    assert.match(answer,/明天.*早上/)
+    assert.match(answer,/06:00.*6\.1°C/)
+    assert.match(answer,/07:00.*小雨.*7\.1°C/)
+    assert.match(answer,/09:00.*9\.1°C/)
+    assert.doesNotMatch(answer,/全天预报|21°C|10\.1°C/)
+    assert.match(answer,/Open-Meteo/)
+  }
+  const daily=start({lookup:'auto',prompt:'上海明天天气'},n=>Response.json(n===1?{results:[city]}:forecast()))
+  await daily.pending
+  assert(!daily.calls[1].url.searchParams.has('hourly'))
+  assert.match(daily.events.at(-1).delta,/全天预报/)
+})
+
+test('an incomplete, shifted, duplicate or mismatched hour returns an explicit failure without model fallback',async()=>{
+  for(const mutate of [
+    a=>delete a.hourly,a=>a.hourly.time.splice(31,1),a=>a.hourly.time[32]=a.hourly.time[31],
+    a=>a.hourly.time.reverse(),a=>a.hourly.weather_code[31]=999,a=>a.hourly.temperature_2m[31]=null,
+    a=>a.hourly_units.temperature_2m='°F',a=>a.hourly.time[31]=a.hourly.time[7]
+  ]){
+    const a=hourlyForecast()
+    mutate(a)
+    const p=start({lookup:'auto',prompt:'上海明早气温多少度？'},n=>Response.json(n===1?{results:[city]}:a))
+    await assert.rejects(p.pending,/逐小时|天气代码/)
+    assert.equal(p.models.length,0)
+    assert.equal(p.calls.length,2)
+    assert(!p.events.some(e=>e.type==='text'&&e.delta?.includes('°C')))
+  }
+})
+
+test('weather capability and an actual forecast request are separate decisions',async()=>{
+  const explain=start({prompt:'你可以帮我查天气吗',lookup:'auto',chatSearch:false})
+  await explain.pending
+  assert(!explain.events.some(e=>e.type==='awaitCity'))
+  assert.equal(explain.calls.length+explain.models.length,0)
+  assert.match(explain.events.at(-1).delta,/没有发起搜索/)
+  const ask=start({prompt:'明早下雨吗',lookup:'auto',chatSearch:false})
+  await ask.pending
+  assert(ask.events.some(e=>e.type==='awaitCity'))
+  assert.match(ask.events.at(-1).delta,/明天早上/)
+  assert.equal(ask.calls.length+ask.models.length,0)
+  const en=start({prompt:'weather in London tomorrow morning',lookup:'auto'},
+    n=>Response.json(n===1?{results:[{...city,name:'London',country:'United Kingdom',admin1:'England'}]}:hourlyForecast()))
+  await en.pending
+  assert.equal(en.calls[0].url.searchParams.get('name'),'London')
+  assert.match(en.events.at(-1).delta,/London.*\n.*明天.*早上/)
+  assert.equal(en.models.length,0)
+  const mixed=start({prompt:'上海明早气温多少度，顺便查一下今天有什么新闻',lookup:'auto'},n=>
+     n===1?Response.json({results:[city]}):n===2?fresh():Response.json(hourlyForecast()))
+  await mixed.pending
+  assert.equal(mixed.calls[0].url.searchParams.get('name'),'上海')
+  assert.equal(mixed.calls[1].url.searchParams.get('q'),'今日新闻')
+  assert.equal(mixed.calls[2].url.searchParams.get('hourly'),'temperature_2m,weather_code')
+  assert.equal(mixed.models.length,0)
+  assert.match(mixed.events.at(-1).delta,/早上逐小时/)
+})

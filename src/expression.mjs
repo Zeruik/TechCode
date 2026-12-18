@@ -23,10 +23,10 @@ export const reservedExpression=value=>typeof value==='string'&&
   value.normalize('NFKC').trim().toLowerCase().replace(/[\s_]+/g,'-')===expressionName
 const channels=[
   [/纠正|说错|不对吧|incorrect|you were wrong|correction/i,'指出错处和依据，别顺着错误假设说。','Name the error and the evidence, even if you disagree.'],
-  [/发给|给客户|给老师|公告|公开信|草拟|邮件|client|e-?mail|public statement|letter to/i,'按收件人写，私聊口吻和内部进度不要带进成稿。','Write for the recipient. Keep private context and work notes out of the draft.'],
-  [/进度|现在怎样|好[了没]|做完没|怎么样了|到哪|status update|progress|done yet/i,'说清还有哪一步没确认。','Identify what still needs checking.'],
-  [/故障|异常|报错|报警|怎么失败|error|failed|incident/i,'说明影响和可逆的排查步骤。','State the impact and a reversible diagnostic step.'],
-  [/一步一步|新手|教我|入门|tutorial|step by step|beginner/i,'从第一步开始，每步告诉读者应看到什么。','Give one step at a time and the expected result.']
+  [/发给|给客户|给老师|公告|公开信|草拟|邮件|client|e-?mail|public statement|letter to/i,'只写给收件人的成稿。保留原有称谓，别把第三人改成收件人。','Return the edited text alone. Add no commitments.'],
+  [/进度|现在怎样|好[了没]|做完没|怎么样了|到哪|status update|progress|done yet/i,'说清还有哪一步没确认。','Describe what needs checking.'],
+  [/故障|异常|报错|报警|怎么失败|error|failed|incident/i,'先说错误和影响，给一步排查建议，不猜原因。','Give one diagnostic step without guessing.'],
+  [/一步一步|新手|教我|入门|tutorial|step by step|beginner/i,'操作步骤用界面原词，不扩写按钮名。','Use the exact labels for each step.']
 ]
 const project={
   handoff:['交接时写清依据、风险和接手动作。','Hand off evidence, risks and next actions.'],

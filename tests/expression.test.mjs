@@ -79,3 +79,17 @@ test('new tool receipts contain counts only, never infer success from text or an
   const other=feedback()
   assert.match(other(items),/1\/1\/1/)
 })
+
+test('editing and status requests avoid canned tool and delivery text',()=>{
+  const reply=prompt=>responseGuidance({deliveryStyle:'brief',prompt},rules)
+  for(const [n,lang] of rules.entries()){
+    assert(lang.length>15&&lang.length+3<=180,n)
+    assert.doesNotMatch(lang,/工具返回|receipt/iu)
+  }
+  assert.match(reply('给客户写简短通报'),/收件人/)
+  assert.match(reply('Edit an email to the client'),/edited text alone/)
+  assert.match(reply('What is the status update'),/checking/)
+  assert.match(reply('给新手两步教程'),/界面原词/)
+  assert.match(reply('Return a status update for incident E-71'),/promises/)
+  assert.doesNotMatch(reply('Report error E-71 exported in a client email'),/E-71|diagnostic/)
+})

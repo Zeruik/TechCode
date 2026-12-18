@@ -4,6 +4,7 @@ import {modelStep} from './gateway.mjs'
 import {releaseDomain,releaseSummary} from './chat-evidence.mjs'
 import {publicKeywords,readPublicText} from './research.mjs'
 import {sensitive} from './extensions.mjs'
+import {periodOf,periodRows} from './weather-period.mjs'
 import {optionalLookup,resolvedLookup} from './chat-lookup.mjs'
 import {estimate,limitLoop,windowFor} from './context.mjs'
 
@@ -67,7 +68,8 @@ const temperature=v=>Number.isFinite(v)&&v>=-100&&v<=70
 const isoDay=t=>new Date(t).toISOString().slice(0,10)
 const day=86400000
 export async function weather(c,query){
-  const city=weatherCity(query)
+  const {base,key}=periodOf(query)
+  const city=weatherCity(base)
   const days=/三天/u.test(query)?[0,1,2]:/后天/u.test(query)?[2]:/明天|tomorrow/iu.test(query)?[1]:[0]
   const source='Open-Meteo'
   const en=/[a-z]/iu.test(city)
@@ -81,8 +83,10 @@ export async function weather(c,query){
   if(!Number.isFinite(latitude)||Math.abs(latitude)>90||!Number.isFinite(longitude)||Math.abs(longitude)>180||
     !/^[\p{L}\p{M} .'-]{2,100}$/u.test(location))throw Error('Open-Meteo 城市信息无效。')
   const url='https://api.open-meteo.com/v1/forecast?latitude='+latitude+'&longitude='+longitude+
-    '&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days='+(days.at(-1)+1)+'&timezone=auto'
-  const {current,daily,current_units:cu,daily_units:du,utc_offset_seconds:offset,latitude:gridLat,longitude:gridLon}=await read(c,url,source,true)||{}
+    '&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days='+(days.at(-1)+1)+'&timezone=auto'+
+    (key?'&hourly=temperature_2m,weather_code':'')
+  const data=await read(c,url,source,true)||{}
+  const {current,daily,current_units:cu,daily_units:du,utc_offset_seconds:offset,latitude:gridLat,longitude:gridLon}=data
   // The API reports the centre of the selected weather grid, not the exact
   // geocoder point. Allow nearby grids, reject a different region.
   if(!Number.isFinite(gridLat)||!Number.isFinite(gridLon)||
@@ -101,6 +105,11 @@ export async function weather(c,query){
     if(date!==isoDay(localNow+i*day)||!temperature(low)||!temperature(high)||low>high||
       ![daily.time,daily.weather_code,daily.temperature_2m_min,daily.temperature_2m_max].every(Array.isArray))
       throw Error('Open-Meteo 未返回所选日期的完整预报。')
+    if(key){
+      rows.push(['今天','明天','后天'][i]+' '+date+' '+key+'逐小时预报（当地时间）',
+        ...periodRows(key,date,data,temperature,condition))
+      continue
+    }
     rows.push(['今天','明天','后天'][i]+' '+date+' 全天预报 '+condition(daily.weather_code?.[i])+' '+low+' 至 '+high+'°C')
     if(i===0&&(current.temperature_2m<low||current.temperature_2m>high))
       rows.push('注意：当前模型气温超出了全天预报范围。两个时段的数据可能不同步，请稍后复核。')
@@ -154,7 +163,7 @@ async function bing(c,query){
 const mixed=/^(.{2,44}?)(?:[，,。\s]*)(?:然后|再帮我|顺便|另外)(?:再|也)?(?:查一下|查查|查询|查|看看|帮我查一下)?(?:今天|今日)(?:有(?:什么|哪些))?(时政(?:新闻)?|新闻|头条|要闻|热点|快讯|时事)[？?。!！]*$/u
 async function combined(c,match){
   const question=match[1].trim()
-  weatherCity(question)
+  weatherCity(periodOf(question).base)
   const result=await Promise.allSettled([weather(c,question),bing(c,'今日'+match[2])])
   c.signal.throwIfAborted()
   const [forecast,headlines]=result.map((r,i)=>r.status==='fulfilled'?r.value:

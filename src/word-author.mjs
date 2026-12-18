@@ -56,15 +56,22 @@ export function similarParagraphs(contents){
       hits.push(rows.length)
       index.set(gram,hits)
     }
+    // Keep the strongest earlier match per paragraph. A later chapter
+    // may have much closer wording than the first three pairs encountered.
+    let best
     for(const [id,n] of common){
-      if(2*n/(rows[id].size+grams.size)<.86)continue
-      matches.push([rows[id].number,Number(match[1])])
-      if(matches.length===3)return matches
-      break
+      const score=2*n/(rows[id].size+grams.size)
+      if(score>=.8&&(!best||score>best.score))
+        best={score,pair:[rows[id].number,Number(match[1])]}
+    }
+    if(best){
+      matches.push(best)
+      matches.sort((a,b)=>b.score-a.score)
+      if(matches.length>3)matches.pop()
     }
     rows.push({number:Number(match[1]),size:grams.size})
   }
-  return matches
+  return matches.map(entry=>entry.pair)
 }
 // Newly generated Chinese prose must not pass as a new paragraph just
 // because the model added a comma. Keep decimal separators, signs and units.
@@ -264,7 +271,7 @@ export async function authorWord(c){
     for(const [i,spec] of plan.specs.entries())
       if(wordDraftReceipt(c,spec.file)!==createHash('sha256').update(contents[i]).digest('hex'))throw Error(mismatch)
     const pairs=similarParagraphs(contents)
-    const warning=pairs.length?'以下段落措辞相近，建议复核：'+pairs.map(([a,b])=>label(a)+'与'+label(b)).join('、')+'。已保留原文。':''
+    const warning=pairs.length?pairs.map(([a,b])=>label(a)+'与'+label(b)).join('、')+'措辞相近，建议复核。最多列出三组，原文已保留。':''
     if(warning)say(warning)
     const receipt=await act(c,'CreateOffice',{file_path:plan.output,sections:plan.sections})
     say(receipt+'编号正文 '+plan.count+' 段，章标题 '+plan.specs.length+' 个。'+warning)

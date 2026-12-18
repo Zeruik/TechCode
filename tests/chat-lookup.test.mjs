@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {publicLookup,chatLookup,optionalLookup,weatherQuestion,resolvedLookup} from '../src/chat-lookup.mjs'
+import {lookupStatus,publicLookup,chatLookup,optionalLookup,weatherQuestion,resolvedLookup} from '../src/chat-lookup.mjs'
 
 test('small talk, questions about TechCode and transformations stay in chat',()=>{
   for(const q of ['你能做啥呀','你能做什么？','你是谁','你能查天气吗？','你能联网吗','新闻是什么','教我怎么查询天气',
@@ -161,7 +161,7 @@ test('umbrella and travel questions extract a city and day without forwarding a 
     assert.equal(weatherQuestion({...common,prompt}),day,prompt)
   }
   for(const prompt of ['别查天气，明天去上海','上海今天冷吗，是一句问话吗','出门要带伞吗，我家','今天上海，明天北京天气',
-    '我要去上班，要带伞吗','我明天要去上海参会，穿什么好','明天去上海办事，查下雨','今天有点冷','上海明早温度多少','天气是什么？','温度是什么',
+    '我要去上班，要带伞吗','我明天要去上海参会，穿什么好','明天去上海办事，查下雨','今天有点冷','上海明早和今天温度多少','天气是什么？','温度是什么',
     '上海有几个带伞的人','明天去上海的机票多少钱','翻译上海今天冷吗','我家今天冷吗']){
     assert.equal(publicLookup(prompt),null,prompt)
     assert.equal(weatherQuestion({...common,prompt}),undefined,prompt)
@@ -183,5 +183,67 @@ test('a timely word alone does not grant automatic lookup for names, local event
     '下一次奥运会在哪里举办','人民币汇率现在多少','iPhone现在多少钱','Claude Code 最近有什么新功能',
     'What is the latest Python version','Who is the current US president']){
     assert.equal(optionalLookup({...t,prompt}),prompt,prompt)
+  }
+})
+
+const autoChat={lookup:'auto',companion:'paired',model:'local-model',chatOnly:true,at:10000}
+
+test('parts of the day are never silently reduced to all-day temperatures',()=>{
+  for(const [prompt,want] of [
+    ['上海明早温度多少','上海明天早上天气'],
+    ['上海明早气温多少度？','上海明天早上天气'],
+    ['明天早晨在上海出门要带伞吗？','上海明天早上天气'],
+    ['告诉我今天杭州下午会下雨吗','杭州今天下午天气'],
+    ['明天上海上午天气','上海明天上午天气'],
+    ['广州后天中午会不会下雨啊','广州后天中午天气'],
+    ['明晚天气怎么样，成都','成都明天晚上天气'],
+    ['上海傍晚天气','上海今天傍晚天气'],
+    ['weather in London tomorrow morning','weather in London tomorrow morning']
+  ]){
+    assert.equal(publicLookup(prompt),want,prompt)
+    assert.deepEqual(chatLookup({...autoChat,prompt}),{chatSearch:true})
+  }
+  for(const prompt of ['上海明早八点和晚上几点','上海明早杭州天气','明天上海后天早上天气','下午去上海上午天气',
+    '我的航班今晚几点','明早帮我润色上海天气预报','上海的地址，明早天气','不要搜索，明早天气',
+    '今天和明天早上上海温度','上海未来三天早上天气','上海明天早上天气提醒我','上海明早天气\n附件',
+    '假设上海明早天气','上海明天早上天气，别联网','明天早上家附近会下雨吗','上海今晚给李总发天气']){
+    assert.equal(publicLookup(prompt),null,prompt)
+    assert(!chatLookup({...autoChat,prompt}).chatSearch,prompt)
+    assert.equal(optionalLookup({...autoChat,prompt}),null,prompt)
+  }
+})
+
+test('missing city preserves only a validated period and refuses stale or unshared turns',()=>{
+  const prev={...autoChat,prompt:'明早会下雨吗',awaitCity:true,status:'done'}
+  const next={...autoChat,prompt:'上海',at:11000}
+  assert.equal(weatherQuestion(prev),1)
+  const choice=chatLookup(next,prev)
+  assert.deepEqual(choice,{chatSearch:true,weatherDay:1,weatherPeriod:'早上'})
+  assert.equal(resolvedLookup({...next,...choice}),'上海明天早上天气')
+  assert.equal(resolvedLookup({...next,...choice,prompt:'London'}),'weather in London tomorrow morning')
+  for(const patch of [{weatherPeriod:'project'},{weatherPeriod:'constructor'},{weatherDay:3},{weatherDay:8},{weatherPeriod:0},{weatherPeriod:['早上']}]){
+    assert.equal(resolvedLookup({...next,...choice,...patch}),null)
+  }
+  for(const patch of [{lookup:'off'},{model:'another'},{at:1e6},{files:[{}]},{companion:'other'},{queued:true}]){
+    assert.deepEqual(chatLookup({...next,...patch},prev),{})
+  }
+})
+
+test('questions about ability precede location prompts, public vocabulary never opens a task',()=>{
+  for(const prompt of ['你可以帮我查天气吗','你能不能帮我查一下天气呀','你能帮忙看天气吗','Can you check the weather?']){
+    const q={...autoChat,prompt}
+    assert.match(lookupStatus(q),/查询|look up/)
+    assert.equal(weatherQuestion(q),undefined)
+    assert.equal(optionalLookup(q),null)
+    assert.deepEqual(chatLookup(q),{})
+  }
+  for(const prompt of ['今天的浦东机场航班有延误吗','梅西昨晚进了几个球','今天首都机场航班有取消吗']){
+    assert.equal(optionalLookup({...autoChat,prompt}),prompt)
+    assert.equal(optionalLookup({...autoChat,prompt,lookup:'off'}),null)
+    assert.equal(optionalLookup({...autoChat,prompt,files:[{}]}),null)
+  }
+  for(const prompt of ['今天的浦东机场航班 MU0123 有延误吗','杭州小明昨晚进了几个球','小李机场航班最新动态',
+    '帮我查今天梅西发了什么','浦东机场今天有小李的航班吗','我的机票今天有延误吗','不要查梅西昨晚进了几个球']){
+    assert.equal(optionalLookup({...autoChat,prompt}),null)
   }
 })

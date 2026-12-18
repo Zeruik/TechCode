@@ -1,4 +1,5 @@
 import {knownCity} from './city-cues.mjs'
+import {periodName} from './weather-period.mjs'
 import {publicTopic} from './lookup-topics.mjs'
 // Pure chat makes a per-message routing decision on the computer. Never
 // extrapolate a public query from history, a file, a draft or model output.
@@ -31,7 +32,10 @@ const news=new RegExp('^(?:请问|请)?(?:帮我|给我)?(?:查询一下|查一�
 const live=/^(?:请问|请)?(?:帮我|给我)?(?:查查|查一下|查询|看一看|看一下|看下|看看|查)?(?:(?:最新|现在|当前|今日|今天|最近|实时)的?)?\s*(DeepSeek|OpenAI|ChatGPT|Claude|Gemini|Codex|Ollama|Qwen|TechCode|小米|华为|微软|苹果|英伟达|特斯拉|谷歌|比亚迪|腾讯|阿里巴巴|黄金|原油|比特币|美元|人民币|欧元|日元|港币|英镑)\s*(?:的)?(兑(?:人民币|美元|欧元|日元|港币|英镑))?\s*(?:的)?(最新|现在|当前|今日|今天|最近|实时)?\s*(?:的)?(消息|新闻|动态|进展|发布会|版本|行情|汇率|价格|股价|金价)(?:是?多少|是?什么|如何|怎么样|有哪些|呢|了|吗|呀)?$/iu
 
 const whenZh=['今天','明天','后天','未来三天']
-const dateCue=/^(今天|今日|现在|当前|明天|后天|未来三天|这三天)/u
+function takeTime(s){
+  const match=/^(今天|今日|现在|当前|明天|后天|未来三天|这三天)?(早晨|早上|上午|中午|下午|傍晚|晚上)?/u.exec(s)
+  return {date:match[1],period:match[2]==='早晨'?'早上':match[2],rest:s.slice(match[0].length)}
+}
 const umbrella=/^(?:出门)?(?:要不要|需要不需要|需不需要|需要|要|用不用|用)?(?:带不带|带)(?:把)?雨?伞(?:吗|呢|么|啊|呀|吧|不)?$/u
 const conditions=/^(?:的)?(?:什么|多少|最高|最低|会不会|会|有没有|有|要)?(?:天气预报|天气|天儿|气温|温度|多少度|几度|下雨|下不下雨|降雨|下雪|雨|热不热|冷不冷|冷|热|穿什么好)(?:怎么样|怎样|如何|咋样|是什么|是多少度?|多少度?|几度|吗|呢|啊|呀|啦|么|吧|不){0,2}$/u
 function weatherText(s){
@@ -49,29 +53,33 @@ function weatherText(s){
 const dayIndex=d=>/三天/u.test(d)?3:d==='后天'?2:d==='明天'?1:0
 function chineseWeather(raw){
   const compact=raw.replaceAll(' ','').replace(weatherIntro,'').replace('明日','明天')
+    .replace(/(今|明)(早|晚)/u,(_,day,slot)=>day+'天'+(slot==='早'?'早上':'晚上'))
   const parts=compact.split(/[,?。]/u)
   const suffix=parts.length===2&&knownCity(parts[1])
-  const body=suffix?parts[0]:compact
-  const cue=dateCue.exec(body)?.[1]
-  const rest=body.slice(cue?.length??0)
-  if(weatherText(rest))return {city:suffix||null,day:dayIndex(cue)}
+  const start=takeTime(suffix?parts[0]:compact)
+  const make=(city,after={})=>{
+    if(start.date&&after.date||start.period&&after.period)return
+    const day=dayIndex(start.date||after.date),period=start.period||after.period
+    if(day===3&&period)return
+    return {city,day,period}
+  }
+  if(weatherText(start.rest))return make(suffix||null)
   if(suffix)return
-  const place=rest.replace(/^(?:出门)?(?:在|去|要去|到)/u,'')
+  const place=start.rest.replace(/^(?:出门)?(?:在|去|要去|到)/u,'')
   for(let n=Math.min(place.length-1,8);n>=2;n--){
     const city=knownCity(place.slice(0,n))
     if(!city||citiesOnly.test(city))continue
-    const question=place.slice(n).replace(/^[,?。]/u,'')
-    const after=dateCue.exec(question)?.[1]
-    if(after&&cue)continue
-    const subject=question.slice(after?.length??0).replace(/^[,?。]/u,'')
-    if(weatherText(subject)||subject==='雨')return {city,day:dayIndex(cue||after)}
+    const after=takeTime(place.slice(n).replace(/^[,?。]/u,''))
+    const subject=after.rest.replace(/^[,?。]/u,'')
+    if(weatherText(subject)||subject==='雨')return make(city,after)
   }
 }
 function weather(raw){
   const hit=chineseWeather(raw)
-  if(hit?.city)return hit.city+whenZh[hit.day]+'天气'
-  const en=raw.match(weatherEn)
-  if(en&&knownCity(en[1])&&!citiesOnly.test(en[1]))return 'weather in '+en[1].trim()+' '+(en[2]?.toLowerCase()||'today')
+  if(hit?.city)return hit.city+whenZh[hit.day]+(hit.period||'')+'天气'
+  const period=raw.match(/ (?:today|tomorrow) (morning|late morning|noon|afternoon|evening|night)$/iu)?.[1]
+  const en=(period?raw.slice(0,-period.length-1):raw).match(weatherEn)
+  if(en&&knownCity(en[1])&&!citiesOnly.test(en[1]))return 'weather in '+en[1].trim()+' '+(en[2]?.toLowerCase()||'today')+(period?' '+period.toLowerCase():'')
 }
 export function publicLookup(text){
   if(typeof text!=='string'||text.length>200||/[\p{Cc}\p{Cf}]/u.test(text))return null
@@ -107,7 +115,7 @@ function plainPhoneQuestion(t){
 export function lookupStatus(t){
   if(!plainPhoneQuestion(t)||t.chatSearch||typeof t.prompt!=='string'||t.prompt.length>80)return
   const q=normalized(t.prompt).replace(/[!?。！？，,.~ ]+$/u,'')
-  const zh=/^(?:(?:小红|嗨|你好|请问)[, ]*)?(?:(?:你|您|小红|TechCode|这个助手|纯对话)(?:现在|到底|还|也)?)?(?:能不能|可不可以|能|会|可以|支持)(?:(?:自动|自己|按需)?(?:联网|上网)(?:搜(?:索)?|查(?:询)?)?(?:资料|天气|新闻)?|查(?:询)?天气)(?:吗|么|嘛|呢|不|呀|啊)?$/iu
+  const zh=/^(?:(?:小红|嗨|你好|请问)[, ]*)?(?:(?:你|您|小红|TechCode|这个助手|纯对话)(?:现在|到底|还|也)?)?(?:能不能|可不可以|能|会|可以|支持)(?:(?:自动|自己|按需)?(?:联网|上网)(?:搜(?:索)?|查(?:询)?)?(?:资料|天气|新闻)?|(?:帮我|给我|帮忙)?(?:查询?|看)(?:一下|下)?天气)(?:吗|么|嘛|呢|不|呀|啊)?$/iu
   const en=/^can you (?:go online|(?:browse|search|access) (?:the )?(?:web|internet)|check (?:the )?weather)$/iu
   const auto=t.lookup==='auto'
   // A capability overview describes what this client actually offers, even
@@ -137,12 +145,18 @@ function eligible(t){
 }
 // A single explicit reply with a city may fill a missing city. Carry the
 // time slot only, never past conversation text, location or model content.
-export function weatherQuestion(t){
+function awaitingWeather(t){
   if(!eligible(t)||t.chatSearch||typeof t.prompt!=='string'||t.prompt.length>48||localConversation(t.prompt))return
   const raw=normalized(t.prompt).replace(/[?!。！？，,.~ ]+$/u,'').replace(askForHelp,'')
-  if(privateData.test(raw))return
+  if(privateData.test(raw)||lookupStatus(t))return
   const hit=chineseWeather(raw)
-  if(hit&&!hit.city)return hit.day
+  if(hit&&!hit.city)return hit
+}
+export function weatherQuestion(t){
+  return awaitingWeather(t)?.day
+}
+export function questionPeriod(t){
+  return awaitingWeather(t)?.period||''
 }
 export function resolvedLookup(t){
   if(!eligible(t))return null
@@ -150,16 +164,21 @@ export function resolvedLookup(t){
   if(typeof t.prompt!=='string'||/[\p{Cc}\p{Cf}]/u.test(t.prompt)||!Number.isInteger(t.weatherDay)||!whenZh[t.weatherDay])return null
   const place=knownCity(normalized(t.prompt).replace(/[。!?！？，, ]+$/u,''))
   if(!place)return null
-  if(/[a-z]/iu.test(place))return t.weatherDay<2?'weather in '+place+' '+(t.weatherDay?'tomorrow':'today'):null
-  return place+whenZh[t.weatherDay]+'天气'
+  const slot=t.weatherPeriod
+  if(slot!==undefined&&(!periodName(slot)||t.weatherDay===3))return null
+  if(/[a-z]/iu.test(place))return t.weatherDay<2?'weather in '+place+' '+(t.weatherDay?'tomorrow':'today')+(slot?' '+periodName(slot):''):null
+  return place+whenZh[t.weatherDay]+(slot||'')+'天气'
 }
 export function chatLookup(t,last){
   if(!eligible(t))return {}
   if(publicLookup(t.prompt))return {chatSearch:true}
-  if(last?.awaitCity===true&&last.status==='done'&&last.companion===t.companion&&!last.borrowed&&
+  if(!t.queued&&last?.awaitCity===true&&last.status==='done'&&last.companion===t.companion&&!last.borrowed&&
     !last.queued&&!last.inserts?.length&&last.model===t.model&&t.at>=last.at&&t.at-last.at<5*60000){
-    const weatherDay=weatherQuestion(last)
-    if(weatherDay!==undefined&&resolvedLookup({...t,weatherDay}))return {chatSearch:true,weatherDay}
+    const pending=awaitingWeather(last)
+    if(pending){
+      const when={weatherDay:pending.day,...pending.period?{weatherPeriod:pending.period}:{}}
+      if(resolvedLookup({...t,...when}))return {chatSearch:true,...when}
+    }
   }
   return {}
 }

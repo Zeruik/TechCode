@@ -253,3 +253,18 @@ test('selective Word retry repairs only cross-batch duplicates and preserves val
   assert.equal(fs.readFileSync(draft,'utf8'),before+key(25)+'：'+value(key(25))+'\n'+key(26)+'：'+value(key(26))+'\n')
   assert.deepEqual(f.approvals,['Write','Edit','Write','CreateOffice'])
 })
+
+test('short close paraphrases across chapters are review candidates, not a reason to discard prose',()=>{
+  const samples=[
+    '第151段：观察水鸟时请保持安静，避免惊扰它们自然栖息的状态。',
+    '第153段：若发现受伤水鸟，应立即联系专业救助机构进行干预。',
+    '第216段：若发现受伤水鸟应立即联系专业救助机构。',
+    '第223段：观察水鸟需保持安静，避免惊扰它们自然栖息状态。',
+    '第532段：利用社交媒体平台提前发布展览预告以吸引公众关注。',
+    '第540段：利用社交媒体平台发布展览预告吸引公众关注。'
+  ]
+  const original=samples.join('\n')
+  assert.deepEqual(similarParagraphs(samples).sort((a,b)=>a[0]-b[0]),[[151,223],[153,216],[532,540]])
+  assert.equal(samples.join('\n'),original)
+  assert.deepEqual(similarParagraphs(['第2段：记录水鸟数量。','第4段：记录水鸟种类。']),[])
+})

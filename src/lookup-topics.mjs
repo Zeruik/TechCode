@@ -41,6 +41,10 @@ const targets=/处理器|显卡|手机|火箭|航天|卫星|总统|首相|总理
 // Bounded by the caller (58 characters). Match the longest term at each
 // character, accepting Latin names only as whole words, never fragments.
 export function publicTopic(q){
+  // Fixed public venues and game results, not flight numbers or arbitrary
+  // personal names. Personal travel details never enter these templates.
+  if(/^(?:今天|今日|现在|目前|明天)的?(?:(?:上海)?(?:浦东|虹桥)|(?:北京)?(?:大兴|首都)|(?:广州)?白云|(?:深圳)?宝安|(?:杭州)?萧山)(?:国际)?机场的?航班(?:有|有没有|是否有|出现)?(?:大面积)?(?:延误|取消)(?:吗|情况|了没)?$/u.test(q)||
+     /^(?:梅西|C罗|姆巴佩|哈兰德|莱万)(?:昨天|昨晚|今天|刚才|上场比赛|这场比赛)(?:进了几个球|进球了吗|进了多少球|有进球吗)$/u.test(q))return true
   const s=q.toLowerCase()
   let flags=0
   for(let at=0;at<s.length;){

@@ -121,3 +121,26 @@ test('impact decay takes precedence over its pitch, with or without a delayed re
     assert.ok(recognized>=9)
   }
 })
+
+test('PCM marks at an exact 10 ms boundary do not depend on a decoder packet ending at sample 1024',()=>{
+  const rate=48000
+  let seed=36537+118
+  const samples=new Float32Array(rate*1.5)
+  for(let i=0;i<samples.length;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0
+    samples[i]=(seed/2147483648-1)*.004
+    const t=i/rate-.1-16*.013
+    if(t>=0&&t<=.39)samples[i]+=.022*Math.sin(183*Math.PI*2*t)
+  }
+  const marks=chunk=>{
+    const clock=soundClock(0,1500000)
+    for(let i=0;i<samples.length;i+=chunk){
+      const plane=samples.subarray(i,i+chunk)
+      clock.push({at:i/rate,frames:plane.length,rate,planes:[plane]})
+    }
+    return clock.finish().marks
+  }
+  const baseline=marks(samples.length)
+  assert.deepEqual(baseline,[{atUs:300000,untilUs:700000,shape:'other'}])
+  for(const chunk of [1024,480,512,761,960,1152])assert.deepEqual(marks(chunk),baseline)
+})
