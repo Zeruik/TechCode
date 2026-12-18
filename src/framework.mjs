@@ -27,7 +27,7 @@ import {attachmentBlocks,scopePdfs} from './attachments.mjs'
 import {phoneSearch} from './phone-search.mjs'
 import {earlierWeather,releaseDomain,priorChatText} from './chat-evidence.mjs'
 import {weatherAction,runWeatherAction} from './scheduled-weather.mjs'
-import {slideRequest} from './slide-request.mjs'
+import {slideProposal} from './slide-request.mjs'
 import {optionalLookup,aboutAssistant,weatherQuestion,questionPeriod,lookupDeclined,lookupStatus} from './chat-lookup.mjs'
 const user=text=>({role:'user',content:[{type:'text',text}]})
 const workerText=value=>String(value??'').slice(0,4000)
@@ -774,9 +774,14 @@ export async function runAgent(opts){
   opts.controller.signal.throwIfAborted()
   const session=opts.session||randomUUID()
   const c={...opts,lead:leadFor(opts),imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
-  const slide=slideRequest(c)
+  const slide=slideProposal(c)
   if(slide){
     c.emit({type:'session',session})
+    if(slide.needsSource){
+      c.emit({type:'intentDraft',needsSource:true})
+      c.emit({type:'text',part:randomUUID(),delta:'请写出项目中原稿的完整文件名（含 .pptx），用《》括起，再说明页码、图片和移动距离。另存的副本名不能作为原稿。现在还没有打开或写入文件。'})
+      return {session}
+    }
     c.emit({type:'intentDraft'})
     c.emit({type:'text',part:randomUUID(),delta:'准备核对《'+slide.name+'》第 '+slide.page+' 页的图片，'+slide.instruction+
       '。请在电脑端这条消息下点「查看意图锁预览」，核对图片和位置。确认后会用自动生成的副本名另存，原件保持不变。现在还没有写入文件。'})

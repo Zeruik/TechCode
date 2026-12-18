@@ -357,7 +357,7 @@ export class ReviewDesk{
       ensure(thread&&typeof a.turn==='string',expired)
       const chat=this.store.get(thread)
       const turn=chat?.turns.find(t=>t.id===a.turn)
-      ensure(chat?.project===root&&turn?.intentDraft&&turn.status==='done'&&!turn.originProject&&!turn.borrowed,expired)
+      ensure(chat?.project===root&&turn?.intentDraft&&!turn.intentSourceMissing&&turn.status==='done'&&!turn.originProject&&!turn.borrowed,expired)
       const req=slideRequest({...turn,project:root})
       ensure(req,expired)
       const {name,page,instruction}=req

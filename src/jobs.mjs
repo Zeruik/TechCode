@@ -114,7 +114,10 @@ export class Jobs{
         }
       }
       else if(e.type==='wordProgress'&&!e.worker)t.wordProgress=e.wordProgress
-      else if(e.type==='intentDraft'&&!e.worker)t.intentDraft=true
+      else if(e.type==='intentDraft'&&!e.worker){
+        t.intentDraft=true
+        if(e.needsSource)t.intentSourceMissing=true
+      }
       else if(e.type==='awaitCity'&&t.companion&&t.chatOnly&&t.lookup==='auto')t.awaitCity=true
       else if(e.type==='lookupSelected'&&t.companion&&t.chatOnly&&t.lookup==='auto')t.chatSearch=true
       else if(e.type==='lead')t.lead=e.person

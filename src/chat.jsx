@@ -299,7 +299,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
       {t.attempts.map(a=><section key={a.id}><b>{a.prompt}</b><Activity t={{...a,workers:[]}} running={false}/>{a.workers?.map(w=><details key={w.round||w.name}><summary>{w.name} · {w.task}</summary><p>{w.result}</p></details>)}{a.error&&<p>{a.error}</p>}</section>)}</details>}
     <ProgressMap turn={t}/>
     <Activity t={t} running={running} showAgents={showAgents} peek={!t.originProject||t.originProject===s.project?peek:null}/>
-    {t.intentDraft&&t.status==='done'&&!t.originProject&&!t.borrowed&&<button className="inline pill intentFromTurn" onClick={openIntent}>
+    {t.intentDraft&&!t.intentSourceMissing&&t.status==='done'&&!t.originProject&&!t.borrowed&&<button className="inline pill intentFromTurn" onClick={openIntent}>
       <I icon={FileDiff} size={15}/>{tr('查看意图锁预览')}
     </button>}
     {(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name)}

@@ -373,3 +373,41 @@ test('noncanonical numbers and inherited or ambiguous styles stay read-only',()=
   const p=invoice();change(p,numbers,'<row r="1">','<row r="1" s="1" customFormat="1">')
   assert.equal(inspectOffice(repack(p),'xlsx').items[1].edit,undefined)
 })
+
+test('a proposed output is never selected as the presentation, even if such a file exists',async t=>{
+  const root=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'tc-slide-source-'))
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const prompt=request.replace('海岸样稿.pptx','《海岸样稿》这份 PowerPoint')
+  const ctx={project:root,prompt}
+  const wrong='另存成校样.pptx'
+  const original=repack(sample())
+  for(const name of [wrong,'校样.pptx'])fs.writeFileSync(path.join(root,name),original)
+  const turn={id:'t',prompt,status:'done',intentDraft:true}
+  const desk=new ReviewDesk({history:new Map([['chat',{project:root}]]),dir:()=>root,get:()=>({project:root,turns:[turn]})})
+  assert.throws(()=>desk.local({root,thread:'chat'},{action:'fromTurn',turn:'t'}))
+  for(const dest of ['请另存成校样.pptx','另存为「校样.pptx」','另存副本 “校样.pptx”','请保存为 校样.pptx','帮我导出成校样.pptx',
+    '输出文件为《校样.pptx》','写入新的校样.pptx','请新建校样.pptx','Save as "test.pptx"']){
+    const input=prompt.replace('请另存成校样.pptx',dest)
+    assert.equal(slideRequest({...ctx,prompt:input}),null,input)
+    const events=[]
+    await runAgent({...ctx,prompt:input,controller:new AbortController(),emit:e=>events.push(e),request:()=>assert.fail('unexpected request')})
+    assert.deepEqual(events.map(e=>e.type),['session','intentDraft','text'])
+    assert.equal(events[1].needsSource,true)
+    assert.match(events.at(-1).delta,/原稿.*\.pptx.*没有.*写入/)
+  }
+  assert.deepEqual(fs.readdirSync(root).filter(n=>n.endsWith('.pptx')).sort(),[wrong,'校样.pptx'].sort())
+  assert.ok(fs.readFileSync(path.join(root,wrong)).equals(original))
+})
+test('file selection preserves quoted basenames and excludes filenames from page and motion parsing',()=>{
+  const parse=name=>slideRequest({project:'demo',prompt:request.replace('海岸样稿.pptx',name)})
+  for(const name of ['打开样稿.PPTX','处理方案 2.pptx','请保留-标题.pptx','年度.v2.PPTX','第3页 ID8.pptx','另存成校样.pptx'])
+    assert.deepEqual(parse('《'+name+'》'),{name,page:2,rank:1,id:'7',instruction:'右移5毫米'})
+  for(const name of ['中国蓝.pptx','下雨天.pptx','里面.pptx','的确.pptx'])
+    assert.equal(parse(name)?.name,name)
+  for(const name of ['海岸 样稿.pptx','《海岸 样稿.pptx','《一.pptx》和《二.pptx》','先另存为副本.pptx'])
+    assert.equal(parse(name),null,name)
+  const ctx={project:'demo',prompt:'请把海岸样稿.pptx第2页第一张图片右移5mm，另存为《第5页 - 校样.pptx》'}
+  assert.equal(slideRequest(ctx)?.name,'海岸样稿.pptx')
+  assert.equal(slideRequest({...ctx,prompt:'另存为副本.pptx，'+ctx.prompt.split('，')[0]}),null)
+  assert.equal(slideRequest({...ctx,prompt:'请不要右移5mm。海岸样稿.pptx第2页第一张图片'}),null)
+})
