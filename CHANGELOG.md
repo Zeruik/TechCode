@@ -2,6 +2,24 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 3.1.0 · 双端接力 / Continue across devices
+
+[桌面版 / Desktop](https://github.com/Zeruik/TechCode/releases/tag/v3.1.0) · [Android 预览版 / Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.0) · [操作说明 / Guide](docs/handoff-3.1.md)
+
+- 手机重新连接后回到上次的对话。核对设备和任务后停止本轮，旧的停止确认不会带到另一台电脑。
+- 桌面与手机可以对比同一张图片的两种位置。切换模型或权限后，旧批准失效。桌面预演支持核对表格来源与项目排版规则。
+- 电脑停止共享或更换底稿后，手机保留结束提示并移除旧确认按钮，防止误触。
+- 手机纯对话会判断是否需要公开资料。问“你能做啥呀”直接介绍可用能力。问“明早会下雨吗”时，先问城市，回复“上海”后再给出当地早上的逐小时预报。你可以关闭自动查询。天气和新闻分别注明来源。
+- 分章撰写 Word 时，合并前提示相似度最高的几组段落，供你决定是否修改。声音标记改进了分块解码时的时间对齐。
+- 对话分支可以预览并引用所选结论。桌面检索打开结果时再次验证来源。
+- 同一项目切换服务商或自定义接口时，自动摘要按原连接隔离。手写项目记忆仍共享。
+- Compare picture positions across devices, check the latest proposal before saving a separate copy and reauthorize after a model change.
+- If sharing ends or the source changes, the phone shows what happened and discards the old review controls.
+- Reopen a conversation on the correct computer. Check the device before stopping a task and verify pending actions after a disconnect.
+- Chat on Android chooses when to look up public information. Ask what it can do for a direct answer. Ask whether it will rain tomorrow morning and reply with a city to get hourly forecasts in local time. You can disable automatic lookup. Weather and news cite their own sources.
+- When you draft a Word document in chapters, you can review similar passages before merging. Audio markers now align more reliably across decoding blocks. Branch citations and source checks help you revisit the original decision.
+- Automatic project summaries stay on their original model connection. Handwritten project notes remain shared.
+
 ## 3.0.1 · 按需联网 / Automatic lookup
 
 [桌面版 / Desktop](https://github.com/Zeruik/TechCode/releases/tag/v3.0.1) · [安卓预览版 / Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.1)

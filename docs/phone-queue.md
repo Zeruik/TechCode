@@ -34,7 +34,19 @@
 
 在消息中写“别联网”可跳过本次检索。手机设置的「纯对话 · 按需联网」默认开启，关闭后只影响后续新消息。已排队的消息保留提交时的选择。连接旧电脑时仍显示单独的联网入口。
 
-在 3.1.0 里，问“明天会不会下雨”时，如果缺少城市，可以紧接着发送“上海”。系统只从同一对话里紧邻的天气提问补全城市与日期。换话题后，请直接写清城市和日期。无需授权手机定位。
+#### 试试连续问三句
+
+| 你发的消息 | 你会看到什么 | 是否查网 |
+| --- | --- | --- |
+| 你能做啥呀 | 小红说明目前能帮你做什么 | 不查词典 |
+| 上海今天气温多少度？ | 城市、当地数据时间、气温和全天预报 | 查 Open-Meteo |
+| 明早呢？ | 询问要查哪个城市，保留“明天早上”这个时段 | 不把上一次的地点发出去 |
+
+收到城市提示后，五分钟内在同一台手机、同一对话、同一模型紧接着回复“上海”，就能查明早当地时间 06:00 到 09:00 各整点的预报。如果已经换过模型、插入别的消息或过了五分钟，请发完整一句“上海明早会下雨吗”。不用授权手机定位。天气数据可能暂时无法获取，错误提示或上一次的记录不能当作最新预报。
+
+#### Try an automatic lookup
+
+In Chat, ask “What can you do?” for a direct introduction. Then ask “Weather in Shanghai tomorrow morning”. With automatic lookup on and a compatible computer connected, TechCode requests public weather data and shows the city, local forecast hours and source. It does not need the phone’s location. For a one-off answer without a search, include “Do not search”. To turn off automatic lookup for new messages, open More → Settings. Your selected model connection still processes the message.
 
 ### 项目操作由电脑限定
 

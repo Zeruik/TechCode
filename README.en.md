@@ -13,6 +13,23 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 | Update or connect a phone | [Android updates](docs/companion-2.9.md#android-in-app-updates) · [Scan or pair by name](docs/companion-2.9.md#english-quick-start) · [Troubleshooting](docs/companion-2.9.md#pairing-troubleshooting) |
 | Manage projects, permissions and updates | [Chats and projects](#chats-and-projects) · [Permissions and private data](#permissions-and-private-data) · [Updates](#updates) |
 
+## 3.1.0 · Pick up where you left off
+
+[Desktop builds and checksums](https://github.com/Zeruik/TechCode/releases/tag/v3.1.0) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.0) · [Try it on two devices](docs/handoff-3.1.md#english) · [Interactive demo](https://zeruik.top/en.html#demo) · [Watch the 45-second walkthrough](https://zeruik.top/media/handoff-2b618e62ef.mp4)
+
+Pick one picture on slide 2 from your computer. Compare two positions on your phone, confirm one and open the new copy. Keep the original for comparison. If the computer stops sharing or the source changes, the phone explains why the review ended and removes the old approval controls.
+
+| Try | What to check |
+| --- | --- |
+| [Review a picture](docs/review-3.0.md) | Compare [the original at X = 40 mm](https://zeruik.top/samples/Atlas.pptx), [A at 45 mm](https://zeruik.top/samples/Atlas-reviewed.pptx) and [B at 35 mm](https://zeruik.top/samples/Atlas-left.pptx). Check the title and the other two slides. |
+| [Use automatic lookup](docs/phone-queue.md) | Ask what the assistant can do and then ask for the weather in Shanghai today. Only the second question needs fresh data. |
+| [Switch computers](docs/connection-3.0.md) | Check device IDs before stopping a task in Work. Other computers keep running. Check receipts after reconnecting. |
+| [Transfer a video](docs/transfer-3.0.md) | Receive on request and export the clip separately. Clearing temporary files preserves your exported copy. The per-video limit is 24 MiB. |
+
+**Switching connections?** Automatic project summaries stay with the model connection that produced them. Project notes you wrote still apply across connections. Check the conversation and any material you choose to hand off separately.
+
+On desktop, review placement rules across slides, recheck linked spreadsheet cells and preview selected conclusions from a conversation branch. See [private networking](docs/private-link.md) and [memory controls](docs/memory-3.0.md).
+
 ## 3.0.1 · Automatic lookup in mobile Chat
 
 [Desktop release notes](https://github.com/Zeruik/TechCode/releases/tag/v3.0.1) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.1) · [Download by platform](https://zeruik.top/en.html#download)

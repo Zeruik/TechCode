@@ -13,6 +13,23 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 | 手机升级、连接电脑或找不到配对码 | [手机端更新](docs/companion-2.9.md#安卓应用内更新) · [扫码或输入配对名](docs/companion-2.9.md#用配对名连接电脑) · [排查连接](docs/companion-2.9.md#排查连接) |
 | 切换项目、管理权限或更新 | [对话与项目](#对话与项目) · [权限与数据](#权限与数据) · [软件升级](#软件升级) |
 
+## 3.1.0 · 把手上的事接着做
+
+[桌面版下载与校验](https://github.com/Zeruik/TechCode/releases/tag/v3.1.0) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.0) · [双端操作指南](docs/handoff-3.1.md) · [官网在线体验](https://zeruik.top/#demo) · [45 秒双语实录](https://zeruik.top/media/handoff-2b618e62ef.mp4)
+
+在电脑上选中第 2 页的一张图，在手机上对比左右两个位置，再确认要留下的版本。TechCode 把结果另存，供你重新打开检查。电脑撤销分享或更换底稿时，手机会说明审阅为何结束，并关闭此前的确认入口。
+
+| 试一试 | 操作 | 你可以核对什么 |
+| --- | --- | --- |
+| [对比同一张图的两个位置](docs/review-3.0.md) | 在手机上切回上一方案，电脑核对新预览 | [原图 X 40 mm](https://zeruik.top/samples/Atlas.pptx) · [A 右移至 45 mm](https://zeruik.top/samples/Atlas-reviewed.pptx) · [B 左移至 35 mm](https://zeruik.top/samples/Atlas-left.pptx) |
+| [让聊天自己判断是否查询](docs/phone-queue.md) | 先问“你能做啥呀”，再问“明天会下雨吗”，接着只回复“上海” | 只在需要核实且地点明确后发起天气查询。来源与时间随结果展示 |
+| [换一台电脑继续](docs/connection-3.0.md) | 通过设备编号分辨同名电脑，在「工作」核对后停止指定任务 | 另一台继续运行。断线后先查回执，草稿由你决定是否带回 |
+| [交接一段视频](docs/transfer-3.0.md) | 选择接收并播放，拖进度，按需保存到文件 | 单份不超过 24 MiB。缓存与主动导出的文件分开管理 |
+
+**更换模型连接时**，同一项目的自动摘要只会提供给生成它的连接。你手写的项目记忆仍在项目内共享。已有对话和你主动交接的内容有各自的范围，切换前请核对。
+
+桌面还可以逐页预演项目内的图片排版规则，核对关联表格变化，预览要从对话分支引用的结论。需要自己管理连接时，可选[专属中继](docs/private-link.md)。[了解记忆和删除范围](docs/memory-3.0.md)。
+
 ## 3.0.1 · 手机纯对话按需联网
 
 [桌面版更新说明](https://github.com/Zeruik/TechCode/releases/tag/v3.0.1) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.1) · [按设备下载](https://zeruik.top/#download)
