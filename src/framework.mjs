@@ -28,7 +28,7 @@ import {phoneSearch} from './phone-search.mjs'
 import {earlierWeather,releaseDomain,priorChatText} from './chat-evidence.mjs'
 import {weatherAction,runWeatherAction} from './scheduled-weather.mjs'
 import {slideProposal} from './slide-request.mjs'
-import {optionalLookup,aboutAssistant,weatherQuestion,questionPeriod,lookupDeclined,lookupStatus} from './chat-lookup.mjs'
+import {optionalLookup,aboutAssistant,weatherQuestion,cityPrompt,lookupDeclined,lookupStatus} from './chat-lookup.mjs'
 const user=text=>({role:'user',content:[{type:'text',text}]})
 const workerText=value=>String(value??'').slice(0,4000)
 // Project rules live in plain markdown at the project root, like AGENTS.md in
@@ -807,7 +807,7 @@ export async function runAgent(opts){
     c.onRun?.()
     c.emit({type:'session',session})
     c.emit({type:'awaitCity'})
-    c.emit({type:'text',part:randomUUID(),delta:'想查哪个城市'+['今天','明天','后天','未来三天'][missingCity]+questionPeriod(c)+'的天气？直接回复城市名就好，比如“上海”。我不会读取你的位置。'})
+    c.emit({type:'text',part:randomUUID(),delta:cityPrompt(c,missingCity)})
     return {session}
   }
   if(c.mediaInput)c.mediaInput=scopePdfs(c.mediaInput)

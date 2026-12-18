@@ -282,3 +282,73 @@ test('a time-only follow-up asks for the missing city and never reuses the old l
   assert.deepEqual(chatLookup(second),{})
   assert.deepEqual(chatLookup({...second,prompt:'杭州明早天气如何'},first),{chatSearch:true})
 })
+
+test('both examples displayed in Chat work verbatim and never make the capability question itself public',()=>{
+  for(const [prompt,query] of [
+    ['你能做啥呀','上海明天天气'],['小红能做些啥？','上海明天天气'],['你能做点什么呀','上海明天天气'],
+    ['你能自己决定上网吗？','上海明天天气'],['你能查天气吗？','上海明天天气'],
+    ['现在能联网查资料吗','上海明天天气'],['你能连网查新闻吗','上海明天天气'],
+    ['你这里能上网吗','上海明天天气'],['我想问你能做什么呀','上海明天天气'],
+    ['Does TechCode have internet access?','weather in Shanghai tomorrow'],
+    ['What can you do?','weather in Shanghai tomorrow'],['What can you do for me?','weather in Shanghai tomorrow'],
+    ['Can you check the weather?','weather in Shanghai tomorrow']
+  ]){
+    const c={...autoChat,prompt},sample=lookupStatus(c)?.match(/“([^”]+)”/u)?.[1]
+    assert.deepEqual(chatLookup(c),{},prompt)
+    assert.equal(optionalLookup(c),null,prompt)
+    assert.equal(weatherQuestion(c),undefined,prompt)
+    assert(sample,prompt)
+    const next={...autoChat,prompt:sample}
+    assert.deepEqual(chatLookup(next),{chatSearch:true},sample)
+    assert.equal(resolvedLookup(next),query,sample)
+    assert.deepEqual(chatLookup({...next,lookup:'off'}),{})
+    assert(!lookupStatus({...c,lookup:'off'})?.includes(sample))
+  }
+})
+
+test('weather questions keep a known city and the requested local period only',()=>{
+  for(const [prompt,query] of [
+    ['Will it rain in Shanghai tomorrow?','weather in Shanghai tomorrow'],
+    ['Will it rain tomorrow in Shanghai?','weather in Shanghai tomorrow'],
+    ['Will it rain this afternoon in London?','weather in London today afternoon'],
+    ['Can you search for weather in Tokyo?','weather in Tokyo today'],
+    ['Will it snow in New York tomorrow morning?','weather in New York tomorrow morning'],
+    ['Is it going to rain in San Francisco tonight?','weather in San Francisco today night'],
+    ['Do I need an umbrella in London this afternoon?','weather in London today afternoon'],
+    ['What is the weather in Tokyo this evening?','weather in Tokyo today evening'],
+    ['Can you check the weather in London tomorrow?','weather in London tomorrow'],
+    ['上海明天要不要打伞','上海明天天气'],['上海今天会不会很热','上海今天天气'],
+    ['你能查一下上海天气吗','上海今天天气'],['你能查今天上海的天气吗','上海今天天气'],
+    ['请你查一下上海天气','上海今天天气'],['你能搜一下今天上海的天气吗','上海今天天气'],
+    ['明天上海那边要不要带伞？','上海明天天气'],['香港今天会很热吗','香港今天天气']
+  ]){
+    assert.equal(publicLookup(prompt),query,prompt)
+    assert.equal(optionalLookup({...autoChat,prompt}),null)
+    for(const override of [{companion:null},{chatOnly:false},{lookup:'off'},{files:['draft']},{media:[{}]},{inserts:[{}]}])
+      assert.deepEqual(chatLookup({...autoChat,prompt,...override}),{})
+  }
+  const last={...autoChat,prompt:'Will it rain tomorrow morning?',status:'done',awaitCity:true}
+  assert.equal(weatherQuestion(last),1)
+  assert.equal(questionPeriod(last),'早上')
+  const now={...autoChat,prompt:'London',at:last.at+1}
+  assert.deepEqual(chatLookup(now,last),{chatSearch:true,weatherDay:1,weatherPeriod:'早上'})
+  assert.deepEqual(chatLookup({...now,companion:'different'},last),{})
+})
+
+test('a weather example quoted for editing, a private location or an opt-out never leaves chat',()=>{
+  for(const prompt of ['Translate “Will it rain in Shanghai tomorrow?”','Do not search, will it rain in Shanghai tomorrow?',
+    'Can you check the weather in my office?', 'Will it rain in confidential park tomorrow?', 'Will it rain in London tomorrow? No internet.',
+    'Will it rain in London and Paris tomorrow?', 'Will it rain in London tomorrow morning tonight?',
+    'Will it rain tomorrow in London tonight?', 'Do not look up the weather in Shanghai tomorrow',
+    'Can you search for weather in Tokyo office?', '上海今天有点冷', '你能帮我把上海天气四个字翻译成英文吗',
+    '你能查一下我住的小区天气吗', '请你搜一下上海天气，别联网', '你能编一段北京天气预报吗',
+    'Will it rain in London tomorrow? Add my notes', 'Will it rain in Shanghai tomorrow?\nTokyo',
+    'Will it rain in 100 New York Lane tomorrow?', '天气通知，上海那边要不要带伞？', '不要查，香港今天会很热吗',
+    'Can you check the weather in London for my file?', 'How do I ask “Will it rain in Shanghai tomorrow?”']){
+    const q={...autoChat,prompt}
+    assert.equal(publicLookup(prompt),null,prompt)
+    assert.equal(optionalLookup(q),null,prompt)
+    assert.equal(weatherQuestion(q),undefined,prompt)
+    assert.deepEqual(chatLookup(q),{},prompt)
+  }
+})

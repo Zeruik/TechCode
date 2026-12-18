@@ -1,5 +1,5 @@
 import {knownCity} from './city-cues.mjs'
-import {periodName} from './weather-period.mjs'
+import {periodKey,periodName} from './weather-period.mjs'
 import {publicTopic} from './lookup-topics.mjs'
 import {omitNotes} from './turn-privacy.mjs'
 // Pure chat makes a per-message routing decision on the computer. Never
@@ -13,7 +13,7 @@ const askForHelp=/^(?:小红[, ]*)?(?:您|你)(?:能不能|能|可以|可不可�
 // Do not let a model mistake older evidence for a question about its identity.
 export function aboutAssistant(text){
   const q=normalized(text)
-  return /^(?:(?:嗨|你好|小红|请问|那么|那)[, ]*)?(?:(?:你|您|小红|TechCode|这个助手)(?:现在|都|到底|还)?(?:是谁|叫什么(?:名字)?|能做(?:什么|啥)|会做(?:什么|啥)|有什么(?:功能|本领|能力)|能帮我(?:做|干)?(?:什么|啥)|能干(?:什么|啥)|(?:会|能|可以)(?:做|干)(?:嘛|啥|什么)|有哪些(?:功能|本领|能力)|(?:能|可以|支持)(?:联网|上网|查询?天气))|你会什么|介绍一下你自己|自我介绍一下|what can you do|who are you|what(?:'s| is) your name)[呀啊吗呢嘛啦吧哦!！。?？~ ]*$/iu.test(q)
+  return /^(?:(?:嗨|你好|小红|请问|我想问|那么|那)[, ]*)?(?:(?:你|您|小红|TechCode|这个助手)(?:现在|都|到底|还)?(?:是谁|叫什么(?:名字)?|能做(?:什么|啥)|会做(?:什么|啥)|有什么(?:功能|本领|能力)|能帮我(?:做|干)?(?:什么|啥)|能干(?:什么|啥)|(?:会|能|可以)(?:做|干)(?:点|些|点儿)?(?:嘛|啥|什么)|有哪些(?:功能|本领|能力)|(?:能|可以|支持)(?:联网|上网|查询?天气))|你会什么|介绍一下你自己|自我介绍一下|what can you do(?: for me)?|who are you|what(?:'s| is) your name)[呀啊吗呢嘛啦吧哦!！。?？~ ]*$/iu.test(q)
 }
 export const lookupDeclined=text=>refusal.test(normalized(text))||optOut.test(normalized(text))
 export function localConversation(text){
@@ -24,7 +24,23 @@ export function localConversation(text){
 // These match the whole request. A city is the only user-specified value
 // passed to geocoding, never a coordinate, address or free-form paragraph.
 const weatherIntro=/^(?:小红,?)?(?:(?:请问|请|我想知道|想知道|问一下|想问下|麻烦你|麻烦|能不能|能否|可以|能)?(?:帮忙|帮我|给我)?(?:查询一下|查一下|查一查|查下|查查|查询|查|看一下|看一眼|看下|看看|告诉我)?)(?:我(?=(?:今天|明天|后天)?(?:出门在|要去|在|到|去)))?/u
-const weatherEn=/^(?:(?:what(?:'s| is) (?:the )?|how(?:'s| is) (?:the )?)?(?:weather|temperature|forecast) (?:in |for )?)([a-z][a-z -]{1,34}?)(?: (today|tomorrow))?$/iu
+// Accept complete requests only. Reduce them to the same city/day/period
+// contract as Chinese. Never forward a raw sentence or infer a location.
+const weatherEn=/^(?:(?:what(?:['’]s| is) |how(?:['’]s| is) )?(?:the )?(?:weather|temperature|forecast)(?: (?:in |for )?([a-z][a-z -]{1,34}))?|(?:will it (?:rain|snow)|is it (?:going to (?:rain|snow)|raining|snowing)|do i need an umbrella)(?: in ([a-z][a-z -]{1,34}))?)$/iu
+const timeEn=/ (?:(today|tomorrow)(?: (late morning|morning|noon|afternoon|evening|night))?|this (late morning|morning|afternoon|evening)|tonight)$/iu
+function englishWeather(raw){
+  // Both “rain tomorrow in London” and “rain in London tomorrow” have
+  // one time slot. A second day, person, address or extra clause won't fit.
+  const q=raw.replace(/ +/gu,' ').replace(/ (today|tomorrow|tonight|this (?:morning|afternoon|evening)) (in [a-z][a-z -]{1,34})$/iu,' $2 $1')
+  const time=timeEn.exec(q)
+  const parts=weatherEn.exec(time?q.slice(0,time.index):q)
+  if(!parts)return
+  const named=parts[1]||parts[2]
+  const city=knownCity(named)
+  if(named?(!city||citiesOnly.test(city)):!time)return
+  const slot=time?.[2]||time?.[3]||(time?.[0].toLowerCase()===' tonight'?'night':'')
+  return {city,day:time?.[1]?.toLowerCase()==='tomorrow'?1:0,period:periodKey(slot.toLowerCase())}
+}
 const citiesOnly=/我|你|他|她|本地|当地|什么|多少|能否|现在|今天|明天|后天|未来|当前|这里|学校|园区|公司|单位|小区|路|街|村|宿舍|住|姓名|隐私|新闻|天气|查|帮|看看|不是|请|测试|输出|解释|关于|研究|模拟|分析|给|写|讲|翻译|报道|播报|秘密|的|有没有|(?:.+和.+)|以及|home|address|phone|here|please|office/iu
 const reports='(?:时政(?:新闻)?|新闻|头条|要闻|热点|快讯|时事)'
 const bulletin='(?:有没有|有)(?:什么|哪些|啥)'
@@ -37,10 +53,10 @@ function takeTime(s){
   const match=/^(今天|今日|现在|当前|明天|后天|未来三天|这三天)?(早晨|早上|上午|中午|下午|傍晚|晚上)?/u.exec(s)
   return {date:match[1],period:match[2]==='早晨'?'早上':match[2],rest:s.slice(match[0].length)}
 }
-const umbrella=/^(?:出门)?(?:要不要|需要不需要|需不需要|需要|要|用不用|用)?(?:带不带|带)(?:把)?雨?伞(?:吗|呢|么|啊|呀|吧|不)?$/u
+const umbrella=/^(?:出门)?(?:要不要|需要不需要|需不需要|需要|要|用不用|用)?(?:带不带|带|打)(?:把)?雨?伞(?:吗|呢|么|啊|呀|吧|不)?$/u
 const conditions=/^(?:的)?(?:什么|多少|最高|最低|会不会|会|有没有|有|要)?(?:天气预报|天气|天儿|气温|温度|多少度|几度|下雨|下不下雨|降雨|下雪|雨|热不热|冷不冷|冷|热|穿什么好)(?:怎么样|怎样|如何|咋样|是什么|是多少度?|多少度?|几度|吗|呢|啊|呀|啦|么|吧|不){0,2}$/u
 function weatherText(s){
-  if(umbrella.test(s))return true
+  if(umbrella.test(s)||/^(?:会不会(?:很|特别|有点)(?:冷|热)(?:吗|呢)?|(?:会)?(?:很|特别|有点)(?:冷|热)(?:吗|么|呢))$/u.test(s))return true
   if(/^(?:热|冷|雨|(?:天气|气温|温度|雨|降雨)是什么)$/u.test(s))return false
   if(conditions.test(s))return true
   // Either "天气，带伞吗" or "天气怎么样需要带伞吗". Account for
@@ -72,7 +88,7 @@ function chineseWeather(raw){
   for(let n=Math.min(place.length-1,8);n>=2;n--){
     const city=knownCity(place.slice(0,n))
     if(!city||citiesOnly.test(city))continue
-    const after=takeTime(place.slice(n).replace(/^[,?。]/u,''))
+    const after=takeTime(place.slice(n).replace(/^(?:那边)?[,?。]?/u,''))
     const subject=after.rest.replace(/^[,?。]/u,'')
     if(weatherText(subject)||subject==='雨')return make(city,after)
   }
@@ -80,16 +96,20 @@ function chineseWeather(raw){
 function weather(raw){
   const hit=chineseWeather(raw)
   if(hit?.city)return hit.city+whenZh[hit.day]+(hit.period||'')+'天气'
-  const period=raw.match(/ (?:today|tomorrow) (morning|late morning|noon|afternoon|evening|night)$/iu)?.[1]
-  const en=(period?raw.slice(0,-period.length-1):raw).match(weatherEn)
-  if(en&&knownCity(en[1])&&!citiesOnly.test(en[1]))return 'weather in '+en[1].trim()+' '+(en[2]?.toLowerCase()||'today')+(period?' '+period.toLowerCase():'')
+  const english=englishWeather(raw)
+  if(english?.city)return 'weather in '+english.city+(english.day?' tomorrow':' today')+(english.period?' '+periodName(english.period):'')
 }
 export function publicLookup(text){
   if(typeof text!=='string'||text.length>200||/[\p{Cc}\p{Cf}]/u.test(text))return null
   const q=normalized(text).replace(/[?!。！？，,.~ ]+$/u,'').replace(askForHelp,'')
-  if(!q||privateData.test(q)||localConversation(q))return null
-  const city=weather(q)
+  if(!q||privateData.test(q)||lookupDeclined(q))return null
+  // “Can you check the weather?” is a capability question. Only a
+  // complete forecast with an explicitly named city passes this shortcut.
+  const specific=q.replace(/^can you (?:check|search for) (?:the )?(?=weather (?:in|for) )/iu,'')
+    .replace(/^(?:请)?(?:你|您)(?:能不能|可不可以|能|可以)?(?:查|搜|看)(?:询|索)?(?:一下|下)?/u,'')
+  const city=weather(specific)
   if(city)return city
+  if(localConversation(q))return null
   const compact=q.replaceAll(' ','')
   const two=compact.match(mix)
   if(two){
@@ -118,8 +138,8 @@ function plainPhoneQuestion(t){
 export function lookupStatus(t){
   if(!plainPhoneQuestion(t)||t.chatSearch||typeof t.prompt!=='string'||t.prompt.length>80)return
   const q=normalized(t.prompt).replace(/[!?。！？，,.~ ]+$/u,'')
-  const zh=/^(?:(?:小红|嗨|你好|请问)[, ]*)?(?:(?:你|您|小红|TechCode|这个助手|纯对话)(?:现在|到底|还|也)?)?(?:能不能|可不可以|能|会|可以|支持)(?:(?:自动|自己|按需)?(?:联网|上网)(?:搜(?:索)?|查(?:询)?)?(?:资料|天气|新闻)?|(?:帮我|给我|帮忙)?(?:查询?|看)(?:一下|下)?天气)(?:吗|么|嘛|呢|不|呀|啊)?$/iu
-  const en=/^can you (?:go online|(?:browse|search|access) (?:the )?(?:web|internet)|check (?:the )?weather)$/iu
+  const zh=/^(?:(?:小红|嗨|你好|请问)[, ]*)?(?:(?:你|您|小红|TechCode|这个助手|纯对话))?(?:现在|这里|到底|还|也)?(?:能不能|可不可以|能|会|可以|支持)(?:(?:自动|自己(?:决定)?|按需)?(?:联网|连网|上网)(?:搜(?:索)?|查(?:询)?)?(?:资料|天气|新闻)?|(?:帮我|给我|帮忙)?(?:查询?|看)(?:一下|下)?天气)(?:吗|么|嘛|呢|不|呀|啊)?$/iu
+  const en=/^(?:does techcode have internet access|can you (?:go online|(?:browse|search|access) (?:the )?(?:web|internet)|check (?:the )?weather))$/iu
   const auto=t.lookup==='auto'
   // A capability overview describes what this client actually offers, even
   // with a model that has never encountered TechCode or its mobile settings.
@@ -162,7 +182,7 @@ function awaitingWeather(t){
   if(!eligible(t)||t.chatSearch||typeof t.prompt!=='string'||t.prompt.length>48||localConversation(t.prompt))return
   const raw=normalized(t.prompt).replace(/[?!。！？，,.~ ]+$/u,'').replace(askForHelp,'')
   if(privateData.test(raw)||lookupStatus(t))return
-  const hit=t.weatherFollowup===true?followupTime(t.prompt):chineseWeather(raw)
+  const hit=t.weatherFollowup===true?followupTime(t.prompt):chineseWeather(raw)??englishWeather(raw)
   if(hit&&!hit.city)return hit
 }
 export function weatherQuestion(t){
@@ -170,6 +190,15 @@ export function weatherQuestion(t){
 }
 export function questionPeriod(t){
   return awaitingWeather(t)?.period||''
+}
+export function cityPrompt(t,day){
+  const slot=questionPeriod(t)
+  if(/^[a-z]/iu.test(normalized(t.prompt))){
+    const period=periodName(slot)
+    const when=day===1?'tomorrow'+(period?' '+period:''):period==='night'?'tonight':period?'this '+period:'today'
+    return 'Which city should I check for '+when+'? Reply with just the city name, for example “Shanghai”. I won’t read your location.'
+  }
+  return '想查哪个城市'+['今天','明天','后天','未来三天'][day]+slot+'的天气？直接回复城市名就好，比如“上海”。我不会读取你的位置。'
 }
 export function resolvedLookup(t){
   if(!eligible(t))return null

@@ -666,3 +666,22 @@ test('weather capability and an actual forecast request are separate decisions',
   assert.equal(mixed.models.length,0)
   assert.match(mixed.events.at(-1).delta,/早上逐小时/)
 })
+
+test('the exact English example resolves a next-day city forecast without leaking context or paying a model',async()=>{
+  const geo={...city,name:'Shanghai',country:'China',admin1:'Shanghai'}
+  const q=start({prompt:'Will it rain in Shanghai tomorrow?',lookup:'auto'},
+    n=>Response.json(n===1?{results:[geo]}:forecast()))
+  await q.pending
+  assert.equal(q.calls.length,2)
+  assert.equal(q.calls[0].url.searchParams.get('name'),'Shanghai')
+  assert.equal(q.calls[0].url.searchParams.get('language'),'en')
+  assert.equal(q.calls[1].url.searchParams.get('forecast_days'),'2')
+  assert(q.calls.every(({url})=>!/(hidden|rain|draft)/i.test(url.href)))
+  assert.equal(q.models.length,0)
+  assert.match(q.events.at(-1).delta,/Open-Meteo[\s\S]*Shanghai[\s\S]*明天/)
+  const missing=start({prompt:'Will it rain tomorrow morning?',lookup:'auto',chatSearch:false})
+  await missing.pending
+  assert(missing.events.some(e=>e.type==='awaitCity'))
+  assert.match(missing.events.at(-1).delta,/Which city.*tomorrow morning/)
+  assert.equal(missing.calls.length+missing.models.length,0)
+})
