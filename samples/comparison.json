@@ -15,5 +15,12 @@
   "unit": "mm",
   "before": 40,
   "after": 45,
-  "sampleData": true
+  "sampleData": true,
+  "alternative": {
+    "version": "3.1.0",
+    "file": "Atlas-left.pptx",
+    "before": 40,
+    "after": 35,
+    "output": "e863ddd6e43bf086c10893b4102142079148f8f1c3a802df8f9be8f99524a047"
+  }
 }
