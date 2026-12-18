@@ -1,6 +1,7 @@
 import {knownCity} from './city-cues.mjs'
 import {periodName} from './weather-period.mjs'
 import {publicTopic} from './lookup-topics.mjs'
+import {omitNotes} from './turn-privacy.mjs'
 // Pure chat makes a per-message routing decision on the computer. Never
 // extrapolate a public query from history, a file, a draft or model output.
 const privateData=/[\p{Cc}\p{Cf}\p{Cs}\\/@=<>#%:：]|\w+\.\w{2,}|\d(?:[(). -]*\d){6,}|密码|密钥|口令|验证码|配对码|身份证|手机号|银行卡|住址|家庭地址|我家|小区|门牌|用户名|账号|我叫|我的|我们|附近|这里|所在位置|当前位置|姓名|电话|邮件|邮箱|地址|项目|附件|文件|聊天|私密|隐私|个人|内部|保密|草稿|令牌|token|secret|api[ _-]?key|password|passwd|cookie|bearer|authorization|private[ _-]?key|localhost|\b(?:my|our|me|private|file|attachment|nearby|internal|confidential)\b/iu
@@ -51,9 +52,11 @@ function weatherText(s){
   return false
 }
 const dayIndex=d=>/三天/u.test(d)?3:d==='后天'?2:d==='明天'?1:0
+function expandTime(raw){
+  return raw.replace('明日','明天').replace(/(今|明)(早|晚)/u,(_,day,slot)=>day+'天'+(slot==='早'?'早上':'晚上'))
+}
 function chineseWeather(raw){
-  const compact=raw.replaceAll(' ','').replace(weatherIntro,'').replace('明日','明天')
-    .replace(/(今|明)(早|晚)/u,(_,day,slot)=>day+'天'+(slot==='早'?'早上':'晚上'))
+  const compact=expandTime(raw.replaceAll(' ','').replace(weatherIntro,''))
   const parts=compact.split(/[,?。]/u)
   const suffix=parts.length===2&&knownCity(parts[1])
   const start=takeTime(suffix?parts[0]:compact)
@@ -143,13 +146,23 @@ export function lookupStatus(t){
 function eligible(t){
   return t.lookup==='auto'&&plainPhoneQuestion(t)
 }
+// A verified weather receipt can disambiguate “明早呢？” but cannot
+// supply the previous location, make a search or imply any new forecast.
+function followupTime(text){
+  if(typeof text!=='string'||text.length>32||/[\p{Cc}\p{Cf}]/u.test(text))return
+  const slot=normalized(text).replaceAll(' ','').replace(/^(?:那(?:么)?|还有|再看),?/u,'')
+    .replace(/(?:呢|怎么样|如何|呢呀|呀)?[。?!~]*$/u,'')
+  const {date,period,rest}=takeTime(expandTime(slot))
+  if(rest||!date&&!period||dayIndex(date)===3&&period)return
+  return {day:dayIndex(date),period}
+}
 // A single explicit reply with a city may fill a missing city. Carry the
 // time slot only, never past conversation text, location or model content.
 function awaitingWeather(t){
   if(!eligible(t)||t.chatSearch||typeof t.prompt!=='string'||t.prompt.length>48||localConversation(t.prompt))return
   const raw=normalized(t.prompt).replace(/[?!。！？，,.~ ]+$/u,'').replace(askForHelp,'')
   if(privateData.test(raw)||lookupStatus(t))return
-  const hit=chineseWeather(raw)
+  const hit=t.weatherFollowup===true?followupTime(t.prompt):chineseWeather(raw)
   if(hit&&!hit.city)return hit
 }
 export function weatherQuestion(t){
@@ -172,14 +185,19 @@ export function resolvedLookup(t){
 export function chatLookup(t,last){
   if(!eligible(t))return {}
   if(publicLookup(t.prompt))return {chatSearch:true}
-  if(!t.queued&&last?.awaitCity===true&&last.status==='done'&&last.companion===t.companion&&!last.borrowed&&
-    !last.queued&&!last.inserts?.length&&last.model===t.model&&t.at>=last.at&&t.at-last.at<5*60000){
+  if(!last||t.queued||t.borrowed||last.status!=='done'||last.companion!==t.companion||last.borrowed||
+    last.queued||last.inserts?.length||last.model!==t.model||!(t.at>=last.at&&t.at-last.at<5*60000)||
+    omitNotes(t)||omitNotes(last))return {}
+  if(last.awaitCity===true){
     const pending=awaitingWeather(last)
     if(pending){
       const when={weatherDay:pending.day,...pending.period?{weatherPeriod:pending.period}:{}}
       if(resolvedLookup({...t,...when}))return {chatSearch:true,...when}
     }
   }
+  if(last.chatSearch&&eligible(last)&&followupTime(t.prompt)&&last.items?.some(i=>
+      i.kind==='tool'&&i.tool==='Search'&&i.done&&!i.failed&&['Open-Meteo','Open-Meteo + Bing'].includes(i.directSource)))
+    return {weatherFollowup:true}
   return {}
 }
 

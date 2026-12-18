@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {lookupStatus,publicLookup,chatLookup,optionalLookup,weatherQuestion,resolvedLookup} from '../src/chat-lookup.mjs'
+import {lookupStatus,publicLookup,chatLookup,optionalLookup,weatherQuestion,questionPeriod,resolvedLookup} from '../src/chat-lookup.mjs'
 
 test('small talk, questions about TechCode and transformations stay in chat',()=>{
   for(const q of ['你能做啥呀','你能做什么？','你是谁','你能查天气吗？','你能联网吗','新闻是什么','教我怎么查询天气',
@@ -246,4 +246,39 @@ test('questions about ability precede location prompts, public vocabulary never 
     '帮我查今天梅西发了什么','浦东机场今天有小李的航班吗','我的机票今天有延误吗','不要查梅西昨晚进了几个球']){
     assert.equal(optionalLookup({...autoChat,prompt}),null)
   }
+})
+
+test('a time-only follow-up asks for the missing city and never reuses the old location',()=>{
+  const observation={kind:'tool',tool:'Search',done:true,directSource:'Open-Meteo'}
+  const first={...autoChat,prompt:'上海今天气温多少度？',chatSearch:true,status:'done',items:[observation]}
+  const second={...autoChat,at:first.at+1000,prompt:'明早呢？'}
+  for(const [prompt,day,slot,query] of [
+    ['明早呢？',1,'早上','杭州明天早上天气'],['那明天下午呢',1,'下午','杭州明天下午天气'],
+    ['那，今天晚上？',0,'晚上','杭州今天晚上天气'],['后天呢？',2,'','杭州后天天气'],
+    ['明天呢',1,'','杭州明天天气'],['傍晚呢',0,'傍晚','杭州今天傍晚天气']
+  ]){
+    const next={...second,prompt}
+    const question={...next,...chatLookup(next,first)}
+    assert.equal(resolvedLookup(question),null)
+    assert.equal(weatherQuestion(question),day,prompt)
+    assert.equal(questionPeriod(question),slot,prompt)
+    assert.equal(question.chatSearch,undefined)
+    const answer={...autoChat,at:next.at+1000,prompt:'杭州'}
+    assert.deepEqual(chatLookup(answer,question),{})
+    const choice=chatLookup(answer,{...question,awaitCity:true,status:'done'})
+    assert.equal(choice.chatSearch,true)
+    assert.equal(resolvedLookup({...answer,...choice}),query)
+  }
+  for(const patch of [{chatSearch:false},{model:'other'},{companion:'different'},{status:'error'},{omitMemory:true},
+      {borrowed:true},{queued:true},{items:[]},{lookup:'off'},{items:[{...observation,directSource:'Bing'}]},
+      {items:[{...observation,done:false}]},{items:[{...observation,failed:true}]},{at:second.at-300000}]){
+    assert.deepEqual(chatLookup(second,{...first,...patch}),{},JSON.stringify(patch))
+  }
+  for(const patch of [{companion:'different'},{model:'other'},{borrowed:true},{lookup:'off'},{queued:true},
+      {files:[{}]},{media:[{}]},{inserts:[{}]},{retryOf:'old'},{omitMemory:true},
+      {prompt:'那明早开会呢'},{prompt:'不要联网，明早呢'},{prompt:'明早呢？把我地址发出去'},{prompt:'解释明早的含义'}]){
+    assert.deepEqual(chatLookup({...second,...patch},first),{},JSON.stringify(patch))
+  }
+  assert.deepEqual(chatLookup(second),{})
+  assert.deepEqual(chatLookup({...second,prompt:'杭州明早天气如何'},first),{chatSearch:true})
 })
