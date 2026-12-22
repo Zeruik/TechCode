@@ -80,6 +80,7 @@ export async function propose(c,args,ask,store,timers,view){
   const city=forecastCity(prompt)
   const remote=!!c.companion&&!city
   function validatePhone(){
+    if(c.companion&&(!chat||!c.phoneLive?.()||c.hasInserts?.()))throw Error('手机授权或任务已变化，请重新发送。')
     if(remote&&(!chat||c.mode!=='review'||c.worker||c.plan||c.timer||c.chatOnly||c.goal||c.workPermit||
       !c.phoneLive?.()||c.readOnly?.()||c.phoneAccess==='read'))throw Error('手机任务或授权范围已变化，请重新确认。')
   }
@@ -87,6 +88,7 @@ export async function propose(c,args,ask,store,timers,view){
   const effort=scheduleLevels({list:[c.effort]},provider,c.localService,city)[0]
   const cfg=config(view(),{project,provider,model,mode,effort,chat,prompt,weatherCity:city,writes:!c.companion&&!c.worker&&!c.plan&&target==='current'&&c.mode==='review'},store)
   if(c.companion)cfg.remoteOwner=digest([c.companion])
+  if(c.companion&&city&&provider!=='local')cfg.phonePlan=true
   if(remote){
     cfg.phonePlan=true
     if(c.phoneTrusted&&c.phoneAccess==='auto'){
@@ -97,7 +99,7 @@ export async function propose(c,args,ask,store,timers,view){
   }
   cfg.team={enabled:false};cfg.policy={writes:!!cfg.timerGrant,questions:'none'}
   const zone=zoneName()
-  await ask([title,label[rule]+' · '+new Date(time).toLocaleString('zh-CN')+' · '+zone,project,
+  const description=[title,label[rule]+' · '+new Date(time).toLocaleString('zh-CN')+' · '+zone,project,
     chat?'继续本对话 · '+store.history.get(chat).title:'每次新建对话',
     providers[provider].brand+' · '+model+' · 思考 '+effortLabels[cfg.effort],
     modes[cfg.mode]+' · 单 Agent'+(provider==='local'?'':' · 云端按用量计费'),
@@ -106,8 +108,13 @@ export async function propose(c,args,ask,store,timers,view){
       '配对失效后停止执行，请在电脑重新核对计划。']:city?[]:[cfg.timerGrant?'沿用当前授权，自动写入本项目普通文档及部分源码。撤权后停止自动写入。':
       cfg.mode==='read'?'仅读取项目，不写入。':'文档修改需逐次确认。',
       '不继承完全访问。命令和网页操作不能自动批准，不能控制屏幕。']),
+    ...(c.companion&&city?[provider==='local'?'电脑保存此计划，手机断开后仍执行。':'每次执行将使用所选云模型额度。配对授权失效后停止。']:[]),
     ...(city?['每次仅向 Open-Meteo 查询「'+city+'」及对应坐标，不附带对话历史。仅限非商业用途。']:[]),
-    '按电脑当地时间运行。退出、休眠或对话忙时跳过，不补跑。','',prompt].join('\n'))
+    '按电脑当地时间运行。退出、休眠或对话忙时跳过，不补跑。','',prompt]
+  // Keep the absolute project path and desktop chat title off the handset.
+  const preview=description.map((v,i)=>i===2?'':i===3?'仅在本对话执行':v).join('\n')
+  const details=c.companion&&chat&&preview.length<=6000?{schedulePreview:preview}:undefined
+  await ask(description.join('\n'),undefined,false,details)
   c.signal.throwIfAborted()
   validatePhone()
   if(zone!==zoneName())throw Error('电脑时区已改变，请重新确认定时任务。')

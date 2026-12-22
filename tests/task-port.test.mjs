@@ -481,3 +481,41 @@ test('phone schedule management is scoped, revision-bound and preserves paused p
   assert.throws(()=>call('schedule.update',{...req,id:randomUUID(),stamp:read().stamp}))
   assert(read().enabled)
 })
+
+test('Only the initiating phone can confirm the exact pending plan once, without file grants',t=>{
+  const {call,req,jobs,c,turn,port}=fixture(t)
+  const q={callId:'plan',tool:'Schedule',summary:'desktop-only-path',schedulePreview:'上海天气 · 每天 08:00'}
+  const pending=[q]
+  let decisions=[]
+  jobs.get=()=>({chat:c,job:{requests:pending}})
+  jobs.activeRequest=()=>({question:pending[0]})
+  jobs.permission=(_id,_turn,_call,yes)=>{pending.pop();decisions.push(yes)}
+  Object.assign(turn,{status:'running',mode:'review'})
+  const card=()=>call('thread.history',{scheduleApproval:1}).approval
+  assert.equal(call('thread.history').approval,null)
+  assert.equal(card().schedule,true)
+  assert.equal(card().after,q.schedulePreview)
+  assert(!JSON.stringify(card()).includes('desktop-only-path'))
+  const respond=(extra={})=>({...req(),scheduleApproval:1,call:'plan',token:card().token,yes:true,...extra})
+  const old=respond()
+  q.schedulePreview='上海天气 · 每天 09:00'
+  assert.throws(()=>call('approval.respond',old))
+  assert.throws(()=>call('approval.respond',respond({remember:true})))
+  assert.throws(()=>call('approval.respond',respond({scheduleApproval:0})))
+  for(const field of ['worker','linked']){
+    q[field]=true;assert.equal(card(),null);delete q[field]
+  }
+  const first=respond()
+  turn.companion='other'
+  assert.equal(card(),null)
+  assert.throws(()=>call('approval.respond',first))
+  turn.companion=port.device
+  c.options={mode:'read'}
+  assert.equal(card(),null)
+  c.options={mode:'review'}
+  const accepted=respond()
+  assert(call('approval.respond',accepted).accepted)
+  assert(call('approval.respond',accepted).duplicate)
+  assert.deepEqual(decisions,[true])
+  assert.equal(card(),null)
+})

@@ -330,3 +330,13 @@ test('forecast with clothing and travel tips remains bound to one scheduled quer
   assert.equal(f.questions.length,1)
   assert.equal(f.cities.length,2)
 })
+
+test('Daily phone shorthand locks the weather city and current thread, including a live authorized cloud selection',()=>{
+  const c={prompt:'每天早上8点查上海天气',mode:'review',schedule:()=>{},provider:'deepseek',chatId:'synthetic',companion:'test',phoneLive:()=>true}
+  const {draft}=weatherAction(c)
+  assert.equal(draft.target,'current')
+  assert.equal(draft.prompt,'查询上海今天的天气')
+  assert.match(draft.time,/T08:00$/)
+  assert.equal(weatherAction({...c,phoneLive:()=>false}),undefined)
+  assert.equal(weatherAction({...c,workPermit:'once'}),undefined)
+})

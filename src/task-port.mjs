@@ -58,7 +58,10 @@ function answerSlice(t,page=0,expected){
   return {answer:answer.slice(at(page*size),at((page+1)*size)),
     ...(marker?{moreText:{marker,page,pages}}:{})}
 }
-const ticket=(q,t)=>digest([t.id,q.callId,q.tool,q.summary,q.patch,t.access,t.model])
+const ticket=(q,t)=>digest([t.id,q.callId,q.tool,q.summary,q.patch,t.access,t.model,...(q.tool==='Schedule'?[q.schedulePreview,t.phoneAccess,t.phoneTrusted]:[])])
+const scheduleCard=(q,t,a)=>a.scheduleApproval===1&&q?.tool==='Schedule'&&!q.worker&&!q.linked&&!q.patch&&
+  !t.workPermit&&!t.timer&&!t.goal&&!t.plan&&t.mode==='review'&&typeof q.schedulePreview==='string'&&
+  q.schedulePreview.length>0&&safe(q.schedulePreview,6000)===q.schedulePreview
 export class TaskPort{
   constructor({store,jobs,ledger,root,device,control,start,valid,menu,unlock,recall,mode=store.prefs.mode,allowStandalone=false,trustedPhone=false}){
     this.draftMode=mode==='review'?'review':'read'
@@ -355,9 +358,10 @@ export class TaskPort{
           ...(x.verified&&/^[a-f0-9]{64}$/.test(x.sha256)?{sha256:x.sha256,bytes:x.bytes}:{})}))
       }))
       const q=e?.job?.requests?.[0]
-      const approval=this.control&&mine&&!queue.stopping&&!last.chatOnly&&options.mode!=='read'&&last.mode!=='read'&&writable(q)?
-        {call:q.callId,token:ticket(q,last),file:safe(q.summary),before:q.patch.before,after:q.patch.after,
-          remember:this.trustedPhone&&mayRemember(chat,last,q)}:null
+      const approval=this.control&&mine&&!queue.stopping&&!last.chatOnly&&options.mode!=='read'&&last.mode!=='read'?
+        scheduleCard(q,last,a)?{call:q.callId,token:ticket(q,last),schedule:true,file:'本对话 · 定时任务',after:q.schedulePreview}:
+        writable(q)?{call:q.callId,token:ticket(q,last),file:safe(q.summary),before:q.patch.before,after:q.patch.after,
+          remember:this.trustedPhone&&mayRemember(chat,last,q)}:null:null
       const reason=!this.control?'仅可查看，请在电脑配对时勾选可用连接。':chat.archived?'已归档的对话仅可查看。':
         !e&&!canStart&&chat.followups?.some(row=>row.device!==this.device)?'请先在电脑处理其他设备的排队消息。':!e&&!canStart?'没有可用的授权连接，请在电脑上验证模型或重新配对。':undefined
       return {items,revision,resume,provider:chat.provider,...(menu?{providers:menu.providers,selection:menu.selection,desktopSelection:menu.desktopSelection,computer:menu.computer,reason}:{}),more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
@@ -409,7 +413,8 @@ export class TaskPort{
       if(a.op==='approval.respond'){
         check(e&&mine&&!queue.stopping&&!last.chatOnly&&options.mode!=='read'&&typeof a.yes==='boolean')
         const {question:q}=jobs.activeRequest(chat.id,last.id,a.call)
-        check(last.mode!=='read'&&writable(q)&&ticket(q,last)===a.token)
+        if(q.tool==='Schedule')check(!chat.archived&&e.job.requests[0]===q)
+        check(last.mode!=='read'&&(writable(q)||scheduleCard(q,last,a)&&!a.remember)&&ticket(q,last)===a.token)
         if(a.remember===true){
           check(this.trustedPhone&&a.yes===true&&mayRemember(chat,last,q))
           jobs.allowPhoneFile(chat,last,q)

@@ -16,7 +16,7 @@ export function weatherAction(c){
   }
   if(!c.schedule||c.mode!=='review'||c.timer||c.worker||c.goal||c.plan||c.chatOnly||
     c.files?.length||c.media?.length||c.mediaInput?.length||c.skills?.length||c.retryNotes||c.retryOf)return
-  if(c.companion&&(c.provider!=='local'||!c.chatId||c.chatSearch||c.readOnly?.()))return
+  if(c.companion&&((c.provider!=='local'&&!c.phoneLive?.())||c.workPermit||!c.chatId||c.chatSearch||c.readOnly?.()))return
   const draft=dailyWeather(c.prompt)
   if(draft)return {draft}
 }
@@ -32,6 +32,7 @@ export async function runWeatherAction(c,{draft,city}){
   const release=await c.slots.acquire(signal)
   const current=()=>{
     signal.throwIfAborted()
+    if(c.phoneLive&&!c.phoneLive())throw Error('配对授权已失效，天气操作已停止。')
     if(c.hasInserts?.())throw Error('收到补充要求，本次天气操作已停止。请核对后重新发送。')
   }
   try{
@@ -49,19 +50,19 @@ export async function runWeatherAction(c,{draft,city}){
     const announce=summary=>{announced=true;emit({type:'tool',callId,tool,summary})}
     try{
       if(draft){
-        // Keep Schedule off the general phone tool list. Only a fixed local
-        // plan may reach the computer's explicit, one-time confirmation.
+        // No model-supplied arguments in this flow. Only the fixed weather
+        // plan may reach the user's explicit, one-time confirmation.
         if(c.companion){
           const check=()=>{
             current()
-            if(c.readOnly?.()||c.provider!=='local'||!c.chatId||JSON.stringify(dailyWeather(c.prompt))!==JSON.stringify(draft))
+            if(c.readOnly?.()||!c.phoneLive?.()||!c.chatId||JSON.stringify(dailyWeather(c.prompt))!==JSON.stringify(draft))
               throw Error('计划或权限已变化，请重新发送。')
           }
           check()
-          answer=await c.schedule(c,draft,async summary=>{
+          answer=await c.schedule(c,draft,async (summary,_patch,_auto,details)=>{
             check()
             announce(summary)
-            if(!await c.ask({tool,callId,summary},signal))throw Error('未获电脑确认，没有创建定时任务。')
+            if(!await c.ask({tool,callId,summary,...details},signal))throw Error('未获确认，没有创建定时任务。')
             check()
           })
         }else answer=await execute({...c,announce,

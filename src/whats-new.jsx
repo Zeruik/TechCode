@@ -21,7 +21,7 @@ export function WhatsNew({close,go}){
           请指定城市，例如「查询上海今天的天气」。
         </Feature>
         <Feature icon={FilePenLine} title="定时任务">
-          手机工作模式可请模型提出定时任务。电脑确认后，在手机本对话中调整时间、暂停或继续。
+          在手机工作模式说「每天早上 8 点查上海天气」，点「核对计划」确认创建。电脑运行时，天气会自动发回本对话。
         </Feature>
 
         <Feature icon={Smartphone} title="手机接力">
