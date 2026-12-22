@@ -52,7 +52,7 @@ export function ComputerPanel({s,act,close}){
     const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:i+(e.key==='ArrowDown'?1:-1)
     buttons[Math.min(next,buttons.length-1)]?.focus()
   }
-  return <Dialog title="连接应用窗口" styleName="choice appPicker" close={busy?()=>{}:close}>
+  return <Dialog title={"Skymouse · "+tr("连接应用窗口")} styleName="choice appPicker" close={busy?()=>{}:close}>
     <div className="windowBody">
       <aside>
         <div className="windowModes" role="group" aria-label={tr('连接模式')}>

@@ -503,7 +503,10 @@ async function loop(c,messages){
       // including a provider's preflight, stream or retry. Plain chat is independent.
       const requestSignal=observedDesktop?observing:signal
       requestSignal.throwIfAborted()
-      const content=await modelStep({model:c.model,system:quickDraft?'为用户撰写可直接编辑的秀米公众号 Markdown 成稿。直接输出一个 # 标题、一段摘要、至少两个 ## 小标题与正文，适当加粗。未指定主题用周末观察笔记作示例。不要介绍步骤、调用工具、编造来源或宣称发布。':system,messages:quickDraft?[user(c.prompt)]:messages,tools:quickDraft?[]:active,
+      const planOnly=proposing&&c.provider==='local'&&!c.files?.length&&!c.media?.length&&!c.hasInserts?.()
+      const planSystem='当前电脑当地时间 '+new Date().toLocaleString('sv-SE').slice(0,16).replace(' ','T')+
+        '。只调用一次 Schedule 让用户确认定时计划。请传 title、prompt、time、rule、target 五个参数。prompt 原样保留用户要在未来执行的任务、路径和文字，切勿现在执行。指定本对话用 current。time 是下一次执行的当地时间。不要回答文字。'
+      const content=await modelStep({model:c.model,system:planOnly?planSystem:quickDraft?'为用户撰写可直接编辑的秀米公众号 Markdown 成稿。直接输出一个 # 标题、一段摘要、至少两个 ## 小标题与正文，适当加粗。未指定主题用周末观察笔记作示例。不要介绍步骤、调用工具、编造来源或宣称发布。':system,messages:planOnly?[user(c.prompt+(scheduleNudge?"\n请使用工具调用格式，不要输出文字。":""))]:quickDraft?[user(c.prompt)]:messages,tools:quickDraft?[]:active,
         ...(first&&c.provider==='openai'?{tool_choice:{type:'tool',name:locateFirst?'Glob':'Delegate'}}:{})},
         {...c,signal:requestSignal,reasoning,usage:u=>emit({type:'usage',provider:c.provider,model:c.model,...u})},
         delta=>{if(!requestSignal.aborted)filter.add(delta)})

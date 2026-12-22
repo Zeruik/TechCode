@@ -21,7 +21,7 @@ export function WhatsNew({close,go}){
           请指定城市，例如「查询上海今天的天气」。
         </Feature>
         <Feature icon={FilePenLine} title="定时任务">
-          沿用已有权限，自动写入项目内普通文档（执行前复核）
+          确认模型提出的计划后，在权限详情查看来源与生效范围。Windows 左下角新增 Skymouse 入口。
         </Feature>
 
         <Feature icon={Smartphone} title="手机接力">

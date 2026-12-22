@@ -2,6 +2,13 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 3.1.2 · 计划权限与 Skymouse / Schedule permissions and Skymouse
+
+- 在电脑上请模型提出定时计划，核对时间、目标对话和权限后确认。明确创建请求以保存回执为准。展开「权限详情」查看已保存的授权和当前生效范围。执行前复核，撤权后停止自动写入。
+- Windows 侧栏左下角的 Skymouse 打开窗口连接面板。先选择共享范围，连接后可在原处停止。
+- Ask the desktop model to propose a schedule. Review the time, destination and access before confirming. Inspect saved and effective permissions. Explicit creation requests require a scheduler receipt.
+- On Windows, open Skymouse at the foot of the sidebar to select a window. Use the same button to stop sharing.
+
 ## 3.1.1 · 定时天气 / Scheduled forecasts
 
 - 桌面端支持「每天早上8点查下上海天气，附上穿衣和出行建议」。确认城市和 Open-Meteo 后，按计划查询，无需逐次打开浏览器。旧计划请在「定时任务」中编辑并保存一次。电脑需保持唤醒且应用运行。

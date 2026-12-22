@@ -214,6 +214,17 @@
 .sidebar nav>button{height:auto;min-height:34px;white-space:normal;line-height:1.35;text-align:start}
 .sidebar nav>button kbd{white-space:nowrap}
 .sidefoot{container:side-footer / inline-size}
+.sidefoot .skyMouse{width:32px;height:32px;padding:4px;flex:none;color:var(--mute);border-radius:10px}
+.sidefoot .skyMouse:hover,.sidefoot .skyMouse:focus-visible,.sidefoot .skyMouse[aria-pressed=true]{color:var(--warm);background:color-mix(in srgb,var(--warm) 10%,transparent)}
+.sidefoot .skyMouse[aria-pressed=true] svg{display:none}
+.sidefoot .skyMouse[aria-pressed=true]::before{content:"";width:14px;height:14px;background:currentColor;border-radius:3px}
+@container side-footer (width < 266px){
+  .withSky .btnSettings{font-size:0;gap:0;min-width:30px;min-height:32px;padding:0;justify-content:center}
+}
+@container side-footer (width < 222px){
+  .withSky .engine{font-size:0;gap:0;padding-inline:5px}
+  .withSky button:not(.engine){min-width:0;width:28px;padding-inline:2px}
+}
 .sidefoot .btnSettings{gap:6px}
 .sidefoot .engine{padding-inline:4px;gap:5px}
 @container side-footer (width < 260px){
