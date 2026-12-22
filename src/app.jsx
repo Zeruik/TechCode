@@ -50,6 +50,7 @@ import {UserRound,CircleHelp,MessagesSquare,FolderInput,Archive,ArchiveRestore,M
 import {sidebarLists,pathGroup} from './sidebar-state.mjs'
 import './sidebar.css'
 import {Web,Split} from './browser.jsx'
+import {windowRequest} from './window-request.mjs'
 import {ComputerPanel,WindowSession} from './desktop.jsx'
 import {Editor} from './ide.jsx'
 import './style.css'
@@ -67,7 +68,7 @@ const suggestions=[
   [ScanSearch,'理解项目','请查看这个项目的目录结构，解释主要模块的职责，告诉我从哪里开始阅读代码。']
 ]
 function SkyMouse({active,open,stop}){
-  const label='Skymouse · '+tr(active?'停止共享窗口':'连接应用窗口')
+  const label='Skymouse · '+tr(active?'停止共享窗口':'操作屏幕')
   return <button type="button" className="skyMouse" title={label} aria-label={label} aria-pressed={!!active} onClick={active?stop:open}>
     <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" fill="currentColor" fillRule="evenodd">
       <path d="M16 2Q20 0 23 5Q29 5 29 11Q34 16 29 21Q29 27 23 27Q20 32 16 30Q11 32 8 27Q2 27 3 21Q-2 16 3 11Q2 5 9 5Q11 0 16 2Z M10 9Q9 9 9.5 11L14 23Q15 25 16 23L18 18L23 16Q25 15 23 14Z"/>
@@ -432,7 +433,7 @@ function App(){
     if(uploads.busy||media.length||files.length||chosen.length){notify('排队和插入仅支持文字，请先移除附件。');return}
     return deliver('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,omitMemory,editor:code?activeTab.current:undefined})
   }
-  async function send(goal){
+  async function send(goal,connected){
     const command=!goal?.text&&!locked&&/^\/(persistent|持续(?:模式)?|goal|目标)(?:\s+([\s\S]*))?$/i.exec(draft.trim())
     if(command){
       M({type:'goal',preferred:/^(?:goal|目标)$/i.test(command[1])?'bounded':'persistent',instruction:command[2]||''})
@@ -445,9 +446,13 @@ function App(){
     if(locked)return resume?undefined:follow('queue')
     if(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider]){connect(s.provider);return}
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
+    if(!connected&&!goal?.text&&!s.computerActive&&s.computerEnabled&&s.mode==='review'&&!files.length&&!chosen.length&&!uploads.hasDraft){
+      const request=windowRequest(prompt)
+      if(request){M({type:'computer',request,prompt,draftKey});return}
+    }
     const selected=resume?[]:uploads.payload()
     if(!selected)return
-    return deliver('send',{...scope(s),omitMemory:!resume&&omitMemory,computer:resume?undefined:s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,extensions:resume?[]:chosen.map(x=>x.id)},resume)
+    return deliver('send',{...scope(s),omitMemory:!resume&&omitMemory,computer:resume?undefined:connected||s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,extensions:resume?[]:chosen.map(x=>x.id)},resume)
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{
@@ -492,6 +497,13 @@ function App(){
     return()=>removeEventListener('resize',size)
   },[draft,side,panel,code,pane,s?.chat,Boolean(s?.pending.length)])
   useEffect(()=>{
+    function stopOnEscape(e){
+      if(e.isTrusted&&e.key==='Escape'&&s?.computerActive?.stopKey==='Esc'){
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        call('computer',{kind:'stop'}).catch(()=>notify(tr('无法连接，请刷新后重试。')))
+      }
+    }
     function key(e){
       if(e.isComposing||e.defaultPrevented||!s)return
       if(!code&&!modal&&!pop&&e.ctrlKey&&e.key==='\u0060'){e.preventDefault();toggleTerminal();return}
@@ -509,7 +521,9 @@ function App(){
         if(actions[e.key.toLowerCase()]){e.preventDefault();P(null);actions[e.key.toLowerCase()]()}
       }
     }
-    window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)
+    window.addEventListener('keydown',stopOnEscape,true)
+    window.addEventListener('keydown',key)
+    return()=>{window.removeEventListener('keydown',stopOnEscape,true);window.removeEventListener('keydown',key)}
   })
   const [skills,SK]=useState([])
   const pausedSkills=['workshop','ext','learn'].includes(modal?.type)
@@ -807,7 +821,9 @@ function App(){
     </Dialog>}
     {modal?.type==='recycle'&&<RecycleDialog s={s} close={closeModal} act={act}/>}
     {modal?.type==='archive'&&<Archived s={s} close={closeModal} act={act}/>}
-    {modal?.type==='computer'&&<ComputerPanel s={s} close={closeModal} act={act}/>}
+    {modal?.type==='computer'&&<ComputerPanel s={s} close={closeModal} act={act}
+      request={modal.request} sendConnected={modal.prompt===draft.trim()&&modal.draftKey===draftKey&&!locked?
+        token=>send(undefined,token):undefined}/>}
     {modal?.type==='whatsNew'&&<WhatsNew close={closeModal} go={M} computer={s.computerEnabled}
       openGoal={()=>M({type:'goal',preferred:'persistent'})}/>}
     {modal?.type==='upgrade'&&<Upgrade s={s} confirm={modal.confirm} issue={modal.installIssue} close={closeModal} act={act}/>}

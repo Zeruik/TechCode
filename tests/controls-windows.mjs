@@ -42,7 +42,8 @@ class CounterForm : Form {
       // A hidden taskbar owner is not an independently leasable root window.
       f.ShowInTaskbar=true; f.TopMost=true;
       f.StartPosition=FormStartPosition.Manual; f.ClientSize=new Size(320,190);
-      var area=Screen.PrimaryScreen.WorkingArea;
+      var screen=args.Length>2?Array.Find(Screen.AllScreens,s=>!s.Primary):Screen.PrimaryScreen;
+      var area=screen.WorkingArea;
       f.Location=new Point(target?area.Left+18:area.Right-f.Width-18,area.Top+40);
       int clicks=0,rejected=0;
       var live=new Button {Text="Increment",Bounds=new Rectangle(14,36,138,40)};
@@ -91,7 +92,7 @@ function compile(directory,fixtureOnly){
 }
 
 function form(exe,label,role){
-  const child=spawn(exe,[label,role],{windowsHide:true,stdio:['pipe','pipe','inherit']})
+  const child=spawn(exe,[label,role,...(process.argv.includes('--secondary')?['secondary']:[])],{windowsHide:true,stdio:['pipe','pipe','inherit']})
   const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
   const ended=once(child,'exit')
   child.stdin.on('error',()=>{}) // Lost pipes are surfaced by next() below.
@@ -134,7 +135,7 @@ export async function launchControlFixture(){
   }catch(e){await close();throw e}
 }
 
-async function run(directory,fixtureOnly){
+export async function run(directory,fixtureOnly,host){
   const exe=compile(directory,fixtureOnly),label='Sample '+randomUUID().slice(0,8)
   const forms=[],keys=new Map(),cancelled=[],references=new Set()
   let helper,target,decoy
@@ -172,10 +173,39 @@ async function run(directory,fixtureOnly){
     const id=ids.get(target.pid)
     assert.notEqual(id,ids.get(decoy.pid))
     const scope={project:directory,chat:null,mode:'review',access:'full',provider:'local',model:'fixture'}
-    await computer.select({id,auto:false},scope,()=>true)
+    const screenTest=process.argv.includes('--screen')
+    if(screenTest){
+      if(host){host.show();host.focus()}
+      const display=(await computer.monitors()).find(m=>m.primary!==process.argv.includes('--secondary'))
+      assert(display&&rows.every(w=>w.fitsScreen&&w.monitor===display.id))
+      await computer.select({id,ids:[id,ids.get(decoy.pid)],controlsDisplay:display.id},scope,()=>true,false,host?.getNativeWindowHandle().readUInt32LE(0).toString())
+    }else await computer.select({id,auto:false},scope,()=>true)
     const link=computer.verify(computer.state().computerActive.token,scope)
     computer.attach(link,{id:'probe',turns:[{id:'round'}]})
     const ctx={...scope,chatId:'probe',id:'round',signal:new AbortController().signal}
+    if(screenTest){
+      if(host){host.minimize();await wait(250);host.restore();host.focus();await wait(300)}
+      const act=args=>computer.control(ctx,args,async()=>true)
+      await assert.rejects(act({op:'see',window:0}),/仅能使用控件/)
+      const find=async window=>{
+        await act({op:'inspect',window})
+        return [...link.controls.values()].find(row=>row.name==='Increment').ref
+      }
+      const stale=await find(2)
+      await find(1)
+      await assert.rejects(act({op:'activate',ref:stale}))
+      for(let i=1;i<=3;i++){
+        await find(2)
+        if(!host){await find(1);await act({op:'focus'})}
+        await act({op:'activate',ref:await find(1)})
+        await verify(i)
+      }
+      keys.get('Escape')()
+      await assert.rejects(act({op:'inspect',window:1}))
+      await verify(3)
+      console.log('Screen controls: 3 clicks, 0 decoy, stale ref blocked, simulated Escape revoked')
+      return
+    }
     const see=async()=>{
       const shot=await helper.run({op:'see',window:1})
       assert(shot.jpeg?.startsWith('/9j/'))

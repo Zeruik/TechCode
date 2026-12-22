@@ -82,7 +82,7 @@ export const monitorSource=String.raw`
     }
     protected override void OnPaint(PaintEventArgs e){
       using(var edge=new Pen(Color.Crimson,4))e.Graphics.DrawRectangle(edge,1,1,Width-3,Height-3);
-      stopBadge(e.Graphics,Width,"正在共享此屏幕",escape);
+      stopBadge(e.Graphics,Width,"正在使用您的电脑",escape);
     }
   }
   void armDisplay(string id){

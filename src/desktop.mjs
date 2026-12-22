@@ -153,7 +153,7 @@ export class Computer {
       if(rows?.blocked==='elevated')throw Object.assign(Error('请使用普通用户权限启动 TechCode。'),{code:'ELEVATED_DESKTOP'})
       throw Error(lost)
     }
-    d.rows=rows.filter(r=>!r.id.startsWith('waiting:')&&r.process!==process.pid&&!hasSecret(r.label)).map(({id,label,app,monitor})=>({id,app,monitor,label:redact(label)}))
+    d.rows=rows.filter(r=>!r.id.startsWith('waiting:')&&r.process!==process.pid&&!hasSecret(r.label)).map(({id,label,app,monitor,fitsScreen})=>({id,app,monitor,label:redact(label),...(fitsScreen===true?{fitsScreen:true}:{})}))
     if(!includeKeys)return d.rows
     const byId=new Map(rows.map(r=>[r.id,r.windowKey]))
     return [...d.rows.map(r=>({...r,windowKey:byId.get(r.id)})),...rows.filter(r=>r.id.startsWith('waiting:'))]
@@ -169,20 +169,22 @@ export class Computer {
     const d=this.link
     return !!(d?.auto&&d.chat&&d.turn&&question.tool==='Computer'&&question.computerAuto===true&&question.computerTurn===d.turn)
   }
-  async select({id,ids,auto,monitor,guide=false},scope,check,vision=true,hostWindow){
+  async select({id,ids,auto,monitor,controlsDisplay,guide=false},scope,check,vision=true,hostWindow){
     const d=this.link,item=d?.rows?.find(row=>row.id===id)
     const selected=ids??[id]
     if(!Array.isArray(selected)||selected[0]!==id||selected.length>8||new Set(selected).size!==selected.length||selected.some(key=>!d?.rows?.some(row=>row.id===key)))throw Error(denied)
     if(typeof guide!=='boolean'||guide&&monitor)throw Error('指引只可连接指定窗口。')
     if(!item||d.registered||!check()||scope.mode!=='review')throw Error(denied)
     if(monitor&&(!vision||!d.monitors?.some(m=>m.id===monitor)||selected.some(key=>d.rows.find(row=>row.id===key).monitor!==monitor)))throw Error('请选择同一显示器上的可见窗口，使用支持截图的模型。')
+    if(controlsDisplay&&(monitor||guide||!d.monitors?.some(m=>m.id===controlsDisplay)||selected.some(key=>!d.rows.some(w=>w.id===key&&w.fitsScreen&&w.monitor===controlsDisplay))))throw Error(denied)
+    const screen=monitor||controlsDisplay
     const halt=()=>{if(this.link===d)this.stop(true)}
     try{d.registered=!!this.hotkeys.register(stopKey,halt)}catch{d.registered=false}
     if(!d.registered){this.stop();throw Error('请先释放快捷键 Ctrl+Alt+F8。')}
     try{
       try{d.escape=!guide&&!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
-      if(!await d.helper.run({op:'arm',id,guide,escape:d.escape,...(monitor?{monitor}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
-      Object.assign(d,{scope,guide,sharing:new AbortController(),vision:!guide&&vision,auto:auto!==false,monitor,app:monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
+      if(!await d.helper.run({op:'arm',id,guide,escape:d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
+      Object.assign(d,{scope,guide,sharing:new AbortController(),vision:!guide&&!controlsDisplay&&vision,auto:auto!==false,monitor,controlsDisplay,app:controlsDisplay?'仅控件 · '+controlsDisplay.split('\\').at(-1):monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
       delete d.rows
       this.expiry(d,false)
       this.notify()
@@ -233,6 +235,7 @@ export class Computer {
     if(cmd.op==='activate'&&row.actionable===false)throw Error('该控件当前不可点击，请先 focus 再 inspect。')
     const layout=layouts.has(cmd.op)
     if(layout){
+      if(d.controlsDisplay||d.monitor)throw Error('屏幕模式不调整窗口布局。')
       if(!d.layout)throw Error('请先用 inspect 读取所选窗口的位置和大小。')
       cmd.observed=d.layout
     }

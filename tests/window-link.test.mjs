@@ -323,3 +323,30 @@ test('Fast approval and answer events can overtake send or permission without le
   assert.equal(reduce(reduce(current,other),pending).pending.length,0)
   assert.equal(reduce(reduce({chat:null,taskSeq:2},pending),{...snapshot,current:{turns:[{id:'different'}]}}).pending.length,0)
 })
+
+test('screen discovery keeps control-only access within one display even with a vision model',async()=>{
+  const commands=[]
+  const computer=new Computer({register:()=>true,unregister(){}},()=>{},()=>{},()=>({
+    stop(){},async run(cmd){
+      commands.push(cmd)
+      if(cmd.op==='list')return ['a','b','cross'].map(id=>({id,label:'sample',app:'probe',monitor:id==='b'?'right':'left',fitsScreen:id!=='cross'}))
+      if(cmd.op==='monitors')return [{id:'left'},{id:'right'}]
+      if(cmd.op==='arm')return true
+      throw Error('unexpected operation')
+    }
+  }))
+  try{
+    await computer.list()
+    await computer.monitors()
+    const enroll=extra=>computer.select({id:'a',controlsDisplay:'left',...extra},scope,()=>true,true)
+    for(const invalid of [{ids:['a','cross']},{ids:['a','b']},{monitor:'left'},{guide:true},{controlsDisplay:'right'}])
+      await assert.rejects(enroll(invalid))
+    await enroll({})
+    assert.equal(commands.at(-1).monitor,'left')
+    assert.equal(computer.link.vision,false)
+    computer.attach(computer.link,{id:'chat',turns:[{id:'turn'}]})
+    const c={...scope,id:'turn',chatId:'chat',allowFull:()=>true,signal:new AbortController().signal}
+    await assert.rejects(computer.control(c,{op:'see'},async()=>true),/仅能使用控件/)
+    assert.deepEqual(commands.map(cmd=>cmd.op),['list','monitors','arm'])
+  }finally{computer.stop()}
+})

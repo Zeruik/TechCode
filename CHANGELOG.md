@@ -1,5 +1,12 @@
 # TechCode 版本记录 · Changelog
 
+## 3.1.5 · Skymouse
+
+Windows 支持在对话中直接说出应用和按钮，核对匹配结果后连接并发送。支持按显示器选取窗口，任务结束释放控制。保留手选、仅指引与急停。Android 继续使用 3.1.4。
+
+On Windows, name apps and buttons in chat, review the matched windows and send. Select eligible windows by display or keep manual guidance. Control ends with the turn. Android remains on 3.1.4.
+
+
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
 ## 3.1.2 · 计划权限与 Skymouse / Schedule permissions and Skymouse

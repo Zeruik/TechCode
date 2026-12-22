@@ -9,14 +9,17 @@ function Feature({icon:Icon,title,children}){
     <span><b>{title}</b><small>{children}</small></span>
   </li>
 }
-export function WhatsNew({close,go}){
+export function WhatsNew({close,go,computer}){
   return <Dialog title="本次更新" styleName="whatsNew" close={close}>
     <div className="featureScroll" tabIndex={0}>
       <div className="featureIntro">
-        <div><span>TechCode · {highlightsVersion}</span><h3>定时任务</h3></div>
+        <div><span>TechCode · {highlightsVersion}</span><h3>Skymouse</h3></div>
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
       <ul>
+        <Feature icon={Scan} title="Windows · Skymouse">
+          说出应用和按钮名称，核对窗口后发送。按提示键急停，任务结束自动释放控制。
+        </Feature>
         <Feature icon={FileSearch} title="自动查询，无需逐次确认">
           请指定城市，例如「查询上海今天的天气」。
         </Feature>
@@ -67,7 +70,7 @@ export function WhatsNew({close,go}){
         <p>发送大文件前，请将两端都升级到 2.11.1 或更高版本。</p>
       </details>
     </div>
-    <footer><button type="button" className="link" onClick={()=>go({type:'pref',tab:'accounts'})}><Smartphone size={15} aria-hidden="true"/>设置手机接力</button>
+    <footer>{computer?<button type="button" className="link" onClick={()=>go({type:'computer'})}><Scan size={15}/>Skymouse</button>:<button type="button" className="link" onClick={()=>go({type:'pref',tab:'accounts'})}><Smartphone size={15} aria-hidden="true"/>设置手机接力</button>}
       <button type="button" className="btn primary" onClick={close} autoFocus><Check size={16} aria-hidden="true"/>知道了</button>
     </footer>
   </Dialog>

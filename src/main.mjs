@@ -575,6 +575,7 @@ async function action(op,a={}){
     case 'computer':{
       if(!windows)throw Error()
       if(a.kind==='stop'){openingWindow?.abort();computer.stop(true);return state()}
+      if(a.kind==='abandon'){if(a.token&&computer.link?.token===a.token&&!computer.link.turn)computer.stop();return true}
       if(a.kind==='leave'){openingWindow?.abort();if(!computer.link?.registered)computer.stop();return true}
       if(openingWindow)throw Error('正在等待应用窗口。')
       if(a.kind==='list')return computer.list()
@@ -1490,6 +1491,13 @@ async function start(){
   for(const event of ['suspend','lock-screen'])powerMonitor.on(event,()=>companion.pause(event))
   for(const event of ['resume','unlock-screen'])powerMonitor.on(event,()=>companion.resume(event))
   if(!isolated&&app.isPackaged)companion.restoreUpgrade(app.getVersion())
+  // Stop before a local modal or editor consumes Escape.
+  win.webContents.on('before-input-event',(event,input)=>{
+    if(input.type==='keyDown'&&input.key==='Escape'&&computer.link?.escape){
+      event.preventDefault()
+      computer.stop(true)
+    }
+  })
   win.on('hide',()=>{openingWindow?.abort();computer.stop(true)})
   win.webContents.on('render-process-gone',()=>computer.stop(true))
   win.on('closed',()=>computer.stop(true))

@@ -65,6 +65,7 @@ public class WindowLink : Form {
   static void require(bool v){if(!v)throw new InvalidOperationException();}
   public class WindowInfo {
     public string id, app, label, monitor, windowKey;
+    public bool fitsScreen;
     public int process;
     internal IntPtr handle;
   }
@@ -143,11 +144,12 @@ public class WindowLink : Form {
   }
   WindowInfo entry(IntPtr x){
     try{
-      bounds(x);
+      var client=bounds(x);
+      var display=Screen.FromHandle(x);
       if(GetAncestor(x,3)!=x||string.IsNullOrWhiteSpace(title(x)))return null;
       using(Process app=Process.GetProcessById(pid(x))){
         if(forbidden.IsMatch(app.ProcessName)||app.Id==Process.GetCurrentProcess().Id)return null;
-        var item=new WindowInfo{id=Guid.NewGuid().ToString(),app=app.ProcessName,process=app.Id,label=title(x),monitor=Screen.FromHandle(x).DeviceName,handle=x,windowKey=app.Id+":"+x.ToInt64()};
+        var item=new WindowInfo{id=Guid.NewGuid().ToString(),app=app.ProcessName,process=app.Id,label=title(x),monitor=display.DeviceName,fitsScreen=display.Bounds.Contains(client),handle=x,windowKey=app.Id+":"+x.ToInt64()};
         entries.Add(item.id,item);return item;
       }
     }catch{return null;}
