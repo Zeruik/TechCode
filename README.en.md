@@ -13,9 +13,15 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 | Update or connect a phone | [Android updates](docs/companion-2.9.md#android-in-app-updates) · [Scan or pair by name](docs/companion-2.9.md#english-quick-start) · [Troubleshooting](docs/companion-2.9.md#pairing-troubleshooting) |
 | Manage projects, permissions and updates | [Chats and projects](#chats-and-projects) · [Permissions and private data](#permissions-and-private-data) · [Updates](#updates) |
 
-## 3.1.0 · Pick up where you left off
+## Release history
 
-[Desktop builds and checksums](https://github.com/Zeruik/TechCode/releases/tag/v3.1.0) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.0) · [Try it on two devices](docs/handoff-3.1.md#english) · [Interactive demo](https://zeruik.top/en.html#demo) · [Watch the 45-second walkthrough](https://zeruik.top/media/handoff-2b618e62ef.mp4)
+[3.x](docs/releases/3.x.en.md) · [2.x](docs/releases/2.x.en.md) · [1.x](docs/releases/1.x.en.md) · [All 3.x changes online](https://zeruik.top/releases-3.en.html)
+
+**3.1.5** · On Windows, name apps and buttons across displays. **3.1.4** · Confirm scheduled forecasts on Android. **3.1.3** · Edit and pause schedules from the phone.
+
+### Try a cross-device review
+
+[Desktop builds and checksums](https://github.com/Zeruik/TechCode/releases/tag/v3.1.5) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.4) · [Try it on two devices](docs/handoff-3.1.md#english) · [Interactive demo](https://zeruik.top/en.html#demo) · [Watch the 45-second walkthrough](https://zeruik.top/media/handoff-2b618e62ef.mp4)
 
 Pick one picture on slide 2 from your computer. Compare two positions on your phone, confirm one and open the new copy. Keep the original for comparison. If the computer stops sharing or the source changes, the phone explains why the review ended and removes the old approval controls.
 

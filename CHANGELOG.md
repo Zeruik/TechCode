@@ -1,13 +1,27 @@
 # TechCode 版本记录 · Changelog
 
+[3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [English archive](docs/releases/3.x.en.md)
+
 ## 3.1.5 · Skymouse
 
-Windows 支持在对话中直接说出应用和按钮，核对匹配结果后连接并发送。支持按显示器选取窗口，任务结束释放控制。保留手选、仅指引与急停。Android 继续使用 3.1.4。
+Windows 支持在对话中直接说出应用和按钮，自动审批或完全访问下可直接点击唯一匹配的普通按钮。支持按显示器选取窗口，任务结束释放控制。保留手选、仅指引与急停。Android 继续使用 3.1.4。
 
-On Windows, name apps and buttons in chat, review the matched windows and send. Select eligible windows by display or keep manual guidance. Control ends with the turn. Android remains on 3.1.4.
+On Windows, name apps and buttons in chat, then use auto approval or full access for unique ordinary button clicks. Select eligible windows by display or keep manual guidance. Control ends with the turn. Android remains on 3.1.4.
 
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
+
+## 3.1.4 · 手机确认计划 / Confirm schedules on Android
+
+电脑和手机都更新后，可在已授权的工作对话确认计划。电脑执行并把天气发回原对话。
+
+Update both devices to confirm a schedule in an authorized work chat and receive forecasts there.
+
+## 3.1.3 · 手机管理计划 / Manage schedules on Android
+
+在手机提出计划，电脑确认后可用手机修改、暂停或继续。
+
+Propose a schedule on Android. After desktop confirmation, edit, pause or resume it on the phone.
 
 ## 3.1.2 · 计划权限与 Skymouse / Schedule permissions and Skymouse
 
