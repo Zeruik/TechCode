@@ -4,6 +4,7 @@ import {scopeVersion} from './scope-version.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {safe,writable,phoneNotes,phonePolicy,mobileMode,mayRemember} from './phone-policy.mjs'
+import {timerRights} from './full-consent.mjs'
 import {digest} from './task-ledger.mjs'
 import {runSummary} from './run-state.mjs'
 import {workMap,overviewFor} from './work-map.mjs'
@@ -139,7 +140,7 @@ export class TaskPort{
       !chat.followups?.length&&mobileMode(chat)==='review'&&this.revision(chat,this.menu?.(chat,false))===revision)
   }
   capabilities(chat){
-    return {...this.phone,scope:this.scope(),home:!!chat.phoneHome,
+    return {...this.phone,...(this.timers?{schedules:1}:{}),scope:this.scope(),home:!!chat.phoneHome,
       omitMemory:true,canHandoff:chat.turns.some(t=>t.status==='done'&&!t.timer&&!t.originProject),policy:phonePolicy(chat,this.trustedPhone,this.device),
       memory:this.store.prefs.autoNotes!==false,notes:phoneNotes(chat,this.store.prefs).length}
   }
@@ -265,6 +266,48 @@ export class TaskPort{
     check(a.project===this.project&&this.allowed(a.thread))
     const e=jobs.get(a.thread),chat=e?.chat||store.get(a.thread),last=chat?.turns.at(-1)
     check(last&&chat.project===root&&!!chat.standalone===this.standalone)
+    if(a.op==='schedule.list'||a.op==='schedule.update'){
+      check(this.timers&&!chat.archived)
+      const rows=this.timers.rows.filter(r=>r.config.chat===chat.id&&r.config.project===root&&r.config.provider===chat.provider)
+      const display=r=>{
+        const cfg=r.config,last=r.history[0],rights=timerRights(store.prefs,cfg,chat)
+        const owner=cfg.remoteOwner===digest([this.device])
+        const running=r.history.some(h=>h.status==='running')
+        const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'本机时间'
+        const reason=!this.control?'只读设备':!owner?'请在创建计划的设备或电脑上管理':
+          cfg.phoneGrant&&!this.trustedPhone?'请在电脑核对文档授权':running?'请等本次执行结束':!r.next?'已结束，请在电脑重新安排':
+          r.zone!==zone?'电脑时区已变，请在电脑确认':!this.scheduleAllowed?.(cfg,chat)?'请在电脑核对授权与模型':''
+        return {id:r.id,title:safe(r.title,56),summary:safe(r.prompt,240),zone:r.zone,
+          time:r.next?new Date(r.next).toLocaleString('sv-SE').slice(0,16):'',rule:r.rule,
+          enabled:r.enabled,running,manage:!reason,reason,model:safe(cfg.model,90),
+          access:({write:'普通文档自动写入',ask:'逐项确认',read:'只读',weather:'仅查询天气',blocked:'不可用'})[rights.effective],
+          last:({running:'运行中',done:'已完成',error:'失败，请在电脑查看',stopped:'已停止'})[last?.status],
+          stamp:digest([this.epoch,this.revoked.get(chat.id),this.device,r,rights,reason])}
+      }
+      if(a.op==='schedule.list'){
+        const offset=a.offset??0
+        check(Number.isSafeInteger(offset)&&offset>=0&&offset<120)
+        return {offset,total:rows.length,rows:rows.slice(offset,offset+5).map(display)}
+      }
+      check(this.control)
+      return ledger.once(this.device,a.id,a,()=>{
+        const r=rows.find(row=>row.id===a.plan)
+        check(r&&this.valid())
+        const info=display(r)
+        check(info.manage&&info.stamp===a.stamp)
+        if(a.action==='edit'){
+          check(typeof a.title==='string'&&a.title.trim()&&safe(a.title,56)===a.title&&!/[\x00-\x1f\u202a-\u202e]/.test(a.title))
+          check(typeof a.time==='string'&&/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(a.time))
+          const time=new Date(a.time.replace(' ','T'))
+          check(Number.isFinite(+time)&&time.toLocaleString('sv-SE').slice(0,16)===a.time)
+          this.timers.create({id:r.id,title:a.title,prompt:r.prompt,rule:a.rule,time:+time},r.config)
+        }else{
+          check(a.action===(r.enabled?'pause':'resume'))
+          this.timers.change(r.id,'toggle')
+        }
+        return {thread:chat.id}
+      })
+    }
     if(a.op==='video.read')return this.clips.read(this,chat,a)
     if(['intent.view','intent.preview','intent.accept','intent.cancel'].includes(a.op)){
       check(this.reviews&&this.control&&!chat.archived)

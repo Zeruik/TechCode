@@ -279,9 +279,14 @@ async function coordinate(c,args,workers,delegateId){
     text:summary+results.map(r=>(r.value?.text||'子任务失败').slice(0,limit)).join('\n\n')+
       '\n\n以上是全部子 Agent 结果。请逐项汇总结论、证据和冲突，并说明下一步。'}
 }
+const isPlanRequest=text=>/^(?:(?:please )?(?:create|set up|add) (?:a )?(?:daily |weekly |hourly )?(?:scheduled task|schedule|recurring task)\b)/iu.test(text)||
+  /^(?:请|帮我|麻烦|给我|为我|\s)*(?:每天|每日|每个工作日)(?:早上|上午|下午|晚上)?\s*\d{1,2}(?::\d\d|：\d\d|点(?:半|\d{1,2}分?)?)[，, ]*(?:在本对话|请|帮我|整理|发送|生成|汇总|写入|检查|提醒|推送)/u.test(text)||
+  /^(?:请|帮我|麻烦|给我|为我|\s)*(?:创建|新建|设置|添加|安排)(?:一下)?(?:一个)?(?:每天|每日|每周|每小时|工作日|一次性|定期|重复)?(?:的)?(?:定时任务|定时计划|计划任务)/u.test(text)
 function available(c){
   return new Map(basics.filter(({name:n})=>{
     if(c.goal?.verifyOnly&&!['Read','Glob','Grep','GoalStatus'].includes(n))return false
+    if(c.phonePlan&&!['Read','Glob','Grep','TextStats','JsonCheck','Write','Edit'].includes(n))return false
+    if(c.companion&&n==='Schedule')return !!c.schedule&&c.mode==='review'&&!c.workPermit&&!c.plan&&!c.goal&&!c.worker&&!c.timer&&!!c.phoneLive?.()&&isPlanRequest(c.prompt)
     if(c.companion&&!['Read','Glob','Grep','TextStats','JsonCheck','GoalStatus'].includes(n)&&!(c.mode==='review'&&!c.plan&&['Write','Edit'].includes(n)))return false
     if(c.textTeam)return !c.worker&&n==='Delegate'&&c.team?.enabled
     if(c.worker)return ['Read','Glob','Grep'].includes(n)||c.mode==='review'&&['Write','Edit'].includes(n)
@@ -401,7 +406,7 @@ async function loop(c,messages){
     if(browserOnly)for(const name of tools.keys())if(!['Browser','GoalStatus'].includes(name))tools.delete(name)
     if(c.mode==='review'&&!c.worker&&!staged&&!draftTarget&&!research&&!xiumiDraft&&!browserOnly&&!controlsOnly&&!c.textTeam){
       if(!c.companion&&!c.timer&&!c.plan&&c.accountMCP)for(const tool of c.accountMCP.tools())tools.set(tool.name,tool)
-      if(!c.companion)await plugins(c,opened,tools)
+      if(!c.companion&&!c.phonePlan)await plugins(c,opened,tools)
       if(draftOnly)tools.delete('CreateOffice')
     }
     const wantsSlides=!staged&&expectedFileTool(c)==='CreateOffice'&&/pptx?|PowerPoint|幻灯片|演示文稿/i.test(c.prompt)&&!/docx?|xlsx?|Word|Excel|电子表格/i.test(c.prompt)
@@ -454,8 +459,7 @@ async function loop(c,messages){
     let staleClick=false,clickReminder=false
     // An explicit creation request must produce a scheduler receipt. Future
     // work described in the plan must not be performed in this turn.
-    const scheduling=tools.has('Schedule')&&!c.goal&&!c.companion&&
-      /^(?:请|帮我|麻烦|给我|为我|\s)*(?:创建|新建|设置|添加|安排)(?:一下)?(?:一个)?(?:每天|每日|每周|每小时|工作日|一次性|定期|重复)?(?:的)?(?:定时任务|定时计划|计划任务)/u.test(c.prompt)
+    const scheduling=tools.has('Schedule')&&!c.goal&&isPlanRequest(c.prompt)
     let scheduleNudge=false
     let webReceipt=false,webAttempt=false,webReminded=false
     let correctedPpt=false,correctedWord=false,requestedWord=false,wordCreated=false,updated=false
@@ -505,7 +509,7 @@ async function loop(c,messages){
       requestSignal.throwIfAborted()
       const planOnly=proposing&&c.provider==='local'&&!c.files?.length&&!c.media?.length&&!c.hasInserts?.()
       const planSystem='当前电脑当地时间 '+new Date().toLocaleString('sv-SE').slice(0,16).replace(' ','T')+
-        '。只调用一次 Schedule 让用户确认定时计划。请传 title、prompt、time、rule、target 五个参数。prompt 原样保留用户要在未来执行的任务、路径和文字，切勿现在执行。指定本对话用 current。time 是下一次执行的当地时间。不要回答文字。'
+        '。只调用一次 Schedule 让用户确认定时计划。请传 title、prompt、time、rule、target 五个参数。prompt 原样保留用户要在未来执行的任务、路径和文字，切勿现在执行。手机发起或指定本对话时，target 必须用 current。time 是下一次执行的当地时间。不要回答文字。'
       const content=await modelStep({model:c.model,system:planOnly?planSystem:quickDraft?'为用户撰写可直接编辑的秀米公众号 Markdown 成稿。直接输出一个 # 标题、一段摘要、至少两个 ## 小标题与正文，适当加粗。未指定主题用周末观察笔记作示例。不要介绍步骤、调用工具、编造来源或宣称发布。':system,messages:planOnly?[user(c.prompt+(scheduleNudge?"\n请使用工具调用格式，不要输出文字。":""))]:quickDraft?[user(c.prompt)]:messages,tools:quickDraft?[]:active,
         ...(first&&c.provider==='openai'?{tool_choice:{type:'tool',name:locateFirst?'Glob':'Delegate'}}:{})},
         {...c,signal:requestSignal,reasoning,usage:u=>emit({type:'usage',provider:c.provider,model:c.model,...u})},

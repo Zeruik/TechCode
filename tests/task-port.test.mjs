@@ -432,3 +432,52 @@ test('work list discloses bounded progress only on request, stops are bound to t
   assert.equal(flow().stopTurn,undefined)
   assert.equal(flow().pulse.phase,'done')
 })
+
+test('phone schedule management is scoped, revision-bound and preserves paused permissions',async t=>{
+  const {Timers}=await import('../src/timers.mjs')
+  const {digest}=await import('../src/task-ledger.mjs')
+  const {root,port,call,c}=fixture(t)
+  port.scheduleAllowed=()=>true
+  port.trustedPhone=true
+  const timers=port.timers=new Timers(root,()=>{},()=>{})
+  const cfg={chat:'a',project:root,provider:'local',model:'qa',mode:'review',phonePlan:true,phoneGrant:true,
+    remoteOwner:digest(['paired']),timerGrant:'paired',policy:{writes:true}}
+  const draft={title:'例行日报',prompt:'只更新 daily.md',rule:'day',time:Date.now()+900000}
+  const id=timers.create(draft,cfg,Date.now(),'phone')
+  timers.create({...draft,title:'不可见'},{...cfg,chat:'b'})
+  const list=()=>call('schedule.list')
+  const read=()=>list().rows[0]
+  assert.equal(list().total,1)
+  assert(read().manage)
+  const req={id:randomUUID(),plan:id,stamp:read().stamp,action:'pause'}
+  assert(call('schedule.update',req).accepted)
+  assert(call('schedule.update',req).duplicate)
+  assert(!read().enabled)
+  assert.throws(()=>call('schedule.update',{...req,id:randomUUID()}))
+  const edit={...req,action:'edit',title:'日报二',rule:'week',time:read().time,id:randomUUID(),stamp:read().stamp}
+  assert(call('schedule.update',edit).accepted)
+  assert(!read().enabled)
+  assert.equal(read().rule,'week')
+  assert.equal(read().title,'日报二')
+  assert.equal(timers.rows[0].prompt,draft.prompt)
+  assert.equal(timers.rows[0].config,cfg)
+  assert.equal(new Timers(root,()=>{},()=>{}).rows.find(r=>r.id===id).enabled,false)
+  const resume={...req,id:randomUUID(),stamp:read().stamp,action:'resume'}
+  assert(call('schedule.update',resume).accepted)
+  assert(read().enabled)
+  const old=read()
+  c.options={mode:'read',access:'ask'}
+  assert.equal(read().access,'只读')
+  assert.throws(()=>call('schedule.update',{...req,id:randomUUID(),stamp:old.stamp}))
+  port.trustedPhone=false
+  assert(!read().manage)
+  port.trustedPhone=true
+  port.scheduleAllowed=()=>false
+  assert(!read().manage)
+  port.scheduleAllowed=()=>true
+  cfg.remoteOwner=digest(['other'])
+  assert(!read().manage)
+  port.control=false
+  assert.throws(()=>call('schedule.update',{...req,id:randomUUID(),stamp:read().stamp}))
+  assert(read().enabled)
+})

@@ -182,12 +182,13 @@ function priorPdf(c,name,hash){
 // File tools always re-check the path and previous contents after an approval.
 export async function execute(c,call,exec){
   const {name:tool,input:args}=call,{project,signal,mode,skills=[]}=c
-  if(c.companion&&!['Read','Glob','Grep','TextStats','JsonCheck'].includes(tool)&&
-     !(mode==='review'&&!c.plan&&['Write','Edit'].includes(tool)))throw Error('手机任务不能执行该工具。')
+  const proposal=tool==='Schedule'&&c.companion&&c.phoneLive?.()&&!c.goal&&!c.worker&&!c.workPermit&&!c.timer&&!c.chatOnly&&args?.target==='current'
+  if((c.companion||c.phonePlan)&&!['Read','Glob','Grep','TextStats','JsonCheck'].includes(tool)&&
+     !(mode==='review'&&!c.plan&&(proposal||['Write','Edit'].includes(tool))))throw Error('手机任务不能执行该工具。')
   const raw=JSON.stringify(args)
   if(raw.length>900000||hasSecret(raw)||/[\u202a-\u202e\u2066-\u2069]/.test(raw))throw Error('参数过大或包含敏感内容，已阻止操作。')
   const checkAccess=()=>{if(c.readOnly?.()&&!['Read','Grep','Glob','Environment','Discover','UseSkill'].includes(tool))throw Error('此模式不允许该操作。')}
-  if(c.companion&&c.phoneLive&&!c.phoneLive())throw Error('手机授权已结束。')
+  if((c.companion||c.phonePlan)&&c.phoneLive&&!c.phoneLive())throw Error('手机授权已结束。')
   checkAccess()
   const ask=async(summary,patch,auto=false,details)=>{
     checkAccess()
@@ -379,7 +380,7 @@ export async function execute(c,call,exec){
   }
   if(typeof after!=='string'||Buffer.byteLength(after)>700000||hasSecret(before||'')||hasSecret(after))throw Error('内容无效、过长或可能包含密钥。')
   const patch={before,after,replaceAll:!!args.replace_all}
-  if(c.companion&&(!ordinaryWrite(summary,patch)||!/\.(txt|md|csv|tsv|rst)$/i.test(summary)))
+  if((c.companion||c.phonePlan)&&(!ordinaryWrite(summary,patch)||!/\.(txt|md|csv|tsv|rst)$/i.test(summary)))
     throw Error('手机任务只能修改当前项目内的普通文档。')
   const simple=!/(^|[\\/])\.|(?:^|[\\/])(?:AGENTS|CLAUDE|SKILL)\.md$|\.(exe|dll|lnk|cmd|bat|ps1|reg|url|msi|vbs)$/i.test(summary)
   const assisted=mode==='review'&&!c.worker&&!c.timer&&!c.plan&&simple&&c.allowAssist?.()&&assistNote(tool,summary,patch)
@@ -395,7 +396,7 @@ export async function execute(c,call,exec){
   inside(base,full,true)
   if(read()!==before)throw Error('文件在等待期间被修改，请重新读取并确认。')
   if(c.timer&&ordinary&&!c.allowWrite?.())throw Error('定时任务的文档授权已撤销，未写入。')
-  if(c.companion&&c.phoneLive&&!c.phoneLive())throw Error('手机授权已结束，未写入。')
+  if((c.companion||c.phonePlan)&&c.phoneLive&&!c.phoneLive())throw Error('手机授权已结束，未写入。')
   fs.mkdirSync(path.dirname(full),{recursive:true})
   const temp=inside(base,path.join(path.dirname(full),'.techcode-'+randomUUID()+'.tmp'),true)
   fs.writeFileSync(temp,after,{flag:'wx'})

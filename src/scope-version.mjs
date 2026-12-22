@@ -19,7 +19,7 @@ function hash(c){
 }
 export function indexScope(previous,row,chat){
   const {mode,access,fullGrant}=chat.options||{}
-  timerOptions.set(row,{mode,access,fullGrant})
+  timerOptions.set(row,chat.options?{mode,access,fullGrant}:undefined)
   const prior=indexed.get(previous),value=hash(chat)
   indexed.set(row,prior?.value===value?prior:{value,version:randomUUID()})
 }

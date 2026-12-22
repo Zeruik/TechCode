@@ -46,6 +46,8 @@ export function addPort(host,s,entry){
   // Its key also binds to the original project, thread, turn and revision.
   s.uploads??=port.uploads
   port.uploads=s.uploads
+  Object.defineProperty(port,'timers',{get:()=>host.timers})
+  port.scheduleAllowed=(cfg,chat)=>host.permitsSchedule(cfg,chat)
   port.folder=entry
   port.all=s.all===true
   if(s.key?.pub)port.hostCode=s.key.pub.slice(-8)

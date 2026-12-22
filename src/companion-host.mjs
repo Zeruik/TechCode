@@ -14,7 +14,7 @@ import {clipPacer} from './phone-clips.mjs'
 import {openHub} from './private-hub.mjs'
 import {privateRelay,validRelay,peerInfo,wire} from './link-wire.mjs'
 
-const reads=new Set(['device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview','video.read','operation.status','turn.answer','draft.get'])
+const reads=new Set(['schedule.list','device.status','project.list','events.subscribe','thread.list','thread.history','thread.draft','artifact.preview','video.read','operation.status','turn.answer','draft.get'])
 const pairWindow=120000, proofWindow=300000, ticketLifetime=3600000
 export const sharedRelay='https://techcode-connect.baiyuhx04.workers.dev'
 
@@ -175,6 +175,13 @@ export class CompanionHost{
     if(!s.confirmed||!s.device)return
     this.jobs.clearPhoneGrants?.(s.device)
     for(const [id,e] of [...this.jobs.entries])if(e.chat.turns.at(-1)?.companion===s.device)this.jobs.stop(id)
+  }
+  permitsSchedule(cfg,chat){
+    const s=this.session
+    if(!this.active(s)||!s.confirmed||!s.control||!chat||chat.archived||chat.id!==cfg.chat||
+      cfg.remoteOwner!==digest([s.device])||cfg.phoneGrant&&!s.trustedPhone||
+      ![...s.ports.values()].some(p=>p.valid()&&p.allowed(chat.id)))return false
+    return !!this.models.menu(s.grants,chat,false).providers.find(p=>p.id===cfg.provider)?.models.some(m=>m.id===cfg.model)
   }
   accepts(chat){
     const s=this.session,t=chat.turns.at(-1)

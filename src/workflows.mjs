@@ -1,6 +1,7 @@
 import {hasSecret,redact,validateModel,effortFor,effortLabels,modes,providers} from './providers.mjs'
 import {chatLocal,endpointKey} from './local-profile.mjs'
 import {taskOptions} from './team.mjs'
+import {digest} from './task-ledger.mjs'
 import {timerWriteGrant} from './full-consent.mjs'
 import {future} from './timers.mjs'
 import {forecastCity,zoneName,scheduleLevels} from './weather-plan.mjs'
@@ -77,20 +78,38 @@ export async function propose(c,args,ask,store,timers,view){
   if(provider==='local'&&endpointKey(c.localService)!==endpointKey(view().localService))throw Error('本机服务已更改，请新建对话。')
   if(target==='current'&&!chat)throw Error('没有可续接的对话。')
   const city=forecastCity(prompt)
+  const remote=!!c.companion&&!city
+  function validatePhone(){
+    if(remote&&(!chat||c.mode!=='review'||c.worker||c.plan||c.timer||c.chatOnly||c.goal||c.workPermit||
+      !c.phoneLive?.()||c.readOnly?.()||c.phoneAccess==='read'))throw Error('手机任务或授权范围已变化，请重新确认。')
+  }
+  validatePhone()
   const effort=scheduleLevels({list:[c.effort]},provider,c.localService,city)[0]
   const cfg=config(view(),{project,provider,model,mode,effort,chat,prompt,weatherCity:city,writes:!c.companion&&!c.worker&&!c.plan&&target==='current'&&c.mode==='review'},store)
+  if(c.companion)cfg.remoteOwner=digest([c.companion])
+  if(remote){
+    cfg.phonePlan=true
+    if(c.phoneTrusted&&c.phoneAccess==='auto'){
+      cfg.phoneGrant=true
+      const grant=timerWriteGrant(store.prefs,cfg,store.get(chat))
+      if(grant)cfg.timerGrant=grant
+    }
+  }
   cfg.team={enabled:false};cfg.policy={writes:!!cfg.timerGrant,questions:'none'}
   const zone=zoneName()
   await ask([title,label[rule]+' · '+new Date(time).toLocaleString('zh-CN')+' · '+zone,project,
     chat?'继续本对话 · '+store.history.get(chat).title:'每次新建对话',
     providers[provider].brand+' · '+model+' · 思考 '+effortLabels[cfg.effort],
     modes[cfg.mode]+' · 单 Agent'+(provider==='local'?'':' · 云端按用量计费'),
-    ...(city?[]:[cfg.timerGrant?'沿用当前授权，自动写入本项目普通文档及部分源码。撤权后停止自动写入。':
+    ...(remote?['手机发起 · 仅本对话。确认后该手机可调整名称、时间和频率，暂停或恢复。',
+      cfg.timerGrant?'允许自动写入项目内普通文档（txt、md、csv、tsv、rst），不含源码、网页、命令或屏幕。':'写入需在电脑逐项确认，不含网页、命令或屏幕。',
+      '配对失效后停止执行，请在电脑重新核对计划。']:city?[]:[cfg.timerGrant?'沿用当前授权，自动写入本项目普通文档及部分源码。撤权后停止自动写入。':
       cfg.mode==='read'?'仅读取项目，不写入。':'文档修改需逐次确认。',
       '不继承完全访问。命令和网页操作不能自动批准，不能控制屏幕。']),
     ...(city?['每次仅向 Open-Meteo 查询「'+city+'」及对应坐标，不附带对话历史。仅限非商业用途。']:[]),
     '按电脑当地时间运行。退出、休眠或对话忙时跳过，不补跑。','',prompt].join('\n'))
   c.signal.throwIfAborted()
+  validatePhone()
   if(zone!==zoneName())throw Error('电脑时区已改变，请重新确认定时任务。')
   if(cfg.timerGrant&&timerWriteGrant(store.prefs,cfg,store.get(chat))!==cfg.timerGrant)
     throw Error('对话权限已变化，请重新确认。')

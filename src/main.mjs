@@ -243,7 +243,7 @@ function state(){
   const timerTargets=Object.fromEntries(rows.filter(r=>!r.archived).map(r=>{
     const cfg={project:r.project,provider:r.provider,chat:r.id,mode:'review',relay:store.prefs.relay,localService:store.prefs.localService}
     const {read,source}=timerRights(store.prefs,cfg,{...r,options:indexedTimerOptions(r)})
-    return [r.id,{read,source}]
+    return [r.id,{read,source,paired:!indexedTimerOptions(r)}]
   }))
   return {...currentView,timerTargets,taskSeq,lookupEpoch:store.lookupEpoch,snapshotSeq:++snapshotSeq,mobileDrafts:companion?.draftsList()||[],notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
     ...connection,archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
@@ -305,6 +305,7 @@ async function timed(row){
     if(jobs.get(cfg.chat)||c.followups?.length)throw Error('对话正在运行或有待发消息，本次已跳过。')
   }
   jobs.capacity(cfg.chat)
+  if(cfg.phonePlan&&!companion.permitsSchedule(cfg,store.get(cfg.chat)))throw Error('手机配对、项目或模型授权已变化，请在电脑重新确认计划。')
   const rights=timerRights(store.prefs,cfg,cfg.chat?store.get(cfg.chat):null)
   if(rights.unavailable)throw Error('目标对话已移除，请编辑任务重新绑定。')
   const mode=rights.read?'read':'review'
@@ -1433,6 +1434,7 @@ async function start(){
       return receipt
     }})
   jobs.mobileAllowed=chat=>companion.accepts(chat)
+  jobs.planAllowed=(cfg,chat)=>companion.permitsSchedule(cfg,chat)
   app.once('will-quit',()=>companion.close())
   metrics=new Metrics(dir)
   if(store.fresh)store.newChat()
@@ -1467,6 +1469,7 @@ async function start(){
     const turn=turns?.findLast(t=>t.timer===row.id&&(h.turn?t.id===h.turn:t.at>=h.time))
     return turn?.status==='queued'?'running':turn?.status
   })
+  companion.timers=timers
   const tick=startup=>{if(!lock&&!ctrl)guard(()=>timers.tick(Date.now(),startup)).catch(()=>emit({type:'queue-error'}))}
   tick(true)
   setInterval(()=>{if(timers.rows.some(r=>r.enabled&&r.next<=Date.now()))tick(false)},4000).unref()

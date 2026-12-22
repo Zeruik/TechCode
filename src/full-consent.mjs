@@ -12,6 +12,7 @@ export function timerWriteGrant(prefs,cfg,chat){
   if(cfg.chat){
     if(chat?.id!==cfg.chat||chat.project!==cfg.project||chat.provider!==cfg.provider||chat.archived)return
     const o=chat.options
+    if(cfg.phonePlan&&!o&&cfg.phoneGrant===true)return 'paired'
     if(o?.mode!=='review')return
     if(o.access==='auto')return 'auto'
     if(o.access==='full'&&o.fullGrant===fullConsent(prefs,cfg.project,cfg.provider,cfg.relay,cfg.localService))return 'full'

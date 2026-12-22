@@ -298,7 +298,7 @@ const accessLabel=key=>tr(({read:'只读分析',ask:'逐项确认',write:'普通
 function ScheduleAccess({s,row}){
   const c=row.config,who=row.createdBy,target=targetRights(s,c.chat,c.project)
   const grant=c.timerGrant||'project'
-  const {saved,effective:kind}=timerPolicy(c,target)
+  const {saved,effective:kind}=timerPolicy(c,c.phonePlan&&c.phoneGrant&&target.paired?{...target,source:"paired"}:target)
   return <div className="fine wrap">
     <b>{tr('计划权限')} · {target.unavailable?tr('对话已移除'):accessLabel(kind)}</b>
     {saved!==kind&&!target.unavailable&&<span className="warm"> · {tr('当前权限已变更。')}</span>}
@@ -310,8 +310,9 @@ function ScheduleAccess({s,row}){
       <div>{tr('保存的权限')} · {accessLabel(saved)}{saved==='write'?' · '+tr(grant==='project'?'项目权限':'对话授权'):''}</div>
       {who?.at&&<div>{moment(who.at)} · {providers[who.provider]?.brand} {displayModel(who.model)}</div>}
       {saved==='weather'?<div>Open-Meteo · {c.weatherCity}</div>:<>
+        {c.phonePlan&&<div>{tr('手机发起')} · TXT / MD / CSV / TSV / RST</div>}
         <div>{tr('子 Agent')} · {c.team?.enabled?tr('已启用'):tr('关闭')}</div>
-        <div>{tr('浏览器')} / {tr('终端')} · {kind==='read'||target.unavailable?tr('关闭'):tr('逐项确认')}</div>
+        <div>{tr('浏览器')} / {tr('终端')} · {c.phonePlan||kind==='read'||target.unavailable?tr('关闭'):tr('逐项确认')}</div>
       </>}
       <div>{tr('定时任务不能控制屏幕，也不能继续创建计划。')}</div>
     </details>
