@@ -169,7 +169,7 @@ export class Computer {
     const d=this.link
     return !!(d?.auto&&d.chat&&d.turn&&question.tool==='Computer'&&question.computerAuto===true&&question.computerTurn===d.turn)
   }
-  async select({id,ids,auto,monitor,controlsDisplay,guide=false},scope,check,vision=true,hostWindow){
+  async select({id,ids,auto,monitor,controlsDisplay,named,guide=false},scope,check,vision=true,hostWindow){
     const d=this.link,item=d?.rows?.find(row=>row.id===id)
     const selected=ids??[id]
     if(!Array.isArray(selected)||selected[0]!==id||selected.length>8||new Set(selected).size!==selected.length||selected.some(key=>!d?.rows?.some(row=>row.id===key)))throw Error(denied)
@@ -177,14 +177,15 @@ export class Computer {
     if(!item||d.registered||!check()||scope.mode!=='review')throw Error(denied)
     if(monitor&&(!vision||!d.monitors?.some(m=>m.id===monitor)||selected.some(key=>d.rows.find(row=>row.id===key).monitor!==monitor)))throw Error('请选择同一显示器上的可见窗口，使用支持截图的模型。')
     if(controlsDisplay&&(monitor||guide||!d.monitors?.some(m=>m.id===controlsDisplay)||selected.some(key=>!d.rows.some(w=>w.id===key&&w.fitsScreen&&w.monitor===controlsDisplay))))throw Error(denied)
+    if(named&&(guide||monitor||controlsDisplay||vision||selected.length!==named.buttons.length||!['auto','full'].includes(scope.access)))throw Error(denied)
     const screen=monitor||controlsDisplay
     const halt=()=>{if(this.link===d)this.stop(true)}
     try{d.registered=!!this.hotkeys.register(stopKey,halt)}catch{d.registered=false}
     if(!d.registered){this.stop();throw Error('请先释放快捷键 Ctrl+Alt+F8。')}
     try{
       try{d.escape=!guide&&!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
-      if(!await d.helper.run({op:'arm',id,guide,escape:d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
-      Object.assign(d,{scope,guide,sharing:new AbortController(),vision:!guide&&!controlsDisplay&&vision,auto:auto!==false,monitor,controlsDisplay,app:controlsDisplay?'仅控件 · '+controlsDisplay.split('\\').at(-1):monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
+      if(!await d.helper.run({op:'arm',id,guide,...(named?{named:true}:{}),escape:d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
+      Object.assign(d,{scope,guide,named,consumed:new Set(),sharing:new AbortController(),vision:!guide&&!controlsDisplay&&vision,auto:auto!==false,monitor,controlsDisplay,app:controlsDisplay?'仅控件 · '+controlsDisplay.split('\\').at(-1):monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
       delete d.rows
       this.expiry(d,false)
       this.notify()
@@ -243,7 +244,16 @@ export class Computer {
     const byControl=mark||cmd.op==='activate'||d.controls&&(cmd.op==='focus'||keyboard&&d.edit)
     if(!reading&&!byControl&&!layout&&(!d.frame||cmd.x>=d.frame.width||cmd.y>=d.frame.height||cmd.toX>=d.frame.width||cmd.toY>=d.frame.height))throw Error(d.vision?'请先获取所选窗口截图。':stale)
     const hasSideEffect=cmd.op==='shortcut'&&[67,83].includes(cmd.code)
-    const auto=mark||!hasSideEffect&&d.auto&&!!c.allowFull?.()
+    const permitted=()=>!!c.allowFull?.()||!!(d.named&&c.allowNamed?.())
+    if(d.named){
+      if(!permitted()||!['inspect','activate','focus'].includes(cmd.op))throw Error(denied)
+      if(cmd.op==='activate'){
+        const button=d.named.buttons[target-1]
+        if(d.consumed.has(target)||target!==d.consumed.size+1||d.partial||row.name!==button||[...d.controls.values()].filter(r=>r.name===button).length!==1)
+          throw Error('目标按钮不唯一、已执行或与指令不一致，已停止点击。')
+      }
+    }
+    const auto=mark||!hasSideEffect&&d.auto&&permitted()
     const detail=row?'#'+row.ref+' '+row.role+' '+JSON.stringify(row.name):cmd.op==='key'||cmd.op==='shortcut'?args.key+(hasSideEffect?(cmd.code===67?'（将替换剪贴板）':'（可能覆盖当前文件）'):''):
       cmd.op==='moveWindow'?'Δ '+cmd.dx+', '+cmd.dy:cmd.op==='resizeWindow'?cmd.width+' × '+cmd.height:
       cmd.op==='drag'?'终点 '+cmd.toX+', '+cmd.toY:cmd.text
@@ -252,7 +262,8 @@ export class Computer {
       await ask([target?(d.windows.length>1?'窗口 '+target+' · ':'')+d.windows[target-1].app:d.windows.map(w=>w.app).join('、'),!target&&d.monitor?'发送整屏（包括其他可见内容）给当前模型 · '+d.monitor:names[cmd.op],detail,cmd.x!=null?cmd.x+', '+cmd.y:'',cmd.op==='wheel'?args.direction+' × '+(args.steps??1):''].filter(Boolean).join(' · '),undefined,auto,{computerAuto:!hasSideEffect&&d.auto,computerTurn:d.turn})
     }catch(e){if(this.link===d)this.stop();throw e}
     check()
-    if(!mark&&auto&&!c.allowFull())throw Error(denied)
+    if(!mark&&auto&&!permitted())throw Error(denied)
+    if(d.named&&cmd.op==='activate')d.consumed.add(target)
     // An input consumes its observation even if the target becomes unavailable.
     d.frame=null;d.controls=null;d.layout=null;d.edit=false
     this.progress(d,mark?'guiding':reading?'reading':'controlling',target)

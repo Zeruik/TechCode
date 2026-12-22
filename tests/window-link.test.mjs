@@ -350,3 +350,34 @@ test('screen discovery keeps control-only access within one display even with a 
     assert.deepEqual(commands.map(cmd=>cmd.op),['list','monitors','arm'])
   }finally{computer.stop()}
 })
+
+test('automatic named control binds button, order, single dispatch and live access',async()=>{
+  const calls=[]
+  let access=true
+  const control=new Computer({register:()=>true,unregister(){}},()=>{},()=>{},()=>({
+    stop(){},async run(cmd){
+      if(cmd.op==='list')return ['A','B'].map(id=>({id,label:id,app:id}))
+      if(cmd.op==='arm')return true
+      calls.push(cmd.op)
+      return {foreground:true,controls:['First','Second','Wrong'].map((name,index)=>({name,ref:index+1,role:'button',enabled:true}))}
+    }
+  }))
+  try{
+    await control.list()
+    await control.select({id:'A',ids:['A','B'],named:{buttons:['First','Second']}},{...scope,access:'auto'},()=>true,false)
+    control.attach(control.link,{id:'chat',turns:[{id:'turn'}]})
+    const ctx={...scope,id:'turn',chatId:'chat',signal:new AbortController().signal,allowNamed:()=>access}
+    const go=args=>control.control(ctx,args,async(s,p,auto)=>assert.equal(auto,true))
+    await go({op:'inspect',window:2})
+    await assert.rejects(go({op:'activate',ref:2}))
+    await go({op:'inspect',window:1})
+    await assert.rejects(go({op:'activate',ref:3}))
+    await assert.rejects(go({op:'see'}))
+    await go({op:'activate',ref:1})
+    await assert.rejects(go({op:'activate',ref:1}))
+    await go({op:'inspect',window:2})
+    access=false
+    await assert.rejects(go({op:'activate',ref:2}))
+    assert.deepEqual(calls,['inspect','inspect','activate','inspect'])
+  }finally{control.stop()}
+})

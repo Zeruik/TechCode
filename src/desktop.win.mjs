@@ -117,7 +117,7 @@ public class WindowLink : Form {
       using(Pen over=new Pen(Color.Crimson,3))g.DrawRectangle(over,box);
     }
     int index=granted.FindIndex(w=>w.handle==h);
-    if(sharedScreen==null)stopBadge(g,Width,guide?"仅指引 · 手动点击":granted.Count>1&&index>=0?"共享窗口 "+(index+1)+"/"+granted.Count:"共享窗口",escape);
+    if(sharedScreen==null&&indicators.Count==0)stopBadge(g,Width,guide?"仅指引 · 手动点击":granted.Count>1&&index>=0?"共享窗口 "+(index+1)+"/"+granted.Count:"共享窗口",escape);
     using(Font f=new Font("Segoe UI",13,FontStyle.Bold,GraphicsUnit.Pixel)){
       if(pointer.X>=0){
         int x=pointer.X,y=pointer.Y;
@@ -157,6 +157,7 @@ public class WindowLink : Form {
   void update(){
     require(pid(h)==process&&GetProp(h,prop)==nonce);
     Rectangle box=bounds(h);
+    verifyIndicator(box);
     if(controlView!=null&&!matchesView(controlView,box,true))controlView.expired=true;
     if(frame&&gestureView!=null&&!matchesView(gestureView,box))gestureView.expired=true;
     if(Bounds!=box){if(Size!=box.Size)frame=false;Bounds=box;Invalidate();}
@@ -286,6 +287,7 @@ public class WindowLink : Form {
       }
       h=w.handle;process=w.process;focus=h;entries.Clear();
       if(a.ContainsKey("monitor"))armDisplay((string)a["monitor"]);
+      if(a.ContainsKey("named"))armIndicators();
       if(a.ContainsKey("badge")&&!String.IsNullOrEmpty((string)a["badge"])){
         using(var s=new MemoryStream(Convert.FromBase64String((string)a["badge"])))
         using(var image=Image.FromStream(s))badge=new Bitmap(image);
@@ -295,6 +297,7 @@ public class WindowLink : Form {
       return true;
     }
     require(h!=IntPtr.Zero);
+    if(indicators.Count>0&&op!="inspect"&&op!="focus"&&op!="activate")return new {blocked="仅限已指定的窗口控件。"};
     if(guide&&op!="inspect"&&op!="indicate"||!guide&&op=="indicate")
       return new {blocked="所选模式不允许此操作。"};
     if(op=="key")require((int)a["code"]!=27);

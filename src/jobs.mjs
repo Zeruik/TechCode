@@ -475,6 +475,7 @@ export class Scheduler{
         persona:t.companion?undefined:this.store.prefs.persona,
         deliveryStyle:atStart(this.store.prefs,chat),
         readOnly:()=>t.plan||t.mode==='read'||((!t.timer||t.chat)&&chat.options?.mode==='read'),
+        allowNamed:()=>!t.companion&&!t.plan&&!t.timer&&t.mode==='review'&&chat.options?.mode==='review'&&t.access==='auto'&&chat.options.access==='auto',
         allowFull:()=>!t.companion&&t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
         allowAssist:()=>!t.companion&&t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,
         allowWrite:()=>t.timer?(!t.phonePlan||this.planAllowed?.(t,chat))&&timerMayWrite(this.store.prefs,t,chat):!t.companion&&!t.plan&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),

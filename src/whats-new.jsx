@@ -18,7 +18,7 @@ export function WhatsNew({close,go,computer}){
       </div>
       <ul>
         <Feature icon={Scan} title="Windows · Skymouse">
-          说出应用和按钮名称，核对窗口后发送。按提示键急停，任务结束自动释放控制。
+          说出应用和按钮名称，唯一匹配时自动操作。按提示键急停，任务结束自动释放控制。
         </Feature>
         <Feature icon={FileSearch} title="自动查询，无需逐次确认">
           请指定城市，例如「查询上海今天的天气」。

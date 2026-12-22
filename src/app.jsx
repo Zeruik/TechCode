@@ -50,7 +50,7 @@ import {UserRound,CircleHelp,MessagesSquare,FolderInput,Archive,ArchiveRestore,M
 import {sidebarLists,pathGroup} from './sidebar-state.mjs'
 import './sidebar.css'
 import {Web,Split} from './browser.jsx'
-import {windowRequest} from './window-request.mjs'
+import {windowRequest,namedButtons} from './window-request.mjs'
 import {ComputerPanel,WindowSession} from './desktop.jsx'
 import {Editor} from './ide.jsx'
 import './style.css'
@@ -290,7 +290,7 @@ function App(){
   const [drawer,setDrawer]=useState(false)
   const [compact,compactNav]=useState(false)
   const [modal,M]=useState(null),[pop,P]=useState(null),[toast,T]=useState(''),[bootErr,B]=useState('')
-  const area=useRef(),timer=useRef(),ignoreEnter=useRef(false),sending=useRef(new Set())
+  const area=useRef(),timer=useRef(),ignoreEnter=useRef(false),sending=useRef(new Set()),finding=useRef(null)
   const [outbox,setOutbox]=useState([]),sendPending=outbox.length>0,submitting=outbox.includes(draftKey)
   const chatRef=useRef()
   // Keep unfinished answers only in renderer memory while the request is pending.
@@ -448,7 +448,25 @@ function App(){
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
     if(!connected&&!goal?.text&&!s.computerActive&&s.computerEnabled&&s.mode==='review'&&!files.length&&!chosen.length&&!uploads.hasDraft){
       const request=windowRequest(prompt)
-      if(request){M({type:'computer',request,prompt,draftKey});return}
+      if(request){
+        if(finding.current)return
+        if(['auto','full'].includes(s.access)&&namedButtons(request)){
+          const ticket={};finding.current=ticket
+          setOutbox(prev=>[...prev,draftKey])
+          let token,sent
+          try{
+            const result=await act('computer',{kind:'named',scope:scope(s),prompt})
+            token=result?.token
+            if(finding.current!==ticket||chatRef.current!==s.chat||!result)return
+            if(token){sent=await send(undefined,token);return sent}
+          }finally{
+            if(token&&!sent)await act('computer',{kind:'abandon',token})
+            if(finding.current===ticket)finding.current=null
+            setOutbox([...sending.current])
+          }
+        }
+        M({type:'computer',request,prompt,draftKey});return
+      }
     }
     const selected=resume?[]:uploads.payload()
     if(!selected)return
@@ -498,7 +516,8 @@ function App(){
   },[draft,side,panel,code,pane,s?.chat,Boolean(s?.pending.length)])
   useEffect(()=>{
     function stopOnEscape(e){
-      if(e.isTrusted&&e.key==='Escape'&&s?.computerActive?.stopKey==='Esc'){
+      if(e.isTrusted&&e.key==='Escape'&&(finding.current||s?.computerActive?.stopKey==='Esc')){
+        finding.current=null
         e.preventDefault()
         e.stopImmediatePropagation()
         call('computer',{kind:'stop'}).catch(()=>notify(tr('无法连接，请刷新后重试。')))

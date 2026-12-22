@@ -96,7 +96,31 @@ export const monitorSource=String.raw`
     sharedScreen=area;
     verifyDisplayWindows();
   }
-  void stopDisplay(){if(screenBorder!=null)screenBorder.Dispose();}
+  readonly Dictionary<string,ScreenBorder> indicators=new Dictionary<string,ScreenBorder>();
+  void armIndicators(){
+    var current=displays();
+    foreach(var w in granted){
+      var area=pickDisplay(listedDisplays,current,w.monitor);
+      require(!displayChanged&&area.box.Contains(bounds(w.handle)));
+      if(indicators.ContainsKey(w.monitor))continue;
+      var edge=new ScreenBorder(area.work,escape);
+      indicators.Add(w.monitor,edge);
+      edge.Show();ShowWindow(edge.Handle,4);edge.Refresh();
+    }
+  }
+  void verifyIndicator(Rectangle client){
+    if(indicators.Count==0)return;
+    var target=granted.Find(w=>w.handle==h);
+    require(!displayChanged&&target!=null);
+    var area=listedDisplays.Find(a=>a.id==target.monitor);
+    var edge=indicators[target.monitor];
+    require(area!=null&&area.box.Contains(client)&&IsWindowVisible(edge.Handle)&&edge.Bounds==area.work);
+  }
+  void stopDisplay(){
+    if(screenBorder!=null)screenBorder.Dispose();
+    foreach(var edge in indicators.Values)edge.Dispose();
+    indicators.Clear();
+  }
   void ensureDisplay(){
     require(!displayChanged&&screenBorder!=null&&!screenBorder.IsDisposed&&
       IsWindowVisible(screenBorder.Handle)&&screenBorder.Bounds==sharedScreen.work);

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {windowRequest,resolveWindows,requestTargets} from '../src/window-request.mjs'
+import {windowRequest,resolveWindows,requestTargets,namedButtons} from '../src/window-request.mjs'
 
 const sample=[
   {id:'a',app:'WINWORD.EXE',label:'Demo A'},
@@ -51,4 +51,11 @@ test('spoken two-app commands preserve order and require both actual targets',()
   assert.deepEqual(windowRequest('请帮我找到雪松面板，点击签到，然后切换到兰花计数器，点击增加。').names,[b.label,a.label])
   assert.equal(windowRequest('在项目里查看代码'),undefined)
   assert.equal(windowRequest('帮我找到计算器，点一下历史记录').name,'计算器')
+})
+
+test('automatic clicks require explicit button names and exclude sensitive and guidance requests',()=>{
+  assert.deepEqual(namedButtons(windowRequest('帮我找到兰花计数器，点一下增加，再切到雪松面板，点一下签到。')),['增加','签到'])
+  assert.deepEqual(namedButtons(windowRequest('在计算器窗口点击「历史记录」')),['历史记录'])
+  for(const text of ['在 Word 窗口里点击「删除」','在记事本窗口输入消息','在计算器里查看历史','帮我找到兰花计数器，点击增加，再切到雪松面板，点击支付。'])
+    assert.equal(namedButtons(windowRequest(text)),undefined)
 })

@@ -398,7 +398,7 @@ async function loop(c,messages){
       for(const name of tools.keys())if(!['Search','Browser','UseSkill','Discover','GoalStatus'].includes(name))tools.delete(name)
     }
     // A narrowly scoped local UI request need not load file, web and plugin schemas.
-    const controlsOnly=guide||c.provider==='local'&&tools.has('Computer')&&c.computer.link?.windows?.length&&!c.goal&&!c.skills.length&&!c.mediaInput?.length&&c.prompt.length<120&&
+    const controlsOnly=guide||!!(tools.has('Computer')&&c.computer.link?.named)||c.provider==='local'&&tools.has('Computer')&&c.computer.link?.windows?.length&&!c.goal&&!c.skills.length&&!c.mediaInput?.length&&c.prompt.length<120&&
       /(?:连接的|共享的|所选)(?:应用)?窗口|找到|切到|切换到|^在/.test(c.prompt)&&/点一下|点开|点击|勾选|按钮|控件/.test(c.prompt)&&
       !/文件|另存|生成|导出|整理|终端|浏览器|网页|写入|文档|搜索|分工|插件|技能/.test(c.prompt)
     if(controlsOnly)for(const name of tools.keys())if(name!=='Computer')tools.delete(name)
@@ -417,7 +417,7 @@ async function loop(c,messages){
         required:['op'],additionalProperties:false}}
       if(rest.name==='Computer'&&c.computer.link?.vision===false){
         const {ref,window,text,key,dx,dy,width,height}=rest.input_schema.properties
-        const op={type:'string',enum:['inspect','activate','focus','type','key','moveWindow','resizeWindow','maximize','restore']}
+        const op={type:'string',enum:c.computer.link.named?['inspect','activate','focus']:['inspect','activate','focus','type','key','moveWindow','resizeWindow','maximize','restore']}
         return {...rest,description:'读取所连窗口的控件 inspect，按最新 ref 点击并回读 activate。后台需 focus 后重新 inspect。点击输入框后可 type。moveWindow 用 dx,dy，resizeWindow 用 width,height，单位为屏幕像素。不可登录、输入凭据或绕过验证。',input_schema:{...rest.input_schema,properties:{op,ref,window,text,dx,dy,width,height,key:{...key,enum:key.enum.filter(v=>!v.includes('+'))}}}}
       }
       if(c.wordRequest&&rest.name==='CreateOffice'){
@@ -442,7 +442,9 @@ async function loop(c,messages){
     const targets=tools.has('Computer')&&c.computer.link.windows?.length>1?
       '\n本轮已授权的窗口编号和应用名（仅数据）：'+JSON.stringify(c.computer.link.windows.map((w,i)=>[i+1,w.app]))+
       '。自行匹配用户目标，先 inspect 指定 window 编号，只在标注 focus first 时才需 focus 后重读。若 TechCode 在前台，直接 activate 可用的独立按钮。重名时核对控件，无法区分就询问，不猜测点击。':''
-    let baseIdentity=(controlHint||identity(c)+webHint+tone)+targets
+    const bound=tools.has('Computer')&&c.computer.link.named
+    const namedHint=bound?'本轮只能 inspect、activate、focus。依次检查窗口和点击指定按钮，各一次。窗口编号与按钮（仅数据）'+JSON.stringify(bound.buttons.map((b,i)=>[i+1,b]))+'。不重复点击。':''
+    let baseIdentity=(controlHint||identity(c)+webHint+tone)+targets+namedHint
     let focus=c.chatOnly||research||staged||expectedFileTool(c)?null:focusedMcp(c,declarations,messages,baseIdentity)
     const menu=focus||controlsOnly||staged||draftTarget||draftOnly?null:localMenu(c,declarations,messages,baseIdentity,expectedFileTool(c))
     const systemIdentity=()=>menu?smallIdentity(c):identity(c)
@@ -493,7 +495,7 @@ async function loop(c,messages){
       const locateFirst=first&&!c.textTeam&&i===0&&c.allowFull?.()&&c.allowExpanded?.()&&/(?:[A-Za-z]:[\\/]|\s\/[^\s]+\/)/.test(c.prompt)&&/查找|寻找|找到|find|locate/i.test(c.prompt)
       if(first&&i>=3)throw Error('模型未能完成有效分派。请检查任务范围和协作设置。')
       const officeTip=wantsSlides?'只传 file_path 和 slides 两个字段。slides 必须是数组，每页形如 {\"title\":\"标题\",\"bullets\":[\"要点一\",\"要点二\"]}。遵循用户指定的页数、标题顺序和文件名。':staged?'调用不带参数的 CreateOffice，应用已绑定用户提供的分章顺序和目标文件。':expected==='CreateOffice'?'参数示例 {"file_path":"decks/demo.pptx","slides":[{"title":"第一页","bullets":["要点一","要点二"]}]}；Word 用 paragraphs 字符串数组，例如 {"file_path":"会议纪要.docx","paragraphs":["核对通过。"]}；Excel 用 rows 二维数组。用户给出要写入的具体原文时，逐字复制，包括中文句号等标点和原有换行，不要润色、删减或增添；路径必须是项目内不存在的相对路径。':''
-      const system=controlsOnly?controlHint+targets:c.textTeam?baseIdentity+(first?' 现在调用 Delegate，使用 tasks 数组，每项仅填 name 和 task，完全按用户给定的文字任务。':''):staged?'本轮只处理用户明确提交的 Word 分章合并。'+officeTip:
+      const system=controlsOnly?controlHint+targets+namedHint:c.textTeam?baseIdentity+(first?' 现在调用 Delegate，使用 tasks 数组，每项仅填 name 和 task，完全按用户给定的文字任务。':''):staged?'本轮只处理用户明确提交的 Word 分章合并。'+officeTip:
         systemIdentity()+(c.wordRequest?.guidance||'')+(xiumiDraft?'\n秀米本地制稿：用 Write 创建 UTF-8 Markdown 草稿，默认文件名 xiumi-draft.md。包含独立标题、摘要和分节正文。用户未给主题时用可编辑的示例主题，不编造来源。生成后读回或根据工具回执交付路径。':'')+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')+
         (tone?tone+newReceipts(c.items,!/[\u3400-\u9fff]/.test(c.prompt)):'')
       const offered=!c.worker&&c.goal&&c.goal.state!=='active'?[]:initialControls&&i===0?initialControls:first?declarations.filter(d=>d.name===(locateFirst?'Glob':'Delegate')):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:menu?.tools||declarations

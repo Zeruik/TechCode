@@ -61,6 +61,7 @@ import {Updates} from './update.mjs'
 import {installedTarget,installNative} from './native-update.mjs'
 import {WebPanel} from './browser.mjs'
 import {Computer} from './desktop.mjs'
+import {windowRequest,resolveWindows,namedButtons} from './window-request.mjs'
 import {ordinaryWrite} from './ordinary-write.mjs'
 import {verifyPresentation} from './presentation-check.mjs'
 import {desktopLaunchApps,launchDesktopApp} from './desktop-launch.mjs'
@@ -579,7 +580,7 @@ async function action(op,a={}){
       if(a.kind==='leave'){openingWindow?.abort();if(!computer.link?.registered)computer.stop();return true}
       if(openingWindow)throw Error('正在等待应用窗口。')
       if(a.kind==='list')return computer.list()
-      if(a.kind==='picker'||a.kind==='openApp'){
+      if(a.kind==='picker'||a.kind==='openApp'||a.kind==='named'){
         if(jobs.get(p.chat)||!win.isVisible()||computer.link?.registered)throw Error('请先结束当前任务或连接。')
         const context=scope(view()), controller=new AbortController()
         openingWindow=controller
@@ -589,6 +590,18 @@ async function action(op,a={}){
         }
         try{
           const listWindows=async()=>{check();const rows=await computer.list(true,a.kind==='openApp');check();return rows}
+          if(a.kind==='named'){
+            const request=windowRequest(a.prompt),buttons=namedButtons(request)
+            if(!buttons||!matches(context,a.scope)||context.mode!=='review'||!['auto','full'].includes(context.access))throw Error()
+            const {unique,hits}=resolveWindows(await listWindows(),request)
+            check()
+            if(!unique||hits.some(w=>!w.fitsScreen))return {pick:true}
+            await computer.monitors()
+            check()
+            const ids=hits.map(w=>w.id)
+            await computer.select({id:ids[0],ids,guide:false,auto:true,named:{buttons,prompt:a.prompt}},context,()=>{check();return true},false,win.getNativeWindowHandle().readUInt32LE(0).toString())
+            return {token:computer.link.token}
+          }
           const result=a.kind==='picker'?{rows:await listWindows(),ids:[]}:await launchDesktopApp(a.id,{listWindows,signal:controller.signal})
           check()
           const screens=result.rows.length?await computer.monitors():[]
@@ -602,7 +615,7 @@ async function action(op,a={}){
       if(a.kind!=='select'||jobs.get(p.chat)||!win.isVisible())throw Error()
       const expected=scope(view())
       const vision=visionFor(expected.provider,expected.model,effortFor(view()).meta)
-      await computer.select({...a,guide:a.guide!==false},expected,()=>matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
+      await computer.select({...a,named:undefined,guide:a.guide!==false},expected,()=>matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
       return state()
     }
     case 'editDirty':
@@ -1377,6 +1390,7 @@ async function action(op,a={}){
         const goal=a.goal?startGoal(a.goal,store.get(p.chat)):undefined
         const editor=editorContext(p.project,a.editor)
         const link=computer.verify(a.computer,scope(view()),/^\/(?:plan|规划)(?:\s|$)/i.test(a.prompt?.trim()))
+        if(link?.named&&(link.named.prompt!==a.prompt||retryId||a.goal||a.media?.length||a.files.length||a.extensions?.length))throw Error('窗口指令已变化，请重新发送。')
         const mediaInput=scopePdfs(checkMedia(a.media||[],a.files.length),a.prompt)
         if(mediaInput.some(m=>m.image)&&!visionFor(p.provider,p.models[p.provider],meta))throw Error(noVision)
         attachments.mediaInput=mediaInput

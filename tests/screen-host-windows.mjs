@@ -7,8 +7,17 @@ import os from 'node:os'
 const base=fs.mkdtempSync(path.join(os.tmpdir(),'techcode-screen-test-'))
 app.setPath('userData',base)
 app.commandLine.appendSwitch('disable-background-networking')
+// A closed log consumer must not open a blocking error dialog on the test desktop.
+for(const stream of [process.stdout,process.stderr])stream.on('error',error=>{
+  if(error.code!=='EPIPE')app.exit(1)
+})
 app.whenReady().then(async()=>{
-const host=new BrowserWindow({width:310,height:150,show:false})
-await host.loadURL('data:text/html,<title>TechCode QA</title>Skymouse test')
-try{process.argv.push('--screen');await run(base,false,host);app.exit(0)}catch(e){console.error(e);app.exit(1)}
+  const host=new BrowserWindow({width:310,height:150,show:false})
+  await host.loadURL('data:text/html,<title>TechCode QA</title>Skymouse test')
+  process.argv.push('--screen')
+  await run(base,false,host)
+  app.exit(0)
+}).catch(error=>{
+  fs.writeFileSync(path.join(base,'failure.log'),error.message)
+  app.exit(1)
 })

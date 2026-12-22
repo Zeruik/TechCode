@@ -15,7 +15,7 @@ export function windowRequest(prompt){
   const sequence=/^([^，,。；;「」\s]{2,40}?)\s*(?:窗口)?[，, ]*(点一下|点开|点击|勾选|取消勾选)([^，,。；;]{1,64})[，,；;]\s*(?:然后|接着|再)?(?:切换到|切到|找到|去|到|在)([^，,。；;「」\s]{2,40}?)\s*(?:窗口)?[，, ]*(点一下|点开|点击|勾选|取消勾选)([^，,。；;]{1,64})[。！!]?$/u.exec(input)
   if(sequence){
     const names=[sequence[1],sequence[4]]
-    if(names.every(validName)&&normalize(names[0])!==normalize(names[1]))return {names,action:input,guide:false}
+    if(names.every(validName)&&normalize(names[0])!==normalize(names[1]))return {names,action:input,guide:false,buttons:[sequence[3],sequence[6]]}
     return
   }
   // Require named, distinct windows and an explicit action for both.
@@ -49,4 +49,14 @@ export function requestTargets(rows,request){
   const {hits,unique}=resolveWindows(rows,request)
   if(!unique||hits.length!==rows.length)return
   return hits.map(hit=>rows.indexOf(hit)+1)
+}
+
+// Only an explicit desktop click can create a one-turn, controls-only lease.
+// Do not infer a screen grant from a model response, a queue entry or a vague goal.
+export function namedButtons(request){
+  if(!request||request.guide)return
+  const action=/^(?:点击|点一下|点开|勾选|取消勾选)\s*(.+)$/u.exec(request.action)?.[1]
+  const buttons=request.buttons||Array(request.names?.length||1).fill(action)
+  const clean=buttons.map(b=>b?.trim().replace(/[。!！]$/u,'').replace(/^[「“"]|[」”"]$/gu,'').trim())
+  if(clean.every(b=>b&&b.length<=64&&!/[，,。；;？?\p{C}]|密码|登录|付款|支付|转账|删除|清空|发送|发布|安装|授权|允许|保存|提交|确认|购买|验证码|pay|send|delete|install|confirm|allow|submit|password|purchase|sign in/iu.test(b)))return clean
 }
