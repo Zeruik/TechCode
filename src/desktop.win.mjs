@@ -250,6 +250,7 @@ public class WindowLink : Form {
   object command(Dictionary<string,object> a){
     var op=(string)a["op"];
     if(op=="monitors")return monitorList();
+    if(op=="allDisplays"){markDesktop((bool)a["escape"]);return true;}
     if(op=="list"){
       require(h==IntPtr.Zero);entries.Clear();
       EnumWindows(delegate(IntPtr x,IntPtr unused){entry(x);return entries.Count<200;},IntPtr.Zero);
@@ -395,6 +396,7 @@ public class WindowLink : Form {
             Console.WriteLine(json.Serialize(data));
             input=System.Threading.Tasks.Task.Run(()=>Console.ReadLine());
           }
+          if(w.displayChanged&&w.indicators.Count>0)break;
           if(w.h!=IntPtr.Zero)w.update();
           Application.DoEvents();input.Wait(40);
         }

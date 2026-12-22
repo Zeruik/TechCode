@@ -157,7 +157,7 @@ export function ComputerPanel({s,act,close,request,sendConnected}){
   </Dialog>
 }
 
-export function WindowSession({session,stop}){
+export function WindowSession({session,stop,mic}){
   const {phase,app,count,target,screen,stopKey}=session
   const text=phase==='ready'?tr('已连接'):phase==='waiting'?tr('等待确认'):
     phase==='guiding'?tr('仅指引'):phase==='reading'?tr('正在读取窗口'):phase==='controlling'?tr('正在操作窗口'):tr('共享中')
@@ -165,6 +165,8 @@ export function WindowSession({session,stop}){
     <Monitor size={15} aria-hidden="true"/>
     <span>{session.guide&&phase!=='guiding'?tr('仅指引')+' · ':''}{text}</span>
     <span className="raw truncate" title={app}>{target>0&&count>1?target+'/'+count+' · ':''}{app}</span>
+    {session.displays&&<span>{session.displays} 屏</span>}
+    {mic}
     {screen&&<span>{tr('整屏共享')}</span>}
     <button type="button" aria-label={tr('停止共享窗口')} title={tr('停止共享窗口')+' · '+stopKey} onClick={stop}>
       <kbd>{stopKey}</kbd>{tr('停止')}

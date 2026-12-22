@@ -4,7 +4,11 @@ import {Dialog,call} from './widgets.jsx'
 import {tr} from './i18n.mjs'
 import {encode,quietVoice} from './voice-ui.jsx'
 import {holdAudio,readAloud} from './voice-local.mjs'
+import {playAnswer} from './voice-playback.mjs'
+import {supportsCorrection} from './voice-duplex.mjs'
+import {listenDuringReply} from './voice-listen.mjs'
 import {roomSounds,captionAction,roomSummary,roomLimit,guestLabel} from './room-evidence.mjs'
+import {AppSound} from './app-sound.jsx'
 import './voice-room.css'
 
 const sounds={tap:'短促敲击',key:'高频短响',tone:'稳定音调',low:'低频响动',rustle:'摩擦声',burst:'气流声',other:'其他声响'}
@@ -15,8 +19,24 @@ export function VoiceRoom({s,locked,close,add}){
   const [note,tell]=useState(''),[lines,show]=useState([]),[input,change]=useState('')
   const [review,reviewing]=useState(false),[uncertain,warn]=useState(false)
   const [muted,mute]=useState(false),[spoken,auto]=useState(false)
+  const [repeat,setRepeat]=useState(false)
+  function allowOver(value){
+    setOver(value)
+    if(!value)setRepeat(false)
+  }
+  const [over,setOver]=useState(false),[listening,hear]=useState(null)
   const [guest,invite]=useState(false),[acknowledged,ack]=useState(false)
-  const [track,markers]=useState(null)
+  const [track,markers]=useState(null),[ambient,setAmbient]=useState(false)
+  const ambientRef=useRef(false),audioGeneration=useRef(0)
+  function environment(on){
+    ambientRef.current=on
+    setAmbient(on)
+    if(!on){
+      markers(null)
+      if(active.current?.ambientOnly)endTurn()
+      else if(active.current)active.current.events=false
+    }
+  }
   const provisional=useRef(false)
   const [discard,discarding]=useState(false)
   const [confirm,askStop]=useState(null),[summary,revise]=useState(null)
@@ -31,9 +51,34 @@ export function VoiceRoom({s,locked,close,add}){
     const turn=active.current
     if(!turn)return
     active.current=null
+    clearTimeout(turn.sampleTimer)
     turn.controller.abort()
+    hear(null)
+    if(turn.playback)rpc('silence',{serial:turn.playback}).catch(()=>{})
     if(turn.remote)rpc('interrupt',{serial:turn.serial}).catch(()=>{})
     setStatus('')
+  }
+  function closeInput(){
+    allowOver(false)
+    const turn=active.current
+    if(!turn)return
+    if(turn.capture)return endTurn()
+    turn.noMic=true
+    if(turn.stopInput)turn.stopInput()
+    else if(turn.over&&turn.playback)endTurn()
+  }
+  function stopOutput(){
+    if(active.current?.stopOutput)active.current.stopOutput()
+    else endTurn()
+  }
+  function narration(enabled){
+    audioGeneration.current++
+    if(!enabled){
+      allowOver(false)
+      if(active.current?.over)closeInput()
+      if(active.current?.playback)stopOutput()
+    }
+    auto(enabled)
   }
   function begin(stage,remote=true){
     endTurn()
@@ -44,6 +89,9 @@ export function VoiceRoom({s,locked,close,add}){
   }
   function finish(turn,error) {
     if(active.current!==turn)return
+    hear(null)
+    clearTimeout(turn.sampleTimer)
+    if(error&&turn.over)allowOver(false)
     if(error)tell(tr(error.message||'本机听写不可用，请改用文字。'))
     if(error&&turn.remote)rpc('interrupt',{serial:turn.serial}).catch(()=>{})
     active.current=null
@@ -60,14 +108,23 @@ export function VoiceRoom({s,locked,close,add}){
     const quiet=()=>{
       if(left)return
       left=true
-      end();clearCaption()
+      end();allowOver(false);clearCaption();environment(false)
       setRoom(null);setStatus('');askStop(null);mute(true);auto(false)
       tell(tr('通话已结束，录音不会自动恢复。'))
     }
     const off=window.desktop.listen(e=>{if(e.type==='quiet')quiet()})
     const visible=()=>{if(document.hidden)quiet()}
-    const blur=()=>{invite(false);if(active.current?.capture)endTurn()}
+    const blur=()=>{invite(false);closeInput()}
     document.addEventListener('visibilitychange',visible)
+    const deviceChanged=()=>{
+      audioGeneration.current++
+      allowOver(false)
+      auto(false)
+      if(active.current?.capture||active.current?.playback)endTurn()
+      clearCaption();environment(false);mute(true)
+      tell(tr('声音设备已变化，麦克风已关闭。确认设备后再解除静音。'))
+    }
+    navigator.mediaDevices?.addEventListener('devicechange',deviceChanged)
     window.addEventListener('blur',blur)
     window.addEventListener('pagehide',quiet)
     window.speechSynthesis?.getVoices()
@@ -79,6 +136,7 @@ export function VoiceRoom({s,locked,close,add}){
     return ()=>{
       left=true;off();end()
       document.removeEventListener('visibilitychange',visible)
+      navigator.mediaDevices?.removeEventListener('devicechange',deviceChanged)
       window.removeEventListener('blur',blur)
       window.removeEventListener('pagehide',quiet)
     }
@@ -104,22 +162,34 @@ export function VoiceRoom({s,locked,close,add}){
     window.addEventListener('keydown',key,true)
     return ()=>window.removeEventListener('keydown',key,true)
   })
-  async function press(){
+  async function press(ambientOnly=false){
     if(!room||muted||input||active.current?.capture||document.hidden||confirm||!idle)return
     const turn=begin('starting')
     turn.capture=true
+    turn.ambientOnly=ambientOnly
     turn.guest=guest
+    turn.events=ambientRef.current
     clearCaption()
     try{
       await rpc('record',{serial:turn.serial})
       if(turn!==active.current)return
-      const blob=await holdAudio(turn,()=>setStatus('recording'))
+      const blob=await holdAudio(turn,()=>{
+        setStatus(ambientOnly?'listening':'recording')
+        if(ambientOnly)turn.sampleTimer=setTimeout(()=>turn.release?.(),3000)
+      })
       if(turn!==active.current)return
       setStatus('decoding')
       const wav=await encode(blob)
       try{
         if(turn!==active.current)return
-        try{markers(roomSounds(wav))}catch{markers(null)}
+        if(turn.events&&ambientRef.current)try{markers(roomSounds(wav))}catch{markers(null)}
+        if(ambientOnly){
+          // Spend the microphone grant without ever submitting PCM to ASR.
+          rpc('interrupt',{serial:turn.serial}).catch(()=>{})
+          finish(turn)
+          tell(tr('环境采样已结束。只显示本机声响提示，未转写。'))
+          return
+        }
         const result=await rpc('caption',{serial:turn.serial,wav})
         if(turn!==active.current)return
         provisional.current=true
@@ -135,10 +205,27 @@ export function VoiceRoom({s,locked,close,add}){
     if(t.release)t.release()
     else {endTurn();tell(tr('松开过早，请在出现录音提示后说话。'))}
   }
-  async function read(text){
+  async function read(text,serial,duplex){
     const turn=begin('speaking',false)
-    try{await readAloud(text,s.language,turn);finish(turn)}
-    catch(e){finish(turn,e)}
+    turn.playback=serial
+    turn.over=duplex
+    const key=session.current.key
+    try{
+      if(duplex){
+        const {candidate,error}=await listenDuringReply(turn,text,(kind,params)=>rpc(kind,{serial,...params},key),value=>{
+          if(active.current===turn)hear(value)
+        })
+        if(active.current!==turn)return
+        if(candidate&&!turn.noMic){
+          provisional.current=true
+          change(candidate.text);reviewing('self');ack(false);warn(false)
+          tell(tr('朗读已打断。核对字幕后再提问，未自动发送。'))
+          box.current?.focus()
+        }else if(error)tell(tr(error))
+      }else await playAnswer(text,s.language,turn,readAloud,end=>rpc('heard',{serial,end},key))
+      finish(turn)
+    }catch(e){finish(turn,e)}
+    finally{rpc('silence',{serial},key).catch(()=>{})}
   }
   async function ask(local){
     const question=input.trim()
@@ -147,18 +234,21 @@ export function VoiceRoom({s,locked,close,add}){
     if(lines.length>=40)return tell(tr('本次要点已满，请先挂断并整理。'))
     if(!local){
       endTurn()
-      show(rows=>[...rows,{question,include:true,guest:review==='guest'}])
+      show(rows=>[...rows,{question,include:review!=='guest'&&!uncertain,guest:review==='guest'}])
       change('');clearCaption();tell('')
       return
     }
-    const turn=begin('answering')
+    const turn=begin('answering'),generation=audioGeneration.current
+    const duplex=spoken&&over&&supportsCorrection(s.language)&&!muted&&s.os==='Windows'&&!guest
+    if(!repeat||!duplex)allowOver(false)
     try{
-      const answer=await rpc('ask',{text:question,serial:turn.serial})
+      const answer=await rpc('ask',{text:question,serial:turn.serial,narrate:spoken,duplex})
       if(active.current!==turn)return
       change('');clearCaption()
       show(rows=>[...rows,{question,answer,include:false}])
       finish(turn)
-      if(spoken)read(answer)
+      if(spoken&&generation===audioGeneration.current&&!(duplex&&turn.noMic))read(answer,turn.serial,duplex)
+      else if(spoken)rpc('silence',{serial:turn.serial}).catch(()=>{})
     }catch(error){finish(turn,error)}
   }
   const task=s.current?.turns.at(-1)
@@ -169,8 +259,13 @@ export function VoiceRoom({s,locked,close,add}){
   }
   const idle=!status||status==='speaking'
   const disabled=!room||!!confirm
-  const canHold=!disabled&&!muted&&!input&&(idle||!!active.current?.capture)
-  function edit(v){change(v);if(!v)clearCaption();else if(review)ack(false);else invite(false)}
+  const canHold=!active.current?.ambientOnly&&!disabled&&!muted&&!input&&(idle||!!active.current?.capture)
+  function edit(v){
+    if(active.current?.over)closeInput()
+    change(v);if(!v)clearCaption();else if(review)ack(false);else invite(false)
+  }
+  const talkState=listening?.decoding?'正在本机核对插话':listening?.listening?
+    listening.lowered?'可能在讲话 · 朗读已压低':listening.out?'朗读中 · 正在听插话':'朗读已停 · 麦克风仍在听':null
   return <Dialog title={summary===null?'语音对话':'通话摘要'} styleName="voiceRoom" close={hang}>
     <div className="roomIdentity"><span className="truncate">{s.current.title}</span>
       <small className="truncate">{room?.model||'仅记要点'}</small></div>
@@ -188,7 +283,7 @@ export function VoiceRoom({s,locked,close,add}){
         {!lines.length&&<div className="roomIntro">
           <AudioLines size={34}/>
           <strong>只讨论，不执行操作</strong>
-          <p>按住说话，松开后在本机转写。请单人近讲，先核对字幕。不会自动发送，也不保存原始录音。</p>
+          <p>按住说话，松开后在本机转写。请单人近讲，重叠发言请重录。不会自动发送或保存原始录音。</p>
           <p>{room?.model?'只有确认的文字会交给本机模型。通话只参考最近三轮。':'可先记要点。问答需要选择本机 Ollama 模型。'}</p>
         </div>}
         {lines.map(({question,answer,include,guest},index)=><article key={index}>
@@ -203,9 +298,15 @@ export function VoiceRoom({s,locked,close,add}){
           {track.marks.map(m=><div key={m.atUs}><time>{time(m.atUs)} – {time(m.untilUs)}</time> · {tr(sounds[m.shape])}</div>)}
         </details>}
       <div className="roomInput">
-        <div role="status" data-on={status==='recording'}>
-          {note||({opening:tr('正在准备'),starting:tr('正在打开麦克风'),recording:tr('录音中，松开转写'),decoding:tr('正在本机转写'),answering:tr('等待本机回复'),speaking:tr('正在朗读')})[status]||
-           (review?uncertain?'识别不确定，请先核对文字。':'请核对字幕。':muted?'已静音':'按住说或输入文字')}</div>
+        <div role="status" data-on={status==='recording'||status==='listening'||!!listening?.listening}>
+          {talkState?tr(talkState):note||({opening:tr('正在准备'),starting:tr('正在打开麦克风'),listening:tr('正在采样环境声 · 不转写'),recording:tr('录音中，松开转写'),decoding:tr('正在本机转写'),answering:tr('等待本机回复'),speaking:tr('正在朗读')})[status]||
+           (review?uncertain?'识别不确定，请核对。多人同时说话请丢弃重录。':'请核对字幕。':muted?'已静音':'按住说或输入文字')}</div>
+        {s.os==='Windows'&&room&&<div className="roomBar roomSources">
+          <AppSound rpc={rpc}/>
+          <label title="仅在你启动采样或按住说时分析，不记录原声。"><input type="checkbox" checked={ambient} onChange={e=>environment(e.target.checked)}/>环境声提示</label>
+          {ambient&&<button disabled={!active.current?.ambientOnly&&(!canHold||!!status||guest)} onClick={()=>active.current?.ambientOnly?endTurn():press(true)}>
+            {active.current?.ambientOnly?'停止采样':'测 3 秒环境声'}</button>}
+        </div>}
         <textarea ref={box} aria-label="核对字幕或输入文字" maxLength={600} rows={2} value={input}
           disabled={!idle||disabled} placeholder="核对字幕或输入文字" onChange={e=>edit(e.target.value)}/>
         {review&&!confirm?<div className="roomBar roomConsent">
@@ -220,7 +321,7 @@ export function VoiceRoom({s,locked,close,add}){
         </div>:<>
         <div className="roomBar">
           {s.os==='Windows'&&<>
-            <button aria-pressed={muted} disabled={!room} onClick={()=>{if(!muted){if(active.current?.capture)endTurn();clearCaption()}mute(!muted)}}>
+            <button aria-pressed={muted} disabled={!room} onClick={()=>{if(!muted){closeInput();clearCaption()}mute(!muted)}}>
               {muted?<MicOff size={16}/>:<Mic size={16}/>}{muted?'解除静音':'静音'}</button>
             <button disabled={!canHold} className="roomPress" aria-pressed={status==='recording'}
               onContextMenu={e=>e.preventDefault()}
@@ -235,9 +336,17 @@ export function VoiceRoom({s,locked,close,add}){
           {room?.model&&review!=='guest'&&<button className="roomPost" disabled={!idle||!input.trim()||!captionAction(review,acknowledged,'ask')} onClick={()=>ask(true)}><Send size={15}/>确认提问</button>}
         </div>
         <div className="roomBar">
-          {s.os==='Windows'&&canHold&&idle&&<label><input type="checkbox" checked={guest} onChange={e=>invite(e.target.checked)}/>对方已同意，下段记他人发言</label>}
-          {room?.model&&<label><input type="checkbox" checked={spoken} onChange={()=>{if(spoken&&status==='speaking')endTurn();auto(!spoken)}}/>本机朗读</label>}
-          {status==='speaking'&&<button onClick={endTurn}><Volume2 size={15}/>停止朗读</button>}
+          {s.os==='Windows'&&canHold&&idle&&!listening?.listening&&!listening?.decoding&&<label><input type="checkbox" checked={guest} onChange={e=>{allowOver(false);invite(e.target.checked)}}/>对方已同意，下段记他人发言</label>}
+          {room?.model&&<label><input type="checkbox" checked={spoken} onChange={e=>narration(e.target.checked)}/>本机朗读</label>}
+          {s.os==='Windows'&&supportsCorrection(s.language)&&room?.model&&spoken&&!muted&&!status&&!guest&&<label className="roomOver">
+            <input type="checkbox" checked={over} onChange={e=>allowOver(e.target.checked)}/>耳机插话 · 试验
+            {!repeat&&<small>仅下次朗读开麦，最长 15 秒。在本机识别「停一下」等纠正，核对后再发。</small>}
+          </label>}
+          {over&&!muted&&!status&&<label className="roomOver">
+            <input type="checkbox" checked={repeat} onChange={e=>setRepeat(e.target.checked)}/>本次通话每轮朗读时允许插话
+            <small>每次最多开麦 15 秒。切出窗口或静音后关闭。</small>
+          </label>}
+          {status==='speaking'&&(!listening||listening.out)&&<button onClick={stopOutput}><Volume2 size={15}/>停止朗读</button>}
           {['answering','decoding','starting'].includes(status)&&<button onClick={endTurn}>取消</button>}
           {locked&&room&&<button onClick={stopTask}><CircleStop size={15}/>停止任务</button>}
           <button className="roomStop" onClick={hang}><PhoneOff size={15}/>挂断</button>

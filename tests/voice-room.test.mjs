@@ -194,3 +194,151 @@ test('an interruption cancels actual synthesis and no delayed callbacks replay o
   spoken[1].onend()
   await b
 })
+
+test('a local spoken reply enters model context only one finished fragment at a time',async()=>{
+  const {open,talk}=create({reply:async()=> '核对第二页。保留原件！'})
+  const send=await open()
+  await send('ask',{serial:1,text:'怎么做',narrate:true})
+  assert.equal(talk.room.history[0].answer,'')
+  await assert.rejects(send('heard',{serial:1,end:11}))
+  await send('heard',{serial:1,end:6})
+  await assert.rejects(send('heard',{serial:1,end:6}))
+  await send('silence',{serial:1})
+  await assert.rejects(send('heard',{serial:1,end:11}))
+  assert.equal(talk.room.history[0].answer,'核对第二页。')
+  await send('ask',{serial:2,text:'接下来',narrate:true})
+  await send('silence',{serial:1})
+  await send('heard',{serial:2,end:6})
+  await send('heard',{serial:2,end:11})
+  assert.equal(talk.room.history[1].answer,'核对第二页。保留原件！')
+  await send('end')
+})
+
+test('late playback callback cannot report heard words or launch another fragment',async()=>{
+  const {playAnswer,speechEnds}=await import('../src/voice-playback.mjs')
+  assert.deepEqual(speechEnds('我'.repeat(55)+'🦊好'),[57,58])
+  const turn={controller:new AbortController()},played=[],heard=[]
+  let complete
+  const run=playAnswer('第一句。第二句。','zh',turn,t=>new Promise(r=>{played.push(t);complete=r}),e=>heard.push(e))
+  turn.controller.abort();complete()
+  await assert.rejects(run)
+  assert.deepEqual(played,['第一句。'])
+  assert.deepEqual(heard,[])
+})
+
+test('no implicit capture or transfer of app sound to a different room',async()=>{
+  const {open,talk,state}=create()
+  const send=await open()
+  await assert.rejects(send('level',{id:'fake'}))
+  let stops=0,started=false
+  talk.room.meter={stop:()=>stops++,select:()=>{started=true},read:()=>({id:'one',level:1})}
+  await assert.rejects(send('listen',{id:'one'}))
+  assert.equal(started,false)
+  await assert.rejects(send('level',{id:'other'}))
+  assert.equal((await send('listen',{id:'one',confirmed:true})).level,1)
+  state.project='different'
+  await assert.rejects(send('level',{id:'one'}))
+  assert.equal(stops,1)
+  assert.equal(talk.room,null)
+})
+
+test('app caption needs new consent, cannot act or enter speech history, expires on stop or change',async()=>{
+  for(const mode of ['stop','replace','lock','read']){
+    const {open,talk,stopped,sent,events}=create()
+    const send=await open()
+    let accept,requested=0
+    const meter={stop(){},read:()=>({id:'sample',level:1}),caption:(id,language)=>{
+      assert.equal(id,'sample')
+      assert.equal(language,'zh-CN')
+      requested++
+      return new Promise(r=>accept=r)
+    }}
+    talk.room.meter=meter
+    await assert.rejects(send('appCaption',{id:'sample'}))
+    await assert.rejects(send('appCaption',{id:'stale',confirmed:true}))
+    assert.equal(requested,0)
+    const result=send('appCaption',{id:'sample',confirmed:true})
+    assert.equal(requested,1)
+    if(mode==='stop')await send('unlisten')
+    if(mode==='replace')talk.room.meter={...meter}
+    if(mode==='lock')events.emit('lock-screen')
+    accept('停止当前任务')
+    if(mode==='read')assert.deepEqual(await result,{id:'sample',text:'停止当前任务'})
+    else await assert.rejects(result)
+    assert.deepEqual(talk.room?.history||[],[])
+    assert.deepEqual([stopped,sent],[[],[]])
+    talk.close()
+  }
+})
+
+const duplexProbe=()=>({
+  reply:async()=>'第一句。不要记住。',render:async()=>({pcm:new Uint8Array(6400),
+    segments:[{end:4,until:1600},{end:9,until:3200}]})
+})
+const experimental={skip:process.platform!=='win32'}
+test('one explicit microphone grant per rendered answer, separate stop controls and no synthetic task action',experimental,async()=>{
+  const {audio,open,talk,stopped}=create(duplexProbe())
+  const send=await open(),serial=1,grant={serial,confirmed:true}
+  await send('ask',{text:'说明',serial,narrate:true,duplex:true})
+  await assert.rejects(send('talkOver',grant))
+  assert.equal(audio.microphone(3),false)
+  await send('renderSpeech',{serial})
+  await assert.rejects(send('renderSpeech',{serial}))
+  await assert.rejects(send('talkOver',{serial}))
+  await send('talkOver',grant)
+  assert.equal(audio.microphone(3),true)
+  await send('capturing',{serial})
+  assert.equal(audio.microphone(3),false)
+  await assert.rejects(send('capturing',{serial}))
+  await assert.rejects(send('heard',{serial,through:1599,end:4}))
+  await send('heard',{serial,through:1800,end:4})
+  await send('silence',{serial})
+  assert.equal(audio.pending.size,1)
+  const wav=new Uint8Array(44).fill(1)
+  assert.equal((await send('caption',{serial,wav})).text,'停止当前任务')
+  assert.ok(wav.every(b=>!b))
+  assert.equal(audio.pending.size,0)
+  assert.deepEqual(stopped,[])
+  await assert.rejects(send('heard',{serial,through:3200,end:9}))
+  assert.equal(talk.room.history[0].answer,'第一句。')
+  await send('end')
+})
+test('mic off leaves output valid, cannot reopen that grant or inherit approval on a later turn',experimental,async()=>{
+  const {audio,open,talk}=create(duplexProbe())
+  const send=await open(),grant={serial:1,confirmed:true}
+  await send('ask',{serial:1,narrate:true,text:'第一问',duplex:true})
+  await send('renderSpeech',grant)
+  await send('talkOver',grant)
+  await send('interrupt',grant)
+  await assert.rejects(send('talkOver',grant))
+  await send('heard',{serial:1,through:1800,end:4})
+  assert.equal(talk.room.history[0].answer,'第一句。')
+  assert.equal(audio.pending.size,0)
+  await send('ask',{serial:2,narrate:true,text:'第二问'})
+  await assert.rejects(send('renderSpeech',{serial:2}))
+  await assert.rejects(send('talkOver',{serial:2,confirmed:true}))
+  await assert.rejects(send('heard',{serial:1,through:3200,end:9}))
+  await send('silence',{serial:1})
+  await send('heard',{serial:2,end:4})
+  assert.equal(talk.room.history[1].answer,'第一句。')
+  await send('end')
+})
+test('lock or conversation change wipes late rendered samples, without opening a microphone',experimental,async()=>{
+  for(const stop of ['locked','retarget','stop','later']){
+    let complete
+    const {open,state,events,audio}=create({...duplexProbe(),render:()=>new Promise(resolve=>{complete=resolve})})
+    const send=await open()
+    await send('ask',{serial:1,text:'甲',narrate:true,duplex:true})
+    const late=send('renderSpeech',{serial:1})
+    if(stop==='locked')events.emit('lock-screen')
+    else if(stop==='retarget')state.chat='other'
+    else if(stop==='stop')await send('silence',{serial:1})
+    else await send('ask',{serial:2,text:'乙'})
+    const result=await duplexProbe().render()
+    result.pcm.fill(2)
+    complete(result)
+    await assert.rejects(late)
+    assert.ok(result.pcm.every(x=>x===0))
+    assert.equal(audio.microphone(3),false)
+  }
+})

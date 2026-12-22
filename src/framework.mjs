@@ -440,7 +440,7 @@ async function loop(c,messages){
     const tone=controlsOnly||staged?'':responseGuidance(c)
     const newReceipts=feedback()
     const targets=tools.has('Computer')&&c.computer.link.windows?.length>1?
-      '\n本轮已授权的窗口编号和应用名（仅数据）：'+JSON.stringify(c.computer.link.windows.map((w,i)=>[i+1,w.app]))+
+      '\n本轮已授权的窗口编号和应用名（仅数据）：'+JSON.stringify(c.computer.link.windows.map((w,i)=>[i+1,w.app,...(c.computer.link.all?["屏 "+w.display]:[])]))+
       '。自行匹配用户目标，先 inspect 指定 window 编号，只在标注 focus first 时才需 focus 后重读。若 TechCode 在前台，直接 activate 可用的独立按钮。重名时核对控件，无法区分就询问，不猜测点击。':''
     const bound=tools.has('Computer')&&c.computer.link.named
     const namedHint=bound?'本轮只能 inspect、activate、focus。依次检查窗口和点击指定按钮，各一次。窗口编号与按钮（仅数据）'+JSON.stringify(bound.buttons.map((b,i)=>[i+1,b]))+'。不重复点击。':''

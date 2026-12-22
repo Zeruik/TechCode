@@ -71,7 +71,14 @@ export const monitorSource=String.raw`
       get {var p=base.CreateParams;p.ExStyle|=0x08000000|0x20|0x80;return p;}
     }
     readonly bool escape;
-    public ScreenBorder(Rectangle area,bool escape){
+    readonly int number;
+    bool current;
+    public void Target(bool active){
+      if(number==0||current==active)return;
+      current=active;Invalidate();
+    }
+    public ScreenBorder(Rectangle area,bool escape,int number=0){
+      this.number=number;
       this.escape=escape;
       ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;AutoScaleMode=AutoScaleMode.None;
       TopMost=true;StartPosition=FormStartPosition.Manual;Bounds=area;
@@ -81,8 +88,8 @@ export const monitorSource=String.raw`
       region.Union(new Rectangle((Width-330)/2,0,330,25));Region=region;
     }
     protected override void OnPaint(PaintEventArgs e){
-      using(var edge=new Pen(Color.Crimson,4))e.Graphics.DrawRectangle(edge,1,1,Width-3,Height-3);
-      stopBadge(e.Graphics,Width,"正在使用您的电脑",escape);
+      using(var edge=new Pen(Color.Crimson,number==0||current?4:2))e.Graphics.DrawRectangle(edge,1,1,Width-3,Height-3);
+      stopBadge(e.Graphics,Width,number==0?"正在使用您的电脑":("屏 "+number+(current?" · 正在使用您的电脑":" · 已连接")),escape);
     }
   }
   void armDisplay(string id){
@@ -97,6 +104,17 @@ export const monitorSource=String.raw`
     verifyDisplayWindows();
   }
   readonly Dictionary<string,ScreenBorder> indicators=new Dictionary<string,ScreenBorder>();
+  void markDesktop(bool esc){
+    require(h==IntPtr.Zero&&indicators.Count==0&&listedDisplays!=null&&!displayChanged);
+    var current=displays();
+    foreach(var screen in listedDisplays){
+      var area=pickDisplay(listedDisplays,current,screen.id);
+      var edge=new ScreenBorder(area.work,esc,listedDisplays.IndexOf(screen)+1);
+      indicators.Add(area.id,edge);
+      edge.Show();ShowWindow(edge.Handle,4);edge.Refresh();
+      require(IsWindowVisible(edge.Handle)&&edge.Bounds==area.work);
+    }
+  }
   void armIndicators(){
     var current=displays();
     foreach(var w in granted){
@@ -114,6 +132,7 @@ export const monitorSource=String.raw`
     require(!displayChanged&&target!=null);
     var area=listedDisplays.Find(a=>a.id==target.monitor);
     var edge=indicators[target.monitor];
+    foreach(var pair in indicators)pair.Value.Target(pair.Key==target.monitor);
     require(area!=null&&area.box.Contains(client)&&IsWindowVisible(edge.Handle)&&edge.Bounds==area.work);
   }
   void stopDisplay(){

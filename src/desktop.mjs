@@ -1,3 +1,4 @@
+import {windowRequest,namedButtons,resolveWindows} from './window-request.mjs'
 import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import path from 'node:path'
@@ -106,7 +107,7 @@ export class Computer {
     const d=this.link
     return {computerRevision:this.revision,computerEnabled:process.platform==='win32',computerActive:d?.app&&{
       app:d.target===0?d.app:d.windows?.[(d.target||1)-1]?.app||d.app,token:d.turn?null:d.token,
-      phase:d.phase||'ready',target:d.target??1,count:d.windows?.length||1,screen:!!d.monitor,guide:!!d.guide,
+      displays:d.all?d.monitors.length:undefined,phase:d.phase||'ready',target:d.target??1,count:d.windows?.length||1,screen:!!d.monitor,guide:!!d.guide,
       stopKey:d.escape?'Esc':stopKey
     }}
   }
@@ -165,27 +166,68 @@ export class Computer {
     if(this.link!==d||!Array.isArray(monitors))throw Error(lost)
     return d.monitors=monitors
   }
+  async standby(scope,check){
+    const d=this.link
+    if(!d?.monitors?.length||d.registered||!check()||scope.mode!=='review')throw Error(denied)
+    const halt=()=>{if(this.link===d)this.stop(true)}
+    try{
+      d.registered=this.hotkeys.register(stopKey,halt)
+      if(!d.registered)throw Error('请先释放快捷键 Ctrl+Alt+F8。')
+      try{d.escape=!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
+      if(!await d.helper.run({op:'allDisplays',escape:d.escape})||this.link!==d||!check())throw Error(lost)
+      Object.assign(d,{scope,all:true,app:'全部显示器',token:randomUUID(),pending:true})
+      this.expiry(d,false)
+      this.notify()
+    }catch(e){if(this.link===d)this.stop();throw e}
+  }
+  async bindDesktop(d,prompt,check,vision,hostWindow){
+    if(this.link!==d||!d.pending||d.binding||!check())throw Error(denied)
+    d.binding=true
+    try{
+      // Re-enumerate after dictation. New windows must be resolved against the
+      // fresh list, without reusing an old window ID or changing the displays.
+      const fresh=await d.helper.run({op:'list'})
+      if(this.link!==d||!check()||!Array.isArray(fresh))throw Error(lost)
+      d.rows=fresh.filter(w=>w.process!==process.pid&&!hasSecret(w.label)).map(({id,app,label,monitor,fitsScreen})=>({
+        id,app,label:redact(label),monitor,fitsScreen,display:d.monitors.findIndex(m=>m.id===monitor)+1
+      }))
+      const request=windowRequest(prompt)
+      const eligible=d.rows.filter(w=>w.fitsScreen&&d.monitors.some(m=>m.id===w.monitor))
+      let rows=eligible
+      if(request){
+        const result=resolveWindows(d.rows,request)
+        if(!result.unique||result.hits.some(w=>!eligible.includes(w)))throw Error('未找到唯一且完整可见的窗口。请补充应用名称，或把窗口移到一块屏幕内后重试。')
+        rows=result.hits
+      }
+      if(!rows.length||rows.length>8)throw Error('请在指令中说出目标应用名称，或保留一至八个可操作窗口。')
+      const buttons=namedButtons(request)
+      const named=buttons&&['full','auto'].includes(d.scope.access)?{buttons,prompt}:undefined
+      const ids=rows.map(w=>w.id)
+      await this.select({id:ids[0],ids,named,guide:!!request?.guide,armed:true},d.scope,check,!named&&vision,hostWindow)
+      d.pending=false
+    }finally{d.binding=false}
+  }
   mayAuto(question){
     const d=this.link
     return !!(d?.auto&&d.chat&&d.turn&&question.tool==='Computer'&&question.computerAuto===true&&question.computerTurn===d.turn)
   }
-  async select({id,ids,auto,monitor,controlsDisplay,named,guide=false},scope,check,vision=true,hostWindow){
+  async select({id,ids,auto,monitor,controlsDisplay,named,armed=false,guide=false},scope,check,vision=true,hostWindow){
     const d=this.link,item=d?.rows?.find(row=>row.id===id)
     const selected=ids??[id]
     if(!Array.isArray(selected)||selected[0]!==id||selected.length>8||new Set(selected).size!==selected.length||selected.some(key=>!d?.rows?.some(row=>row.id===key)))throw Error(denied)
     if(typeof guide!=='boolean'||guide&&monitor)throw Error('指引只可连接指定窗口。')
-    if(!item||d.registered||!check()||scope.mode!=='review')throw Error(denied)
+    if(!item||(armed?!(d.registered&&d.all&&d.binding):d.registered)||!check()||scope.mode!=='review')throw Error(denied)
     if(monitor&&(!vision||!d.monitors?.some(m=>m.id===monitor)||selected.some(key=>d.rows.find(row=>row.id===key).monitor!==monitor)))throw Error('请选择同一显示器上的可见窗口，使用支持截图的模型。')
     if(controlsDisplay&&(monitor||guide||!d.monitors?.some(m=>m.id===controlsDisplay)||selected.some(key=>!d.rows.some(w=>w.id===key&&w.fitsScreen&&w.monitor===controlsDisplay))))throw Error(denied)
     if(named&&(guide||monitor||controlsDisplay||vision||selected.length!==named.buttons.length||!['auto','full'].includes(scope.access)))throw Error(denied)
     const screen=monitor||controlsDisplay
     const halt=()=>{if(this.link===d)this.stop(true)}
-    try{d.registered=!!this.hotkeys.register(stopKey,halt)}catch{d.registered=false}
+    if(!armed)try{d.registered=!!this.hotkeys.register(stopKey,halt)}catch{d.registered=false}
     if(!d.registered){this.stop();throw Error('请先释放快捷键 Ctrl+Alt+F8。')}
     try{
-      try{d.escape=!guide&&!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
-      if(!await d.helper.run({op:'arm',id,guide,...(named?{named:true}:{}),escape:d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
-      Object.assign(d,{scope,guide,named,consumed:new Set(),sharing:new AbortController(),vision:!guide&&!controlsDisplay&&vision,auto:auto!==false,monitor,controlsDisplay,app:controlsDisplay?'仅控件 · '+controlsDisplay.split('\\').at(-1):monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:randomUUID()})
+      if(!armed)try{d.escape=!guide&&!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
+      if(!await d.helper.run({op:'arm',id,guide,...(named||armed?{named:true}:{}),escape:!guide&&d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
+      Object.assign(d,{scope,guide,named,consumed:new Set(),sharing:new AbortController(),vision:!guide&&!controlsDisplay&&vision,auto:auto!==false,monitor,controlsDisplay,app:controlsDisplay?'仅控件 · '+controlsDisplay.split('\\').at(-1):monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:armed?d.token:randomUUID()})
       delete d.rows
       this.expiry(d,false)
       this.notify()
@@ -193,7 +235,7 @@ export class Computer {
   }
   verify(token,scope,plan){
     const d=this.link
-    if(token&&(!d||d.turn||!matches(scope,d.scope)||d.token!==token||plan))throw Error(denied)
+    if(token&&(!d||d.binding||d.turn||!matches(scope,d.scope)||d.token!==token||plan))throw Error(denied)
     return token&&d
   }
   attach(d,chat){

@@ -17,6 +17,15 @@ $pcm=[IO.MemoryStream]::new()
 try {
   $rec.UpdateRecognizerSetting('AdaptationOn',0)
   $rec.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+  if($env:TC_CUE -eq '1' -and $language -eq 'zh-CN'){
+    # Keep open dictation and include backchannels as equally valid alternatives.
+    # A narrow stop-only grammar tends to coerce unrelated sounds into stops.
+    $phrases=[string[]]@('停一下','请停一下','等一下','不对','暂停','等一等','不是','先停一下','先停','先别说','不要继续','好的','知道了','嗯','好','是的','对','行','继续')
+    $builder=[System.Speech.Recognition.GrammarBuilder]::new()
+    $builder.Culture=$engine.Culture
+    $builder.Append([System.Speech.Recognition.Choices]::new($phrases))
+    $rec.LoadGrammar([System.Speech.Recognition.Grammar]::new($builder))
+  }
   [Console]::OpenStandardInput().CopyTo($pcm)
   if($pcm.Length -lt 3200 -or $pcm.Length -gt 480000){exit 4}
   $pcm.Position=0
@@ -61,17 +70,30 @@ export function recognition(raw){
   if(text.length>600)throw Error(unavailable)
   return {text,uncertain:rows.some(r=>r.score<0.8)}
 }
-export async function localTranscript(wav,language,signal){
+export async function localTranscript(wav,language,signal,interjection=false){
+  signal.throwIfAborted()
+  const pcm=pcmBytes(wav)
+  return recognizer(language,signal,interjection)(pcm)
+}
+
+// Only for an already authorized listening turn. Priming the local engine
+// overlaps its startup with playback, without sending it ambient frames.
+export function prepareCorrection(language,signal){
+  const consume=recognizer(language,signal,true)
+  return wav=>consume(pcmBytes(wav))
+}
+
+function recognizer(language,signal,interjection){
   signal.throwIfAborted()
   if(process.platform!=='win32')throw Error(unavailable)
-  const pcm=pcmBytes(wav)
   const locale=({'zh-CN':'zh-CN',zh:'zh-CN',en:'en-US','en-US':'en-US',de:'de-DE',fr:'fr-FR',ja:'ja-JP',es:'es-ES'})[language]
   if(typeof locale!=='string')throw Error(unavailable)
   const system=process.env.SystemRoot,cwd=path.join(system,'System32')
   const home=path.join(cwd,'WindowsPowerShell','v1.0')
-  return new Promise((resolve,reject)=>{
+  let write
+  const result=new Promise((resolve,reject)=>{
     const child=spawn(path.join(home,'powershell.exe'),['-NoProfile','-NoLogo','-NonInteractive','-Command',script],
-      {windowsHide:true,cwd,env:{SystemRoot:system,windir:system,Path:cwd,PSModulePath:path.join(home,'Modules'),TC_LOCALE:locale}})
+      {windowsHide:true,cwd,env:{SystemRoot:system,windir:system,Path:cwd,PSModulePath:path.join(home,'Modules'),TC_LOCALE:locale,TC_CUE:interjection===true?'1':'0'}})
     let ended=false,raw=''
     const abort=()=>finish(signal.reason||Error(unavailable))
     function finish(error){
@@ -88,7 +110,7 @@ export async function localTranscript(wav,language,signal){
       raw=''
     }
     const fail=()=>finish(Error(unavailable))
-    const timer=setTimeout(fail,12000)
+    let timer=setTimeout(fail,18000)
     signal.addEventListener('abort',abort,{once:true})
     child.stdout.setEncoding('utf8')
     child.stdout.on('data',b=>{raw+=b;if(raw.length>8192)fail()})
@@ -96,6 +118,21 @@ export async function localTranscript(wav,language,signal){
     child.on('error',fail)
     child.stdin.on('error',fail)
     child.on('close',code=>code===0?finish():fail())
-    child.stdin.end(pcm)
+    write=pcm=>{
+      if(ended)return
+      clearTimeout(timer)
+      timer=setTimeout(fail,12000)
+      child.stdin.end(pcm)
+    }
   })
+  // The user can mute, hang up, or change device without ever speaking.
+  result.catch(()=>{})
+  let used=false
+  return async pcm=>{
+    signal.throwIfAborted()
+    if(used)throw Error(unavailable)
+    used=true
+    write?.(pcm)
+    return result
+  }
 }

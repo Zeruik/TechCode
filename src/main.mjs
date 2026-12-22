@@ -43,6 +43,7 @@ import {config,propose,accept,newProject,shareRows} from './workflows.mjs'
 import {Timers} from './timers.mjs'
 import {forecastCity,scheduleLevels} from './weather-plan.mjs'
 import {TalkService} from './voice-room.mjs'
+import {localTranscript} from './speech-window.mjs'
 import {AudioService} from './voice.mjs'
 import {voiceOptions} from './audio.mjs'
 import {Companion,from} from './companion.mjs'
@@ -113,6 +114,10 @@ function localTools(){
 }
 const web=new WebPanel(dir,safeStorage)
 const computer=new Computer(globalShortcut,message=>{
+  if(!computer.link&&win&&!win.isDestroyed()){
+    const id=win.webContents.id
+    if(audio?.pending.get(id)?.provider==='local-screen')audio.cancel(id)
+  }
   if(win&&!win.isDestroyed())win.webContents.send('change',{type:'computer',info:computer.state(),message})
 },chat=>jobs.stop(chat))
 let trashPreview,transferPreview,emptyPreview,projectPreview,emptying=false
@@ -580,7 +585,7 @@ async function action(op,a={}){
       if(a.kind==='leave'){openingWindow?.abort();if(!computer.link?.registered)computer.stop();return true}
       if(openingWindow)throw Error('正在等待应用窗口。')
       if(a.kind==='list')return computer.list()
-      if(a.kind==='picker'||a.kind==='openApp'||a.kind==='named'){
+      if(a.kind==='desktop'||a.kind==='picker'||a.kind==='openApp'||a.kind==='named'){
         if(jobs.get(p.chat)||!win.isVisible()||computer.link?.registered)throw Error('请先结束当前任务或连接。')
         const context=scope(view()), controller=new AbortController()
         openingWindow=controller
@@ -590,6 +595,13 @@ async function action(op,a={}){
         }
         try{
           const listWindows=async()=>{check();const rows=await computer.list(true,a.kind==='openApp');check();return rows}
+          if(a.kind==='desktop'){
+            if(!matches(context,a.scope)||context.mode!=='review')throw Error('请先切到工作模式。')
+            await listWindows()
+            await computer.monitors()
+            await computer.standby(context,()=>{check();return true})
+            return state()
+          }
           if(a.kind==='named'){
             const request=windowRequest(a.prompt),buttons=namedButtons(request)
             if(!buttons||!matches(context,a.scope)||context.mode!=='review'||!['auto','full'].includes(context.access))throw Error()
@@ -608,6 +620,7 @@ async function action(op,a={}){
           check()
           return {...result,rows:result.rows.map(({windowKey,...row})=>row),screens,apps:desktopLaunchApps}
         }catch(error){
+          if(a.kind==='desktop'){if(!computer.link?.turn)computer.stop();throw error}
           if(error?.code==='ELEVATED_DESKTOP')return {status:'elevated',ids:[],rows:[],apps:[],screens:[]}
           throw error
         }finally{if(openingWindow===controller)openingWindow=null}
@@ -615,7 +628,7 @@ async function action(op,a={}){
       if(a.kind!=='select'||jobs.get(p.chat)||!win.isVisible())throw Error()
       const expected=scope(view())
       const vision=visionFor(expected.provider,expected.model,effortFor(view()).meta)
-      await computer.select({...a,named:undefined,guide:a.guide!==false},expected,()=>matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
+      await computer.select({...a,armed:false,named:undefined,guide:a.guide!==false},expected,()=>matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
       return state()
     }
     case 'editDirty':
@@ -1390,6 +1403,12 @@ async function action(op,a={}){
         const goal=a.goal?startGoal(a.goal,store.get(p.chat)):undefined
         const editor=editorContext(p.project,a.editor)
         const link=computer.verify(a.computer,scope(view()),/^\/(?:plan|规划)(?:\s|$)/i.test(a.prompt?.trim()))
+        if(link?.pending){
+          if(retryId||a.goal||a.media?.length||a.files.length||a.extensions?.length)throw Error('跨屏操作请单独发送文字指令。')
+          await computer.bindDesktop(link,a.prompt,()=>win?.isVisible()&&matches(scope(view()),link.scope)&&!jobs.get(p.chat),
+            visionFor(p.provider,p.models[p.provider],meta),win.getNativeWindowHandle().readUInt32LE(0).toString())
+          if(computer.verify(a.computer,scope(view()),false)!==link)throw Error()
+        }
         if(link?.named&&(link.named.prompt!==a.prompt||retryId||a.goal||a.media?.length||a.files.length||a.extensions?.length))throw Error('窗口指令已变化，请重新发送。')
         const mediaInput=scopePdfs(checkMedia(a.media||[],a.files.length),a.prompt)
         if(mediaInput.some(m=>m.image)&&!visionFor(p.provider,p.models[p.provider],meta))throw Error(noVision)
@@ -1507,7 +1526,8 @@ async function start(){
   if(!isolated&&app.isPackaged)companion.restoreUpgrade(app.getVersion())
   // Stop before a local modal or editor consumes Escape.
   win.webContents.on('before-input-event',(event,input)=>{
-    if(input.type==='keyDown'&&input.key==='Escape'&&computer.link?.escape){
+    if(input.type==='keyDown'&&input.key==='Escape'&&(computer.link?.escape||openingWindow)){
+      openingWindow?.abort()
       event.preventDefault()
       computer.stop(true)
     }
@@ -1550,6 +1570,26 @@ async function start(){
       if(op==='audio'&&(from(event,win,homePage)||(pet.open&&from(event,pet.quick,path.join(app.getAppPath(),'quick.html')))))
         return {value:await audio.handle(event.sender.id,args.kind,args,store.prefs.voice)}
       if(!from(event,win,homePage))return {value:await pet.handle(event,op,args)}
+      if(op==='screenMic'){
+        const id=event.sender.id,d=computer.link
+        const valid=()=>d?.app&&d.registered&&computer.link===d&&win.isVisible()&&!audio.holds.size
+        const {token,kind,data}=args
+        try{
+          if(!valid()||typeof token!=='string'||token.length!==36)throw Error('跨屏会话已结束。')
+          const entry=audio.pending.get(id)
+          if(kind==='start'&&!entry){
+            audio.pending.set(id,{kind,token,provider:'local-screen',time:Date.now(),ctl:new AbortController()})
+            return {value:true}
+          }
+          if(kind!=='asr'||entry?.provider!=='local-screen'||entry.token!==token||!audio.microphone(id))throw Error('请重新开启麦克风。')
+          entry.kind='caption'
+          try{
+            const result=await localTranscript(data,store.prefs.language||'zh-CN',entry.ctl.signal)
+            if(!valid()||audio.pending.get(id)!==entry)throw Error('录音已停止。')
+            return {value:result.text}
+          }finally{audio.cancel(id,token)}
+        }finally{if(data instanceof Uint8Array)data.fill(0)}
+      }
       if(op==='voiceRoom')return {value:await talk.handle(event.sender.id,args)}
       const value=await action(op,args)
       if(['theme','palette','manage'].includes(op))pet.signal()
@@ -1604,7 +1644,7 @@ async function start(){
   protocol.handle('techcode',req=>{
     const u=new URL(req.url),f=u.pathname.slice(1)
     if(req.method==='GET'&&u.host==='desktop'&&f.startsWith('local-wall-'))return privatePicture(dir,store.prefs.privateWall,f)
-    if(req.method!=='GET'||u.host!=='desktop'||!(wallAssets.has(f)||editorAssets.has(f)||/^(index\.html|(ui|monaco|pdf|worker-(ts|css|html|json|editor|office|clip|pdf))\.(js|css)|(openai|deepseek|local)\.svg|(xiaohong|xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
+    if(req.method!=='GET'||u.host!=='desktop'||!(wallAssets.has(f)||editorAssets.has(f)||/^(index\.html|(ui|monaco|pdf|worker-(ts|css|html|json|editor|office|clip|pdf|voice))\.(js|css)|(openai|deepseek|local)\.svg|(xiaohong|xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
     const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp',ico:'image/x-icon'}[path.extname(f).slice(1)]
     return new Response(fs.readFileSync(path.join(app.getAppPath(),f)),{headers:{'content-type':type,'x-content-type-options':'nosniff',...(f.startsWith('worker')?{'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'none'"}:{})}})
   })

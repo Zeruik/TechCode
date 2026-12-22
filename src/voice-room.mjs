@@ -1,10 +1,14 @@
 // Conversation-only, desktop-owned, transient. No execution tools, global
 // history, cloud credentials, or file paths are arguments to the local model.
 import {randomUUID} from 'node:crypto'
+import {startAppMeter} from './app-sound.mjs'
 import {localProfile} from './local-profile.mjs'
 import {inspectModel,localRequest} from './local-transport.mjs'
 import {hasSecret,redact} from './providers.mjs'
-import {localTranscript} from './speech-window.mjs'
+import {localTranscript,prepareCorrection} from './speech-window.mjs'
+import {speechEnds} from './voice-playback.mjs'
+import {supportsCorrection} from './voice-duplex.mjs'
+import {localSpeech} from './voice-render.win.mjs'
 
 const changed='对话或模型已切换，请重新进入。'
 const offline='本机模型没有返回可用文本，请保留要点或稍后重试。'
@@ -21,6 +25,7 @@ export function talkMessages(history,text) {
   let left=1700-text.length
   const visible=[]
   for(const pair of [...history].reverse()){
+    if(!pair.answer)continue
     if(visible.length>=6 || (left-=pair.question.length+pair.answer.length)<0) break
     visible.unshift({role:'user',content:pair.question},{role:'assistant',content:pair.answer})
   }
@@ -52,8 +57,12 @@ export async function talkReply(service,messages,signal,checkModel=inspectModel,
 }
 
 export class TalkService {
-  constructor({audio,state,active,stopTask,transcribe=localTranscript,reply=talkReply}){
-    Object.assign(this,{audio,state,active,stopTask,transcribe,reply})
+  constructor({audio,state,active,stopTask,transcribe=localTranscript,reply=talkReply,render=localSpeech}){
+    Object.assign(this,{audio,state,active,stopTask,transcribe,reply,render})
+  }
+  silence(room){
+    room.playback?.control?.abort()
+    room.playback=null
   }
   interrupt(room){
     const turn=room?.turn
@@ -66,6 +75,8 @@ export class TalkService {
   close(){
     if(!this.room)return
     this.interrupt(this.room)
+    this.room.meter?.stop()
+    this.silence(this.room)
     this.room.history.length=0
     this.room=null
   }
@@ -86,6 +97,67 @@ export class TalkService {
     const room=this.room
     check(room && room.key===a.key && room.id===id && this.verify())
     if(a.kind==='end'){this.close();return true}
+    if(a.kind==='sources'){
+      room.meter?.stop()
+      const meter=room.meter=startAppMeter()
+      const sources=await meter.list
+      check(this.room===room&&room.meter===meter&&this.verify())
+      return sources
+    }
+    if(a.kind==='listen'){
+      const meter=room.meter
+      check(meter&&a.confirmed===true)
+      await meter.select(a.id)
+      check(this.room===room&&room.meter===meter&&this.verify())
+      return meter.read()
+    }
+    if(a.kind==='appCaption'){
+      const meter=room.meter
+      check(meter&&a.confirmed===true&&meter.read().id===a.id)
+      const text=await meter.caption(a.id,locale(s))
+      check(this.room===room&&room.meter===meter&&this.verify()&&meter.read().id===a.id)
+      return {id:a.id,text}
+    }
+    if(a.kind==='level'){
+      check(room.meter)
+      const value=room.meter.read()
+      check(value.id===a.id)
+      return value
+    }
+    if(a.kind==='unlisten'){
+      room.meter?.stop()
+      room.meter=null
+      return true
+    }
+    if(a.kind==='renderSpeech'){
+      const p=room.playback
+      check(p?.duplex&&a.serial===p.serial&&!p.control)
+      p.control=new AbortController()
+      const sample=await this.render(p.answer,locale(s),p.control.signal)
+      try{
+        check(this.room===room&&this.verify()&&room.playback===p&&!p.control.signal.aborted)
+        check(sample.segments.length===p.ends.length&&sample.segments.every((m,i)=>m.end===p.ends[i]))
+        p.steps=sample.segments.map(m=>m.until)
+        p.total=p.steps.at(-1)
+        return sample
+      }catch(e){sample.pcm?.fill(0);throw e}
+    }
+    if(a.kind==='heard'){
+      const p=room.playback
+      check(p&&p.serial===a.serial&&a.serial===room.serial&&p.ends[0]===a.end)
+      if(p.duplex){
+        check(p.steps?.length&&Number.isSafeInteger(a.through)&&a.through>=p.steps[0]&&a.through<=p.total
+          &&a.through>=(p.through||0))
+        p.through=a.through;p.steps.shift()
+      }
+      p.pair.answer=p.answer.slice(0,p.ends.shift())
+      if(!p.ends.length)room.playback=null
+      return true
+    }
+    if(a.kind==='silence'){
+      if(room.playback?.serial===a.serial)this.silence(room)
+      return true
+    }
     const last=()=>this.active(s.chat)
     if(a.kind==='stopTask'){
       // Deliberate two-click stop. This command cannot be synthesized by ASR,
@@ -99,15 +171,25 @@ export class TalkService {
       if(room.turn?.serial===a.serial)this.interrupt(room)
       return true
     }
+    if(a.kind==='capturing'){
+      const task=room.turn,grant=this.audio.pending.get(id)
+      check(task?.type==='talkOver'&&task.serial===a.serial&&grant?.token===task.key&&grant.kind==='start'
+        &&this.audio.microphone(id)&&!task.control.signal.aborted)
+      // Existing tracks keep their own lifetime. No additional getUserMedia.
+      grant.kind='local-frames'
+      if(this.transcribe===localTranscript)task.recognize=prepareCorrection(locale(s),task.control.signal)
+      return true
+    }
     if(a.kind==='caption'){
       const task=room.turn
-      check(task?.type==='record' && task.serial===a.serial)
+      const over=task?.type==='talkOver'
+      check((over||task?.type==='record') && task.serial===a.serial)
       task.type='caption'
       const grant=this.audio.pending.get(id)
       try {
-        check(grant?.token===task.key && grant.kind==='start' && !task.control.signal.aborted)
+        check(grant?.token===task.key && grant.kind===(over?'local-frames':'start') && !task.control.signal.aborted)
         grant.kind='caption'
-        const caption=await this.transcribe(a.wav,locale(s),task.control.signal)
+        const caption=await (task.recognize?task.recognize(a.wav):this.transcribe(a.wav,locale(s),task.control.signal,over))
         check(this.verify() && this.room===room && room.turn===task && !task.control.signal.aborted)
         // Not appended to history. Only a later explicit, reviewed request can
         // include text in a model input or user-controlled note.
@@ -117,15 +199,21 @@ export class TalkService {
         if(room.turn===task)this.interrupt(room)
       }
     }
-    check((a.kind==='record'||a.kind==='ask') && Number.isSafeInteger(a.serial) && a.serial>room.serial)
+    const over=a.kind==='talkOver'
+    if(over){
+      const p=room.playback
+      check(p?.duplex&&p.steps?.length&&p.serial===a.serial&&!p.listening&&!room.turn&&a.confirmed===true)
+      p.listening=true
+    }else check((a.kind==='record'||a.kind==='ask') && Number.isSafeInteger(a.serial) && a.serial>room.serial)
     this.interrupt(room)
     const task={key:randomUUID(),serial:a.serial,type:a.kind,control:new AbortController()}
+    if(!over)this.silence(room)
     room.serial=a.serial
     room.turn=task
     const {signal}=task.control
-    task.timer=setTimeout(()=>{if(room.turn===task)this.interrupt(room)},a.kind==='record'?35000:90000)
+    task.timer=setTimeout(()=>{if(room.turn===task)this.interrupt(room)},a.kind==='ask'?90000:35000)
     task.timer.unref?.()
-    if(a.kind==='record'){
+    if(a.kind==='record'||over){
       if(process.platform!=='win32' || this.audio.pending.has(id)){
         this.interrupt(room)
         throw Error('本机听写不可用，请改用文字。')
@@ -143,7 +231,10 @@ export class TalkService {
       try {answer=await this.reply(service,talkMessages(room.history,question),signal)}
       catch {throw Error(offline)}
       check(!signal.aborted && this.room===room && room.turn===task && this.verify())
-      room.history=[...room.history,{question,answer}].slice(-3)
+      const pair={question,answer:a.narrate===true?'':answer}
+      if(a.narrate===true)room.playback={serial:a.serial,pair,answer,ends:speechEnds(answer),
+        duplex:a.duplex===true&&supportsCorrection(locale(s))&&process.platform==='win32'}
+      room.history=[...room.history,pair].slice(-3)
       return answer
     } finally {if(room.turn===task)this.interrupt(room)}
   }

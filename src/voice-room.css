@@ -4,7 +4,7 @@
 .roomFeed{display:flex;flex-direction:column;min-height:min(158px,28vh);overflow:auto;max-height:40vh;padding:16px 0;line-height:1.6;font-size:14px;overscroll-behavior:contain;gap:16px}
 .roomFeed article{display:grid;gap:10px;overflow-wrap:anywhere}
 .roomFeed article>label{background:var(--nav);border-radius:14px 14px 3px 14px;padding:10px 12px;max-width:92%;display:flex;align-items:baseline;gap:8px;justify-self:end}
-.roomFeed article>label small{flex-shrink:0;font-size:11px;color:var(--sub);max-width:28%}
+.roomFeed article>label small{flex-shrink:0;font-size:11px;color:var(--sub);min-width:4em;max-width:max(4em,28%)}
 .roomFeed article>div{max-width:94%;padding:0 10px;white-space:pre-wrap}
 .roomIntro{margin:auto;text-align:center;max-width:380px}
 .roomIntro svg{margin:8px auto 12px;color:var(--accent);display:block}
@@ -41,3 +41,21 @@
   .voiceRoom .roomFeed{min-height:86px}
   .voiceRoom .roomInput,.voiceRoom .roomBar{gap:5px}
 }
+
+.voiceRoom .soundSource{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:8px 10px;border-radius:12px;background:var(--nav)}
+.voiceRoom .soundSource select{flex:1;min-width:100px;max-width:100%;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:6px}
+.voiceRoom .soundSource b{color:var(--accent);overflow-wrap:anywhere}
+.voiceRoom .soundSource meter{flex:1;min-width:70px}
+.voiceRoom .soundWords{width:100%;overflow-wrap:anywhere;max-height:7em;overflow:auto;line-height:1.55;user-select:text;font-size:13px}
+.voiceRoom .roomInput{max-height:60vh;overflow:auto}
+
+.voiceRoom .roomSources{font-size:12px;gap:10px}
+.voiceRoom .roomSources :is(button,label){min-height:32px;padding-block:4px}
+.voiceRoom .roomSources .soundSource{width:100%}
+.voiceRoom .roomIntro svg{margin-block:0 6px}
+.voiceRoom .roomInput{gap:7px}
+.voiceRoom .roomOver{display:flex;align-items:flex-start;flex-wrap:wrap;max-width:100%;row-gap:4px}
+.voiceRoom .roomOver small{white-space:normal;line-height:1.5;color:var(--sub);font-size:12px;flex:1 1 240px}
+.voiceRoom .roomInput{max-height:65vh;overflow:auto;overscroll-behavior:contain}
+.voiceRoom [role=status][data-on=true]{color:var(--accent);font-weight:600}
+@media(max-height:720px){.voiceRoom .roomIntro svg{display:none}.voiceRoom .roomFeed{min-height:96px}}

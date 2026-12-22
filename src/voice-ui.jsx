@@ -50,9 +50,10 @@ export async function encode(blob){
     return wave(new Uint8Array(pcm.buffer),16000)
   }finally{pcm.fill(0);raw.fill(0)}
 }
-export function MicButton({s,append,configure,notify,trigger}){
+export function MicButton({s,append,configure,notify,trigger,localScreen=false}){
   const [state,S]=useState(''),ref=useRef(),add=useRef();add.current=append
-  const provider=voiceOptions(s.voice).asr
+  const provider=localScreen?'local-screen':voiceOptions(s.voice).asr
+  const request=localScreen?(kind,data)=>call('screenMic',{kind,...data}):rpc
   function stop(){
     const t=ref.current
     if(!t)return
@@ -78,7 +79,7 @@ export function MicButton({s,append,configure,notify,trigger}){
     const valid=()=>ref.current===t&&!document.hidden
     S('wait')
     try{
-      await rpc('start',{provider,token:t.token})
+      await request('start',{provider,token:t.token})
       if(!valid())return
       t.stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false})
       if(!valid()){stopTracks(t.stream);return}
@@ -99,7 +100,7 @@ export function MicButton({s,append,configure,notify,trigger}){
           t.pieces.length=0
           try{
             if(!valid())return
-            const text=await rpc('asr',{provider,data,token:t.token})
+            const text=await request('asr',{provider,data,token:t.token})
             if(valid())add.current(text)
           }finally{data.fill(0)}
         }catch(e){if(valid())notify(e.message||'无法识别这段录音。')}
@@ -111,15 +112,15 @@ export function MicButton({s,append,configure,notify,trigger}){
         rec.stop()
       }
       rec.start();S('on')
-      t.timeout=setTimeout(t.finish,120000)
+      t.timeout=setTimeout(t.finish,localScreen?14000:120000)
     }catch(e){
       if(valid()){notify(/[\u4e00-\u9fff]/.test(e.message)?e.message:'无法访问麦克风，请在 Windows 中启用录音权限。');stop()}
     }
   }
   useEffect(()=>{if(trigger)record()},[trigger])
   if(state)return <div className="recording"><IconBtn className={state==='on'?'danger':'spin'} icon={state==='on'?Square:LoaderCircle}
-    label={state==='on'?'结束并转写':'处理中'} onClick={record}/><IconBtn size={14} icon={X} label="取消录音" onClick={stop}/></div>
-  return <button className="iconBtn" aria-label="语音输入" title={provider?'录音并转写 · '+providers[provider].brand:'选择语音输入服务商'} onClick={record}><I icon={Mic}/></button>
+    label={state==='on'?'结束并转写':'处理中'} onClick={record}/><IconBtn size={14} icon={X} label={localScreen?'关闭麦克风并丢弃录音':'取消录音'} onClick={stop}/></div>
+  return <button className="iconBtn" aria-label={localScreen?'本机语音输入':'语音输入'} title={localScreen?'本机听写至草稿 · 最长 14 秒 · 可随时关麦':provider?'录音并转写 · '+providers[provider].brand:'选择语音输入服务商'} onClick={record}><I icon={Mic}/></button>
 }
 export function Speak({text,s,notify}){
   const [on,S]=useState(false),ref=useRef()

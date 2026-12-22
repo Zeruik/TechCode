@@ -67,9 +67,9 @@ const suggestions=[
   [CodeXml,'编写脚本','帮我写一个 Python 脚本，完成以下任务：\n'],
   [ScanSearch,'理解项目','请查看这个项目的目录结构，解释主要模块的职责，告诉我从哪里开始阅读代码。']
 ]
-function SkyMouse({active,open,stop}){
+function SkyMouse({active,open,stop,picker}){
   const label='Skymouse · '+tr(active?'停止共享窗口':'操作屏幕')
-  return <button type="button" className="skyMouse" title={label} aria-label={label} aria-pressed={!!active} onClick={active?stop:open}>
+  return <button type="button" className="skyMouse" onContextMenu={e=>{e.preventDefault();if(!active)picker()}} title={active?label:label+' · 全部显示器，右键手动选窗'} aria-label={label} aria-pressed={!!active} onClick={active?stop:open}>
     <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" fill="currentColor" fillRule="evenodd">
       <path d="M16 2Q20 0 23 5Q29 5 29 11Q34 16 29 21Q29 27 23 27Q20 32 16 30Q11 32 8 27Q2 27 3 21Q-2 16 3 11Q2 5 9 5Q11 0 16 2Z M10 9Q9 9 9.5 11L14 23Q15 25 16 23L18 18L23 16Q25 15 23 14Z"/>
     </svg>
@@ -178,7 +178,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       <IconBtn icon={CircleHelp} label="帮助与版权" className={s.update?.available?'liveWeb':''} onClick={()=>modal({type:'help'})}/>
       <IconBtn icon={ChartColumn} label="用量统计" onClick={()=>modal({type:'pref',tab:'usage'})}/>
       <button title={'TechCode 框架 '+s.engine} className="engine" onClick={()=>modal({type:'help'})}><span className={s.engine?'dot on':'dot'}/>{s.engine?'v'+s.engine:'检查框架'}</button>
-      {s.computerEnabled&&<SkyMouse active={s.computerActive} open={()=>modal({type:'computer'})} stop={()=>act('computer',{kind:'stop'})}/>}
+      {s.computerEnabled&&<SkyMouse active={s.computerActive} picker={()=>modal({type:'computer'})} open={()=>act('computer',{kind:'desktop',scope:scope(s)})} stop={()=>act('computer',{kind:'stop'})}/>}
     </div>
   </aside>
 }
@@ -630,7 +630,6 @@ function App(){
   const turnGoal=current?.turns.findLast(t=>t.goal)
   const openGoal=()=>M({type:'goal'})
   const compose=<div className={'composerWrap width '+(!current?'welcomeBox':'')}>
-    {s.computerActive&&<WindowSession session={s.computerActive} stop={()=>act('computer',{kind:'stop'})}/>}
     {!s.pending.length&&<GoalBadge turn={turnGoal} open={openGoal}/>}
     {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands tools={s.os==='Windows'} {...{area,draft,D,focus,act,skills,modal:M}}
       word={local&&connected&&['ollama','compatible'].includes(s.localService?.kind)&&!s.localService.chatOnly&&mode==='review'&&!files.length&&!chosen.length&&!media.length&&!uploads.busy}/>}
@@ -756,6 +755,7 @@ function App(){
         <IconBtn icon={Terminal} label="打开终端" className={pane==='terminal'?'sel':''} onClick={toggleTerminal}/>
         <IconBtn icon={PanelRight} label="项目文件与改动" className={panel?'sel':''} onClick={()=>{AUX('');R(!panel)}}/>
       </header></div>
+      {s.computerActive&&<WindowSession mic={<MicButton localScreen key={draftKey+model} s={s} append={text=>D(d=>d+text)} configure={()=>settings('voice')} notify={notify}/>} session={s.computerActive} stop={()=>act('computer',{kind:'stop'})}/>}
       <div className="body">
         {agent}
         {['web','docs','workers','terminal'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:pane==='terminal'?<TerminalPane key={project} s={s} notify={notify} hide={()=>AUX('')}/>:<Web hide={()=>AUX('')} connect={s.computerEnabled?()=>M({type:'computer'}):null}/>}</aside></>}
