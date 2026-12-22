@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {generateKeyPairSync,sign} from 'node:crypto'
 import {Timeline,findIn,presets} from '../src/workbench.mjs'
-import {propose,config,shareRows,accept,newProject,saveWorkflow} from '../src/workflows.mjs'
+import {explicitStart,propose,config,shareRows,accept,newProject,saveWorkflow} from '../src/workflows.mjs'
 import {Store} from '../src/store.mjs'
 import {Timers} from '../src/timers.mjs'
 import {due} from '../src/catalog.mjs'
@@ -219,4 +219,15 @@ test('a project policy cannot override target chat read-only, revoked writes, or
   assert(timerRights(prefs,cfg,{...target,id:'b'}).unavailable)
   assert(timerRights(prefs,cfg,{...target,archived:true}).unavailable)
   assert(timerRights(prefs,cfg,null).unavailable)
+})
+
+test('daily plan binds the stated first local time before approval, never task content',()=>{
+  const now=+new Date(2026,11,31,12,30)
+  const start=text=>explicitStart('请创建一个每天定时任务，'+text,now)
+  assert.equal(start('今天12:34开始，在本对话执行'),+new Date(2026,11,31,12,34))
+  assert.equal(start('明天早上8点开始'),+new Date(2027,0,1,8))
+  assert.equal(start('明天下午3点半开始'),+new Date(2027,0,1,15,30))
+  assert.throws(()=>start('今天08:00开始'),/已过/)
+  assert.throws(()=>start('今天25:00开始'),/无效/)
+  assert.equal(start('整理“明天早上8点开始”的记录'),undefined)
 })

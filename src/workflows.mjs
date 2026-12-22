@@ -37,11 +37,32 @@ export function config(s,a,store){
   }
   return cfg
 }
+// Bind an explicit local start in the schedule header, never dates in the task body.
+export function explicitStart(input,now=Date.now()){
+  const m=/^(?:请|帮我|麻烦|给我|为我|\s)*(?:创建|新建|设置|添加|安排)(?:一下)?(?:一个)?(?:每天|每日)?(?:的)?(?:定时任务|定时计划|计划任务)[，,：:\s]*(?:从)?(今天|明天|后天)\s*(早上|上午|下午|晚上)?\s*(\d{1,2})(?:[:：](\d\d)|点(半|\d{1,2}分?)?)\s*(?:开始|起)(?=[，,。；;\s]|$)/u.exec(input)
+  if(!m)return
+  let hour=Number(m[3])
+  const minute=m[5]==='半'?30:Number(m[4]||m[5]?.replace(/分$/u,'')||0)
+  if(m[2]&&hour<=12){
+    if(/下午|晚上/u.test(m[2])&&hour<12)hour+=12
+    if(/早上|上午/u.test(m[2])&&hour===12)throw Error('请用 24 小时制确认开始时间。')
+  }
+  const date=new Date(now)
+  date.setDate(date.getDate()+['今天','明天','后天'].indexOf(m[1]))
+  date.setHours(hour,minute,0,0)
+  if(date.getHours()!==hour||date.getMinutes()!==minute||+date<=now)
+    throw Error('指定的开始时间已过或无效，请重新确认。')
+  return +date
+}
+
 export async function propose(c,args,ask,store,timers,view){
   const {project,model,mode,provider}=c
   const {title,prompt,rule,target}=args
   const label={once:'仅一次',hour:'每小时',day:'每天',work:'周一至周五',week:'每周'}
-  let time=Date.parse(args.time)
+  const start=explicitStart(c.prompt)
+  if(start&&/每[天日]/u.test(c.prompt.split(/[，,：:]/u)[0])&&rule!=='day')
+    throw Error('计划频率与指定的每天不一致，请重新确认。')
+  let time=start??Date.parse(args.time)
   if(!['current','new'].includes(target)||!Object.hasOwn(label,rule)||!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(args.time)||!(time>Date.now())||!title?.trim()||!prompt?.trim()||title.length>56||prompt.length>18000||hasSecret(title+prompt))throw Error('请检查名称、内容、本机时间和频率。')
   if(rule==='work'&&[0,6].includes(new Date(time).getDay()))time=future(rule,time,time)
   // Reject conflicting destinations before computing the permission scope.
