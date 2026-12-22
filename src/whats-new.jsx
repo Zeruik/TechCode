@@ -13,10 +13,17 @@ export function WhatsNew({close,go}){
   return <Dialog title="本次更新" styleName="whatsNew" close={close}>
     <div className="featureScroll" tabIndex={0}>
       <div className="featureIntro">
-        <div><span>TechCode · {highlightsVersion}</span><h3>接着做，也能退一步</h3></div>
+        <div><span>TechCode · {highlightsVersion}</span><h3>定时任务</h3></div>
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
       <ul>
+        <Feature icon={FileSearch} title="自动查询，无需逐次确认">
+          请指定城市，例如「查询上海今天的天气」。
+        </Feature>
+        <Feature icon={FilePenLine} title="定时任务">
+          沿用已有权限，自动写入项目内普通文档（执行前复核）
+        </Feature>
+
         <Feature icon={Smartphone} title="手机接力">
           重新连接后回到上次的对话。在「工作」查看进度，核对并停止手机发起的任务。
         </Feature>

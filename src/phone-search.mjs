@@ -111,6 +111,12 @@ export async function weather(c,query){
       continue
     }
     rows.push(['今天','明天','后天'][i]+' '+date+' 全天预报 '+condition(daily.weather_code?.[i])+' '+low+' 至 '+high+'°C')
+    if(i===0&&c.timer&&c.weatherCity&&/穿衣|出行/u.test(c.prompt)&&current.temperature_2m>=low&&current.temperature_2m<=high){
+      const clothing=low<8?'早晚穿保暖外套':low<18?'早晚备件薄外套':'可选轻薄透气衣物'
+      const code=Math.max(current.weather_code,daily.weather_code[i])
+      const travel=code>=95?'注意雷雨，出门前核对预警':code>=51?'备好雨具，留意路面湿滑':code>=45?'留意能见度变化':'出门前再看临近预报'
+      rows.push('穿衣建议（按预报估计）：'+clothing+(high-low>=8?'，温差较大，方便增减为宜。':'。'),'出行建议：'+travel+'。')
+    }
     if(i===0&&(current.temperature_2m<low||current.temperature_2m>high))
       rows.push('注意：当前模型气温超出了全天预报范围。两个时段的数据可能不同步，请稍后复核。')
   }

@@ -1,6 +1,7 @@
 import {hasSecret,redact,validateModel,effortFor,effortLabels,modes,providers} from './providers.mjs'
 import {chatLocal,endpointKey} from './local-profile.mjs'
 import {taskOptions} from './team.mjs'
+import {timerWriteGrant} from './full-consent.mjs'
 import {future} from './timers.mjs'
 import {forecastCity,zoneName,scheduleLevels} from './weather-plan.mjs'
 import {inside} from './paths.mjs'
@@ -28,6 +29,11 @@ export function config(s,a,store){
   if(!list.includes(effort))throw Error('定时任务需要开启思考。请选支持该档位的模型。')
   const cfg={...taskOptions(next),project,provider,model,mode,effort,chat}
   if(city)Object.assign(cfg,{weatherCity:city,mode:'read',team:{enabled:false},policy:{writes:false,questions:'none'}})
+  if(a.writes&&!city){
+    const grant=timerWriteGrant(store.prefs,cfg,chat?store.get(chat):null)
+    cfg.policy={...cfg.policy,writes:!!grant}
+    if(grant)cfg.timerGrant=grant
+  }
   return cfg
 }
 export async function propose(c,args,ask,store,timers,view){
@@ -43,14 +49,14 @@ export async function propose(c,args,ask,store,timers,view){
   if(target==='current'&&!chat)throw Error('没有可续接的对话。')
   const city=forecastCity(prompt)
   const effort=scheduleLevels({list:[c.effort]},provider,c.localService,city)[0]
-  const cfg=config(view(),{project,provider,model,mode,effort,chat,prompt,weatherCity:city},store)
-  // An agent cannot grant additional write or delegation privileges to a schedule.
-  cfg.team={enabled:false};cfg.policy={writes:false,questions:'none'}
+  const cfg=config(view(),{project,provider,model,mode,effort,chat,prompt,weatherCity:city,writes:!c.companion&&!c.worker&&!c.plan&&target==='current'&&c.mode==='review'},store)
+  cfg.team={enabled:false};cfg.policy={writes:!!cfg.timerGrant,questions:'none'}
   const zone=zoneName()
   await ask([title,label[rule]+' · '+new Date(time).toLocaleString('zh-CN')+' · '+zone,project,
     chat?'继续本对话 · '+store.history.get(chat).title:'每次新建对话',
     providers[provider].brand+' · '+model+' · 思考 '+effortLabels[cfg.effort],
     modes[cfg.mode]+' · 单 Agent'+(provider==='local'?'':' · 云端按用量计费'),
+    ...(cfg.timerGrant?['沿用当前授权，自动写入本项目普通文档。撤权后停止自动写入，命令等敏感操作仍需确认。']:[]),
     ...(city?['每次仅向 Open-Meteo 查询「'+city+'」及对应坐标，不附带对话历史。仅限非商业用途。']:[]),
     '按电脑当地时间运行。退出、休眠或对话忙时跳过，不补跑。','',prompt].join('\n'))
   c.signal.throwIfAborted()

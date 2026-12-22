@@ -2,6 +2,13 @@
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GitHub Releases](https://github.com/Zeruik/TechCode/releases)
 
+## 3.1.1 · 定时天气 / Scheduled forecasts
+
+- 桌面端支持「每天早上8点查下上海天气，附上穿衣和出行建议」。确认城市和 Open-Meteo 后，按计划查询，无需逐次打开浏览器。旧计划请在「定时任务」中编辑并保存一次。电脑需保持唤醒且应用运行。
+- 定时消息显示计划状态。普通文档自动写入沿用已有授权，执行时重新检查。敏感操作仍需确认。
+- Confirm a city and Open-Meteo once for daily forecasts. Edit and save legacy schedules once. Keep the computer awake and TechCode running. The Chinese example above also requests clothing and travel tips.
+- Scheduled messages show plan status. Ordinary project document writes recheck existing consent. Sensitive actions still require confirmation. Android remains on 3.1.0.
+
 ## 3.1.0 · 双端接力 / Continue across devices
 
 [桌面版 / Desktop](https://github.com/Zeruik/TechCode/releases/tag/v3.1.0) · [Android 预览版 / Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.0) · [操作说明 / Guide](docs/handoff-3.1.md)

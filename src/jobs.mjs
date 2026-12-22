@@ -15,7 +15,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {inside} from './paths.mjs'
 import {grantKey,rememberGrant} from './grants.mjs'
 import {approvedPatch} from './word-review.mjs'
-import {fullConsent} from './full-consent.mjs'
+import {fullConsent,timerMayWrite} from './full-consent.mjs'
 import {sensitive} from './extensions.mjs'
 import {editorContext} from './editor.mjs'
 import {editorHint} from './context.mjs'
@@ -477,7 +477,7 @@ export class Scheduler{
         readOnly:()=>t.plan||t.mode==='read'||(!t.timer&&chat.options?.mode==='read'),
         allowFull:()=>!t.companion&&t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
         allowAssist:()=>!t.companion&&t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,
-        allowWrite:()=>!t.companion&&!t.plan&&!(t.timer&&t.access==='auto')&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
+        allowWrite:()=>t.timer&&t.timerGrant?timerMayWrite(this.store.prefs,t,chat):!t.companion&&!t.plan&&!(t.timer&&t.access==='auto')&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
         folders:entry.roots.slice(1),
         projectTitle:!chat.standalone&&this.store.prefs.projectTitles?.[chat.project]?.title,
         ...(t.companion?{memory:undefined,chatMemory:undefined}:effectiveNotes(this.store,chat))},this.agent)

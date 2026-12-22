@@ -1,3 +1,4 @@
+import {timerNeedsWeather,weatherSetup} from './weather-plan.mjs'
 import {chapterEdit,chapterOffset} from './word-drafts.mjs'
 import {localCheckEnabled,localCheck} from './local-checks.mjs'
 import {research} from './research.mjs'
@@ -212,6 +213,7 @@ export async function execute(c,call,exec){
   if(tool==='CreateOffice')return createOffice(c,args,ask)
   if(['Write','Edit'].includes(tool)&&/\.(docx|xlsx|pptx)$/i.test(args.file_path))throw Error('请用 CreateOffice 新建文档。')
   if(tool==='Browser'){
+    if(timerNeedsWeather(c))throw Error(weatherSetup)
     if(!c.web||mode!=='review'||c.worker)throw Error('当前权限不能操作浏览器。')
     return c.web.control(c,args,ask)
   }
@@ -382,7 +384,8 @@ export async function execute(c,call,exec){
   const simple=!/(^|[\\/])\.|(?:^|[\\/])(?:AGENTS|CLAUDE|SKILL)\.md$|\.(exe|dll|lnk|cmd|bat|ps1|reg|url|msi|vbs)$/i.test(summary)
   const assisted=mode==='review'&&!c.worker&&!c.timer&&!c.plan&&simple&&c.allowAssist?.()&&assistNote(tool,summary,patch)
   const workerFile=c.worker&&c.writeSet?.has(fileKey(full))&&c.allowExpanded?.()
-  await ask(summary,patch,assisted?'assist':trusted||!!expanded&&workerFile||mode==='review'&&(c.allowWrite?.()||workerFile)&&ordinaryWrite(summary,patch))
+  const ordinary=mode==='review'&&(c.allowWrite?.()||workerFile)&&ordinaryWrite(summary,patch)
+  await ask(summary,patch,assisted?'assist':trusted||!!expanded&&workerFile||ordinary)
   // Persist the approved target before the first filesystem mutation. The
   // journal is synchronous, then all mutable guards run again.
   c.prepareWrite?.(summary,after)
@@ -391,6 +394,7 @@ export async function execute(c,call,exec){
   if(c.expectedDraft!==undefined&&c.hasInserts?.())throw Error('收到新要求，本批尚未写入。请核对已保存的章节。')
   inside(base,full,true)
   if(read()!==before)throw Error('文件在等待期间被修改，请重新读取并确认。')
+  if(c.timer&&ordinary&&!c.allowWrite?.())throw Error('定时任务的文档授权已撤销，未写入。')
   if(c.companion&&c.phoneLive&&!c.phoneLive())throw Error('手机授权已结束，未写入。')
   fs.mkdirSync(path.dirname(full),{recursive:true})
   const temp=inside(base,path.join(path.dirname(full),'.techcode-'+randomUUID()+'.tmp'),true)

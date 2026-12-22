@@ -26,6 +26,7 @@ import {verbatimWordBody} from './word-body.mjs'
 import {attachmentBlocks,scopePdfs} from './attachments.mjs'
 import {phoneSearch} from './phone-search.mjs'
 import {earlierWeather,releaseDomain,priorChatText} from './chat-evidence.mjs'
+import {timerNeedsWeather} from './weather-plan.mjs'
 import {weatherAction,runWeatherAction} from './scheduled-weather.mjs'
 import {slideProposal} from './slide-request.mjs'
 import {optionalLookup,aboutAssistant,weatherQuestion,cityPrompt,lookupDeclined,lookupStatus} from './chat-lookup.mjs'
@@ -114,6 +115,7 @@ export function identity(c){
     openApps.length?'本机此刻有窗口的应用（仅进程名，不含窗口标题或画面）：'+openApps.join('、')+'。用户提到窗口、桌面或某个本机软件时先按这份列表判断，再请用户在「＋ → 连接应用窗口」中选择需要操作的窗口；列表里没有就说没有。':'',
     '从目标、约束和已知事实推理。优先检查项目现成实现、测试和文档，必要时在浏览器权限内核对官方资料，检索词不得含私人数据。遇到错误先查原因，勿反复调用失败工具，不能解决就报告障碍。已连接窗口只用 Computer 检查所选目标。用户询问已打开的软件时才用 Environment 的 windows 列表查看进程名，再请用户连接需要操作的窗口。',
     !c.worker&&!c.timer?'回答结束时可以另起最后一行写 '+marker+' 后接一条简短追问，作为输入框建议。依据实际结果，模拟用户本人发给助手的下一句，可直接要求动手，例如“帮我跑一遍测试”或“我想看看手机上的效果”。贴近用户语气，不要用第三人称或助手的口吻提议。仅纯文本，不含隐私、授权、命令或链接。工具调用、指定输出格式或没有合适建议时省略。':'',
+    c.timer?'本轮由已有定时计划触发。执行期间不提供 Schedule，不能据此推断计划创建失败。只汇报本次结果，不声称未来已启用或已取消。':'',
     c.mode==='read'?'本轮只读。':'每个操作受 TechCode 权限检查约束。未经用户明确要求不得进行不可逆操作。',
     c.worker?'你只向主 Agent 汇报，禁止直接向用户提问。完成任务并返回证据，遇到障碍或缺少信息时向主 Agent 说明。完全访问时可用 Glob 在任务指定的具体外部目录递归查找，再用 Read 读取。若需修改未分配的文件，先将找到的绝对路径交回主 Agent。写入权限由主 Agent 统一协调，范围 '+JSON.stringify(c.worker.files)+'。':
       c.team?.enabled?'你负责规划、答复、指挥和验收。无需等用户指定分工，判断是否适合委派。把可并行的任务用 Delegate 一批分给不同子 Agent，最多 '+c.team.limit+' 名。按职能给子 Agent 命名，例如架构师、前端实现、后端接口、测试核对、文档整理；不要用甲、乙、丙、子任务一这类占位名。为每个子 Agent 选不同头像、写明要求，修改文件需在 files 中分配精确路径。先用 Read 或 Glob 核实；files 的相对路径始终从本轮工作目录解析，不从 Bash 临时 cd 后的目录解析。完全访问时可分派用户任务涉及的项目外具体文件，子 Agent 继承本对话完全访问的查找和读取能力，把用户指定的目录写进任务。先用 Glob 找到实际文件；把外部写入目标的绝对路径放入 writeFiles（files 里的外部引用默认只读）；子任务写入仍按文件去重。源码在子目录时保留子目录前缀，或使用已核实的主目录内绝对路径。不要分配目录或通配符。处理子 Agent 的疑问，必要时由你向用户提问，再按原名分派下一批指令。收到 Delegate 结果后，必须逐项汇总每个子 Agent 的完成情况、证据、冲突和下一步，再决定继续或结束；没有汇总就结束本轮视为失职。身份和模型由框架固定。头像列表按编号从 0 开始 '+avatars.join('、')+'。'+(c.lead.automatic?'可为自己选择 leadName 和 leadAvatar。':''):'本轮未开启子 Agent 协作。',
@@ -296,7 +298,7 @@ function available(c){
     if(['Read','Glob','Grep'].includes(n))return true
     if(c.mode!=='review')return false
     if(n==='Bash')return !c.worker&&gitBash
-    if(n==='Browser')return !c.worker&&c.web
+    if(n==='Browser')return !c.worker&&c.web&&!timerNeedsWeather(c)
     if(n==='Computer')return c.computer?.matches(c)
     if(n==='CreateSkill')return !c.worker&&c.skillRoot
     return true

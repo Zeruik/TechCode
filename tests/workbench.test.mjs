@@ -127,3 +127,41 @@ test('background and cloud turns do not automatically disclose Windows process n
   assert.doesNotMatch(identity({...main,timer:true}),/NoteWindow/)
   for(const provider of ['openai','deepseek','relay'])assert.doesNotMatch(identity({...main,provider}),/NoteWindow/)
 })
+test('scheduled ordinary writes inherit only live chat consent, including after reload',async t=>{
+  const {timerMayWrite,fullConsent}=await import('../src/full-consent.mjs')
+  const {base,store}=fixture(t)
+  store.select('openai','gpt-6.2-astra')
+  store.change({access:'auto',mode:'review'})
+  const c=store.begin('plan',[]),s={...store.prefs,saved:{openai:true},catalog:{}}
+  const timers=new Timers(base,()=>{},()=>{})
+  const args={title:'daily',prompt:'生成报告',rule:'day',target:'current',time:new Date(Date.now()+86400000).toLocaleString('sv-SE').slice(0,16).replace(' ','T')}
+  await propose({...c,chatId:c.id,...c.turns[0],signal:new AbortController().signal},args,
+    text=>assert.match(text,/自动写入本项目普通文档/),store,timers,()=>s)
+  const row=new Timers(base,()=>{},()=>{}).rows[0]
+  const turn={...row.config,timer:row.id}
+  assert.equal(turn.timerGrant,'auto')
+  assert.equal(turn.access,undefined)
+  assert.equal(timerMayWrite(s,turn,c),true)
+  for(const patch of [{weatherCity:'上海'},{companion:'phone'},{mode:'read'},{chat:'other'},{project:'other'},{timerGrant:undefined}]){
+    assert.equal(timerMayWrite(s,{...turn,...patch},c),false)
+  }
+  c.options.access='ask'
+  assert.equal(timerMayWrite(s,turn,c),false)
+  c.options.access='full'
+  c.options.fullGrant=fullConsent(s,c.project,c.provider)
+  assert.equal(timerMayWrite(s,turn,c),false)
+  const full={...turn,timerGrant:'full'}
+  assert.equal(timerMayWrite(s,full,c),true)
+  assert.equal(timerMayWrite({...s,folders:{[c.project]:['other']}},full,c),false)
+})
+
+test('revocation between automatic timer approval and commit prevents the write',async t=>{
+  const {execute}=await import('../src/actions.mjs')
+  const {p}=fixture(t)
+  let grant=true,approvals=0
+  const c={timer:'schedule',mode:'review',project:p,signal:new AbortController().signal,
+    allowWrite:()=>grant,announce(){},auto:()=>{approvals++;grant=false},confirm:()=>assert.fail('unexpected interactive prompt')}
+  await assert.rejects(execute(c,{name:'Write',input:{file_path:'daily.md',content:'sample'}}),/授权已撤销/)
+  assert.equal(approvals,1)
+  assert.equal(fs.existsSync(path.join(p,'daily.md')),false)
+})

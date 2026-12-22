@@ -282,3 +282,51 @@ test('local tools-only weather confirms without fabricating a thinking level and
   assert.deepEqual(scheduleLevels({...report,meta:{textOnly:true}},'local',localService,'上海'),[])
   assert.deepEqual(scheduleLevels(report,'local',null,'上海'),[])
 })
+
+test('everyday wording binds only the forecast city, not verbs or extra instructions',()=>{
+  for(const prompt of ['查下上海天气','查一下今天上海的天气怎么样？','查询上海天气并发到本对话','上海今日天气，发给我','联网查询上海天气','看看上海天气如何']){
+    assert.equal(forecastCity(prompt),'上海',prompt)
+  }
+  for(const prompt of ['不要查询上海天气','上海天气并把文件发给我','上海和北京天气','查下明天上海天气','查下我家天气','查询上海天气并打开网页']){
+    assert.equal(forecastCity(prompt),undefined,prompt)
+  }
+})
+
+test('approved daily forecast never asks again or opens a browser, including network failure',async t=>{
+  for(const offline of [false,true]){
+    const f=fixture(t,offline?{networkIssue:'offline'}:{})
+    let opens=0
+    const web={control:()=>{opens++}}
+    await f.launch({prompt:'每天早上8点查下上海天气怎么样？',web})
+    const row=f.timers.rows[0]
+    assert.equal(row.config.weatherCity,'上海')
+    const run=f.launch({...row.config,timer:row.id,prompt:row.prompt,web})
+    if(offline)await assert.rejects(run)
+    else await run
+    assert.equal(opens,0)
+    assert.equal(f.questions.length,1)
+    assert.deepEqual(f.requests.map(r=>r.tools.map(t=>t.name)),[['Schedule'],['Search']])
+    assert.equal(f.cities[0].searchParams.get('name'),'上海')
+  }
+})
+
+test('unbound scheduled weather cannot reach the browser even with a stale tool call',async()=>{
+  const {execute}=await import('../src/actions.mjs')
+  let opens=0
+  const c={timer:'legacy',prompt:'查上海天气，提醒我带伞',mode:'review',web:{control:()=>++opens}}
+  const call={name:'Browser',input:{op:'read'}}
+  await assert.rejects(execute(c,call),/Open-Meteo/)
+  assert.equal(opens,0)
+  assert.equal(await execute({...c,timer:null},call),1)
+})
+
+test('forecast with clothing and travel tips remains bound to one scheduled query',async t=>{
+  const f=fixture(t)
+  await f.launch({prompt:'每天早上8点查询上海天气，附上穿衣和出行建议'})
+  const row=f.timers.rows[0]
+  assert.match(row.prompt,/穿衣和出行建议/)
+  await f.launch({...row.config,timer:row.id,prompt:row.prompt})
+  assert.match(f.events.at(-1).delta,/穿衣建议.*薄外套[\s\S]*出行建议.*雨具/)
+  assert.equal(f.questions.length,1)
+  assert.equal(f.cities.length,2)
+})

@@ -16,7 +16,7 @@ import {teamFor,teamKey,leadFor,policyFor,avatars,portrait,workerModels,levelsFo
 import {windowFor,occupancy,budgets} from './context.mjs'
 import {scope} from './companion-state.mjs'
 import {localEndpoint} from './local-profile.mjs'
-import {forecastCity,zoneName,scheduleLevels} from './weather-plan.mjs'
+import {forecastCity,zoneName,scheduleLevels,weatherTopic} from './weather-plan.mjs'
 import {VoiceSettings} from './voice-ui.jsx'
 
 const num=n=>(n||0).toLocaleString(language())
@@ -302,6 +302,7 @@ function Plan({s,act,form,back}){
   if(s.standalone&&!independent.has(s.project))independent.set(s.project,null)
   const standalone=independent.has(project)
   const config={...s,project,standalone,provider,models:{...s.models,[provider]:model}}
+  const canInherit=chat&&chat===s.chat?s.mode==='review'&&(['auto','full'].includes(s.access)||s.access==='default'&&policyFor(config).writes):policyFor(config).writes
   const efforts=effortFor(config)
   const levels=scheduleLevels(efforts,provider,s.localService,city)
   const preferred=init.model===model?init.effort:efforts.value
@@ -321,7 +322,7 @@ function Plan({s,act,form,back}){
       <input className="planName" name="title" aria-label="任务名称" placeholder="给任务起个名字" required maxLength={56} defaultValue={form.title||''} autoFocus/>
       <textarea name="prompt" aria-label="任务内容" placeholder="描述每次要做什么，以及怎样判断完成…" required maxLength={18000} value={prompt} onChange={e=>setPrompt(e.target.value)}/>
       {city?<p className="fine">{tr('保存即允许每次向 Open-Meteo 查询「{city}」及对应坐标。仅供非商业用途，不附带对话历史。').replace('{city}',()=>city)}</p>:
-        init.weatherCity&&<p className="warm">新内容将改为普通计划，不再自动查询天气。可填写「查询上海今天的天气」。</p>}
+        (init.weatherCity||weatherTopic(prompt))&&<p className="warm">请指定城市，例如「查询上海今天的天气」。</p>}
       {missing&&<p className="danger">目标对话已移除或归档，请重新选择。</p>}
       <section className="planGrid">
         <label>项目或独立对话<select aria-label="任务位置" value={project} title={project} onChange={e=>{
@@ -353,7 +354,7 @@ function Plan({s,act,form,back}){
       {!city&&teamFor(config).enabled&&<label className="toggle"><input name="collab" type="checkbox" defaultChecked={!!init.team?.enabled}/>使用该模型的协作配置</label>}
       {provider==='relay'&&<div className="fine"><code>{s.relay}</code></div>}
       {provider==='local'&&<div className="fine">本机接口 <code>{localEndpoint(s.localService).url}</code></div>}
-      {!city&&mode==='review'&&policyFor(config).writes&&<label className="toggle"><input name="writes" type="checkbox" defaultChecked={!!init.policy?.writes}/>继承项目对普通文件的写入授权</label>}
+      {!city&&mode==='review'&&canInherit&&<label className="toggle"><input key={project+chat} name="writes" type="checkbox" defaultChecked={form.id?!!init.policy?.writes:true}/>沿用已有权限，自动写入项目内普通文档（执行前复核）</label>}
       {!levels.length&&<p className="danger">{city&&provider==='local'?'本机模型不支持工具调用。':'此模型没有安全的思考档位，请更换。'}</p>}
       <p className="fine wrap">{project}</p>
       {city?<p className="fine">仅查询指定城市。{chat?'结果发回此对话。':'每次新建对话。'}云端模型按用量计费。</p>:
@@ -382,6 +383,8 @@ export function Timetable({s,act,close,initial}){
               <IconBtn icon={Trash2} label="删除定时任务" onClick={()=>R(r.id)}/></span></div>
           <div className="fine">{rules[r.rule]}　{r.enabled?'下次 '+moment(r.next):r.next?'已暂停 · '+moment(r.next):'已结束'} · {r.zone||zoneName()}　{displayModel(r.config.model)} · {effortLabels[r.config.effort]}</div>
           <div className="fine truncate" title={r.config.project}>{projectName(s,r.config.project)}　/　{r.config.chat?s.history.find(c=>c.id===r.config.chat)?.title||'对话已移除':'新对话'}</div>
+          {r.config.weatherCity?<div className="fine">{r.config.weatherCity} · Open-Meteo · {tr('自动查询，无需逐次确认')}</div>:
+            weatherTopic(r.prompt)&&<button className="link" onClick={()=>F(r)}>{tr('编辑')} · Open-Meteo {forecastCity(r.prompt)}</button>}
           {(r.note||r.history[0]?.error)&&<p className="warm">{tr(r.note||r.history[0]?.error)}</p>}
           <details><summary>任务说明与记录　{r.history.length}　{agentStatus[r.history[0]?.status]}</summary><p className="wrap">{r.prompt}</p>
             <small className="fine">编号 {r.id}{r.config.weatherCity&&' · Open-Meteo'}</small>

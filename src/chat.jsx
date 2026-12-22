@@ -277,8 +277,13 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
   const work=queued?tr('已排队')+' · '+tr(job?.reason||'等待执行')
     :job?.status==='stopping'?tr('正在停止'):pending?tr('等待确认')
     :last?.kind==='tool'&&!last.done?tr(toolName(last.tool)):tr(last?'正在回复':provider==='local'?'等待本机模型响应':'等待模型响应')
+  const schedule=t.timer&&s.timers?.find(row=>row.id===t.timer)
   const files=new Set(t.items.filter(i=>i.patch&&i.done&&!i.failed).map(i=>i.summary))
   return <article>
+    {t.timer&&<div className="fine" role="note">{tr('定时任务')} · {schedule?
+      <>{schedule.title} · {tr(schedule.enabled?'已启用':schedule.next?'已暂停':'已结束')}
+        {schedule.enabled&&schedule.next?' · '+tr('下次执行')+' '+new Date(schedule.next).toLocaleString():''}</>:
+      t.at?new Date(t.at).toLocaleString():null}</div>}
     <div className="user">
       <MediaTags history={{chat:s.chat,turn:t.id}} media={t.media} preview={m=>previewMedia?.(m,t)}/>
       {!!t.files.length&&<div className="fileTags">{t.files.map(f=><span className="fileTag" title={f} key={f} onClick={()=>{if(!t.originProject||t.originProject===s.project)peek?.(f)}}><I icon={FileText} size={14}/>{basename(f)}</span>)}</div>}
