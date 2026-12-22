@@ -152,3 +152,16 @@ test('Explicitly blocked checks cannot be misreported as verified',()=>{
   assert.equal(goal.state,'paused')
   assert.equal(goal.reason,'uncertain')
 })
+
+test('A scheduled run rejects repeated successful document writes without blocking a later run',()=>{
+  for(const tool of ['Write','Edit']){
+    const w=goals.watchGoal(null,true)
+    w.observe(tool,'a','failed',true)
+    assert.ok(w.permits(tool,'a'))
+    w.observe(tool,'a','saved')
+    assert.throws(()=>w.permits(tool,'a'),/已停止重复操作/)
+    assert.ok(w.permits(tool,'b'))
+    assert.ok(w.permits('Read','a'))
+    assert.ok(goals.watchGoal(null,true).permits(tool,'a'))
+  }
+})

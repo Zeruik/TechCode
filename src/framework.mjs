@@ -478,7 +478,7 @@ async function loop(c,messages){
     // The team limit counts distinct roles. A successful tool step consumes no
     // lifetime quota, including when the same worker is called again.
     const rolling={request:messages.at(-1),reasoning}
-    const watcher=watchGoal(c.worker?null:c.goal)
+    const watcher=watchGoal(c.worker?null:c.goal,!!c.timer)
     for(let i=0;;i++){
       const part=randomUUID()
       signal.throwIfAborted()

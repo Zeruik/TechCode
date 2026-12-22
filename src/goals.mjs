@@ -50,16 +50,19 @@ export function proceed(goal){
 
 // Count new observations, not the model's own changing claims. Only fingerprints
 // survive within this run. Screen frames and tool payloads are never stored here.
-export function watchGoal(goal){
+export function watchGoal(goal,timed=false){
   let quiet=0,idleAnswers=0,advanced=false
   const recent=new Set()
   const committed=new Set(goal?.committed||[])
   return {
     permits(tool,digest){
+      if(timed&&(tool==='Write'||tool==='Edit')&&committed.has(digest))
+        throw Error('本次定时任务已有相同写入的成功回执，已停止重复操作。请核对文件。')
       if(!goal||!durable.has(tool)||!committed.has(digest))return true
       return pause(goal,'duplicate')
     },
     observe(tool,digest,result,failed=false){
+      if(timed&&!failed&&(tool==='Write'||tool==='Edit'))committed.add(digest)
       if(goal?.state!=='active')return
       if(!failed&&durable.has(tool)){
         committed.add(digest)
