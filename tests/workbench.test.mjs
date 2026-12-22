@@ -165,3 +165,58 @@ test('revocation between automatic timer approval and commit prevents the write'
   assert.equal(approvals,1)
   assert.equal(fs.existsSync(path.join(p,'daily.md')),false)
 })
+
+test('model-proposed scheduled report keeps creator on edit, checks consent again and records the launch permission',async t=>{
+  const {timerRights}=await import('../src/full-consent.mjs')
+  const {store,base}=fixture(t)
+  store.select('openai','gpt-6.2-astra')
+  store.change({mode:'review',access:'auto'})
+  const c=store.begin('daily report',[])
+  const load=()=>store.get(c.id)
+  const when=new Date(Date.now()+3600000).toLocaleString('sv-SE').slice(0,16).replace(' ','T')
+  const args={title:'日报',target:'current',rule:'day',prompt:'整理项目更新，写入日报.md',time:when}
+  const view=()=>({...store.prefs,saved:{openai:true},catalog:{}})
+  const source={...c,...c.turns[0],chatId:c.id,signal:new AbortController().signal}
+  const timers=new Timers(base,()=>assert.fail(),()=>{})
+  const change=access=>{store.change({mode:access==='ask'?'read':'review',access});store.rememberOptions()}
+  for(const [prompt,target] of [['在本对话整理日报','new'],['每天把周报发到当前聊天','new'],['每次新建对话整理日报','current']]){
+    await assert.rejects(propose({...source,prompt},{...args,target},()=>assert.fail(),store,timers,view),/重新提议/)
+    assert.equal(timers.rows.length,0)
+  }
+  await assert.rejects(propose(source,args,async()=>change('ask'),store,timers,view),/权限已变化/)
+  assert.equal(timers.rows.length,0)
+  change('auto')
+  await propose({...source,prompt:'不要每次新建对话，整理日报'},args,async summary=>assert.match(summary,/部分源码/),store,timers,view)
+  const r=timers.rows[0],author=r.createdBy
+  assert.equal(author.origin,'model')
+  assert.equal(author.model,source.model)
+  timers.change(r.id,'toggle')
+  timers.create({...args,id:r.id,time:Date.parse(when),title:'日报改名'},r.config)
+  const restarted=new Timers(base,async()=>({chat:c.id,turn:'test',permission:'read'}),()=>{})
+  const row=restarted.rows[0]
+  assert.equal(row.enabled,false)
+  assert.deepEqual(row.createdBy,author)
+  assert.equal(timerRights(store.prefs,row.config,load()).writes,true)
+  change('ask')
+  const rights=timerRights(store.prefs,row.config,load())
+  assert.equal(rights.read,true)
+  assert.equal(rights.writes,false)
+  await restarted.tick(Date.now(),false,row.id)
+  assert.equal(row.history[0].permission,'read')
+  assert.equal(row.enabled,false)
+})
+
+test('a project policy cannot override target chat read-only, revoked writes, or an approval-only plan',async()=>{
+  const {timerRights}=await import('../src/full-consent.mjs')
+  const prefs={policies:{p:{writes:true}}}
+  const cfg={project:'p',provider:'local',mode:'review',chat:'a',policy:{writes:true},timerGrant:'project'}
+  const target={id:'a',project:'p',provider:'local',options:{mode:'review',access:'default'}}
+  assert(timerRights(prefs,cfg,target).writes)
+  assert(!timerRights({},cfg,target).writes)
+  assert(!timerRights(prefs,{...cfg,policy:{writes:false}},target).writes)
+  assert(!timerRights(prefs,cfg,{...target,options:{mode:'read',access:'default'}}).writes)
+  assert(!timerRights(prefs,cfg,{...target,options:{mode:'review',access:'auto'}}).writes)
+  assert(timerRights(prefs,cfg,{...target,id:'b'}).unavailable)
+  assert(timerRights(prefs,cfg,{...target,archived:true}).unavailable)
+  assert(timerRights(prefs,cfg,null).unavailable)
+})

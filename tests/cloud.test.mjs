@@ -42,6 +42,22 @@ function wire(provider,calls,answer='测试结束'){
 }
 
 for(const provider of ['openai','deepseek']){
+  test(provider+' schedule creation displays only a real receipt and never runs the future task',async()=>{
+    const events=[],opts={provider,model:providers[provider].models[0],key:keys[provider],prompt:'请创建一个每天定时任务，在本对话整理日报，写入日报.md',project:process.cwd(),
+      mode:'review',controller:new AbortController(),emit:e=>events.push(e),schedule:async()=> '计划已保存 #21'}
+    const fake=wire(provider,[],'已创建并将在明天执行')
+    await assert.rejects(runAgent({...opts,request:fake.request}),/未收到定时任务创建回执/)
+    assert(!events.some(e=>e.type==='text'))
+    const wrong=wire(provider,[{name:'Write',args:{}}])
+    await assert.rejects(runAgent({...opts,request:wrong.request}),/暂未执行/)
+    const valid=wire(provider,[{name:'Schedule',args:{target:'current'}}])
+    await runAgent({...opts,request:valid.request})
+    assert.equal(valid.visits.length,1)
+    assert.equal(events.filter(e=>e.type==='text').map(e=>e.delta).join(''),'计划已保存 #21')
+    const denied=wire(provider,[{name:'Schedule',args:{target:'current'}}])
+    await assert.rejects(runAgent({...opts,schedule:async()=>{throw Error('拒绝计划')},request:denied.request}),/拒绝计划/)
+    assert.equal(denied.visits.length,1)
+  })
   test(provider+' account MCP requires an explicit approval and returns only chosen counts',async()=>{
     const {Accounts}=await import('../src/accounts.mjs')
     const row={login:'demo@example.org',token:'private-fixture-only',method:'oauth',expires:Date.now()+3600000}

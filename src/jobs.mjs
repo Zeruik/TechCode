@@ -474,10 +474,10 @@ export class Scheduler{
         phoneNotes:t.companion&&t.chatOnly&&!t.chatSearch?phoneNotes(chat,this.store.prefs):undefined,
         persona:t.companion?undefined:this.store.prefs.persona,
         deliveryStyle:atStart(this.store.prefs,chat),
-        readOnly:()=>t.plan||t.mode==='read'||(!t.timer&&chat.options?.mode==='read'),
+        readOnly:()=>t.plan||t.mode==='read'||((!t.timer||t.chat)&&chat.options?.mode==='read'),
         allowFull:()=>!t.companion&&t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
         allowAssist:()=>!t.companion&&t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,
-        allowWrite:()=>t.timer&&t.timerGrant?timerMayWrite(this.store.prefs,t,chat):!t.companion&&!t.plan&&!(t.timer&&t.access==='auto')&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
+        allowWrite:()=>t.timer?timerMayWrite(this.store.prefs,t,chat):!t.companion&&!t.plan&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
         folders:entry.roots.slice(1),
         projectTitle:!chat.standalone&&this.store.prefs.projectTitles?.[chat.project]?.title,
         ...(t.companion?{memory:undefined,chatMemory:undefined}:effectiveNotes(this.store,chat))},this.agent)

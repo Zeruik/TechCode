@@ -65,7 +65,8 @@ import {ordinaryWrite} from './ordinary-write.mjs'
 import {verifyPresentation} from './presentation-check.mjs'
 import {desktopLaunchApps,launchDesktopApp} from './desktop-launch.mjs'
 let openingWindow
-import {fullConsent} from './full-consent.mjs'
+import {fullConsent,timerRights} from './full-consent.mjs'
+import {indexedTimerOptions} from './scope-version.mjs'
 import {installBlocked,installReasons,installMessage,inspectInstall} from './install-gate.mjs'
 import {secure as secureDrafts} from './companion-scope.mjs'
 import {globalShortcut,powerMonitor,nativeImage} from 'electron'
@@ -238,7 +239,13 @@ function state(){
   const rows=[...store.history.values()]
   const connection=computer.state()
   const currentView=view()
-  return {...currentView,taskSeq,lookupEpoch:store.lookupEpoch,snapshotSeq:++snapshotSeq,mobileDrafts:companion?.draftsList()||[],notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
+  // Only return the effective flags, never the full consent string.
+  const timerTargets=Object.fromEntries(rows.filter(r=>!r.archived).map(r=>{
+    const cfg={project:r.project,provider:r.provider,chat:r.id,mode:'review',relay:store.prefs.relay,localService:store.prefs.localService}
+    const {read,source}=timerRights(store.prefs,cfg,{...r,options:indexedTimerOptions(r)})
+    return [r.id,{read,source}]
+  }))
+  return {...currentView,timerTargets,taskSeq,lookupEpoch:store.lookupEpoch,snapshotSeq:++snapshotSeq,mobileDrafts:companion?.draftsList()||[],notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
     ...connection,archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
     pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }
@@ -277,7 +284,7 @@ async function review(a,read){
   }})
 }
 async function timed(row){
-  const cfg=row.config,{project,provider,model,mode,effort}=cfg
+  const cfg=row.config,{project,provider,model,effort}=cfg
   if(cfg.weatherCity&&cfg.weatherCity!==forecastCity(row.prompt))throw Error('天气城市已改变，请重新确认。')
   if(!cfg.weatherCity&&forecastCity(row.prompt))throw Error('此计划尚未授权天气查询。请编辑并确认城市和数据来源。')
   if(cfg.chat&&!store.history.has(cfg.chat))throw Error('目标对话已移除，请编辑任务重新绑定。')
@@ -298,11 +305,14 @@ async function timed(row){
     if(jobs.get(cfg.chat)||c.followups?.length)throw Error('对话正在运行或有待发消息，本次已跳过。')
   }
   jobs.capacity(cfg.chat)
-  const chat=store.begin(row.prompt,[],{...cfg,timer:row.id,policy:{...cfg.policy,questions:'none'}},{project,provider,mode,models:s.models,chat:cfg.chat})
+  const rights=timerRights(store.prefs,cfg,cfg.chat?store.get(cfg.chat):null)
+  if(rights.unavailable)throw Error('目标对话已移除，请编辑任务重新绑定。')
+  const mode=rights.read?'read':'review'
+  const chat=store.begin(row.prompt,[],{...cfg,mode,timer:row.id,policy:{...cfg.policy,writes:rights.writes,questions:'none'}},{project,provider,mode,models:s.models,chat:cfg.chat})
   if(!cfg.chat)chat.title=row.title
   store.save(chat);jobs.enqueue(chat,key,{workerKey:workerKey(chat)})
   emit({type:'reload'})
-  return {chat:chat.id,turn:chat.turns.at(-1).id}
+  return {chat:chat.id,turn:chat.turns.at(-1).id,permission:rights.effective}
 }
 function workerKey(chat){
   const team=chat.turns.at(-1)?.team

@@ -5,6 +5,8 @@ import {createHash,randomUUID} from 'node:crypto'
 // Track every committed transition, even if the UI polls after a switch back.
 // This metadata never enters the chat, project index payload or model context.
 const indexed=new WeakMap()
+const timerOptions=new WeakMap()
+export const indexedTimerOptions=row=>timerOptions.get(row)
 function identity(o){
   return o&&[o.model,o.effort,o.mode,o.access,o.localService?.url,o.localService?.kind,
     !!o.localService?.chatOnly,
@@ -16,6 +18,8 @@ function hash(c){
     identity(c?.options||last),identity(last)])).digest('hex')
 }
 export function indexScope(previous,row,chat){
+  const {mode,access,fullGrant}=chat.options||{}
+  timerOptions.set(row,{mode,access,fullGrant})
   const prior=indexed.get(previous),value=hash(chat)
   indexed.set(row,prior?.value===value?prior:{value,version:randomUUID()})
 }

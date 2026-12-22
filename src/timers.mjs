@@ -32,7 +32,7 @@ export class Timers{
     }
   }
   save(){put(this.file,this.rows);this.emit({type:'timers',timers:this.rows})}
-  create({title,prompt,rule,time,id},config,now=Date.now()){
+  create({title,prompt,rule,time,id},config,now=Date.now(),origin='desktop'){
     const prior=id&&this.rows.find(r=>r.id===id)
     if(id&&(!prior||prior.history.some(h=>h.status==='running')))throw Error('任务正在运行或已删除，无法编辑。')
     if(!id&&this.rows.length>=120||!['once','day','hour','week','work'].includes(rule)||!Number.isSafeInteger(time)||time<=now||time>now+5*366*86400000)throw Error('请选择未来五年内的时间和有效频率。')
@@ -42,6 +42,7 @@ export class Timers{
     // next occurrence, so rescheduling that one is an explicit new start.
     const enabled=prior?.next?prior.enabled:true
     const r={id:prior?.id||randomUUID(),title:title.trim(),prompt:prompt.trim(),rule,config,next:time,enabled,zone:zoneName(),history:prior?.history||[]}
+    if(!prior)r.createdBy={origin,provider:config.provider,model:config.model,at:now}
     if(prior)Object.assign(prior,r,{note:''})
     else this.rows.push(r)
     this.save();return r.id
@@ -111,6 +112,7 @@ export class Timers{
           const result=await this.launch(row)
           h.chat=result?.chat??result
           if(result?.turn)h.turn=result.turn
+          if(result?.permission)h.permission=result.permission
           h.status=this.lookup(h.chat,h,row)||'running'
         }
         catch(e){h.status='error';h.error=reason(e.message)}

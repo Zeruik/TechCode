@@ -452,9 +452,14 @@ async function loop(c,messages){
       emit({type:'context',info:{...past.context,baseline},compression:past.compression})
     }
     let staleClick=false,clickReminder=false
+    // An explicit creation request must produce a scheduler receipt. Future
+    // work described in the plan must not be performed in this turn.
+    const scheduling=tools.has('Schedule')&&!c.goal&&!c.companion&&
+      /^(?:请|帮我|麻烦|给我|为我|\s)*(?:创建|新建|设置|添加|安排)(?:一下)?(?:一个)?(?:每天|每日|每周|每小时|工作日|一次性|定期|重复)?(?:的)?(?:定时任务|定时计划|计划任务)/u.test(c.prompt)
+    let scheduleNudge=false
     let webReceipt=false,webAttempt=false,webReminded=false
     let correctedPpt=false,correctedWord=false,requestedWord=false,wordCreated=false,updated=false
-    let expected=research||c.textTeam?null:staged?'CreateOffice':expectedFileTool(c),retry=false,fileNudge=false,failedSteps=0,invalidWindowArgs=0,previousShot
+    let expected=scheduling||research||c.textTeam?null:staged?'CreateOffice':expectedFileTool(c),retry=false,fileNudge=false,failedSteps=0,invalidWindowArgs=0,previousShot
     if(c.companion&&expected==='CreateOffice'&&!tools.has(expected))
       throw Error('手机接力暂不支持生成 Office 文件。请在电脑发送此任务，或先整理为 Markdown 文稿。')
     // Local tool-callers are less stable; give them more room before the guard
@@ -475,6 +480,7 @@ async function loop(c,messages){
       signal.throwIfAborted()
       const insert=()=>!c.worker&&c.steer?.()
       const updates=insert()
+      if(updates&&scheduling)throw Error('创建计划时收到新指令，已停止提议。请核对后重新提交。')
       if(updates){updated=true;c.wordRequest=null;if(staged||draftOnly)throw Error(staged?'收到新指令，本次分章合并已停止。':'收到新指令，本次分章拟稿已停止。请另开一轮继续。');focus=null;expected=null;menu?.steer(updates);messages.push(user(updates));failures.clear();failedSteps=0}
       const first=split&&!dispatched
       const locateFirst=first&&!c.textTeam&&i===0&&c.allowFull?.()&&c.allowExpanded?.()&&/(?:[A-Za-z]:[\\/]|\s\/[^\s]+\/)/.test(c.prompt)&&/查找|寻找|找到|find|locate/i.test(c.prompt)
@@ -484,10 +490,12 @@ async function loop(c,messages){
         systemIdentity()+(c.wordRequest?.guidance||'')+(xiumiDraft?'\n秀米本地制稿：用 Write 创建 UTF-8 Markdown 草稿，默认文件名 xiumi-draft.md。包含独立标题、摘要和分节正文。用户未给主题时用可编辑的示例主题，不编造来源。生成后读回或根据工具回执交付路径。':'')+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')+
         (tone?tone+newReceipts(c.items,!/[\u3400-\u9fff]/.test(c.prompt)):'')
       const offered=!c.worker&&c.goal&&c.goal.state!=='active'?[]:initialControls&&i===0?initialControls:first?declarations.filter(d=>d.name===(locateFirst?'Glob':'Delegate')):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:menu?.tools||declarations
-      const active=canLearn(c)?offered:offered.filter(tool=>tool.name!=='Remember')
+      const proposing=scheduling
+      const active=proposing?declarations.filter(d=>d.name==='Schedule'):canLearn(c)?offered:offered.filter(tool=>tool.name!=='Remember')
       emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false,rolling),part}})
       let held=''
       const filter=suggestionStream(delta=>{
+        if(proposing)return
         if(choosePublic)held+=delta
         else if((!c.wordRequest||wordCreated||updated)&&!expected&&(!research||webReceipt))emit({type:'text',part,delta})
       })
@@ -533,6 +541,17 @@ async function loop(c,messages){
         if(!calls.length&&releaseDomain(c.publicChoice)&&(/稳定|stable/iu.test(c.publicChoice)||/\d+\.\d+/u.test(held)))
           return {publicChoice:c.publicChoice}
         if(!calls.length&&held)emit({type:'text',part,delta:held})
+      }
+      if(proposing){
+        if(c.hasInserts?.()){messages.pop();continue}
+        if(!calls.length){
+          if(scheduleNudge||c.provider!=='local')throw Error('未收到定时任务创建回执。请核对任务时间和内容，或在定时任务中手动创建。')
+          scheduleNudge=true
+          messages.pop()
+          messages.push(user('未收到计划。只调用一次 Schedule 提议计划，等用户确认。不要执行计划内容。'))
+          continue
+        }
+        if(calls.length!==1||calls[0].name!=='Schedule')throw Error('请一次只创建一个计划，暂未执行任何操作。')
       }
       if(menu&&calls.some(x=>x.name==='SelectTool')){
         if(calls.length!==1||c.hasInserts?.())throw Error('当前工具或参数不可用。')
@@ -689,6 +708,13 @@ async function loop(c,messages){
         if(tool==='CreateOffice'&&office&&!failed&&/\.docx$/iu.test(args.file_path))wordCreated=true
         watcher.observe(tool,digest,text,failed)
         emit({type:'toolResult',callId,failed,verifiedParagraphs,office,text:!failed&&tool==='UseSkill'?'本轮已引用该技能。':redact(text)})
+        if(proposing){
+          if(failed)throw Error(text)
+          if(!text)throw Error('未收到定时任务创建回执，请先在任务列表核对。')
+          const receipt=redact(text)
+          emit({type:'text',part,delta:receipt})
+          return receipt
+        }
         if(c.goal?.mode==='persistent'&&!c.worker&&c.goal.state==='paused'&&c.goal.reason!=='blocked'){
           const last=c.goal.reason==='denied'?'你拒绝了这项操作，目标已暂停。':c.goal.reason==='uncertain'?'上一步没有确认结果，请先核对。':'多次未取得新进展，目标已暂停。'
           emit({type:'text',part,delta:last});return last

@@ -29,6 +29,7 @@ export function config(s,a,store){
   if(!list.includes(effort))throw Error('定时任务需要开启思考。请选支持该档位的模型。')
   const cfg={...taskOptions(next),project,provider,model,mode,effort,chat}
   if(city)Object.assign(cfg,{weatherCity:city,mode:'read',team:{enabled:false},policy:{writes:false,questions:'none'}})
+  if(!city&&chat&&store.get(chat)?.options?.mode==='read')cfg.mode='read'
   if(a.writes&&!city){
     const grant=timerWriteGrant(store.prefs,cfg,chat?store.get(chat):null)
     cfg.policy={...cfg.policy,writes:!!grant}
@@ -43,6 +44,13 @@ export async function propose(c,args,ask,store,timers,view){
   let time=Date.parse(args.time)
   if(!['current','new'].includes(target)||!Object.hasOwn(label,rule)||!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(args.time)||!(time>Date.now())||!title?.trim()||!prompt?.trim()||title.length>56||prompt.length>18000||hasSecret(title+prompt))throw Error('请检查名称、内容、本机时间和频率。')
   if(rule==='work'&&[0,6].includes(new Date(time).getDay()))time=future(rule,time,time)
+  // Reject conflicting destinations before computing the permission scope.
+  // Never silently bind a proposal to a more privileged conversation.
+  const request=(c.prompt||'').replace(/(?:不要|禁止|不得|别|勿|不必|无需|do not|don't|never)[^，。！？；,;.!?\n]*/gi,'')
+  const here=/(?:在|到|回|续接|继续)(?:本|当前|这个|该)(?:对话|会话|聊天)|\bin (?:this|the current) (?:chat|conversation)\b/i.test(request)
+  const fresh=/(?:每次|单独|另行)(?:都)?(?:新建|创建新|开新)(?:对话|会话|聊天)|\bin a new (?:chat|conversation)\b/i.test(request)
+  if(here!==fresh&&here!==(target==='current'))
+    throw Error(here?'用户指定在本对话执行，请用 target=current 重新提议。':'用户指定新建对话，请用 target=new 重新提议。')
   const chat=target==='current'?c.chatId:null
   if(provider==='relay'&&c.relay!==view().relay)throw Error('接口已更改，请新建对话。')
   if(provider==='local'&&endpointKey(c.localService)!==endpointKey(view().localService))throw Error('本机服务已更改，请新建对话。')
@@ -56,12 +64,16 @@ export async function propose(c,args,ask,store,timers,view){
     chat?'继续本对话 · '+store.history.get(chat).title:'每次新建对话',
     providers[provider].brand+' · '+model+' · 思考 '+effortLabels[cfg.effort],
     modes[cfg.mode]+' · 单 Agent'+(provider==='local'?'':' · 云端按用量计费'),
-    ...(cfg.timerGrant?['沿用当前授权，自动写入本项目普通文档。撤权后停止自动写入，命令等敏感操作仍需确认。']:[]),
+    ...(city?[]:[cfg.timerGrant?'沿用当前授权，自动写入本项目普通文档及部分源码。撤权后停止自动写入。':
+      cfg.mode==='read'?'仅读取项目，不写入。':'文档修改需逐次确认。',
+      '不继承完全访问。命令和网页操作不能自动批准，不能控制屏幕。']),
     ...(city?['每次仅向 Open-Meteo 查询「'+city+'」及对应坐标，不附带对话历史。仅限非商业用途。']:[]),
     '按电脑当地时间运行。退出、休眠或对话忙时跳过，不补跑。','',prompt].join('\n'))
   c.signal.throwIfAborted()
   if(zone!==zoneName())throw Error('电脑时区已改变，请重新确认定时任务。')
-  const id=timers.create({title,prompt,rule,time},cfg)
+  if(cfg.timerGrant&&timerWriteGrant(store.prefs,cfg,store.get(chat))!==cfg.timerGrant)
+    throw Error('对话权限已变化，请重新确认。')
+  const id=timers.create({title,prompt,rule,time},cfg,Date.now(),c.companion?'phone':'model')
   return '定时任务已启用 · '+title+'\n'+label[rule]+' · 下次 '+new Date(time).toLocaleString('zh-CN')+' · '+zone+'\n'+
     (chat?'继续本对话':'每次新建对话')+' · 编号 '+id+'\n可在「定时任务」中修改或暂停。'
 }

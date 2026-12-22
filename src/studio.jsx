@@ -16,6 +16,7 @@ import {teamFor,teamKey,leadFor,policyFor,avatars,portrait,workerModels,levelsFo
 import {windowFor,occupancy,budgets} from './context.mjs'
 import {scope} from './companion-state.mjs'
 import {localEndpoint} from './local-profile.mjs'
+import {timerPolicy} from './full-consent.mjs'
 import {forecastCity,zoneName,scheduleLevels,weatherTopic} from './weather-plan.mjs'
 import {VoiceSettings} from './voice-ui.jsx'
 
@@ -289,6 +290,34 @@ function taskTemplate(title,prompt,rule){
   const city=forecastCity(prompt)
   return {title:tr(title),prompt:city?prompt:tr(prompt),rule,config:{mode:'read',weatherCity:city}}
 }
+function targetRights(s,chat,project){
+  if(!chat)return {source:s.policies?.[project]?.writes?'project':undefined}
+  return s.timerTargets?.[chat]||{unavailable:true}
+}
+const accessLabel=key=>tr(({read:'只读分析',ask:'逐项确认',write:'普通文件自动写入，命令仍需确认',weather:'自动查询，无需逐次确认'})[key])
+function ScheduleAccess({s,row}){
+  const c=row.config,who=row.createdBy,target=targetRights(s,c.chat,c.project)
+  const grant=c.timerGrant||'project'
+  const {saved,effective:kind}=timerPolicy(c,target)
+  return <div className="fine wrap">
+    <b>{tr('计划权限')} · {target.unavailable?tr('对话已移除'):accessLabel(kind)}</b>
+    {saved!==kind&&!target.unavailable&&<span className="warm"> · {tr('当前权限已变更。')}</span>}
+    <div>{!who?tr('创建来源未知'):who.origin==='desktop'?tr('手动创建'):
+      <>{tr(who.origin==='phone'?'手机发起':'模型提议')} · {providers[who.provider]?.brand} {displayModel(who.model)}</>}
+      {kind==='write'?' · '+tr(grant==='project'?'项目权限':'对话授权'):''}</div>
+    <details>
+      <summary>{tr('权限详情')}</summary>
+      <div>{tr('保存的权限')} · {accessLabel(saved)}{saved==='write'?' · '+tr(grant==='project'?'项目权限':'对话授权'):''}</div>
+      {who?.at&&<div>{moment(who.at)} · {providers[who.provider]?.brand} {displayModel(who.model)}</div>}
+      {saved==='weather'?<div>Open-Meteo · {c.weatherCity}</div>:<>
+        <div>{tr('子 Agent')} · {c.team?.enabled?tr('已启用'):tr('关闭')}</div>
+        <div>{tr('浏览器')} / {tr('终端')} · {kind==='read'||target.unavailable?tr('关闭'):tr('逐项确认')}</div>
+      </>}
+      <div>{tr('定时任务不能控制屏幕，也不能继续创建计划。')}</div>
+    </details>
+    {kind==='write'&&<div>{tr('仅限项目内普通文档及部分源码，不含命令、网页操作或屏幕控制。')}</div>}
+  </div>
+}
 function Plan({s,act,form,back}){
   const init=form.config||{}
   const [prompt,setPrompt]=useState(form.prompt||'')
@@ -302,7 +331,10 @@ function Plan({s,act,form,back}){
   if(s.standalone&&!independent.has(s.project))independent.set(s.project,null)
   const standalone=independent.has(project)
   const config={...s,project,standalone,provider,models:{...s.models,[provider]:model}}
-  const canInherit=chat&&chat===s.chat?s.mode==='review'&&(['auto','full'].includes(s.access)||s.access==='default'&&policyFor(config).writes):policyFor(config).writes
+  const target=targetRights(s,chat,project)
+  const canInherit=!!target.source&&!target.read
+  const effectiveMode=city||target.read?'read':mode
+  const sameGrant=init.project===project&&init.chat===(chat||null)&&(init.timerGrant||'project')===target.source
   const efforts=effortFor(config)
   const levels=scheduleLevels(efforts,provider,s.localService,city)
   const preferred=init.model===model?init.effort:efforts.value
@@ -315,7 +347,7 @@ function Plan({s,act,form,back}){
     const data=Object.fromEntries(new FormData(e.currentTarget))
     A(true)
     try{
-      if(await act('schedule',{...data,project,provider,model,mode:city?'read':mode,weatherCity:city,chat,id:form.id,time:Date.parse(data.time),scope:scope(s)}))back()
+      if(await act('schedule',{...data,project,provider,model,mode:effectiveMode,weatherCity:city,chat,id:form.id,time:Date.parse(data.time),scope:scope(s)}))back()
     }finally{A(false)}
   }}>
     <div className="planBody">
@@ -348,13 +380,18 @@ function Plan({s,act,form,back}){
         <label>平台{chat?' · 跟随对话':''}<select name="provider" value={provider} disabled={!!chat} onChange={e=>setProvider(e.target.value)}>
           {Object.entries(providers).map(([k,p])=><option value={k} key={k}>{p.brand}</option>)}</select></label>
         <label>模型<select aria-label="任务模型" value={model} onChange={e=>M(e.target.value)}>{models.map(k=><option value={k} key={k}>{displayModel(k)}</option>)}</select></label>
-        <label>权限<select aria-label="计划权限" disabled={!!city} value={city?'read':mode} onChange={e=>G(e.target.value)}>{Object.entries(modes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+        <label>权限<select aria-label="计划权限" disabled={!!city||!!target.read} value={effectiveMode} onChange={e=>G(e.target.value)}>{Object.entries(modes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
         <label>思考<select name="effort" key={provider+model+levels.join()} defaultValue={levels.includes(preferred)?preferred:levels[0]}>{levels.map(v=><option value={v} key={v}>{effortLabels[v]}</option>)}</select></label>
       </section>
       {!city&&teamFor(config).enabled&&<label className="toggle"><input name="collab" type="checkbox" defaultChecked={!!init.team?.enabled}/>使用该模型的协作配置</label>}
       {provider==='relay'&&<div className="fine"><code>{s.relay}</code></div>}
       {provider==='local'&&<div className="fine">本机接口 <code>{localEndpoint(s.localService).url}</code></div>}
-      {!city&&mode==='review'&&canInherit&&<label className="toggle"><input key={project+chat} name="writes" type="checkbox" defaultChecked={form.id?!!init.policy?.writes:true}/>沿用已有权限，自动写入项目内普通文档（执行前复核）</label>}
+      {!city&&target.read&&<p className="fine">{tr('对话授权')} · {tr('只读分析')}</p>}
+      {!city&&effectiveMode==='review'&&(canInherit?<div>
+        <label className="toggle"><input key={JSON.stringify([project,chat,target.source])} name="writes" type="checkbox" defaultChecked={!form.id||sameGrant&&!!init.policy?.writes}/>
+          {tr(target.source==='project'?'项目权限':'对话授权')} · {tr('普通文件自动写入，命令仍需确认')}</label>
+        <p className="fine">{tr('仅限项目内普通文档及部分源码，不含命令、网页操作或屏幕控制。')}</p>
+      </div>:<p className="fine">{tr('修改文件和运行命令前询问')}</p>)}
       {!levels.length&&<p className="danger">{city&&provider==='local'?'本机模型不支持工具调用。':'此模型没有安全的思考档位，请更换。'}</p>}
       <p className="fine wrap">{project}</p>
       {city?<p className="fine">仅查询指定城市。{chat?'结果发回此对话。':'每次新建对话。'}云端模型按用量计费。</p>:
@@ -381,15 +418,16 @@ export function Timetable({s,act,close,initial}){
               <IconBtn icon={Play} label="立即运行" onClick={()=>timer(r.id,'run')}/>
               {r.next&&<IconBtn icon={r.enabled?Pause:Clock} label={r.enabled?'暂停':'恢复'} onClick={()=>timer(r.id,'toggle')}/>}
               <IconBtn icon={Trash2} label="删除定时任务" onClick={()=>R(r.id)}/></span></div>
-          <div className="fine">{rules[r.rule]}　{r.enabled?'下次 '+moment(r.next):r.next?'已暂停 · '+moment(r.next):'已结束'} · {r.zone||zoneName()}　{displayModel(r.config.model)} · {effortLabels[r.config.effort]}</div>
+          <div className="fine">{rules[r.rule]}　{r.enabled?'下次 '+moment(r.next):r.next?'已暂停 · '+moment(r.next):'已结束'} · {r.zone||zoneName()}　{tr('执行模型')} · {providers[r.config.provider]?.brand} {displayModel(r.config.model)} · {effortLabels[r.config.effort]}</div>
           <div className="fine truncate" title={r.config.project}>{projectName(s,r.config.project)}　/　{r.config.chat?s.history.find(c=>c.id===r.config.chat)?.title||'对话已移除':'新对话'}</div>
+          <ScheduleAccess s={s} row={r}/>
           {r.config.weatherCity?<div className="fine">{r.config.weatherCity} · Open-Meteo · {tr('自动查询，无需逐次确认')}</div>:
             weatherTopic(r.prompt)&&<button className="link" onClick={()=>F(r)}>{tr('编辑')} · Open-Meteo {forecastCity(r.prompt)}</button>}
           {(r.note||r.history[0]?.error)&&<p className="warm">{tr(r.note||r.history[0]?.error)}</p>}
           <details><summary>任务说明与记录　{r.history.length}　{agentStatus[r.history[0]?.status]}</summary><p className="wrap">{r.prompt}</p>
             <small className="fine">编号 {r.id}{r.config.weatherCity&&' · Open-Meteo'}</small>
             {r.history.map((h,i)=><button className="historyLine" disabled={!s.history.some(c=>c.id===h.chat)} key={i} onClick={()=>{act('open',{id:h.chat});close()}}>
-              {moment(h.time)} · {agentStatus[h.status]} {tr(h.error||'')}<ArrowUpRight size={14}/></button>)}</details>
+              {moment(h.time)} · {agentStatus[h.status]}{h.permission?' · '+accessLabel(h.permission):''} {tr(h.error||'')}<ArrowUpRight size={14}/></button>)}</details>
           {remove===r.id&&<div className="split"><small>保留已生成的对话。</small><button className="link" onClick={()=>R(null)}>取消</button><button className="btn danger" onClick={()=>timer(r.id,'remove')}>移除计划</button></div>}
         </article>)}
         {!rows.length&&<div className="planEmpty"><CalendarClock size={30} strokeWidth={1.5}/><h3>{filter==='全部'?'让 Agent 定期处理任务':'没有'+filter+'的任务'}</h3>

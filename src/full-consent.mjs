@@ -20,6 +20,25 @@ export function timerWriteGrant(prefs,cfg,chat){
   if(prefs.policies?.[cfg.project]?.writes===true)return 'project'
 }
 export function timerMayWrite(prefs,t,chat){
-  if(!t.timer||!t.policy?.writes||t.project!==chat.project||t.provider!==chat.provider)return false
-  return !!t.timerGrant&&timerWriteGrant(prefs,t,chat)===t.timerGrant
+  if(!t.timer||t.access||!t.policy?.writes||t.project!==chat.project||t.provider!==chat.provider)return false
+  return timerRights(prefs,t,chat).writes
+}
+
+// The plan sets a ceiling. A change of authority cannot upgrade a saved plan.
+export function timerRights(prefs,cfg,chat){
+  const target=cfg.chat?chat:null
+  const unavailable=!!cfg.chat&&(!target||target.archived||target.id!==cfg.chat||
+    target.project!==cfg.project||target.provider!==cfg.provider)
+  const read=unavailable||!!cfg.weatherCity||cfg.mode!=='review'||target?.options?.mode==='read'
+  const source=read?undefined:timerWriteGrant(prefs,cfg,target)
+  return {unavailable,read,source,...timerPolicy(cfg,{unavailable,read,source})}
+}
+
+// The list and the dispatcher share the same permission labels and precedence.
+export function timerPolicy(cfg,target){
+  const grant=cfg.timerGrant||'project'
+  const saved=cfg.weatherCity?'weather':cfg.mode!=='review'?'read':cfg.policy?.writes===true?'write':'ask'
+  const effective=target.unavailable?'blocked':saved==='weather'?saved:target.read?'read':
+    saved==='write'&&grant!==target.source?'ask':saved
+  return {saved,effective,writes:effective==='write'}
 }
