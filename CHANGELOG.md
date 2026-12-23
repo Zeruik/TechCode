@@ -2,6 +2,12 @@
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [English archive](docs/releases/3.x.en.md)
 
+## 3.1.6 · 跨屏共驾与本机语音 / Cross-display control and local voice
+
+在 Windows 工作对话的左下角单击 Skymouse，右键可手选。各屏幕显示编号，顶部可听写到草稿。语音对话支持耳机插话试验，应用声音和环境提示可独立控制。Android 保持 3.1.4。
+
+Click Skymouse to connect displays on Windows or right-click to select windows. Dictate from the top bar and try headphone interruptions in Chinese or English. Android stays at 3.1.4.
+
 ## 3.1.5 · Skymouse
 
 Windows 支持在对话中直接说出应用和按钮，自动审批或完全访问下可直接点击唯一匹配的普通按钮。支持按显示器选取窗口，任务结束释放控制。保留手选、仅指引与急停。Android 继续使用 3.1.4。

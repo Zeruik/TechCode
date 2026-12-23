@@ -18,7 +18,10 @@ export function WhatsNew({close,go,computer}){
       </div>
       <ul>
         <Feature icon={Scan} title="Windows · Skymouse">
-          说出应用和按钮名称，唯一匹配时自动操作。按提示键急停，任务结束自动释放控制。
+          单击左下角连接全部显示器，右键手选窗口。说出应用和按钮，按提示键急停。
+        </Feature>
+        <Feature icon={Scan} title="本机语音与插话">
+          顶部可听写到草稿。语音对话中启用本机朗读和耳机插话，可说「停一下」打断播报。
         </Feature>
         <Feature icon={FileSearch} title="自动查询，无需逐次确认">
           请指定城市，例如「查询上海今天的天气」。
