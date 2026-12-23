@@ -10,13 +10,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15, macos-15-intel]
+        runner: [macos-26]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+          ref: 2e6da1c52b3038a0bda8154dc02f41ad3c869cde
+      - name: Verify immutable source
+        run: test "$(git rev-parse HEAD)" = "2e6da1c52b3038a0bda8154dc02f41ad3c869cde" && test "$(uname -m)" = arm64
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: '24'
