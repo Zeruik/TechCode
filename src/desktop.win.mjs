@@ -1,4 +1,6 @@
+import {guardSource} from './desktop.guard.win.mjs'
 import {layoutSource} from './desktop.layout.win.mjs'
+import {calculatorSource} from './desktop.calculator.win.mjs'
 import {controlSource} from './desktop.controls.win.mjs'
 import {gestureSource} from './desktop.gestures.win.mjs'
 import {monitorSource} from './desktop.monitor.win.mjs'
@@ -68,7 +70,8 @@ public class WindowLink : Form {
     public string id, app, label, monitor, windowKey;
     public bool fitsScreen;
     public int process;
-    internal IntPtr handle;
+    internal IntPtr handle,keypad;
+    internal int keypadOwner;
   }
   IntPtr h, focus, nonce;
   int process;
@@ -119,8 +122,8 @@ public class WindowLink : Form {
     }
     int index=granted.FindIndex(w=>w.handle==h);
     if(sharedScreen==null&&indicators.Count==0)stopBadge(g,Width,guide?"仅指引 · 手动点击":granted.Count>1&&index>=0?"共享窗口 "+(index+1)+"/"+granted.Count:"共享窗口",escape);
-    using(Font f=new Font("Segoe UI",13,FontStyle.Bold,GraphicsUnit.Pixel)){
-      if(pointer.X>=0){
+    if(pointer.X>=0&&e.ClipRectangle.IntersectsWith(pointerBounds(pointer))){
+      using(Font f=new Font("Segoe UI",13,FontStyle.Bold,GraphicsUnit.Pixel)){
         int x=pointer.X,y=pointer.Y;
         Point[] arrow={new Point(x,y),new Point(x+5,y+20),new Point(x+19,y+10)};
         g.FillPolygon(Brushes.Crimson,arrow);g.DrawPolygon(Pens.White,arrow);
@@ -128,6 +131,14 @@ public class WindowLink : Form {
         else {g.FillEllipse(Brushes.Crimson,x+6,y+14,21,21);g.DrawString("T",f,Brushes.White,x+10,y+16);}
       }
     }
+  }
+  static Rectangle pointerBounds(Point p){return new Rectangle(p.X-3,p.Y-3,43,49);}
+  void drawPointer(Point next){
+    if(pointer==next)return;
+    if(pointer.X>=0)Invalidate(pointerBounds(pointer));
+    pointer=next;
+    if(next.X>=0)Invalidate(pointerBounds(next));
+    Update();
   }
   Rectangle bounds(IntPtr h){
     int cloak;uint affinity;
@@ -151,20 +162,33 @@ public class WindowLink : Form {
       using(Process app=Process.GetProcessById(pid(x))){
         if(forbidden.IsMatch(app.ProcessName)||app.Id==Process.GetCurrentProcess().Id)return null;
         var item=new WindowInfo{id=Guid.NewGuid().ToString(),app=app.ProcessName,process=app.Id,label=title(x),monitor=display.DeviceName,fitsScreen=display.Bounds.Contains(client),handle=x,windowKey=app.Id+":"+x.ToInt64()};
+        mapCalculator(item);
         entries.Add(item.id,item);return item;
       }
     }catch{return null;}
   }
+  bool betweenDisplays,restorePointer;
   void update(){
     require(pid(h)==process&&GetProp(h,prop)==nonce);
     Rectangle box=bounds(h);
-    verifyIndicator(box);
-    if(controlView!=null&&!matchesView(controlView,box,true))controlView.expired=true;
+    betweenDisplays=!verifyIndicator(box);
+    // A named control may be re-resolved after geometry changes. Never reset
+    // the original observation age, focus history or authorization.
+    if(controlView!=null&&!matchesView(controlView,buttonsOnly?controlView.client:box,true))controlView.expired=true;
     if(frame&&gestureView!=null&&!matchesView(gestureView,box))gestureView.expired=true;
-    if(Bounds!=box){if(Size!=box.Size)frame=false;Bounds=box;Invalidate();}
+    if(betweenDisplays||Bounds!=box){
+      frame=false;pointer=new Point(-1,-1);
+      if(betweenDisplays){
+        if(Visible){restorePointer=true;Hide();}
+        return;
+      }
+      Bounds=box;Invalidate();
+    }
+    if(restorePointer){restorePointer=false;Show();ShowWindow(Handle,4);}
   }
   void check(){
     update();
+    require(!betweenDisplays);
     bool safe=true;
     EnumChildWindows(h,delegate(IntPtr child,IntPtr arg){
       if(IsWindowVisible(child)&&(GetWindowLong(child,-16)&32)!=0){
@@ -176,20 +200,53 @@ public class WindowLink : Form {
     },IntPtr.Zero);
     require(safe);
   }
+  // Keep only the current authorized preview in process. Compare a small
+  // area of the actual new render before using an old coordinate. No OCR,
+  // no raw frames in receipts, no second image sent to the provider.
+  Bitmap preview;
+  void discardPreview(){
+    if(preview!=null){preview.Dispose();preview=null;}
+  }
+  void paintWindow(Bitmap b){
+    using(Graphics g=Graphics.FromImage(b)){
+      IntPtr dc=g.GetHdc();try{require(PrintWindow(h,dc,3));}finally{g.ReleaseHdc(dc);}
+    }
+  }
+  void verifyPixels(Point start,Point end){
+    require(preview!=null&&preview.Size==display&&Size==captured&&bounds(h)==Bounds);
+    using(Bitmap raw=new Bitmap(Width,Height,PixelFormat.Format24bppRgb)){
+      paintWindow(raw);
+      using(Bitmap latest=new Bitmap(raw,display)){
+        foreach(Point pt in (start==end?new[]{start}:new[]{start,end})){
+          int x=(pt.X-Left)*display.Width/Width,y=(pt.Y-Top)*display.Height/Height;
+          require(x>=0&&x<display.Width&&y>=0&&y<display.Height);
+          // Never fall through to a blind click on a changed or empty frame.
+          bool varied=false;int first=preview.GetPixel(x,y).ToArgb();
+          for(int j=Math.Max(0,y-24);j<Math.Min(display.Height,y+25);j++)
+            for(int i=Math.Max(0,x-48);i<Math.Min(display.Width,x+49);i++){
+              int val=preview.GetPixel(i,j).ToArgb();
+              require(val==latest.GetPixel(i,j).ToArgb());
+              if(val!=first)varied=true;
+            }
+          require(varied||seenParts!=null&&seenParts.Count>1);
+        }
+      }
+    }
+  }
   object shot(){
     check();
+    discardPreview();
     recordGestureView();
     captured=Size;
     double k=Math.Min(1.0,1280.0/Math.Max(Width,Height));
     display=new Size((int)(Width*k),(int)(Height*k));
     using(Bitmap b=new Bitmap(Width,Height,PixelFormat.Format24bppRgb)){
-      using(Graphics g=Graphics.FromImage(b)){
-        IntPtr dc=g.GetHdc();try{require(PrintWindow(h,dc,3));}finally{g.ReleaseHdc(dc);}
-      }
+      paintWindow(b);
       check();require(captured==Size);
       using(Bitmap thumb=new Bitmap(b,display))
       using(MemoryStream s=new MemoryStream()){
         thumb.Save(s,ImageFormat.Jpeg);
+        if(gestureView!=null)preview=(Bitmap)thumb.Clone();
         frame=true;
         var screens=new List<object>();
         foreach(var screen in Screen.AllScreens){
@@ -229,11 +286,12 @@ public class WindowLink : Form {
   void post(uint msg,int a,int b){
     if(sharedScreen!=null)require(bounds(h)==Bounds);
     require(GetProp(h,prop)==nonce&&pid(focus)==process&&GetAncestor(focus,2)==h&&IsWindowEnabled(h)&&IsWindowEnabled(focus));
+    beforeInput();
     require(PostMessage(focus,msg,(IntPtr)a,(IntPtr)b));
   }
   void point(int x,int y){
     require(x>=0&&x<display.Width&&y>=0&&y<display.Height);
-    pointer=new Point(x*Width/display.Width,y*Height/display.Height);Refresh();
+    drawPointer(new Point(x*Width/display.Width,y*Height/display.Height));
     Point screen=pointer;require(ClientToScreen(h,ref screen));
     focus=h;
     for(int i=0;i<24;i++){
@@ -244,8 +302,10 @@ public class WindowLink : Form {
       focus=next;
     }
   }
+  ${calculatorSource}
   ${controlSource}
   ${gestureSource}
+  ${guardSource}
   ${layoutSource}
   ${monitorSource}
   object command(Dictionary<string,object> a){
@@ -280,11 +340,13 @@ public class WindowLink : Form {
       guide=a.ContainsKey("guide")&&a["guide"] is bool&&(bool)a["guide"];
       require(!guide||(!escape&&!a.ContainsKey("monitor")));
       var w=entries[(string)a["id"]];
+      require(w.keypad==IntPtr.Zero||calculatorChild(w.keypad,w.handle,w.keypadOwner));
       require(pid(w.handle)==w.process&&title(w.handle)==w.label&&SetProp(w.handle,prop,nonce));
       granted.Add(w);
       if(a.ContainsKey("others"))foreach(string id in (System.Collections.IEnumerable)a["others"]){
         var next=entries[id];
         require(granted.Count<8&&!granted.Contains(next)&&pid(next.handle)==next.process&&title(next.handle)==next.label);
+        require(next.keypad==IntPtr.Zero||calculatorChild(next.keypad,next.handle,next.keypadOwner));
         bounds(next.handle);require(SetProp(next.handle,prop,nonce));granted.Add(next);
       }
       h=w.handle;process=w.process;focus=h;entries.Clear();
@@ -325,9 +387,11 @@ public class WindowLink : Form {
     check();
     if(!frame||captured!=Size)return new {blocked="原截图已失效，未发送输入。请重新截图或检查控件。"};
     frame=false;
-    if(op=="rightClick"||op=="doubleClick"||op=="drag"||op=="shortcut")return gesture(a,op);
+    if(op=="rightClick"||op=="doubleClick"||op=="drag"||op=="shortcut"){
+      try{return gesture(a,op);}finally{discardPreview();}
+    }
     if(op=="focus"&&GetForegroundWindow()!=h){
-      SetForegroundWindow(h);Thread.Sleep(120);update();
+      beforeInput();SetForegroundWindow(h);Thread.Sleep(120);update();
       if(GetForegroundWindow()!=h)return new {blocked="目标窗口未取得前台，请切到该窗口后重新观察。"};
       return new {blocked="已切到目标窗口，请重新截图定位后操作。"};
     }
@@ -349,7 +413,18 @@ public class WindowLink : Form {
         return new {blocked="输入目标被遮挡或失去焦点，未发送按键；请先 focus 并重新截图。"};
     }
     if(op=="click"||op=="wheel"||op=="move"){
-      point((int)a["x"],(int)a["y"]);
+      try{
+        verifyLayout(gestureView,true);
+        var atPoint=screenPoint((int)a["x"],(int)a["y"]);
+        verifyPixels(atPoint,atPoint);
+        verifyLayout(gestureView,true);
+        point((int)a["x"],(int)a["y"]);
+        require(seenParts.ContainsKey(focus)&&seenParts[focus].enabled&&part(focus).same(seenParts[focus]));
+        if(nativeButton(focus))require(!sensitiveControl.IsMatch(nativeCaption(focus)));
+      }catch{
+        pointer=new Point(-1,-1);Invalidate();
+        return new {blocked="窗口、控件或画面已经变化，未发送输入，请重新截图定位。"};
+      }finally{discardPreview();}
       var p=pointer;require(ClientToScreen(h,ref p));
       IntPtr hit=hitWithoutPointer(p);
       if(hit==IntPtr.Zero||GetAncestor(hit,2)!=h||hit!=focus){
@@ -369,13 +444,13 @@ public class WindowLink : Form {
         // Native push buttons may discard posted mouse-up if the physical cursor is elsewhere.
         if(Regex.IsMatch(cls.ToString(),@"^(Button$|WindowsForms[0-9]+\.BUTTON\.)",RegexOptions.IgnoreCase))
           post(0x00F5,0,0); // BM_CLICK uses the already checked child handle.
-        else {post(0x200,0,at);post(0x201,1,at);post(0x202,0,at);}
+        else {post(0x200,0,at);postPair(0x201,1,at,0x202,0,at);}
       }
     }else if(op=="type"){
       foreach(char ch in (string)a["text"]){require(GetForegroundWindow()==h&&activeChild(h)==focus);post(0x102,(int)ch,1);}
     }else if(op=="key"){
       if(!navigation)require(GetForegroundWindow()==h&&activeChild(h)==focus);
-      int code=(int)a["code"]; post(0x100,code,1);post(0x101,code,unchecked((int)0xc0000001));
+      int code=(int)a["code"]; postPair(0x100,code,1,0x101,code,unchecked((int)0xc0000001));
     }else throw new InvalidOperationException();
     return true;
   }
@@ -390,19 +465,24 @@ public class WindowLink : Form {
     try{if(!SetProcessDpiAwarenessContext((IntPtr)(-4)))SetProcessDPIAware();}catch(EntryPointNotFoundException){SetProcessDPIAware();}
     using(WindowLink w=new WindowLink()){
       try{
+        w.nativeSession=true;
         var input=System.Threading.Tasks.Task.Run(()=>Console.ReadLine());
         while(!w.IsDisposed){
           if(input.IsCompleted){
             string line=input.Result;if(line==null)break;
-            var data=w.command(json.Deserialize<Dictionary<string,object>>(line));
+            var request=json.Deserialize<Dictionary<string,object>>(line);
+            w.receive(request);
+            var data=w.command(request);
             Console.WriteLine(json.Serialize(data));
             input=System.Threading.Tasks.Task.Run(()=>Console.ReadLine());
           }
+          if(w.grantClock.IsRunning&&w.grantClock.ElapsedMilliseconds>=w.grantLimit)break;
           if(w.displayChanged&&w.indicators.Count>0)break;
           if(w.h!=IntPtr.Zero)w.update();
+          if(!w.frame||w.gestureView==null||w.gestureView.expired)w.discardPreview();
           Application.DoEvents();input.Wait(40);
         }
-      }finally{w.stopDisplay();w.stopWatch();foreach(var item in w.granted)if(GetProp(item.handle,prop)==w.nonce)RemoveProp(item.handle,prop);}
+      }finally{w.discardPreview();w.stopDisplay();w.stopWatch();foreach(var item in w.granted)if(GetProp(item.handle,prop)==w.nonce)RemoveProp(item.handle,prop);}
     }
   }
 }

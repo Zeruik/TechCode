@@ -147,3 +147,25 @@
 .scopeCards i{height:6px;width:6px;background:var(--warm);border-radius:100%}
 .scopeDot{width:14px;height:14px;border:1px solid var(--line2);border-radius:50%}
 [aria-pressed=true] .scopeDot{border:4px solid var(--warm)}
+
+.liveCaption{display:flex;align-items:baseline;gap:10px;margin:0 0 8px;min-width:0;line-height:1.6;font-size:13px;padding:6px 10px;border-radius:12px;background:color-mix(in srgb,currentColor 5%,transparent)}
+.liveCaption>span:first-child{flex:none;font-weight:600;color:var(--red)}
+.liveCaption>span:first-child:before{content:'';display:inline-block;vertical-align:middle;width:7px;height:7px;margin-right:6px;border-radius:50%;background:currentColor}
+.liveCaption>span:last-child{white-space:pre-wrap;overflow-wrap:anywhere;max-height:4.8em;overflow:auto;opacity:.8}
+.liveCaption>.raw{opacity:1}
+.liveCaption[data-phase=listening]>span:first-child:before{animation:dictationPulse 1.6s ease-in-out infinite}
+@keyframes dictationPulse{50%{opacity:.48}}
+@media(prefers-reduced-motion:reduce){.liveCaption[data-phase=listening]>span:first-child:before{animation:none}}
+.windowSession{flex-wrap:wrap;justify-content:center}
+.windowSession .recording{gap:4px}
+.windowSession .recording .iconBtn,.windowSession button.liveMic{padding:3px;width:26px;height:26px;justify-content:center}
+
+.phoneEarlier{margin:0 4px 4px 14px;padding-left:8px;border-inline-start:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+.phoneEarlier .phoneFold{display:flex;align-items:center;gap:4px;min-height:27px;width:100%;font-size:12px;color:inherit;opacity:.8}
+.phoneEarlier .phoneFold:hover{color:var(--red);opacity:1}
+.phoneEarlier .sRow{font-size:13px;height:auto;min-height:45px}
+.sidebar .phoneEarlier .convo .mainLink{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;align-content:center;min-height:45px;line-height:1.25;text-align:start;padding-inline-start:12px}
+.phoneEarlier .convo small{font-size:11px;color:var(--muted,var(--mute))}
+.toolsbar .liveMic:has(span){width:auto;gap:3px;padding:2px 6px;font-size:12px}
+@container (max-width:570px){.toolsbar .liveMic span{display:none}}
+@media(max-width:930px){.toolsbar .liveMic span{display:none}}

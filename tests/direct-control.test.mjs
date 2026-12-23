@@ -9,7 +9,7 @@ import {runAgent} from '../src/framework.mjs'
 
 // Only the native window boundary and local inference endpoint are fixtures.
 // Exercise the actual framework, tool checks, approval path and lease lifecycle.
-async function fixture(t,{guide=false,multi=false,auto=false,initial=false,snapshot}={}){
+async function fixture(t,{guide=false,multi=false,auto=false,initial=false,snapshot,named,steps}={}){
   const requests=[],ops=[],events=[],approvals=[],keys=new Map()
   const project=fs.mkdtempSync(path.join(os.tmpdir(),'tc-direct-'))
   t.after(()=>fs.rmdirSync(project))
@@ -19,6 +19,12 @@ async function fixture(t,{guide=false,multi=false,auto=false,initial=false,snaps
     requests.push(req.url)
     res.setHeader('content-type','application/json')
     if(req.url==='/v1/models')return res.end(JSON.stringify({data:[{id:model,max_model_len:64000}]}))
+    if(req.url==='/v1/chat/completions'&&steps){
+      const args=steps.shift()
+      const message={content:'两边都完成了。'}
+      if(args)message.tool_calls=[{id:'call-'+steps.length,type:'function',function:{name:'Computer',arguments:JSON.stringify(args)}}]
+      return res.end(JSON.stringify({choices:[{message,finish_reason:args?'tool_calls':'stop'}]}))
+    }
     if(req.url==='/v1/chat/completions')return res.end(JSON.stringify({
       choices:[{message:{content:'普通模型路径'},finish_reason:'stop'}]}))
     res.writeHead(404);res.end()
@@ -43,7 +49,7 @@ async function fixture(t,{guide=false,multi=false,auto=false,initial=false,snaps
   t.after(()=>computer.stop())
   const scope={project,chat:null,provider:'local',model,mode:'review',access:'full'}
   await computer.list()
-  await computer.select({id:'a',guide,ids:multi?['a','b']:['a'],auto},scope,()=>true,false)
+  await computer.select({id:'a',guide,ids:multi?['a','b']:['a'],auto,named},scope,()=>true,false)
   computer.attach(computer.verify(computer.state().computerActive.token,scope),{id:'chat',turns:[{id:'turn'}]})
   const run=(prompt,options={})=>runAgent({
     ...scope,prompt,computer,controller:new AbortController(),chatId:'chat',id:'turn',
@@ -185,4 +191,50 @@ test('multiple connected windows, complex instructions and contextual commands t
   assert.equal(f.requests.filter(x=>x==='/v1/chat/completions').length,6)
   assert.deepEqual(f.ops,[])
   assert.deepEqual(f.approvals,[])
+})
+
+const twoWindows='帮我找到甲窗口，点一下继续，再切到乙窗口，点一下继续。'
+const buttonCalls=()=>[{op:'inspect',window:1},{op:'activate',ref:1},{op:'inspect',window:2},{op:'activate',ref:5}]
+const namedPair=()=>({buttons:['继续','继续'],prompt:twoWindows})
+test('no claimed success before both named clicks, and an unconfirmed activation cannot advance to window two',async t=>{
+  for(const step of ['none','blocked','missing']){
+    const steps=step==='none'?[]:buttonCalls()
+    const f=await fixture(t,{multi:true,auto:true,named:namedPair(),steps,
+      snapshot:cmd=>cmd.op!=='activate'?{}:step==='blocked'?{blocked:'按钮被遮挡。'}:{controls:null}})
+    await assert.rejects(f.run(twoWindows),/回执/)
+    assert.equal(f.text(),'')
+    assert.deepEqual(f.ops.map(c=>c.op),step==='none'?[]:['inspect','activate'])
+  }
+})
+test('named task finishes on the second actual readback and never forwards an unchecked model claim',async t=>{
+  const steps=buttonCalls()
+  const f=await fixture(t,{multi:true,auto:true,named:namedPair(),steps})
+  await f.run(twoWindows)
+  assert.equal(steps.length,0)
+  assert.equal(f.ops.filter(c=>c.op==='activate').length,2)
+  assert.doesNotMatch(f.text(),/两边都完成|已核对显示结果/)
+  assert.match(f.text(),/窗口 1.*已发送点击/s)
+  assert.match(f.text(),/窗口 2.*已发送点击/s)
+  assert.ok(!f.events.filter(e=>e.type==='toolResult').some(e=>e.text?.includes('同步')))
+})
+
+
+test('named checkbox requests are state-specific across both windows, even if the first state already matches',async t=>{
+  const prompt='帮我找到示例甲，勾选同步，再切到示例乙，取消勾选同步。'
+  for(const initial of [false,true]){
+    const steps=[{op:'inspect',window:1},...initial?[]:[{op:'activate',ref:2}],{op:'inspect',window:2},{op:'activate',ref:initial?4:6}]
+    const f=await fixture(t,{initial,multi:true,auto:true,named:{prompt,buttons:['同步','同步']},steps})
+    await f.run(prompt)
+    assert.equal(f.ops.filter(c=>c.op==='activate').length,initial?1:2)
+    assert.match(f.text(),/已勾选.*未勾选/s)
+    assert.equal(f.text().includes('无需点击'),initial)
+  }
+})
+test('a checkbox result without proof never advances to another named window',async t=>{
+  const prompt='在示例应用，勾选同步。'
+  const f=await fixture(t,{auto:true,named:{prompt,buttons:['同步']},steps:[{op:'inspect'},{op:'activate',ref:2},{op:'activate',ref:4}],
+    snapshot:(cmd,controls)=>cmd.op==='activate'?{controls:controls.map(c=>({...c,checked:false}))}:undefined})
+  await assert.rejects(f.run(prompt),/未确认/)
+  assert.equal(f.ops.filter(c=>c.op==='activate').length,1)
+  assert.equal(f.text(),'')
 })

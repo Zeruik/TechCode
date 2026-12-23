@@ -2,6 +2,15 @@
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [English archive](docs/releases/3.x.en.md)
 
+## 3.1.7 · 窗口变动复核、连续听写与手机记录 / Moving windows, live dictation and mobile history
+
+- Windows 上的 Skymouse 在支持的普通控件移动后重新定位，遇重名、遮挡或目标更换会停止。复选框已经是指定状态时不再反向点击。连接全部显示器后，询问各屏打开的应用可在本机直接列出清单。
+- 输入框和已有会话的语音对话支持本机连续听写。允许每轮朗读时插话后，单纯附和不会占掉本轮唯一的打断机会。可随时手动停止，识别文字需要核对。
+- 手机与桌面按项目归拢手机对话，保留独立历史。Windows 可在本轮授权受信手机请求停止协作。电脑确认停止不会撤销已发出的操作。
+- 改善恢复时对同名副本的核验，以及小上下文里明确点名技能的选择。[操作步骤](docs/handoff-3.1.md) · [OpenMouse](https://github.com/Zeruik/OpenMouse)
+
+On Windows, Skymouse rechecks moving controls and stops on an ambiguous or replaced target. Dictate a draft continuously or interrupt a spoken reply with headphones. Desktop and Android group mobile conversations by project without merging their contents. A trusted phone can request a stop for the current Windows session with the desktop user's consent. Check the host receipt before retrying. Recovery now checks file identity, and explicitly requested skills take priority in small contexts. [Walkthrough](docs/handoff-3.1.md#english)
+
 ## 3.1.6 · 跨屏共驾与本机语音 / Cross-display control and local voice
 
 在 Windows 工作对话的左下角单击 Skymouse，右键可手选。各屏幕显示编号，顶部可听写到草稿。语音对话支持耳机插话试验，应用声音和环境提示可独立控制。Android 保持 3.1.4。

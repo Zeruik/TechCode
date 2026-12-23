@@ -40,18 +40,20 @@ export const gestureSource=String.raw`
   }
   void recordGestureView(){
     gestureView=null;seenParts=null;observedCaption=null;
-    // Read-only background screenshots remain available, but never authorize a gesture.
-    if(GetForegroundWindow()!=h)return;
+    // A background reader can still be viewed. Only a stable host or target
+    // foreground is eligible for one pixel action. Gestures require the latter.
+    var initial=GetForegroundWindow();
+    if(initial!=h&&!isHost(initial))return;
     try{
-      var v=new ControlView{window=h,front=true,initial=h,client=Bounds,keyboard=activeChild(h)};
+      var v=new ControlView{window=h,front=initial==h,initial=initial,host=initial!=h,hostWindow=initial==h?IntPtr.Zero:initial,client=Bounds,keyboard=activeChild(h)};
       observedCaption=title(h);
       var parts=layoutParts();
       require(matchesView(v,Bounds));
       gestureView=v;seenParts=parts;validating=v;
     }catch{gestureView=null;}
   }
-  void verifyLayout(ControlView v){
-    check();require(v!=null&&v.front&&matchesView(v,Bounds)&&title(h)==observedCaption);
+  void verifyLayout(ControlView v,bool permitHost=false){
+    check();require(v!=null&&(v.front||permitHost&&v.host)&&matchesView(v,Bounds)&&title(h)==observedCaption);
     var latest=layoutParts();require(latest.Count==seenParts.Count);
     foreach(var pair in latest)require(seenParts.ContainsKey(pair.Key)&&pair.Value.same(seenParts[pair.Key]));
   }
@@ -86,8 +88,7 @@ export const gestureSource=String.raw`
     finally{Show();SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53);Refresh();}
   }
   void showPoint(Point p){
-    pointer=new Point(p.X-Left,p.Y-Top);
-    Refresh();
+    drawPointer(new Point(p.X-Left,p.Y-Top));
   }
   IntPtr targetAt(Point p){
     require(Bounds.Contains(p)&&Screen.FromPoint(p).Bounds.Contains(p));
@@ -121,8 +122,9 @@ export const gestureSource=String.raw`
     if(down&&gui.focused==child)keyboard=child;
     require(gui.focused==keyboard&&GetForegroundWindow()==h);
   }
-  static IntPtr directed(IntPtr child,uint msg,IntPtr a,IntPtr b){
+  IntPtr directed(IntPtr child,uint msg,IntPtr a,IntPtr b){
     IntPtr result;
+    beforeInput();
     require(SendMessageTimeout(child,msg,a,b,35,150,out result)!=IntPtr.Zero);
     return result;
   }
@@ -200,6 +202,7 @@ export const gestureSource=String.raw`
       Point end=drag?screenPoint((int)a["toX"],(int)a["toY"]):start;
       int distance=Math.Max(Math.Abs(end.X-start.X),Math.Abs(end.Y-start.Y));
       if(drag)require(distance>=Math.Max(SystemInformation.DragSize.Width,SystemInformation.DragSize.Height));
+      verifyPixels(start,end);
       child=targetAt(start);
       require(targetAt(end)==child);
       if(nativeButton(child))require(right&&!sensitiveControl.IsMatch(nativeCaption(child)));

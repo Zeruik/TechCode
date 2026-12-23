@@ -9,14 +9,14 @@ import './desktop.css'
 
 export function ComputerPanel({s,act,close,request,sendConnected}){
   const [rows,R]=useState(null),[ids,I]=useState([]),[auto,A]=useState(true),[busy,B]=useState(false)
-  const [guide,G]=useState(true)
+  const [guide,G]=useState(true),[phone,share]=useState(false)
   const [query,Q]=useState(''),search=useRef(),list=useRef()
   const model=s.models[s.provider],vision=visionFor(s.provider,model,effortFor(s).meta)
   const [display,D]=useState(''),[catalog,C]=useState({apps:[],screens:[],ids:[]}),[hint,H]=useState('')
   const [launching,L]=useState(''),generation=useRef(0)
   async function refresh(app){
     const seq=++generation.current
-    R(null);I([]);D('');Q('');L(app?.name||'');H('')
+    share(false);R(null);I([]);D('');Q('');L(app?.name||'');H('')
     const result=await act('computer',app?{kind:'openApp',id:app.id}:{kind:'picker'})
     if(seq!==generation.current)return
     L('')
@@ -136,6 +136,7 @@ export function ComputerPanel({s,act,close,request,sendConnected}){
       </div>
     </div>
     <div className="windowStop"><ShieldCheck size={15} aria-hidden="true"/>{tr('停止共享窗口')}<kbd>Ctrl + Alt + F8</kbd></div>
+    {catalog.windowPeer&&<label className="windowAuto"><input type="checkbox" checked={phone} disabled={busy} onChange={e=>share(e.target.checked)}/>允许当前受信手机查看本轮进度、提醒和停止。手机断开时停止协作。</label>}
     {!guide&&<label className="windowAuto"><input type="checkbox" checked={auto} disabled={busy} onChange={e=>A(e.target.checked)}/>{s.access==='full'?'本轮自动批准所选范围内的常规操作':'本轮切换至完全访问后自动批准常规操作'} · 复制和保存仍询问</label>}
     <div className="actionrow">
       <button className="btn" disabled={busy||!rows} onClick={()=>refresh()}>刷新</button><span className="spacer"/>
@@ -143,7 +144,7 @@ export function ComputerPanel({s,act,close,request,sendConnected}){
       {request&&!!ids.length&&!sameTarget&&<small role="alert">所选窗口和指令不一致，请核对目标。</small>}
       <button className="btn primary" disabled={busy||!ids.length||!sameTarget||request&&!sendConnected||s.mode!=='review'} onClick={async()=>{
         B(true)
-        const selected=await act('computer',{kind:'select',id:ids[0],ids,guide,auto:guide?s.access==='full':auto,monitor:vision&&display||undefined,controlsDisplay:!vision&&display||undefined,scope:scope(s)})
+        const selected=await act('computer',{kind:'select',id:ids[0],ids,guide,windowPeer:phone?catalog.windowPeer:undefined,auto:guide?s.access==='full':auto,monitor:vision&&display||undefined,controlsDisplay:!vision&&display||undefined,scope:scope(s)})
         if(!selected){I([]);D('');G(true);R([]);H('无法连接，请刷新后重试。');B(false);return}
         close()
         const token=selected.computerActive?.token
@@ -157,7 +158,7 @@ export function ComputerPanel({s,act,close,request,sendConnected}){
   </Dialog>
 }
 
-export function WindowSession({session,stop,mic}){
+export function WindowSession({session,stop,mic,sharePhone}){
   const {phase,app,count,target,screen,stopKey}=session
   const text=phase==='ready'?tr('已连接'):phase==='waiting'?tr('等待确认'):
     phase==='guiding'?tr('仅指引'):phase==='reading'?tr('正在读取窗口'):phase==='controlling'?tr('正在操作窗口'):tr('共享中')
@@ -166,6 +167,8 @@ export function WindowSession({session,stop,mic}){
     <span>{session.guide&&phase!=='guiding'?tr('仅指引')+' · ':''}{text}</span>
     <span className="raw truncate" title={app}>{target>0&&count>1?target+'/'+count+' · ':''}{app}</span>
     {session.displays&&<span>{session.displays} 屏</span>}
+    {session.phone?<span title="受信手机可以查看进度、提醒审批及停止。断开手机连接将结束本轮协作。">手机可急停</span>:
+      session.phoneOffer&&<button type="button" title="允许当前受信手机查看本轮进度、提醒和停止。断开连接将停止协作。" onClick={()=>sharePhone(session.phoneOffer)}>启用手机急停</button>}
     {mic}
     {screen&&<span>{tr('整屏共享')}</span>}
     <button type="button" aria-label={tr('停止共享窗口')} title={tr('停止共享窗口')+' · '+stopKey} onClick={stop}>

@@ -44,6 +44,7 @@ import {Timers} from './timers.mjs'
 import {forecastCity,scheduleLevels} from './weather-plan.mjs'
 import {TalkService} from './voice-room.mjs'
 import {localTranscript} from './speech-window.mjs'
+import {dictation} from './live-dictation.mjs'
 import {AudioService} from './voice.mjs'
 import {voiceOptions} from './audio.mjs'
 import {Companion,from} from './companion.mjs'
@@ -113,6 +114,20 @@ function localTools(){
   return toolWindows??=createToolWindows(dir,isolated,icon)
 }
 const web=new WebPanel(dir,safeStorage)
+function windowPeer(s=companion?.session){
+  if(!s||s!==companion?.session||!s.confirmed||!s.control||!s.trustedPhone||!companion.active(s)||
+      s.state!=='online'||s.socket?.readyState!==1)return
+  const age=Date.now()-s.seen
+  if(!Number.isFinite(age)||age<0||age>15000)return
+  return s.windowPeer??=randomUUID()
+}
+function phoneOffer(d){
+  const peer=windowPeer()
+  if(!peer||!d?.scope)return
+  const chat=d.chat||d.scope.chat
+  return [...companion.session.ports.values()].some(port=>port.root===d.scope.project&&port.valid()&&
+    (!chat||port.allowed(chat)&&!store.history.get(chat)?.archived))?peer:undefined
+}
 const computer=new Computer(globalShortcut,message=>{
   if(!computer.link&&win&&!win.isDestroyed()){
     const id=win.webContents.id
@@ -120,6 +135,7 @@ const computer=new Computer(globalShortcut,message=>{
   }
   if(win&&!win.isDestroyed())win.webContents.send('change',{type:'computer',info:computer.state(),message})
 },chat=>jobs.stop(chat))
+computer.phoneOffer=phoneOffer
 let trashPreview,transferPreview,emptyPreview,projectPreview,emptying=false
 // Terminals can change their working directory at any time. Keep folders if
 // one is open or an editor has unsaved changes. Include paused schedules.
@@ -581,6 +597,7 @@ async function action(op,a={}){
     case 'computer':{
       if(!windows)throw Error()
       if(a.kind==='stop'){openingWindow?.abort();computer.stop(true);return state()}
+      if(a.kind==='sharePhone'){computer.shareWithPhone(a.shareId);return state()}
       if(a.kind==='abandon'){if(a.token&&computer.link?.token===a.token&&!computer.link.turn)computer.stop();return true}
       if(a.kind==='leave'){openingWindow?.abort();if(!computer.link?.registered)computer.stop();return true}
       if(openingWindow)throw Error('正在等待应用窗口。')
@@ -607,7 +624,7 @@ async function action(op,a={}){
             if(!buttons||!matches(context,a.scope)||context.mode!=='review'||!['auto','full'].includes(context.access))throw Error()
             const {unique,hits}=resolveWindows(await listWindows(),request)
             check()
-            if(!unique||hits.some(w=>!w.fitsScreen))return {pick:true}
+            if(!unique||hits.some(w=>!w.fitsScreen)){computer.stop();return {pick:true}}
             await computer.monitors()
             check()
             const ids=hits.map(w=>w.id)
@@ -618,9 +635,9 @@ async function action(op,a={}){
           check()
           const screens=result.rows.length?await computer.monitors():[]
           check()
-          return {...result,rows:result.rows.map(({windowKey,...row})=>row),screens,apps:desktopLaunchApps}
+          return {...result,rows:result.rows.map(({windowKey,...row})=>row),screens,apps:desktopLaunchApps,windowPeer:phoneOffer({scope:context})}
         }catch(error){
-          if(a.kind==='desktop'){if(!computer.link?.turn)computer.stop();throw error}
+          if(a.kind==='desktop'||a.kind==='named'){if(openingWindow===controller&&!computer.link?.turn)computer.stop();throw error}
           if(error?.code==='ELEVATED_DESKTOP')return {status:'elevated',ids:[],rows:[],apps:[],screens:[]}
           throw error
         }finally{if(openingWindow===controller)openingWindow=null}
@@ -628,7 +645,10 @@ async function action(op,a={}){
       if(a.kind!=='select'||jobs.get(p.chat)||!win.isVisible())throw Error()
       const expected=scope(view())
       const vision=visionFor(expected.provider,expected.model,effortFor(view()).meta)
-      await computer.select({...a,armed:false,named:undefined,guide:a.guide!==false},expected,()=>matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
+      const peer=a.windowPeer
+      const validPeer=()=>peer===undefined||!!peer&&peer===phoneOffer({scope:expected})
+      if(!validPeer())throw Error('手机连接已变化，请刷新后重新选择。')
+      await computer.select({...a,armed:false,named:undefined,guide:a.guide!==false},expected,()=>validPeer()&&matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
       return state()
     }
     case 'editDirty':
@@ -1459,7 +1479,7 @@ async function start(){
     busy:(ctx,r)=>!!jobs.get(ctx.thread)||[r.name,r.output].some(name=>dirtyFiles.has(dirtyKey(path.resolve(ctx.root,name)))),
     thumbnail:(bytes,detail)=>slideThumbnail(bytes,nativeImage,detail)
   })
-  companion=new CompanionHost({appVersion:app.getVersion(),store,jobs,reviews:reviewDesk,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
+  companion=new CompanionHost({computer,windowPeer,appVersion:app.getVersion(),store,jobs,reviews:reviewDesk,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
     draftsChanged:()=>setImmediate(()=>{if(win&&!win.isDestroyed())emit({type:'reload'})}),
     notify:()=>{if(win&&!win.isDestroyed()&&!win.isFocused())win.flashFrame(true)},
     start:(grants,c,prompt,device,prior,choice,unlocked,extras)=>{
@@ -1570,6 +1590,15 @@ async function start(){
       if(op==='audio'&&(from(event,win,homePage)||(pet.open&&from(event,pet.quick,path.join(app.getAppPath(),'quick.html')))))
         return {value:await audio.handle(event.sender.id,args.kind,args,store.prefs.voice)}
       if(!from(event,win,homePage))return {value:await pet.handle(event,op,args)}
+      if(op==='dictation'){
+        const id=event.sender.id,link=computer.link,screen=args.screen===true,roomKey=args.roomKey
+        const {project,chat,provider}=store.prefs,model=store.prefs.models[provider]
+        const same=()=>win&&!win.isDestroyed()&&win.isVisible()&&win.webContents.id===id&&
+          (roomKey===undefined?!talk.room:!screen&&talk.mayDictate(id,roomKey))&&
+          (!screen||link?.registered&&link.app&&computer.link===link)&&
+          project===store.prefs.project&&chat===store.prefs.chat&&provider===store.prefs.provider&&model===store.prefs.models[provider]
+        return {value:await dictation(audio,id,args,{same,screen,roomKey,language:store.prefs.language||'zh-CN'})}
+      }
       if(op==='screenMic'){
         const id=event.sender.id,d=computer.link
         const valid=()=>d?.app&&d.registered&&computer.link===d&&win.isVisible()&&!audio.holds.size

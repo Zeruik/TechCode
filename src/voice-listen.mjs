@@ -1,6 +1,6 @@
 // Optional one-reply headphone test. No background recording, cloud
 // adapter, automatic submission, command dispatch or replay on recovery.
-import {NearSpeech,PlaybackLedger,correction,rate} from './voice-duplex.mjs'
+import {NearSpeech,PlaybackLedger,correction,rate,listeningLimit} from './voice-duplex.mjs'
 import {watchTracks,stopTracks} from './voice-focus.mjs'
 
 const missing=()=>Error('当前音频设备不支持插话，请用按住说。')
@@ -8,7 +8,8 @@ const lost=()=>Error('声音设备或音频时钟已变化，请重新提问。'
 const ignore=()=>{}
 export async function listenDuringReply(turn,text,send,onStatus){
   const signal=turn.controller.signal
-  const identity={},mic=new AbortController(),near=new NearSpeech()
+  const identity={},mic=new AbortController()
+  let near=new NearSpeech(),waiting=null,activeWav=null
   let audio,pcm,samples,buffer,device,input,scope,poll,expiry,cap,releaseTracks
   let ledger,output,gain,start,queued=Promise.resolve(),tail,finish,fail
   let listening=false,decoding=false,out=false,done=false,candidate=null,error
@@ -28,6 +29,8 @@ export async function listenDuringReply(turn,text,send,onStatus){
       scope=null
     }
     listening=false
+    waiting?.fill(0);waiting=null
+    activeWav?.fill(0);activeWav=null
     near.clear()
   }
   function endInput(){
@@ -81,30 +84,48 @@ export async function listenDuringReply(turn,text,send,onStatus){
     }
     if(frame===samples.length){
       endOutput()
-      if(listening&&!near.ducked)endInput()
+      if(listening&&(turn.wholeReply||!near.ducked&&!decoding))endInput()
     }
     return frame
   }
+  // The worklet stays on the original track. While the local recognizer
+  // checks a short phrase, retain at most one following candidate in RAM.
+  // Do not reopen the device, extend its lease or pass a filler to the model.
   async function caption(){
     const wav=near.take()
-    decoding=true;dropStream();notify()
+    near=new NearSpeech(near.next)
+    if(decoding){
+      if(waiting){wav.fill(0);throw lost()}
+      waiting=wav
+      return
+    }
+    decoding=true;activeWav=wav;notify()
     try{
-      const result=await send('caption',{wav})
-      if(done||mic.signal.aborted)return
-      check()
-      if(correction(result,text)){
-        candidate=result
-        endOutput()
-      }else if(result?.uncertain){
-        error='听到声音但无法确定说话内容。请按住说。'
-      }else{
-        error='本次未确认插话，可按住说。'
+      for(;;){
+        const result=await send('caption',{wav:activeWav,continuous:true})
+        activeWav?.fill(0);activeWav=null
+        if(done||mic.signal.aborted)return
+        check()
+        if(result?.continueListening&&out&&!turn.noMic&&document.hasFocus()){
+          if(waiting){activeWav=waiting;waiting=null;continue}
+          decoding=false
+          lower(near.ducked);notify()
+          return
+        }
+        if(correction(result,text)){
+          candidate=result;error=undefined
+          endOutput()
+        }else if(result?.uncertain){
+          error='听到声音但无法确定说话内容。请按住说。'
+        }else if(!result?.continueListening){
+          error='本次未确认插话，可按住说。'
+        }
+        break
       }
     }catch{
       if(!mic.signal.aborted)error='插话未识别，请用按住说。'
     }finally{
-      wav.fill(0)
-      if(!mic.signal.aborted){lower(false);endInput()}
+      if(decoding&&!mic.signal.aborted){lower(false);endInput()}
     }
   }
   function read(e){
@@ -116,7 +137,7 @@ export async function listenDuringReply(turn,text,send,onStatus){
       if(!listening)return
       const action=near.push(seq,block,samples,frame)
       scope.port.postMessage('read')
-      if(action==='lower'||action==='raise'){lower(action==='lower');notify()}
+      if(action==='lower'||action==='raise'){lower(decoding||action==='lower');notify()}
       if(action==='check')caption().catch(abort)
     }catch(e){abort(e)}
     finally{block?.fill(0)}
@@ -161,15 +182,17 @@ export async function listenDuringReply(turn,text,send,onStatus){
     check()
     // Start the privacy deadline as soon as the device is live. A delayed
     // desktop acknowledgment must not extend the microphone lease.
+    const duration=listeningLimit(ledger.total,turn.wholeReply)
     expiry=setTimeout(()=>{
       if(!listening)abort(lost())
       else turn.stopInput?.()
-    },15000)
+    },duration)
     await Promise.race([send('capturing'),finished])
     check()
     if(turn.noMic||!document.hasFocus())throw lost()
     input=audio.createMediaStreamSource(device)
-    scope=new AudioWorkletNode(audio,'techcode-voice-input',{numberOfOutputs:0,channelCount:1,channelCountMode:'explicit'})
+    scope=new AudioWorkletNode(audio,'techcode-voice-input',{numberOfOutputs:0,channelCount:1,channelCountMode:'explicit',
+      processorOptions:{mode:'reply',limit:Math.ceil(duration/20)}})
     scope.onprocessorerror=()=>abort(lost())
     scope.port.onmessage=read
     input.connect(scope)
@@ -179,7 +202,12 @@ export async function listenDuringReply(turn,text,send,onStatus){
     samples=buffer.getChannelData(0)
     ledger.update(identity,'queued',ledger.total)
     listening=out=true
-    turn.stopOutput=endOutput
+    turn.stopOutput=()=>{
+      endOutput()
+      // A longer, playback-only grant ends with playback. The original
+      // single-phrase option still has its independent short mic control.
+      if(turn.wholeReply)endInput()
+    }
     turn.stopInput=()=>{lower(false);endInput()}
     notify()
     poll=setInterval(()=>{try{observe()}catch(e){abort(e)}},24)

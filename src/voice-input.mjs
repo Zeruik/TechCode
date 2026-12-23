@@ -1,8 +1,12 @@
 // Runs on the audio thread. The node is connected with zero outputs so its
-// input cannot reach the speakers. Stop at 15 s even if the UI is busy.
+// input cannot reach the speakers. Default to one short reply and bound
+// longer grants independently of the UI. Open dictation is a separate mode.
 class VoiceInput extends AudioWorkletProcessor {
-  constructor(){
+  constructor(options){
     super()
+    const {mode,limit}=options?.processorOptions||{}
+    this.limit=mode==='dictation'?Infinity:
+      mode==='reply'&&Number.isSafeInteger(limit)&&limit>=750&&limit<=3250?limit:750
     this.frame=new Float32Array(320)
     this.offset=this.seq=this.unread=0
     this.port.onmessage=e=>{
@@ -19,13 +23,18 @@ class VoiceInput extends AudioWorkletProcessor {
       if(this.offset===320){
         if(this.unread>=10){
           this.frame.fill(0)
+          this.ended=true
           this.port.postMessage({overrun:true})
           return false
         }
         this.port.postMessage({block:this.frame,seq:this.seq++},[this.frame.buffer])
         this.frame=new Float32Array(320)
         this.offset=0;this.unread++
-        if(this.seq>=750)return false
+        if(this.seq>=this.limit){
+          // Returning false alone is not a guarantee on a connected source.
+          this.ended=true
+          return false
+        }
       }
     }
     return true

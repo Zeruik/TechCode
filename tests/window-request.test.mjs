@@ -26,6 +26,18 @@ test('explicit application matching stays local and requires an unambiguous titl
   assert.equal(resolveWindows(sample,windowRequest('在「Demo」点击「按钮」')).missing,true)
 })
 
+test('localized Calculator resolves the application, not a matching browser title or arbitrary frame',()=>{
+  const calc={app:'CalculatorApp',label:'小算盤'}
+  const rows=[{app:'msedge',label:'计算器'},{app:'ApplicationFrameHost',label:'小算盤'},calc]
+  for(const name of ['计算器','小算盤','計算機','Calculator']){
+    const r=windowRequest('帮我找到'+name+'，点一下7。')
+    assert.deepEqual(resolveWindows(rows,r).hits,[calc])
+    assert.equal(resolveWindows(rows.slice(0,2),r).missing,true)
+    assert.equal(resolveWindows([...rows,{...calc}],r).unique,false)
+    assert.deepEqual(namedButtons(r),['7'])
+  }
+})
+
 test('duplicate and ambiguous target sets are not selected, and selection order is independent of display order',()=>{
   const request=windowRequest('在「Demo B」和「Demo A」两个窗口分别点击「确定」')
   assert.deepEqual(requestTargets(sample.slice(0,2),request),[2,1])
@@ -56,6 +68,8 @@ test('spoken two-app commands preserve order and require both actual targets',()
 test('automatic clicks require explicit button names and exclude sensitive and guidance requests',()=>{
   assert.deepEqual(namedButtons(windowRequest('帮我找到兰花计数器，点一下增加，再切到雪松面板，点一下签到。')),['增加','签到'])
   assert.deepEqual(namedButtons(windowRequest('在计算器窗口点击「历史记录」')),['历史记录'])
-  for(const text of ['在 Word 窗口里点击「删除」','在记事本窗口输入消息','在计算器里查看历史','帮我找到兰花计数器，点击增加，再切到雪松面板，点击支付。'])
+  assert.deepEqual(namedButtons(windowRequest('帮我找到计算器，按一下数字七，再切到字符映射表，点击选择。')),['7','选择'])
+  assert.deepEqual(namedButtons(windowRequest('帮我找到兰花计数器，点一下七。')),['七'])
+  for(const text of ['在字符映射表中点击复制','在 Word 窗口里点击「删除」','在记事本窗口输入消息','在计算器里查看历史','帮我找到兰花计数器，点击增加，再切到雪松面板，点击支付。'])
     assert.equal(namedButtons(windowRequest(text)),undefined)
 })

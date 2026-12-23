@@ -504,7 +504,7 @@ async function loop(c,messages){
       emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false,rolling),part}})
       let held=''
       const filter=suggestionStream(delta=>{
-        if(proposing)return
+        if(proposing||bound)return
         if(choosePublic)held+=delta
         else if((!c.wordRequest||wordCreated||updated)&&!expected&&(!research||webReceipt))emit({type:'text',part,delta})
       })
@@ -573,6 +573,7 @@ async function loop(c,messages){
       }
       if(c.chatOnly&&calls.length)throw Error('纯聊天不执行工具。如需操作项目，请切换到工作模式。')
       if(!calls.length){
+        if(bound)throw Error('尚未收到全部窗口操作回执。已收到 '+(bound.receipts?.length||0)+' / '+bound.buttons.length+'，请核对执行记录。')
         if(needsPathHandoff&&!pathHandoffRetried&&!c.hasInserts?.()){
           pathHandoffRetried=true;messages.pop()
           messages.push(user('上一位子 Agent 已实际读到文件，但未核实所需修改。请检查回执中读取的绝对路径与用户指定的文件是否一致；一致则用该精确路径重新分派 writeFiles，不一致或不确定则说明原因。不要重复已经落盘的修改。'))
@@ -720,6 +721,16 @@ async function loop(c,messages){
         if(tool==='CreateOffice'&&office&&!failed&&/\.docx$/iu.test(args.file_path))wordCreated=true
         watcher.observe(tool,digest,text,failed)
         emit({type:'toolResult',callId,failed,verifiedParagraphs,office,text:!failed&&tool==='UseSkill'?'本轮已引用该技能。':redact(text)})
+        if(bound&&tool==='Computer'){
+          if(failed&&c.computer.link?.consumed?.size>(bound.receipts?.length||0))
+            throw Error('已收到 '+(bound.receipts?.length||0)+' / '+bound.buttons.length+' 个点击回执。'+redact(text))
+          if(!failed&&bound.receipts?.length===bound.buttons.length){
+            const receipt=bound.receipts.map(({target,app,button,verified,checked,unchanged})=>
+              '窗口 '+target+' · '+redact(app)+'「'+redact(button)+'」'+(checked!==undefined?(checked?'已勾选':'未勾选')+(unchanged?'，原状态符合，无需点击。':'，已核对。'):verified?'已核对显示结果。':'已发送点击并重新读取控件。')).join('\n\n')
+            emit({type:'text',part,delta:receipt})
+            return receipt
+          }
+        }
         if(proposing){
           if(failed)throw Error(text)
           if(!text)throw Error('未收到定时任务创建回执，请先在任务列表核对。')
@@ -814,6 +825,12 @@ export async function runAgent(opts){
   opts.controller.signal.throwIfAborted()
   const session=opts.session||randomUUID()
   const c={...opts,lead:leadFor(opts),imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
+  if(c.computer?.link?.inventory){
+    const delta=c.computer.inventory(c)
+    c.emit({type:'session',session})
+    c.emit({type:'text',part:randomUUID(),delta})
+    return {session}
+  }
   const slide=slideProposal(c)
   if(slide){
     c.emit({type:'session',session})

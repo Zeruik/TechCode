@@ -1,3 +1,4 @@
+import {Fragment} from 'react'
 import {DraftLink} from './desktop-drafts.jsx'
 import {composerBlocks} from './install-gate.mjs'
 import {activateLogic,logic} from './logic-runtime.mjs'
@@ -29,7 +30,7 @@ import {Studio,Timetable,capacity} from './studio.jsx'
 import {policyFor,teamFor,portrait,leadFor} from './team.mjs'
 import {VoiceRoom} from './voice-room.jsx'
 import {PhoneCall} from 'lucide-react'
-import {MicButton} from './voice-ui.jsx'
+import {DraftMic,DictationStatus} from './voice-ui.jsx'
 import {useMedia,MediaTags,MediaPreview,AddMenu,ClipPane} from './media.jsx'
 import {clipName} from './attachments.mjs'
 import {visionFor} from './providers.mjs'
@@ -47,6 +48,7 @@ import {needsHighlights} from './release-info.mjs'
 import {Help,Upgrade} from './help.jsx'
 import {repairLabels} from './repair-options.mjs'
 import {UserRound,CircleHelp,MessagesSquare,FolderInput,Archive,ArchiveRestore,Mail,GitBranch,Copy,ArrowDownUp,ChevronsLeft,ChevronsRight} from 'lucide-react'
+import {homeRows} from './phone-home.mjs'
 import {sidebarLists,pathGroup} from './sidebar-state.mjs'
 import './sidebar.css'
 import {Web,Split} from './browser.jsx'
@@ -79,7 +81,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
   const [fold,F]=useState({})
   const [all,A]=useState({})
   const drag=useRef(null)
-  const groups=sidebarLists(s,s.history)
+  const groups=sidebarLists(s,homeRows(s.history))
   const labels=s.railLabels??(window.innerWidth>=1200)
   function sortable(group,id){
     const ok=()=>drag.current?.group===group&&drag.current.id!==id
@@ -104,14 +106,32 @@ function Sidebar({s,act,modal,menu,hide,connect}){
     }}
   }
   useEffect(()=>F(old=>({...old,[s.project]:false})),[s.project,s.chat])
+  function earlier(row){
+    if(!row.older?.length)return null
+    const open=fold[row.id]??row.older.some(c=>c.id===s.chat||s.pool.some(job=>job.id===c.id))
+    return <div className="phoneEarlier">
+      <button className="phoneFold" aria-expanded={open} aria-label={'更早的手机对话 · '+row.older.length} onClick={()=>F(old=>({...old,[row.id]:!open}))}>
+        <I size={13} icon={open?ChevronDown:ChevronRight}/>更早的记录 · {row.older.length}
+      </button>
+      {open&&row.older.map(c=><div key={c.id} className={'sRow convo '+(s.chat===c.id?'current':'')} onContextMenu={e=>{e.preventDefault();menu('row',{c})(e)}}>
+        {c.unread&&<span className="unreadDot" aria-label="未读"/>}
+        <button className="mainLink" title={c.title+' · '+new Date(c.updated).toLocaleString()} onClick={()=>act('open',{id:c.id})}>
+          <span className="truncate" dir="auto">{c.title!=='手机端'?c.title:c.lastPrompt?.trim()||c.title}</span>
+          <small className="truncate">{c.lastModel||providers[c.provider]?.title} · {new Date(c.updated).toLocaleString(undefined,{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</small>
+        </button>
+        <span className="age">{jobName[s.pool.find(j=>j.id===c.id)?.status]||ago(c.updated)}</span>
+        <IconBtn icon={MoreHorizontal} size={15} label="历史对话选项" onClick={menu('row',{c})}/>
+      </div>)}
+    </div>
+  }
   function chats(list,group){
     return <>
-      {(all[group]?list:list.slice(0,8)).map(c=><div key={c.id} {...sortable(group,c.id)} onContextMenu={e=>{e.preventDefault();menu('row',{c})(e)}} className={'sRow convo '+(s.chat===c.id?'current':'')}>
+      {(all[group]?list:list.slice(0,8)).map(c=><Fragment key={c.id}><div {...sortable(group,c.id)} onContextMenu={e=>{e.preventDefault();menu('row',{c})(e)}} className={'sRow convo '+(s.chat===c.id?'current':'')}>
         {c.unread&&<span className="unreadDot" aria-label="未读"/>}
         <button className="mainLink" title={c.title} onMouseEnter={scrollTitle} onFocus={scrollTitle} onClick={()=>act('open',{id:c.id})}><span className="scrollTitle truncate"><span>{c.title}</span></span></button>
         <span className={'age '+(s.pool.some(j=>j.id===c.id)?'warm':'')}>{jobName[s.pool.find(j=>j.id===c.id)?.status]||ago(c.updated)}</span>
         <IconBtn icon={MoreHorizontal} size={15} label="对话选项" onClick={menu('row',{c})}/>
-      </div>)}
+      </div>{earlier(c)}</Fragment>)}
       {list.length>8&&<button className="more link" onClick={()=>A({...all,[group]:!all[group]})}>{all[group]?'收起':'显示更多'}</button>}
     </>
   }
@@ -278,6 +298,7 @@ function SearchDialog({s,close,act,workspace}){
 function App(){
   const [s,S]=useReducer(reconcileWindowState,undefined)
   const [drafts,writeSlot]=useReducer(composerSlots,null,()=>new Map())
+  const [dictating,dictate]=useState(null)
   const draftKey=composerKey(s),entry=drafts.get(draftKey)||blankComposer
   const {draft,files,chosen,omitMemory}=entry
   const {D,F,C,hideTurn}=useMemo(()=>composerFields(writeSlot,draftKey),[draftKey])
@@ -429,11 +450,13 @@ function App(){
     finally{sending.current.delete(draftKey);setOutbox([...sending.current])}
   }
   async function follow(kind){
+    if(dictating){notify('请先结束听写，核对草稿后发送。');return}
     if(!draft.trim())return
     if(uploads.busy||media.length||files.length||chosen.length){notify('排队和插入仅支持文字，请先移除附件。');return}
     return deliver('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,omitMemory,editor:code?activeTab.current:undefined})
   }
   async function send(goal,connected){
+    if(dictating){notify('请先结束听写，核对草稿后发送。');return}
     const command=!goal?.text&&!locked&&/^\/(persistent|持续(?:模式)?|goal|目标)(?:\s+([\s\S]*))?$/i.exec(draft.trim())
     if(command){
       M({type:'goal',preferred:/^(?:goal|目标)$/i.test(command[1])?'bounded':'persistent',instruction:command[2]||''})
@@ -653,6 +676,7 @@ function App(){
         {omitMemory&&<div className="fileTags"><button className="fileTag warm" onClick={()=>hideTurn(false)}
           title="保留聊天记录，跳过自动摘要和后续模型上下文"><I icon={ShieldHalf} size={14}/>本轮不计入记忆<I icon={X} size={13}/></button></div>}
         <DraftLink key={draftKey} root={s.project} thread={s.chat} owner={writeSlot} value={draft} edit={D} omitMemory={omitMemory} hide={hideTurn}/>
+        <DictationStatus live={dictating}/>
         <textarea onPaste={uploads.paste} ref={area} value={draft} rows={1} onChange={e=>D(e.target.value)}
           aria-label="输入任务" maxLength={64000} spellCheck={false}
           placeholder={suggestion?tr('按 Tab 填入')+' · '+suggestion:locked?'写补充指令，可插入当前任务或排队发送…':current?'继续提问或补充要求…':'描述你想完成的任务，或添加文件作为参考…'}
@@ -677,9 +701,9 @@ function App(){
           <button className="control model" title={'切换模型 · '+model} aria-label="切换模型" disabled={locked} onClick={menu('model')}>
             <Logo id={provider}/><span className="truncate">{local&&!connected?tr('选择模型'):displayModel(model,effort.meta)}</span><I icon={ChevronDown} size={14}/></button>
           </>}
-          <MicButton key={draftKey+model} s={s} append={text=>D(d=>d+text)} configure={()=>settings('voice')} notify={notify}/>
+          <DraftMic key={draftKey+model} s={s} draft={draft} edit={D} live={dictating} update={dictate} blocked={!!modal||submitting} configure={()=>settings('voice')} notify={notify}/>
           {locked?<button className="send" aria-label={s.pending.length?'终止本轮':'停止任务'} title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:s.chat})}><Square size={12} fill="currentColor"/></button>:
-            <button className="send" aria-label="发送" title="发送 · Enter" aria-busy={submitting} disabled={submitting||!draft.trim()||uploads.busy} onClick={send}>{submitting?<LoaderCircle size={17} className="spin"/>:<ArrowUp size={20} strokeWidth={2.4}/>}</button>}
+            <button className="send" aria-label="发送" title="发送 · Enter" aria-busy={submitting} disabled={!!dictating||submitting||!draft.trim()||uploads.busy} onClick={send}>{submitting?<LoaderCircle size={17} className="spin"/>:<ArrowUp size={20} strokeWidth={2.4}/>}</button>}
         </div>
       </div>
       <div className="context">
@@ -755,7 +779,7 @@ function App(){
         <IconBtn icon={Terminal} label="打开终端" className={pane==='terminal'?'sel':''} onClick={toggleTerminal}/>
         <IconBtn icon={PanelRight} label="项目文件与改动" className={panel?'sel':''} onClick={()=>{AUX('');R(!panel)}}/>
       </header></div>
-      {s.computerActive&&<WindowSession mic={<MicButton localScreen key={draftKey+model} s={s} append={text=>D(d=>d+text)} configure={()=>settings('voice')} notify={notify}/>} session={s.computerActive} stop={()=>act('computer',{kind:'stop'})}/>}
+      {s.computerActive&&<WindowSession sharePhone={shareId=>act('computer',{kind:'sharePhone',shareId})} mic={<DraftMic localScreen key={draftKey+model} s={s} draft={draft} edit={D} live={dictating} update={dictate} blocked={!!modal||submitting} configure={()=>settings('voice')} notify={notify}/>} session={s.computerActive} stop={()=>act('computer',{kind:'stop'})}/>}
       <div className="body">
         {agent}
         {['web','docs','workers','terminal'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:pane==='terminal'?<TerminalPane key={project} s={s} notify={notify} hide={()=>AUX('')}/>:<Web hide={()=>AUX('')} connect={s.computerEnabled?()=>act('computer',{kind:'desktop',scope:scope(s)}):null}/>}</aside></>}

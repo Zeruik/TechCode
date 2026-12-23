@@ -342,3 +342,121 @@ test('lock or conversation change wipes late rendered samples, without opening a
     assert.equal(audio.microphone(3),false)
   }
 })
+
+async function openDuplex(probe){
+  const send=await probe.open()
+  await send('ask',{serial:1,narrate:true,text:'说明',duplex:true})
+  await send('renderSpeech',{serial:1})
+  await send('talkOver',{serial:1,confirmed:true})
+  await send('capturing',{serial:1})
+  return send
+}
+test('one duplex lease survives fillers with no extra microphone grant, draft, user history or action',experimental,async()=>{
+  const replies=['好的','嗯','停一下']
+  const calls=[]
+  const f=create({...duplexProbe(),reply:async(s,m)=>{calls.push(m);return '第一句。不要记住。'},transcribe:async()=>({text:replies.shift(),uncertain:false})})
+  const send=await openDuplex(f)
+  const {expires,key}=f.talk.room.turn
+  for(let i=0;i<2;i++){
+    const wav=new Uint8Array(3244).fill(8)
+    const cue=await send('caption',{serial:1,wav,continuous:true})
+    assert.deepEqual(cue,{continueListening:true,uncertain:false})
+    assert.ok(wav.every(x=>x===0))
+    assert.equal(f.talk.room.turn.expires,expires)
+    assert.equal(f.audio.pending.get(3).token,key)
+    assert.equal(f.audio.microphone(3),false)
+    await assert.rejects(send('talkOver',{serial:1,confirmed:true}))
+    await assert.rejects(send('capturing',{serial:1}))
+  }
+  await send('heard',{serial:1,through:1610,end:4})
+  const cue=await send('caption',{serial:1,wav:new Uint8Array(3244),continuous:true})
+  assert.equal(cue.text,'停一下')
+  assert.equal(cue.continueListening,undefined)
+  assert.equal(f.audio.pending.size,0)
+  assert.deepEqual(f.talk.room.history,[{question:'说明',answer:'第一句。'}])
+  assert.equal(calls.length,1)
+  assert.deepEqual(f.stopped,[])
+  await send('end')
+})
+test('expired, oversized and revoked duplex replies cannot reopen or retain samples',experimental,async()=>{
+  for(const reason of ['expiry','size','mute','switch']){
+    const wait=Promise.withResolvers()
+    const f=create({...duplexProbe(),transcribe:async()=>wait.promise})
+    const send=await openDuplex(f)
+    if(reason==='expiry')f.talk.room.turn.expires=0
+    if(reason==='size')f.talk.room.turn.bytes=478000
+    const wav=new Uint8Array(3244).fill(3)
+    const pending=send('caption',{serial:1,wav,continuous:true})
+    const rejected=assert.rejects(pending)
+    if(reason==='mute')await send('interrupt',{serial:1})
+    if(reason==='switch')f.state.chat='other'
+    wait.resolve({text:'好的',uncertain:false})
+    await rejected
+    assert.ok(wav.every(v=>!v))
+    assert.equal(f.audio.pending.size,0)
+    assert.ok(!f.talk.room?.turn)
+    assert.deepEqual(f.stopped,[])
+    f.talk.close()
+  }
+})
+test('duplicate or stale duplex caption cannot consume an in-flight turn',experimental,async()=>{
+  const wait=Promise.withResolvers()
+  const f=create({...duplexProbe(),transcribe:async()=>wait.promise})
+  const send=await openDuplex(f)
+  const pending=send('caption',{serial:1,wav:new Uint8Array(3244),continuous:true})
+  for(const serial of [1,0]){
+    const wav=new Uint8Array(3244).fill(2)
+    await assert.rejects(send('caption',{serial,wav,continuous:true}))
+    assert.ok(wav.every(v=>!v))
+    assert.ok(f.talk.room.turn)
+  }
+  wait.resolve({text:'停一下',uncertain:false})
+  assert.equal((await pending).text,'停一下')
+  assert.equal(f.audio.pending.size,0)
+  await send('end')
+})
+
+test('streaming captions require this idle room and expire on hangup, model switch or end',async()=>{
+  const {open,talk,state,audio,sent}=create()
+  for (const action of ['end','reopen','model']) {
+    const send=await open()
+    const {key}=talk.room
+    assert.equal(talk.mayDictate(3,key),true)
+    assert.equal(talk.mayDictate(4,key),false)
+    assert.equal(talk.mayDictate(3,'other'),false)
+    const ctl=new AbortController()
+    audio.pending.set(3,{ctl,token:'stream',kind:'stream',roomKey:key})
+    await assert.rejects(send('ask',{serial:1,text:'draft'}))
+    assert.equal(sent.length,0)
+    if(action==='model'){state.models.local='new';assert.equal(talk.mayDictate(3,key),false)}
+    else if(action==='reopen')await open()
+    else await send('end')
+    assert.equal(ctl.signal.aborted,true)
+    assert.equal(audio.pending.size,0)
+    assert.equal(talk.mayDictate(3,key),false)
+  }
+  const send=await open(), ctl=new AbortController()
+  audio.pending.set(3,{ctl,token:'new',roomKey:'another-room'})
+  await send('end')
+  assert.equal(ctl.signal.aborted,false)
+  audio.cancel(3)
+})
+
+test('only the selected voice reply can span a longer narration and duplicate starts cannot extend it',experimental,async()=>{
+  for (const wholeReply of [true,false,undefined]) {
+    const {talk,open,audio}=create({...duplexProbe(),render:async()=>({
+      pcm:new Uint8Array(32*28000),segments:[{end:4,until:160000},{end:9,until:448000}]})})
+    const send=await open()
+    await send('ask',{serial:1,narrate:true,duplex:true,wholeReply,text:'朗读'})
+    await send('renderSpeech',{serial:1})
+    await send('talkOver',{serial:1,confirmed:true,wholeReply:true})
+    await send('capturing',{serial:1,wholeReply:true})
+    const {expires,maxBytes}=talk.room.turn
+    assert.equal(maxBytes,32*(wholeReply?28000:15000))
+    await assert.rejects(send('capturing',{serial:1}))
+    assert.equal(expires,talk.room.turn.expires)
+    await send('interrupt',{serial:1})
+    assert.equal(audio.pending.size,0)
+    await send('end')
+  }
+})

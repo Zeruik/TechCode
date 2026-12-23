@@ -18,12 +18,12 @@ for(const [i,[language]] of languages.entries()){
   const project=path.join(base,'Project'),data=path.join(base,'TechCode')
   fs.mkdirSync(project)
   const profile=new Store(data,project)
-  profile.change({autoModels:false,autoTitles:false,language,theme:i%2?'dark':'light',seenHighlights:'2.10.0'})
+  profile.change({autoModels:false,autoTitles:false,language,theme:i%2?'dark':'light',seenHighlights:'3.1.6'})
   profile.ledger?.close()
   const app=await _electron.launch({
     executablePath:path.resolve(dev?'node_modules/electron/dist/electron.exe':'out/TechCode/TechCode.exe'),
     args:[...(dev?[path.resolve('build/app')]:[]),'--start-hidden','--force-device-scale-factor='+[1,1.25,1.5][i%3]],
-    env:{...process.env,USERPROFILE:base,LOCALAPPDATA:base,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1'}
+    env:{...process.env,USERPROFILE:base,LOCALAPPDATA:base,APPDATA:base,HOME:base,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1'}
   })
   try{
     const w=await app.firstWindow(),win=await app.browserWindow(w)
@@ -34,7 +34,7 @@ for(const [i,[language]] of languages.entries()){
     await w.evaluate(()=>document.fonts.ready)
     const info=await dialog.evaluate(d=>{
       const area=d.querySelector('.featureScroll'),buttons=[...d.querySelectorAll('footer button')]
-      const rects=[...d.querySelectorAll('.releaseFeature>span')].map(b=>b.scrollWidth-b.clientWidth)
+      const rects=[...d.querySelectorAll('.featureScroll>ul>.releaseFeature>span')].map(b=>b.scrollWidth-b.clientWidth)
       const canSee=buttons.length===2&&buttons.every(b=>{
         const r=b.getBoundingClientRect()
         return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth
@@ -44,14 +44,19 @@ for(const [i,[language]] of languages.entries()){
         features:rects.length,canSee}
     })
     setLocale(language)
-    assert.equal(info.title,tr('手机配对与文档续写'))
-    assert.deepEqual(await dialog.locator('.releaseFeature b').allInnerTexts(),
-      ['按提示获取配对码','PDF 保留选页范围','分章续写 Word 文档'].map(key=>tr(key)))
+    const computer=process.platform==='win32'
+    const expected=[...(computer?['Skymouse · 跨屏定位','连续听写']:[]),'手机接力','意图锁','手机纯对话自动判断']
+    assert.equal(info.title,tr('接着说，接着做'))
+    assert.deepEqual(await dialog.locator('.featureScroll>ul>.releaseFeature b').allInnerTexts(),expected.map(key=>tr(key)))
     assert.equal(await dialog.locator('.featureIntro span').innerText(),'TechCode · '+highlightsVersion)
-    assert.equal(await dialog.locator('footer .link').innerText(),tr('设置手机接力'))
+    assert.equal((await dialog.locator('footer .link').innerText()).trim(),computer?'Skymouse':tr('设置手机接力'))
     console.log(language,JSON.stringify(info))
-    if(info.features!==3||info.overflow>1||!info.canSee||(!language.startsWith('zh')&&info.lang!==language))issues.push(language)
+    if(info.features!==expected.length||info.overflow>1||!info.canSee||(!language.startsWith('zh')&&info.lang!==language))issues.push(language)
     if(['zh-CN','en','de'].includes(language))await capture(app,w,'release-notes-'+language)
+    await dialog.locator('details.releaseHistory summary').click()
+    const history=dialog.locator('details.releaseHistory')
+    assert.equal(await history.evaluate(d=>d.open),true)
+    assert.ok((await history.getByText(tr('从手机发送大文件'),{exact:true}).count())>0)
     await dialog.locator('footer .primary').click({timeout:4000})
     await dialog.waitFor({state:'hidden',timeout:4000})
   }finally{await app.close()}

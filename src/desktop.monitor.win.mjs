@@ -126,14 +126,27 @@ export const monitorSource=String.raw`
       edge.Show();ShowWindow(edge.Handle,4);edge.Refresh();
     }
   }
-  void verifyIndicator(Rectangle client){
-    if(indicators.Count==0)return;
+  // Follow a leased window, never another window with the same title.
+  // A partial crossing is not a display disconnect. Suspend input until the
+  // complete client is back inside one indicated, unchanged display.
+  bool verifyIndicator(Rectangle client){
+    if(indicators.Count==0)return true;
     var target=granted.Find(w=>w.handle==h);
     require(!displayChanged&&target!=null);
     var area=listedDisplays.Find(a=>a.id==target.monitor);
-    var edge=indicators[target.monitor];
+    if(area==null||!area.box.Contains(client)){
+      area=listedDisplays.Find(a=>a.box.Contains(client)&&indicators.ContainsKey(a.id));
+      if(area==null){
+        foreach(var edge in indicators.Values)edge.Target(false);
+        return false;
+      }
+      pickDisplay(listedDisplays,displays(),area.id);
+      target.monitor=area.id;
+    }
+    var active=indicators[target.monitor];
     foreach(var pair in indicators)pair.Value.Target(pair.Key==target.monitor);
-    require(area!=null&&area.box.Contains(client)&&IsWindowVisible(edge.Handle)&&edge.Bounds==area.work);
+    require(IsWindowVisible(active.Handle)&&active.Bounds==area.work);
+    return true;
   }
   void stopDisplay(){
     if(screenBorder!=null)screenBorder.Dispose();

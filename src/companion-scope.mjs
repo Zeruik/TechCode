@@ -53,6 +53,12 @@ export function addPort(host,s,entry){
   if(s.key?.pub)port.hostCode=s.key.pub.slice(-8)
   port.lease=s.work
   port.reviews=host.reviews
+  port.computer=host.computer
+  port.windowPeer=()=>host.windowPeer?.(s)
+  port.homeAllowed=c=>{
+    const p=s.ports.get(digest([store.ledger.id,c.project,'standalone']))
+    return !!p?.standalone&&p.allowed(c.id)&&p.valid()
+  }
   s.ports.set(port.project,port)
   return port
 }
@@ -103,6 +109,12 @@ export function listScopes(s,a){
 }
 export function newDraft(host,s,a){
   requireValid(s.control&&s.all&&host.active(s)&&s.confirmed&&['all','standalone'].includes(a.scopeId))
+  if(a.phoneHome===true){
+    const first=[...s.ports.values()].find(p=>p.standalone&&p.valid())
+    const home=first?.home()
+    const owner=home&&[...s.ports.values()].find(p=>p.allowed(home.id)&&p.valid())
+    if(owner)return {project:owner.project,thread:{id:home.id,title:'手机端',phoneHome:true,project:owner.project,provider:home.provider}}
+  }
   // Reuse unused workspaces only. Never navigate the desktop behind its user's back.
   const {store}=host
   const occupied=new Set([...store.history.values()].map(c=>c.project))

@@ -1,3 +1,4 @@
+import {pickHome,homeSlot} from './phone-home.mjs'
 import {randomUUID} from 'node:crypto'
 import {omitNotes} from './turn-privacy.mjs'
 import {scopeVersion} from './scope-version.mjs'
@@ -119,12 +120,8 @@ export class TaskPort{
   home(){
     // One reserved thread per authorized workspace, shared by the independent
     // workspaces in the "all conversations" view. An archive frees the slot.
-    let latest
-    for(const c of this.store.history.values()){
-      if(!c.phoneHome||c.archived||!(this.standalone?c.standalone:this.allowed(c.id)))continue
-      if(!latest||latest.phoneHome<c.phoneHome)latest=c
-    }
-    return latest
+    return pickHome(this.store.history.values(),c=>this.standalone?
+      c.standalone&&(this.homeAllowed?.(c)??this.allowed(c.id)):this.allowed(c.id))
   }
   scope(){
     // Pair-scoped labels let both endpoints compare the grant without forwarding a hostname or path.
@@ -225,6 +222,7 @@ export class TaskPort{
         const tags={all:true,active,waiting:waiting||attention||!archived&&state==='review',archive:archived}
         for(const key of Object.keys(tags))if(tags[key])counts[key]++
         if(tags[filter])rows.push({id:c.id,title,
+          ...(this.control&&homeSlot(c)?{homeGroup:this.standalone?'standalone':this.project}:{}),
           ...(a.overview===true?{
             pulse:overviewFor(c,last),
             ...(this.control&&!archived&&last?.companion===this.device&&typeof last.id==='string'&&/^[a-zA-Z0-9_-]{1,96}$/.test(last.id)?
@@ -332,8 +330,20 @@ export class TaskPort{
       !(last.items||[]).some(i=>i.kind==='tool'&&(!i.done||i.failed||i.denied||
         !['Read','Glob','Grep','GoalStatus','TextStats','JsonCheck'].includes(i.tool)))?
       {id:goal.id,text:safe(goal.text,400),step:safe(goal.steps.at(-1).evidence,300)}:null
+    const shared=()=>{
+      if(!this.control||!this.trustedPhone||chat.archived||!e||!this.computer)return
+      const peer=this.windowPeer?.()
+      const p=this.computer.sharedProgress(peer,chat.id,last.id)
+      if(!p)return
+      // Bind cancellation to the control grant, not to unrelated queue or goal progress.
+      const ticket=digest([this.device,this.epoch,chat.id,last.id,p.lease,
+        this.revoked.get(chat.id),scopeVersion(this.store,chat),menu])
+      return {peer,p,ticket,reminder:p.phase==='waiting'&&!p.reminded?digest([ticket,p.revision]):undefined}
+    }
     if(a.op==='thread.history'){
       const phone=this.capabilities(chat)
+      const share=shared()
+      if(share)phone.coDrive={phase:share.p.phase,guide:share.p.guide,expires:share.p.expires,ticket:share.ticket,reminder:share.reminder}
       if(this.reviews&&this.control){
         phone.review=this.reviews.badge(this,chat.id)
         if(!phone.review)phone.reviewEnd=this.reviews.ended?.(this,chat.id)
@@ -390,7 +400,17 @@ export class TaskPort{
         this.lease.revoke(a.permit,this,chat.id)
         return
       }
-      check(a.turn===last.id&&(a.op==='turn.interrupt'||a.revision===revision))
+      check(a.turn===last.id)
+      // A stop must match the live scoped ticket below even when the thread advances.
+      if(a.op==='window.stop')check(typeof a.revision==='string'&&/^[0-9a-f]{64}$/.test(a.revision))
+      else if(a.op!=='turn.interrupt')check(a.revision===revision)
+      if(a.op==='window.stop'||a.op==='window.remind'){
+        const share=shared()
+        check(share&&a.ticket===share.ticket)
+        if(a.op==='window.remind')check(share.reminder&&a.reminder===share.reminder)
+        this.computer.phoneRequest(share.peer,chat.id,last.id,share.p.lease,a.op==='window.stop'?'stop':'remind')
+        return
+      }
       if(a.op==='work.request'){
         check(canStart&&this.lease&&a.permit===undefined&&!chat.followups?.length)
         this.lease.request(this,chat,menu,a)

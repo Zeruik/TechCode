@@ -46,8 +46,10 @@ test('one click marks both displays but waits for a fresh command before binding
 })
 test('duplicate names and cross-boundary windows never pick the first result',async t=>{
   for(const bad of [[...rows,{...rows[1],id:'w2'}],[rows[0],{...rows[1],fitsScreen:false}]]){
-    const {calls,bind}=await ready(t,()=>bad)
+    const {calls,bind,computer,keys}=await ready(t,()=>bad)
     await assert.rejects(bind,/唯一/)
+    assert.equal(computer.link,null)
+    assert.equal(keys.size,0)
     assert.ok(!calls.some(c=>c.op==='arm'))
   }
 })
@@ -69,4 +71,39 @@ test('multi-screen indicators do not turn dictation or inspection into a button-
   assert.equal(d.vision,true)
   assert.equal(calls.at(-1).named,undefined)
   assert.equal(calls.at(-1).monitor,undefined)
+})
+
+
+test('a local overview keeps two copies of the same app on separate screens and never arms an input target',async t=>{
+  const fixture=rows.map(w=>({...w,label:'PRIVATE-TITLE',app:'Sample'}))
+  const {computer,d,calls}=await ready(t,()=>fixture)
+  const text='说说我两个屏幕分别开了什么程序？只读，不要点击。'
+  await computer.bindDesktop(d,text,()=>true,true)
+  assert.deepEqual(calls.map(c=>c.op),['list','monitors','allDisplays','list'])
+  assert.equal(d.vision,false)
+  assert.deepEqual(d.windows,[])
+  assert.equal(d.rows,undefined)
+  assert.doesNotMatch(JSON.stringify(d.inventory),/PRIVATE-TITLE/)
+  computer.attach(d,{id:'chat',turns:[{id:'turn'}]})
+  const ctx={...scope,id:'turn',chatId:'chat',signal:new AbortController().signal,prompt:text}
+  const report=computer.inventory(ctx)
+  assert.match(report,/屏幕 1[^\n]*Sample/)
+  assert.match(report,/屏幕 2[^\n]*Sample/)
+  assert.throws(()=>computer.inventory({...ctx,prompt:'点击按钮'}))
+  assert.throws(()=>computer.inventory({...ctx,model:'different'}))
+  assert.throws(()=>computer.inventory({...ctx,worker:true}))
+  for(const op of ['see','inspect','activate','move','click','type'])
+    await assert.rejects(computer.control(ctx,{op},async()=>assert.fail('overview is not an input grant')))
+  computer.stop()
+  assert.throws(()=>computer.inventory(ctx))
+})
+
+test('overview with zero or many visible windows does not take an arbitrary first eight',async t=>{
+  for(const n of [0,12]){
+    const {computer,d,calls}=await ready(t,()=>Array.from({length:n},(_,i)=>({...rows[0],id:'i'+i,app:'Sample'})))
+    await computer.bindDesktop(d,'我屏幕有啥，给我说说。',()=>true,true)
+    assert(!calls.some(c=>c.op==='arm'))
+    assert.match(d.inventory.text,n?/Sample × 12/:/未发现/)
+    assert.equal(d.windows.length,0)
+  }
 })

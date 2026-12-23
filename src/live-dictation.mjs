@@ -1,0 +1,50 @@
+import {startLocalStream} from './voice-stream.win.mjs'
+
+const ended='听写已停止。已转写的文字保留在草稿。'
+// The renderer must keep the same visible composer, capture grant and device.
+// Only explicit starts may open a microphone. Live audio never uses a cloud ASR.
+export async function dictation(audio,id,args,context,create=startLocalStream){
+  const {kind,token,data,seq}=args
+  const current=()=>audio.pending.get(id)
+  let entry=current()
+  const valid=()=>entry&&entry===current()&&!audio.holds.size&&!entry.ctl.signal.aborted&&entry.same()
+  try{
+    if(typeof token!=='string'||!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(token))throw Error(ended)
+    if(kind==='cancel')return !!entry?.same&&audio.cancel(id,token)
+    if(kind==='start'){
+      if(entry||audio.holds.size||!context.same())throw Error('请先结束当前录音，再开启连续听写。')
+      entry={provider:context.screen?'local-screen':'local-dictation',kind:'loading',token,time:Date.now(),
+        ctl:new AbortController(),same:context.same,roomKey:context.roomKey,seq:0}
+      audio.pending.set(id,entry)
+      entry.speech=create(context.language,entry.ctl.signal)
+      await entry.speech.ready
+      if(!valid())throw Error(ended)
+      entry.kind='start';entry.time=Date.now()
+      entry.timer=setTimeout(()=>audio.cancel(id,token),30000)
+      entry.ctl.signal.addEventListener('abort',()=>clearTimeout(entry.timer),{once:true})
+      return true
+    }
+    if(entry?.token!==token||!entry?.speech||!valid())throw Error(ended)
+    if(kind==='capture'&&entry.kind==='start'&&audio.microphone(id)){
+      entry.kind='stream'
+    }else if(kind==='chunk'&&entry.kind==='stream'&&seq===entry.seq){
+      if(!(data instanceof Uint8Array)||data.byteLength<2||data.byteLength>12800||data.byteLength%2)throw Error(ended)
+      ++entry.seq
+    }else if(kind==='finish'&&entry.kind==='stream'&&seq===entry.seq){
+      entry.kind='finishing'
+      clearTimeout(entry.timer)
+      const response=await entry.speech.finish()
+      if(!valid())throw Error(ended)
+      audio.cancel(id,token)
+      return response
+    }else throw Error(ended)
+    clearTimeout(entry.timer)
+    entry.timer=setTimeout(()=>audio.cancel(id,token),5000)
+    return kind==='capture'?true:entry.speech.push(data)
+  }catch(error){
+    if(entry?.token===token&&entry===current()&&entry?.same)audio.cancel(id,token)
+    throw error
+  }finally{
+    if(data instanceof Uint8Array)data.fill(0)
+  }
+}

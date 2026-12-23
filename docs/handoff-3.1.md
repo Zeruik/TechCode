@@ -4,6 +4,14 @@
 
 建议把桌面和 Android 都更新到 3.1 再按下面的步骤体验。正在进行的任务仍在电脑上运行。让电脑保持联网、清醒，保持 TechCode 打开。
 
+## 3.1.7 改动
+
+- **同一处继续聊。** 两端升级后，在手机打开历史对话，选择「手机端专用对话」。同一项目下的早先记录可单独展开。桌面中手动起名为「手机端」的对话仍单列。切换项目、删除对话、撤销授权或主动新建时，先看清接下来要发到哪里。
+- **让受信手机帮忙停止。** 在 Windows 工作对话单击左下角 Skymouse。看到「启用手机急停」时点一下，状态变为「手机可急停」。手机上的「电脑窗口协作」可以点「请求停止」，再点「确认停止」。以电脑回执为准。已发生的点击不会撤回，未确认的动作先读回，不能盲目重发。停止、断开或换项目后需要重新开启。没有受信设备或授权不匹配时使用电脑顶部的停止键。
+- **试一个会移动的窗口。** 先隐藏私密内容。左键连接所有屏幕，右键选择指定窗口。使用新打开且内容为空的计算器，输入「帮我找到计算器，点击数字 4」。如果执行前窗口挪了位置，只有控件的身份、名称、状态和实际可达性都通过复核才会点击。遮挡、歧义或窗口已换则停止。按屏幕顶部提示可急停。问「我两个屏幕分别开了什么程序？」可直接得到按屏统计的本机应用清单。若询问画面细节，所选模型可能收到截图，请留意分享范围。
+- **连续听写。** Windows 输入框旁点「听写」，或在已有对话点「＋ → 语音对话 → 连续听写」。配置云转写后，点声波图标使用本机连续听写。停止保留末句，切出窗口会停止录音。语音对话内每段最多 600 字，核对后可提问或记要点。新对话可以直接听写到草稿。需要对应的 Windows 离线识别语言包。
+- **耳机插话试验。** 本机 Ollama 配合中英文离线识别。在「语音对话」勾选「本机朗读」和「耳机插话」，默认只听下一次朗读的前 15 秒。如再勾选本次通话每轮允许插话，随各轮朗读听取，最多 65 秒。说「停一下」后核对字幕。听错时直接点「停止朗读」。插话不会自动执行工具或触发电脑急停。
+
 ## 1. 先试一次纯对话
 
 用同一个对话连续发送下面几句。不需要在「纯对话」和「工作」之间来回切换。
@@ -55,6 +63,14 @@
 - **通话实验**。发送或保留摘要前核对文字。设备、音频驱动和模型都会影响体验，声响提示不能用于确认身份。
 
 ## English
+
+### New in 3.1.7
+
+- Update both devices. Open the mobile chat in History and expand earlier records for the same project. Manually named desktop chats remain separate.
+- On Windows, start Skymouse and enable emergency stop for your trusted phone. In the phone's window session, request a stop, confirm and check for a host receipt. Disconnecting ends that session. Already delivered input cannot be undone. Check any uncertain result before retrying.
+- Hide private content. Click Skymouse for all displays or right-click to select specific windows. Ask it to find a blank Calculator and press 4. If the window moves, a supported, unique, reachable control can be found again. An ambiguous or replaced target must be checked again. Use the stop key shown at the top. “What apps are open on my screens?” lists identifiable apps locally. Asking about screen contents may send a screenshot to your selected model.
+- Use the Windows composer mic for live dictation, or choose + and Voice chat in an existing thread. With cloud transcription configured, the waveform icon starts local dictation. Review before sending. Switching away stops capture. Voice chat accepts 600 characters per entry. Install the matching Windows offline speech language first.
+- Try local read-aloud and headphone interruptions with Ollama in English or Chinese. The next spoken reply listens for up to 15 seconds. The per-reply option follows each narration for up to 65 seconds. Say “stop” and review the text, or stop playback manually. Voice input cannot approve or execute actions.
 
 Keep the computer connected, awake and running TechCode. Update both desktop and Android to 3.1 for these steps.
 

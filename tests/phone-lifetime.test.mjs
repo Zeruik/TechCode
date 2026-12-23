@@ -203,14 +203,27 @@ test('Actual WebSockets survive admission expiry, refresh both tickets, reconnec
   const renewed=await hello()
   assert.notEqual(renewed.ticket,ticket)
   const dropped=once(phone,'close')
+  const stops=[]
+  s.windowPeer='qa-peer'
+  host.computer={link:{windowPeer:s.windowPeer},stop(cancel){stops.push(cancel);this.link=null}}
   initialHost.terminate()
   await dropped
   for(let i=0;i<100&&s.socket===initialHost;i++)await sleep(50)
   assert.notEqual(s.socket,initialHost)
+  assert.deepEqual(stops,[true])
+  assert.equal(s.windowPeer,undefined)
   if(s.socket.readyState===0)await once(s.socket,'open')
   assert.notEqual(s.socket.protocol,initialHost.protocol)
   phone=await open(renewed.ticket)
   assert.deepEqual(await hello(),renewed)
+  assert.equal(s.windowPeer,undefined)
+  assert.equal(host.computer.link,null)
+  s.windowPeer='qa-reconnected'
+  host.computer.link={windowPeer:s.windowPeer}
+  s.seen=Date.now()-16000
+  assert.deepEqual(await hello(),renewed)
+  assert.deepEqual(stops,[true,true])
+  assert.equal(s.windowPeer,undefined)
   const stopped=once(phone,'close')
   host.close()
   await stopped
@@ -240,4 +253,24 @@ test('stale mobile transport can reconnect after packet loss without replacing a
   assert.equal((await closed)[0],4001)
   await echo(next)
   assert.equal(await upgrade(phone),409)
+})
+
+test('suspending the phone invalidates only its own desktop control, including an open picker',()=>{
+  const stopped=[]
+  const host=Object.create(CompanionHost.prototype)
+  host.jobs={entries:new Map()}
+  host.computer={link:{windowPeer:'first'},stop(cancel){stopped.push(cancel);this.link=null}}
+  const fresh=()=>({ports:new Map(),confirmed:true,leaseUntil:Date.now()+minute,windowPeer:'first',device:'sample',state:'online'})
+  host.session=fresh()
+  host.pause('lock')
+  assert.deepEqual(stopped,[true])
+  assert.ok(!host.session.windowPeer)
+  for(const other of [undefined,'second']){
+    host.session=fresh()
+    host.computer.link={windowPeer:other}
+    host.pause('lock')
+    assert.equal(host.computer.link.windowPeer,other)
+    assert.ok(!host.session.windowPeer)
+  }
+  assert.deepEqual(stopped,[true])
 })

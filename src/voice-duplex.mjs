@@ -5,6 +5,13 @@ export const rate=16000,frameSize=320
 const integer=n=>Number.isSafeInteger(n)&&n>=0
 const blocked=()=>Error('音频顺序或输出时钟已变化，请重新提问。')
 
+// The per-reply option can cover a longer narration only when explicitly
+// selected. The duration derives from the rendered audio, never an IPC timeout.
+export function listeningLimit(frames,wholeReply=false){
+  if(!integer(frames)||frames<1||frames>65*rate)throw blocked()
+  return wholeReply===true?Math.max(15000,Math.ceil(1000*frames/rate)):15000
+}
+
 export class PlaybackLedger{
   constructor(identity,segments,total){
     if(!identity||!integer(total)||!total||total>65*rate||!Array.isArray(segments)||!segments.length||
@@ -40,7 +47,12 @@ export function correction(caption,reference){
   // An uncertain, repeated or back-channel utterance cannot stop playback.
   // Even a positive result is ONLY a stop for this one audio output.
   if(t.length<2||clean(reference).includes(t)||/^(嗯|啊|噢|哦|好|对|好的|是的|知道了|ok|okay|yes|yeah|right|uhh?|m+h*m+)+$/u.test(t))return false
-  return /^(?:不对|等等|停下|(?:请)?停一下|先停|暂停|等一下|等一等|不要继续|先别说|别说|打住|我说的|我是说|改成|不是|stop|wait|holdon|actually|noithink)/u.test(t)
+  // A reference to a control or the word itself is not a request to interrupt.
+  if(/^(?:请)?(?:暂停|停一下|等一下|先停)(?:键|按钮|图标|这个词|这句话|怎么说|的意思|是什么意思|符号|命令|快捷键)/u.test(t)
+    || /^(?:please\s+)?(?:stop|wait)\s+(?:button|key|sign|command|icon|symbol|watch)\b/iu.test(caption.text.trim()))return false
+  if(/^(?:不对|等等|停下|(?:请)?停一下|先停|暂停|等一下|等一等|不要继续|先别说|别说|打住|我说的|我是说|改成|不是)/u.test(t))return true
+  // Match whole cues before stripping spaces: "waiting" and "stopwatch" are not requests.
+  return /^(?:please\s+)?(?:stop|wait|hold\s+on|actually|no[,，]?\s+i\s+think)(?=$|[\p{P}\s])/iu.test(caption.text.trim())
 }
 
 // Short-lived waveform similarity for echo rejection. No speech or speaker
@@ -74,12 +86,13 @@ function similar(block,reference,at,previous,older){
   return false
 }
 export class NearSpeech{
-  constructor(){
+  constructor(firstFrame=0){
+    if(!integer(firstFrame))throw blocked()
     this.samples=new Int16Array(14*rate)
     this.previous=new Float32Array(frameSize)
     this.older=new Float32Array(frameSize)
     this.count=this.loud=this.quiet=this.voiced=this.echo=this.second=0
-    this.ducked=false;this.closed=false;this.next=0
+    this.ducked=false;this.closed=false;this.next=firstFrame
   }
   push(seq,block,reference,frame){
     if(this.closed)return 'closed'

@@ -60,11 +60,27 @@ export class CompanionHost{
   nameAction(requestId,allowed){return decideName(this,this.session,requestId,allowed)}
   prepareUpgrade(version){return prepareUpgrade(this,version)}
   restoreUpgrade(version){return restoreUpgrade(this,version,sharedRelay)}
+  expireWindowPeer(s,now=Date.now()){
+    if(!s.windowPeer)return
+    // A late packet must not bridge an outage between two heartbeat checks.
+    const age=now-s.seen
+    if(!Number.isFinite(age)||age<0||age>15000)this.dropWindowPeer(s)
+  }
+  dropWindowPeer(s){
+    // A reconnect is a new opportunity to opt in, never a continuation
+    // of control. Clear the picker token even if arm is still pending.
+    const peer=s.windowPeer
+    if(!peer)return
+    delete s.windowPeer
+    if(this.computer?.link?.windowPeer===peer)
+      this.computer.stop(true,'手机连接中断，已停止本次窗口协作。')
+  }
   pause(event){
     const s=this.session
     if(!s?.confirmed||!s.leaseUntil)return this.stop()
     s.paused??=new Set()
     s.paused.add(event)
+    this.dropWindowPeer(s)
     s.work?.end()
     this.jobs.clearPhoneGrants?.(s.device)
     clearTimeout(s.retry);clearInterval(s.pulse)
@@ -148,6 +164,7 @@ export class CompanionHost{
     const s=this.session
     if(!s)return
     this.session=null
+    this.dropWindowPeer(s)
     s.work?.end()
     s.proof=null
     endName(s)
@@ -252,6 +269,7 @@ export class CompanionHost{
       if(!this.active(s)){if(this.session===s)this.stop();return}
       prepare()
       if(s.confirmed&&Date.now()-s.seen>15000)s.state='offline'
+      this.expireWindowPeer(s)
       if(s.socket?.readyState===1){
         if(Date.now()-s.pong>35000)return s.socket.terminate()
         s.socket.ping()
@@ -344,9 +362,11 @@ export class CompanionHost{
     })
     ws.on('error',()=>{})
     ws.on('close',()=>{
-      if(!this.active(s)||s.socket!==ws)return
-      if(s.blocked){this.stop();this.blocked=true;this.issue=s.issue;return}
+      if(this.session!==s||s.socket!==ws)return
       s.state='offline'
+      this.dropWindowPeer(s)
+      if(!this.active(s))return
+      if(s.blocked){this.stop();this.blocked=true;this.issue=s.issue;return}
       s.retry=setTimeout(()=>this.connect(s),2000)
     })
     ws.on('message',async(frame,binary)=>{
@@ -355,7 +375,9 @@ export class CompanionHost{
         const pub=hex(frame.subarray(0,32))
         const channel=s.channel||s.key.connect(pub,s.room,'host')
         const a=channel.open(frame)
-        s.seen=Date.now()
+        const received=Date.now()
+        this.expireWindowPeer(s,received)
+        s.seen=received
         if(frame.length>20000&&(a.op!=='attachment.add'||a.big!==true))return
         if(a.op==='disconnect'&&s.channel)return this.stop()
         if(a.op==='pair.verify'&&s.channel)return this.verifyPhone(s,a)

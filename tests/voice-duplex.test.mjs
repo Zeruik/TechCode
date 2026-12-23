@@ -68,7 +68,7 @@ test('only a clear local correction may mute the current answer, never an echo o
     assert.ok(!correction({text,uncertain:true},'不同回复'))
     assert.ok(!correction({text,uncertain:false},'我刚说过 '+text))
   }
-  for(const text of ['嗯嗯','好','对','对对对','好的啊','咳咳','停止当前任务','确认点击','敲击声','明天的天气'])assert.ok(!correction({text,uncertain:false},'示例'))
+  for(const text of ['嗯嗯','好','对','对对对','好的啊','咳咳','停止当前任务','确认点击','敲击声','明天的天气','暂停键','暂停按钮在哪里？','停一下是什么意思？','暂停快捷键','Stop sign','Stop button','Wait icon'])assert.ok(!correction({text,uncertain:false},'示例'))
 })
 test('local SAPI returns bounded raw PCM and each real sentence boundary, without speaker playback',
   {skip:process.platform!=='win32'||process.env.TECHCODE_SAPI_TEST!=='1'},async()=>{
@@ -134,4 +134,88 @@ test('a weak match must persist at the same delay and withdrawal clears both ref
   assert.equal(d.echo,1)
   d.clear()
   for(const samples of [d.samples,d.older,d.previous])assert.ok(samples.every(n=>n===0))
+})
+
+test('English word boundaries do not turn ordinary words into stop cues',()=>{
+  for(const text of ['waiting for a train','stopwatch','hold oncoming traffic','actuallygood']){
+    assert.equal(correction({text,uncertain:false},'different'),false)
+  }
+  for(const text of ['Stop, please.','Please wait!','Hold on a moment','No, I think...']){
+    assert.equal(correction({text,uncertain:false},'different'),true)
+  }
+})
+test('a fresh candidate preserves the worklet sequence across the cleared boundary',()=>{
+  const ref=new Float32Array(5000)
+  const first=new NearSpeech(20)
+  for(let i=20;i<32;i++)first.push(i,signal(.3),ref,2000)
+  const wav=first.take()
+  assert(first.samples.every(v=>!v))
+  wav.fill(0)
+  const second=new NearSpeech(first.next)
+  assert.equal(second.push(32,signal(0),ref,2000),'monitor')
+  assert.throws(()=>second.push(1,signal(0),ref,2000))
+  assert.throws(()=>new NearSpeech(-1))
+})
+
+
+test('one local talk-over grant can recognize new phrases without mixing the previous candidate',
+  {skip:process.platform!=='win32'||process.env.TECHCODE_SAPI_TEST!=='1'},async()=>{
+    const {wave}=await import('../src/audio.mjs')
+    const {prepareCorrection,localTranscript}=await import('../src/speech-window.mjs')
+    const grant=new AbortController()
+    const samples=[]
+    try{
+      for(const phrase of ['好的。','停一下。']){
+        const {pcm}=await localSpeech(phrase,'zh-CN',AbortSignal.timeout(15000))
+        samples.push(wave(Buffer.concat([Buffer.alloc(6400),pcm,Buffer.alloc(13600)]),rate))
+        pcm.fill(0)
+      }
+      const recognize=prepareCorrection('zh-CN',grant.signal)
+      const first=recognize(samples[0])
+      await assert.rejects(recognize(samples[1]))
+      assert.equal(correction(await first,'测试'),false)
+      const second=await recognize(samples[1])
+      assert.equal(correction(second,'测试'),true)
+      assert.doesNotMatch(second.text,/好的/u)
+      const last=recognize(samples[0])
+      grant.abort()
+      await assert.rejects(last)
+      await assert.rejects(recognize(samples[0]))
+      const single=await localTranscript(samples[1],'zh-CN',AbortSignal.timeout(15000),true)
+      assert.deepEqual(single,second)
+    }finally{
+      grant.abort()
+      for(const frame of samples)frame.fill(0)
+    }
+  })
+
+test('the input node stops at its own frame boundary even if an input keeps pulling',async()=>{
+  const {runInNewContext}=await import('node:vm')
+  const {readFileSync}=await import('node:fs')
+  const {listeningLimit}=await import('../src/voice-duplex.mjs')
+  let Input
+  runInNewContext(readFileSync(new URL('../src/voice-input.mjs',import.meta.url),'utf8'),{
+    AudioWorkletProcessor:class{port={}},
+    registerProcessor:(name,node)=>{Input=node}
+  })
+  assert.equal(listeningLimit(480000),15000)
+  assert.equal(listeningLimit(480000,true),30000)
+  assert.throws(()=>listeningLimit(16000*66,true))
+  for(const [processorOptions,expected] of [
+    [{},750],[{mode:'reply',limit:1500},1500],[{mode:'reply',limit:3251},750],
+    [{mode:'reply',limit:null},750],[{mode:'dictation'},Infinity]
+  ]){
+    let frames=0
+    const source=new Input({processorOptions})
+    source.port.postMessage=msg=>{
+      assert.equal(msg.seq,frames++)
+      assert.equal(msg.block.length,320)
+    }
+    const block=[[new Float32Array(128)]]
+    for(let i=0;i<5120;i++){
+      source.process(block)
+      source.port.onmessage({data:'read'})
+    }
+    assert.equal(frames,Math.min(expected,2048))
+  }
 })

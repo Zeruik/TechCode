@@ -179,7 +179,7 @@ test('terminate after a durable copy but before its receipt: cold start verifies
     'import {ReviewDesk} from '+JSON.stringify(new URL('../src/review-desk.mjs',import.meta.url).href),
     'const {root,thread,dir,name,prev}=JSON.parse(fs.readFileSync(0))',
     'const s={history:new Map([[thread,{project:root}]]),dir:()=>dir}',
-    "const d=new ReviewDesk(s,{write:(f,b)=>{fs.writeFileSync(f,b,{flag:'wx',flush:true});process.exit(71)}})",
+    "const d=new ReviewDesk(s,{write:(f,b)=>{fs.writeFileSync(f,b);fs.fsyncSync(f);process.exit(71)}})",
     "d.local({root,thread},{action:'accept',name,...prev})"
   ].join('\n')],{input:JSON.stringify({root,thread,dir:s.dir(thread),name,prev}),timeout:12000,windowsHide:true})
   assert.equal(child.status,71,child.stderr?.toString())
@@ -308,6 +308,8 @@ test('WPS review is local to the approved receipt, does not follow a same-name r
   fs.renameSync(copy,copy+'.previous')
   fs.copyFileSync(copy+'.previous',copy)
   assert.equal(proof.same(),false)
+  assert.throws(()=>desk.presentation(root,null,args))
+  assert.equal(read({action:'slide',name:done.relative}).changed,true)
   fs.writeFileSync(copy,'changed')
   assert.throws(()=>desk.presentation(root,null,args))
 })
@@ -451,4 +453,41 @@ test('numeric inputs remain local to desktop, including with an active full-shee
   const outcome=local('accept',{...ready,name})
   assert.equal(outcome.state,'verified')
   assert.deepEqual(fs.readFileSync(source),raw)
+})
+
+for(const pending of [true,false])test('identical replacement is not the approved copy while '+(pending?'pending':'verified'),t=>{
+  const {local,root,pick}=setup(t,pending?{write:(f,b)=>{fs.writeFileSync(f,b);throw Error('lost receipt')}}:{})
+  const p=pick(),result=local('accept',p),file=path.join(root,p.relative)
+  assert.equal(result.state,pending?'unknown':'verified')
+  fs.renameSync(file,file+'.old')
+  fs.copyFileSync(file+'.old',file)
+  if(pending)assert.equal(local('check',result).state,'unknown')
+  else assert.equal(local('status',result).changed,true)
+  assert.deepEqual(fs.readFileSync(file),fs.readFileSync(file+'.old'))
+})
+
+test('no file identity in an interrupted legacy record: matching bytes cannot create a receipt',t=>{
+  const {s,root,thread,name,pick,local}=setup(t,{write(fd,b){fs.writeFileSync(fd,b);throw Error('lost')}})
+  const p=pick(),pending=local('accept',p)
+  const file=path.join(s.dir(thread),'review-lock.json')
+  const record=JSON.parse(fs.readFileSync(file))
+  delete record.outputIdentity
+  fs.writeFileSync(file,JSON.stringify(record))
+  const fresh=new ReviewDesk(s)
+  const checked=fresh.local({root,thread},{action:'check',name,...pending})
+  assert.equal(checked.state,'unknown')
+  assert.equal(checked.receipt,null)
+})
+
+test('missing copy after receipt stays missing through restart and cannot be replayed',t=>{
+  const {s,root,thread,name,pick,local}=setup(t)
+  const p=pick(),done=local('accept',p)
+  const saved=path.join(root,p.relative)
+  fs.unlinkSync(saved)
+  const fresh=new ReviewDesk(s)
+  const opened=fresh.local({root,thread},{action:'open',name}).review
+  assert.equal(opened.changed,true)
+  assert.equal(opened.receipt.sha256,done.receipt.sha256)
+  assert.throws(()=>fresh.local({root,thread},{action:'accept',name,...p}))
+  assert.equal(fs.existsSync(saved),false)
 })

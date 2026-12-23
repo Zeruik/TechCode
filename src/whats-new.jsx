@@ -1,4 +1,4 @@
-import {Smartphone,FileSearch,FilePenLine,Check,Scan} from 'lucide-react'
+import {Smartphone,FileSearch,FilePenLine,Check,Scan,AudioLines} from 'lucide-react'
 import {Dialog} from './widgets.jsx'
 import {highlightsVersion} from './release-info.mjs'
 import './whats-new.css'
@@ -13,25 +13,20 @@ export function WhatsNew({close,go,computer,startDesktop}){
   return <Dialog title="本次更新" styleName="whatsNew" close={close}>
     <div className="featureScroll" tabIndex={0}>
       <div className="featureIntro">
-        <div><span>TechCode · {highlightsVersion}</span><h3>Skymouse</h3></div>
+        <div><span>TechCode · {highlightsVersion}</span><h3>接着说，接着做</h3></div>
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
       <ul>
-        <Feature icon={Scan} title="Windows · Skymouse">
-          单击左下角连接全部显示器，右键手选窗口。说出应用和按钮，按提示键急停。
-        </Feature>
-        <Feature icon={Scan} title="本机语音与插话">
-          顶部可听写到草稿。语音对话中启用本机朗读和耳机插话，可说「停一下」打断播报。
-        </Feature>
-        <Feature icon={FileSearch} title="自动查询，无需逐次确认">
-          请指定城市，例如「查询上海今天的天气」。
-        </Feature>
-        <Feature icon={FilePenLine} title="定时任务">
-          在手机工作模式说「每天早上 8 点查上海天气」，点「核对计划」确认创建。电脑运行时，天气会自动发回本对话。
-        </Feature>
-
+        {computer&&<>
+          <Feature icon={Scan} title="Skymouse · 跨屏定位">
+            单击左下角 Skymouse，说出应用和按钮。窗口移动后重新定位，目标不明确就停下。
+          </Feature>
+          <Feature icon={AudioLines} title="连续听写">
+            点输入框旁的麦克风，边说边看。结束听写后核对再发。已有对话里点「＋」可试用耳机插话。
+          </Feature>
+        </>}
         <Feature icon={Smartphone} title="手机接力">
-          重新连接后回到上次的对话。在「工作」查看进度，核对并停止手机发起的任务。
+          同一项目的「手机端」对话收在一起。两端更新后可继续上次的对话，也能展开查看早先记录。
         </Feature>
         <Feature icon={Scan} title="意图锁">
           在手机上比较两种图片位置。核对后另存副本，保留原稿。授权变化时需要重新确认。
@@ -43,6 +38,15 @@ export function WhatsNew({close,go,computer,startDesktop}){
       <details className="releaseHistory">
         <summary>从旧版升级</summary>
         <ul>
+          <Feature icon={FileSearch} title="自动查询，无需逐次确认">
+            请指定城市，例如「查询上海今天的天气」。
+          </Feature>
+          <Feature icon={FilePenLine} title="定时任务">
+            在手机工作模式说「每天早上 8 点查上海天气」，点「核对计划」确认创建。电脑运行时，天气会自动发回本对话。
+          </Feature>
+          <Feature icon={Smartphone} title="手机接力">
+            重新连接后回到上次的对话。在「工作」查看进度，核对并停止手机发起的任务。
+          </Feature>
           <Feature icon={FileSearch} title="手机纯对话自动判断">
             问“小红能做什么”直接回答，问“上海今天几度”查询天气。手机设置里可关闭按需联网。
           </Feature>
@@ -58,7 +62,6 @@ export function WhatsNew({close,go,computer,startDesktop}){
         <p><b>本轮不计入记忆</b></p>
         <p>发送前开启，跳过本轮自动摘要。对话记录仍保留在电脑上。</p>
         <p>停止后可以直接再发，之前的消息保留在暂停队列。</p>
-        <p>手机工作模式可请本地模型制定每日天气计划。请在电脑确认。</p>
         <ul>
           <Feature icon={Smartphone} title="从手机发送大文件">
             PDF 最大 64 MB，Word 和 Excel 最大 16 MB。可指定页码，分块加密传输。

@@ -121,3 +121,19 @@ test('old full and linked or worker file permissions change only after extended 
   await execute({...c,worker:null,allowExpanded:()=>true},write(linked))
   assert.equal(readFileSync(linked,'utf8'),'text')
 })
+
+test('8K named skills past the first 24 remain discoverable, bounded and revocable',async()=>{
+  const rows=Array.from({length:30},(_,i)=>skill('id-'+i,'技能【'+i+'】',true))
+  let permitted=true
+  const c={project:'sample',provider:'local',window:{size:8192},prompt:'请用技能【29】',skills:[],
+    signal:new AbortController().signal,discover:()=>rows,skillCatalog:()=>rows,
+    skillOptions:()=>({enabled:true,permitted})}
+  assert.match(skillIndex(c),/id-29/)
+  assert.doesNotMatch(skillIndex(c),/Safe|demo|id-0/)
+  assert.equal((skillIndex({...c,prompt:rows.map(r=>r.name).join(' ')}).match(/id-/g)||[]).length,3)
+  assert.doesNotMatch(skillIndex({...c,window:{size:32768}}),/id-29/)
+  permitted=false
+  assert.equal(skillIndex(c),'')
+  await assert.rejects(useSkill(c,{name:'id-29'},assert.fail),/审核状态/)
+  assert.equal(c.skills.length,0)
+})

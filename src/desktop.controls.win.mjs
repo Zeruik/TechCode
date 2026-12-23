@@ -12,7 +12,7 @@ export const controlSource=String.raw`
   delegate void ForegroundChange(IntPtr hook,uint kind,IntPtr hwnd,int obj,int child,uint thread,uint stamp);
   [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first,uint last,IntPtr module,ForegroundChange proc,uint processId,uint thread,uint flags);
   [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
-  IntPtr host;
+  IntPtr host,lastNamed;
   int hostProcess;
   IntPtr hook;
   ForegroundChange onForeground;
@@ -28,10 +28,15 @@ export const controlSource=String.raw`
       onForeground=delegate(IntPtr unused,uint kind,IntPtr hwnd,int obj,int child,uint thread,uint stamp){
         // The nonactivating pointer overlay is never an input destination.
         if(IsHandleCreated&&hwnd==Handle)return;
+        if(lastNamed!=IntPtr.Zero&&lastNamed!=hwnd)lastNamed=IntPtr.Zero;
         if(controlView!=null&&unchecked((int)(stamp-controlView.created))>=0)observe(controlView,hwnd);
         if(validating!=null&&unchecked((int)(stamp-validating.created))>=0)observe(validating,hwnd);
       };
       hook=SetWinEventHook(3,3,IntPtr.Zero,onForeground,0,0,0);
+      // A second explicitly named window may already own the foreground
+      // at arm time. An intervening switch invalidates this anchor.
+      var initial=GetForegroundWindow();
+      if(buttonsOnly&&hook!=IntPtr.Zero&&granted.Exists(w=>w.handle==initial))lastNamed=initial;
     }catch{stopWatch();}
   }
   void stopWatch(){
@@ -42,10 +47,17 @@ export const controlSource=String.raw`
     try{return hook!=IntPtr.Zero&&hwnd!=IntPtr.Zero&&hwnd==host&&pid(hwnd)==hostProcess&&IsWindowVisible(host)&&!IsIconic(host);}
     catch{return false;}
   }
+  bool namedAnchor(IntPtr current){
+    if(!buttonsOnly||hook==IntPtr.Zero||current==IntPtr.Zero||current==h||current!=lastNamed)return false;
+    var previous=granted.Find(w=>w.handle==current);
+    return previous!=null&&GetProp(current,prop)==nonce&&pid(current)==previous.process&&
+      IsWindowVisible(current)&&!IsIconic(current)&&IsWindowEnabled(current)&&
+      (previous.keypad==IntPtr.Zero||calculatorChild(previous.keypad,current,previous.keypadOwner));
+  }
   void observe(ControlView v,IntPtr current){
     if(v.expired||current==v.initial)return;
     v.changed=true;
-    if(hook==IntPtr.Zero||(!v.front&&!v.host)){v.expired=true;return;}
+    if(v.peer||hook==IntPtr.Zero||(!v.front&&!v.host)){v.expired=true;return;}
     if(current==v.window)return;
     if(!isHost(current)||(v.hostWindow!=IntPtr.Zero&&v.hostWindow!=current)){v.expired=true;return;}
     v.hostWindow=current;
@@ -63,17 +75,22 @@ export const controlSource=String.raw`
     public IntPtr child;
     public Rectangle box,outer;
     public bool enabled,keyboard,direct;
+    public int keypadOwner;
+    public string before;
     public bool? check,selected;
     public Point center {get{return new Point(box.Left+box.Width/2,box.Top+box.Height/2);}}
+    public bool sameObject(Target b,bool allowFocusChange){
+      return b.enabled&&enabled&&b.child==child&&b.identity==identity&&b.role==role&&
+        b.name==name&&b.keypadOwner==keypadOwner&&b.before==before&&b.direct==direct&&b.check==check&&b.selected==selected&&(allowFocusChange||b.keyboard==keyboard);
+    }
     public bool same(Target b,bool allowFocusChange){
-      return b.enabled&&enabled&&b.child==child&&b.identity==identity&&b.role==role&&b.box==box&&b.outer==outer&&
-        b.name==name&&b.direct==direct&&b.check==check&&b.selected==selected&&(allowFocusChange||b.keyboard==keyboard);
+      return sameObject(b,allowFocusChange)&&b.box==box&&b.outer==outer;
     }
   }
   class ControlView {
     public IntPtr window,keyboard,initial,hostWindow;
     public uint created=unchecked((uint)Environment.TickCount);
-    public bool front,host,expired,changed;
+    public bool front,host,peer,expired,changed,partial;
     public Rectangle client;
     public Stopwatch age=Stopwatch.StartNew();
     public Dictionary<int,Target> items=new Dictionary<int,Target>();
@@ -86,7 +103,7 @@ export const controlSource=String.raw`
     IntPtr current=GetForegroundWindow();
     observe(v,current);
     return !v.expired&&v.window==h&&v.client==box&&v.age.ElapsedMilliseconds<60000&&
-      (!v.changed||allowHost)&&(!v.host||isHost(v.hostWindow))&&
+      (!v.changed||allowHost)&&(!v.host||isHost(v.hostWindow))&&(!v.peer||!v.changed&&namedAnchor(current))&&
       (current!=h||v.changed&&allowHost||activeChild(h)==v.keyboard);
   }
   static bool insideWindow(IntPtr child,IntPtr root,int owner){
@@ -98,6 +115,9 @@ export const controlSource=String.raw`
   }
   static bool nativeButton(IntPtr child){
     return Regex.IsMatch(windowClass(child),@"^(Button$|WindowsForms[0-9]+\.BUTTON\.)",RegexOptions.IgnoreCase);
+  }
+  bool allowedKey(Target t){
+    return buttonsOnly&&t.keypadOwner>0&&t.role=="button";
   }
   static bool independentButton(Target t){
     return t.direct&&(t.role=="button"||t.role=="checkbox"&&t.check.HasValue)&&nativeButton(t.child);
@@ -112,13 +132,16 @@ export const controlSource=String.raw`
     IntPtr size;
     require(SendMessageTimeout(child,0x000D,new IntPtr(text.Capacity),text,2,60,out size)!=IntPtr.Zero);
     require(size.ToInt64()>0&&size.ToInt64()<=96);
-    return text.ToString().Trim();
+    // Native CJK dialogs append a keyboard mnemonic which is not part of the spoken name.
+    return Regex.Replace(text.ToString().Trim(),@"\s*(?:\(&[A-Za-z0-9]\)|（&[A-Za-z0-9]）)$","").Trim();
   }
   static void checkButton(Target t){
     // Limit WM_GETTEXT to native buttons. Never request an edit's content.
     require(independentButton(t));
     string label=nativeCaption(t.child);
     require(label==t.name||label.Replace("&","")==t.name);
+    var state=new Target{child=t.child,enabled=IsWindowEnabled(t.child)};
+    require(buttonState(state,GetWindowLong(t.child,-16))&&state.enabled&&state.role==t.role&&state.check==t.check);
     foreach(var p in buttonCorners(t.box))require(WindowFromPoint(p)==t.child);
   }
   static bool nativeText(IntPtr child){
@@ -176,6 +199,8 @@ export const controlSource=String.raw`
     return true;
   }
   class Scan {
+    public WindowInfo selected;
+    public string digits;
     public List<Target> items=new List<Target>();
     public bool truncated;
     public int nodes;
@@ -273,6 +298,7 @@ export const controlSource=String.raw`
     }
     public Scan read(){
       require(GetProp(window,prop)==lease&&pid(window)==owner);
+      if(selected!=null&&selected.keypad!=IntPtr.Zero){readKeypad(this,selected);return this;}
       if(nativeChildren()||stop())return this;
       var root=UI.AutomationElement.FromHandle(window);
       require(root.Current.ProcessId==owner&&new IntPtr(root.Current.NativeWindowHandle)==window);
@@ -282,7 +308,7 @@ export const controlSource=String.raw`
   }
   Scan scan(Rectangle client){
     require(pendingScan==null||pendingScan.IsCompleted);
-    Scan s=new Scan{window=h,owner=process,client=client,lease=nonce};
+    Scan s=new Scan{selected=granted.Find(w=>w.handle==h),window=h,owner=process,client=client,lease=nonce};
     pendingScan=System.Threading.Tasks.Task.Run(()=>s.read());
     // Keep the overlay responsive while a cross-process UIA provider responds.
     while(!pendingScan.IsCompleted&&s.time.ElapsedMilliseconds<1050){Application.DoEvents();pendingScan.Wait(5);}
@@ -302,10 +328,29 @@ export const controlSource=String.raw`
     while(!pendingHit.IsCompleted&&clock.ElapsedMilliseconds<300){Application.DoEvents();pendingHit.Wait(5);}
     require(pendingHit.Status==System.Threading.Tasks.TaskStatus.RanToCompletion&&pendingHit.Result);
   }
+  // If our own chat obscures the requested button, reveal the leased
+  // window without activating it or moving it. Never move a third party.
+  bool revealNamed(string name){
+    if(!buttonsOnly||!isHost(GetForegroundWindow())||String.IsNullOrEmpty(name)||name.Length>64)return false;
+    var v=controlView;
+    if(v==null||v.changed||!v.host||!matchesView(v,bounds(h)))return false;
+    var matches=new List<Target>();
+    foreach(var item in v.items.Values)if(item.name==name)matches.Add(item);
+    if(matches.Count!=1||!matches[0].enabled)return false;
+    var t=matches[0];
+    IntPtr cover=WindowFromPoint(t.center);
+    if(cover==IntPtr.Zero||GetAncestor(cover,2)!=host||pid(cover)!=hostProcess)return false;
+    if(GetProp(h,prop)!=nonce||!isHost(GetForegroundWindow())||pid(h)!=process)return false;
+    // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE. No always-on-top flag.
+    beforeInput();
+    if(!SetWindowPos(host,h,0,0,0,0,0x13))return false;
+    controlView=null;validating=null;settle(75);
+    return true;
+  }
   object inspectControls(Target clicked=null){
     check();
     IntPtr initial=GetForegroundWindow();
-    var v=new ControlView{window=h,initial=initial,front=initial==h,host=isHost(initial),client=Bounds,keyboard=activeChild(h)};
+    var v=new ControlView{window=h,initial=initial,front=initial==h,host=isHost(initial),peer=namedAnchor(initial),client=Bounds,keyboard=activeChild(h)};
     if(v.host)v.hostWindow=initial;
     validating=v;
     var data=scan(v.client);
@@ -315,20 +360,32 @@ export const controlSource=String.raw`
       // case may a subsequent type use whichever edit happens to have focus.
       if(!v.front||v.keyboard!=clicked.child||!data.items.Exists(t=>t.enabled&&t.keyboard&&
         t.child==clicked.child&&t.role=="edit"&&t.identity==clicked.identity&&t.box==clicked.box))
-        return new {blocked="已发送点击，但目标输入框没有取得焦点。请重新检查，不要直接输入。"};
+        return new {uncertain=true,blocked="已发送点击，但目标输入框没有取得焦点。请重新检查，不要直接输入。"};
+    }
+    if(buttonsOnly&&clicked!=null&&clicked.role=="checkbox"&&clicked.check.HasValue){
+      var boxes=data.items.FindAll(t=>t.name==clicked.name);
+      if(data.truncated||boxes.Count!=1||boxes[0].child!=clicked.child||boxes[0].identity!=clicked.identity||
+          boxes[0].role!="checkbox"||boxes[0].check!=(!clicked.check.Value))
+        return new {uncertain=true,blocked="已发送点击，但原复选框状态未确认。请核对，勿重复点击。"};
     }
     var rows=new List<object>();
     foreach(var t in data.items){
       int id=checked(++nextRef);
       var row=new Dictionary<string,object>{{"ref",id},{"name",t.name},{"role",t.role},{"enabled",t.enabled}};
-      row["actionable"]=t.enabled&&(v.front||v.host&&independentButton(t));
+      row["actionable"]=t.enabled&&(v.front||(v.host||v.peer)&&(independentButton(t)||allowedKey(t)));
       if(t.check.HasValue)row["checked"]=t.check.Value;
       if(t.selected.HasValue)row["selected"]=t.selected.Value;
       if(t.keyboard&&v.front)row["focused"]=true;
       rows.Add(row);v.items.Add(id,t);
     }
+    v.partial=data.truncated;
     controlView=v;
-    return new {layout=layoutInfo(),controls=rows,foreground=v.front,hostForeground=v.host,monitor=Screen.FromHandle(h).DeviceName,truncated=data.truncated};
+    bool digitVerified=false;
+    if(clicked!=null&&clicked.keypadOwner>0&&Regex.IsMatch(clicked.name,"^[0-9]$")){
+      digitVerified=!String.IsNullOrEmpty(data.digits)&&data.digits.EndsWith(clicked.name)&&clicked.before!=data.digits;
+      require(digitVerified);
+    }
+    return new {layout=layoutInfo(),controls=rows,digitVerified=digitVerified,foreground=v.front,hostForeground=v.host,peerForeground=v.peer,monitor=Screen.FromHandle(h).DeviceName,truncated=data.truncated};
   }
   void settle(int ms){
     var clock=Stopwatch.StartNew();
@@ -348,7 +405,11 @@ export const controlSource=String.raw`
         // A window can finish laying out or move focus during its first UIA scan.
         // Retry a read once under the same lease, never replay a click or key.
         stage="inspect";
-        try{return inspectControls();}
+        try{
+          var result=inspectControls();
+          if(a.ContainsKey("requested")&&revealNamed((string)a["requested"]))return inspectControls();
+          return result;
+        }
         catch{
           validating=null;controlView=null;
           settle(60);check();
@@ -357,11 +418,12 @@ export const controlSource=String.raw`
       }
       check();
       if(op=="focus"){
-        if(GetForegroundWindow()!=h){SetForegroundWindow(h);settle(120);}
+        if(GetForegroundWindow()!=h){beforeInput();SetForegroundWindow(h);settle(120);}
         if(GetForegroundWindow()!=h)return new {blocked="目标窗口未取得前台，请手动切换后重新检查控件。"};
         return true;
       }
-      if(v==null||(!v.front&&!v.host)||!matchesView(v,Bounds,true))
+      bool follow=buttonsOnly&&op=="activate";
+      if(v==null||(!v.front&&!v.host&&!v.peer)||!matchesView(v,follow?v.client:Bounds,true))
         return new {blocked="控件已过期或前台窗口、焦点已变化，请先 focus 并重新 inspect。"};
       Target t=null;
       if(op=="activate"||op=="indicate"){
@@ -373,13 +435,42 @@ export const controlSource=String.raw`
           return new {blocked="没有已确认的输入焦点，请先激活可输入控件并核实焦点。"};
       }
       validating=v;
-      bool allowHost=(op=="activate"||op=="indicate")&&independentButton(t);
+      bool allowHost=(op=="activate"||op=="indicate")&&independentButton(t)||op=="activate"&&allowedKey(t);
       if(!allowHost&&(!v.front||v.changed))return new {blocked="此控件需要目标窗口始终位于前台，请切换后重新检查。"};
       stage="refresh";
-      var fresh=scan(v.client);
-      require(fresh.items.Exists(item=>item.same(t,allowHost&&v.changed)));
+      if(follow){
+        var root=granted.Find(item=>item.handle==h);
+        if(root==null||title(h)!=root.label)
+          return new {blocked="窗口标题或内容已变化，未点击。请确认目标后重新发起。"};
+        bool foregroundButton=v.front&&!v.changed&&t.role=="button"&&t.identity.StartsWith("uia:");
+        if(v.partial||String.IsNullOrEmpty(t.name)||!independentButton(t)&&!foregroundButton&&t.keypadOwner==0)
+          return new {blocked="无法核对唯一按钮，未点击。请重新检查窗口。"};
+        // Resolve by the same owner, native object, role, state and label.
+        // A different button at the old point or a label-only match is invalid.
+        var updatedBox=Bounds;
+        var live=scan(updatedBox);
+        var matches=live.items.FindAll(item=>item.name==t.name);
+        if(live.truncated||matches.Count!=1||!matches[0].sameObject(t,allowHost&&v.changed))
+          return new {blocked="按钮不唯一、已更换或状态已变化，未点击。请重新核对目标。"};
+        var next=matches[0];
+        if(updatedBox!=v.client||next.box!=t.box||next.outer!=t.outer){
+          // Wait once for reflow. If it is still moving do not chase it.
+          settle(60);check();
+          if(Bounds!=updatedBox||!matchesView(v,v.client,true))return new {blocked="窗口仍在移动，未点击。请等窗口停稳后重试。"};
+          var settled=scan(updatedBox);
+          var again=settled.items.FindAll(item=>item.name==t.name);
+          if(settled.truncated||again.Count!=1||!again[0].same(next,false))
+            return new {blocked="按钮仍在变化，未点击。请等界面稳定后重试。"};
+          next=again[0];
+        }
+        require(title(h)==root.label&&bounds(h)==updatedBox);
+        v.client=updatedBox;t=next;
+      }else{
+        var fresh=scan(v.client);
+        require(fresh.items.Exists(item=>item.same(t,allowHost&&v.changed)));
+      }
       stage="focus";
-      check();require(matchesView(v,Bounds,allowHost)&&insideWindow(t.child,h,process)&&IsWindowEnabled(t.child));
+      check();require(matchesView(v,Bounds,allowHost)&&(t.keypadOwner!=0?calculatorChild(t.child,h,t.keypadOwner):insideWindow(t.child,h,process))&&IsWindowEnabled(t.child));
       focus=t.child;
       var center=t.center;
       var nextPoint=new Point(center.X-Left,center.Y-Top);
@@ -390,13 +481,23 @@ export const controlSource=String.raw`
       try{
         Application.DoEvents();
         stage="hit";
-        require(WindowFromPoint(center)==focus);
-        if(!t.direct)verifyVirtualHit(t);
+        if(WindowFromPoint(center)!=focus){
+          var hit=WindowFromPoint(center);
+          if(hit!=IntPtr.Zero&&isHost(GetAncestor(hit,2)))return new {blocked="TechCode 挡住了按钮，请移开对话窗口后重试。没有发送点击。"};
+          return new {blocked="目标控件被遮挡，未发送点击。请先露出目标窗口。"};
+        }
+        stage="object";
+        UI.InvokePattern keypad=t.keypadOwner==0?null:verifyKey(t);
+        if(keypad==null&&!t.direct)verifyVirtualHit(t);
         stage="layout";
         require(childBounds(focus)==t.outer);
         stage="button";
-        if(allowHost)checkButton(t);
+        if(keypad!=null){
+          require(!v.changed);
+          foreach(var p in buttonCorners(t.box))require(WindowFromPoint(p)==focus);
+        }else if(allowHost)checkButton(t);
         stage="final";
+        if(follow)require(title(h)==granted.Find(item=>item.handle==h).label);
         require(matchesView(v,bounds(h),allowHost)&&WindowFromPoint(center)==focus);
         if(op=="indicate"){
           // Static, non-activating marker. Never focus the control or send input.
@@ -407,7 +508,7 @@ export const controlSource=String.raw`
             Refresh();
             var clock=Stopwatch.StartNew();
             while(clock.ElapsedMilliseconds<1450){
-              if(!matchesView(v,bounds(h),allowHost)||!insideWindow(t.child,h,process)||
+              if(!matchesView(v,bounds(h),allowHost)||!(t.keypadOwner!=0?calculatorChild(t.child,h,t.keypadOwner):insideWindow(t.child,h,process))||
                 !IsWindowEnabled(t.child)||childBounds(t.child)!=t.outer||!IsWindowVisible(Handle))break;
               settle(30);
             }
@@ -415,38 +516,59 @@ export const controlSource=String.raw`
           }finally{indicated=Rectangle.Empty;Invalidate();}
         }
         if(op=="activate"){
-          if(nativeClick){
+          if(keypad!=null){
+            require(GetProp(h,prop)==nonce&&calculatorChild(focus,h,t.keypadOwner)&&!v.changed&&GetForegroundWindow()==v.initial&&WindowFromPoint(center)==focus);
+            beforeInput();sent=true;keypad.Invoke();
+          }else if(nativeClick){
             // Send a single bounded, directed BM_CLICK. On success the native
             // handler returned, so read back immediately rather than guessing
             // a fixed delay. Timeout or modal reentrancy must never retry.
             require(GetProp(h,prop)==nonce&&insideWindow(focus,h,process)&&IsWindowEnabled(h)&&IsWindowEnabled(focus));
             IntPtr result;
-            sent=true;
+            beforeInput();sent=true;
             require(SendMessageTimeout(focus,0x00F5,IntPtr.Zero,IntPtr.Zero,35,180,out result)!=IntPtr.Zero);
           }
           else{
             Point p=center;require(ScreenToClient(focus,ref p));
             int at=(p.X&65535)|(p.Y<<16);
-            post(0x200,0,at);post(0x201,1,at);post(0x202,0,at);
+            post(0x200,0,at);postPair(0x201,1,at,0x202,0,at);
           }
         }else if(op=="type"){
           foreach(char ch in (string)a["text"]){require(GetForegroundWindow()==h&&activeChild(h)==focus);post(0x102,(int)ch,1);}
         }else{
-          int code=(int)a["code"];post(0x100,code,1);post(0x101,code,unchecked((int)0xc0000001));
+          int code=(int)a["code"];postPair(0x100,code,1,0x101,code,unchecked((int)0xc0000001));
         }
         sent=true;
       }finally{
-        bool redraw=sent&&pointer!=nextPoint;
-        if(sent)pointer=nextPoint;
-        if(hideOverlay){Show();SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53);}
-        if(hideOverlay||redraw)Refresh();
+        if(hideOverlay){
+          if(sent)pointer=nextPoint;
+          Show();SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53);Refresh();
+        }else if(sent)drawPointer(nextPoint);
       }
       if(op!="activate")return true;
-      if(!nativeClick)settle(35);
-      return inspectControls(t);
+      stage="readback";
+      // A native handler can post a foreground/focus change just before it
+      // returns. Drain pending events before taking the next observation.
+      if(nativeClick)Application.DoEvents();else settle(35);
+      object updated;
+      try{updated=inspectControls(t);}
+      catch{
+        // One fresh read, only for the SAME acknowledged independent button.
+        // Do not invoke it again, restore focus, or retry uncertain sends.
+        if(!nativeClick||!buttonsOnly||!independentButton(t)||pendingScan!=null&&!pendingScan.IsCompleted)throw;
+        validating=null;controlView=null;
+        settle(40);
+        var fg=GetForegroundWindow();
+        require(fg==h||isHost(fg)||namedAnchor(fg));
+        require(pid(h)==process&&GetProp(h,prop)==nonce&&Bounds==v.client&&bounds(h)==v.client);
+        beforeInput();
+        updated=inspectControls(t);
+      }
+      if(buttonsOnly&&GetForegroundWindow()==h)lastNamed=h;
+      return updated;
     }catch{
       controlView=null;
-      if(sent)return new {blocked="输入请求的结果未确认。请重新检查控件，勿重复操作。"};
+      if(sent)return new {uncertain=true,blocked=stage=="readback"?"操作已发送，暂时无法读回结果。请核对目标，不要重复点击。":"输入请求的结果未确认。请重新检查控件，勿重复操作。"};
       return new {blocked="控件不可用、已变化、被遮挡或读取超时，未完成操作，请重新 inspect。["+stage+"]"};
     }finally{validating=null;}
   }

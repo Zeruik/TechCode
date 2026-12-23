@@ -17,13 +17,21 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [官网浏览 3.x 全部更新](https://zeruik.top/releases-3.html)
 
+**3.1.7** · 边说边写，手机接着聊。Windows 上的窗口移了位置，点击前再核对一次。
+
+| 试一试 | 看结果 |
+| --- | --- |
+| 请 Skymouse 找到一个应用，点击指定按钮，然后移动窗口 | 同一个控件可以重新定位。按钮被替换或重名时停下核对。[OpenMouse 独立源码和演示](https://github.com/Zeruik/OpenMouse) |
+| 点击 Windows 输入框旁的麦克风，连说几句话 | 说话时预览，停顿后分段写入。结束听写保留末句，核对后自己发送。 |
+| 两端更新后重开手机对话 | 同一项目的手机记录可以展开。也可以让受信手机在本轮操作中请求急停。[操作指南](docs/handoff-3.1.md) |
+
 **3.1.6** 在 Windows 工作对话单击 Skymouse，跨屏自动找窗口。顶部可听写，语音对话可试用耳机插话。
 
 **3.1.5** 在 Windows 上说出应用和按钮即可跨屏操作。**3.1.4** 支持手机确认定时天气。**3.1.3** 支持手机编辑和暂停计划。
 
 ### 体验双端接力
 
-[桌面版下载与校验](https://github.com/Zeruik/TechCode/releases/tag/v3.1.6) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.4) · [双端操作指南](docs/handoff-3.1.md) · [官网在线体验](https://zeruik.top/#demo) · [45 秒双语实录](https://zeruik.top/media/handoff-2b618e62ef.mp4)
+[桌面版下载与校验](https://github.com/Zeruik/TechCode/releases/tag/v3.1.7) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.7) · [双端操作指南](docs/handoff-3.1.md) · [官网在线体验](https://zeruik.top/#demo) · [45 秒双语实录](https://zeruik.top/media/handoff-2b618e62ef.mp4)
 
 在电脑上选中第 2 页的一张图，在手机上对比左右两个位置，再确认要留下的版本。TechCode 把结果另存，供你重新打开检查。电脑撤销分享或更换底稿时，手机会说明审阅为何结束，并关闭此前的确认入口。
 

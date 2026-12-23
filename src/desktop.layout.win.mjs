@@ -87,8 +87,12 @@ export const layoutSource=String.raw`
         (int)observed["width"]!=seen.outer.Width||(int)observed["height"]!=seen.outer.Height)
         return new {blocked="目标位置、焦点或窗口状态已变化。请重新检查窗口再操作。"};
       int style=GetWindowLong(h,-16),extended=GetWindowLong(h,-20);
-      // Caption + sizing border, not a child, popup, tool window or no-activate surface.
-      if((style&0x00C40000)!=0x00C40000||(style&unchecked((int)0xC0000000))!=0||(extended&0x08000080)!=0)
+      // A packaged Calculator can have WS_POPUP even on its actual resizable
+      // desktop frame. Only a move of that precise verified root is exempt.
+      var selected=granted.Find(w=>w.handle==h);
+      bool calcMove=op=="moveWindow"&&selected!=null&&calculatorChild(selected.keypad,h,selected.keypadOwner)
+        &&windowClass(h)=="ApplicationFrameWindow"&&GetAncestor(h,3)==h;
+      if((style&0x00C40000)!=0x00C40000||(style&0x40000000)!=0||(style&Int32.MinValue)!=0&&!calcMove||(extended&0x08000080)!=0)
         return new {blocked="只支持可调整大小的普通顶层窗口，未调整。"};
       var before=seen.outer;
       bool moving=op=="moveWindow",sizing=op=="resizeWindow",maximize=op=="maximize";
@@ -112,6 +116,7 @@ export const layoutSource=String.raw`
         // No activation, owner/Z-order changes, async work or sibling windows.
         uint flags=0x0004|0x0010|0x0200|(moving?0x0001u:0x0002u);
         sent=true;
+        beforeInput();
         require(SetWindowPos(h,IntPtr.Zero,next.Left,next.Top,next.Width,next.Height,flags));
       }else{
         require(maximize||op=="restore");
@@ -122,6 +127,7 @@ export const layoutSource=String.raw`
         IntPtr result;
         sent=true;
         // Address one leased HWND. No global shortcut, focus call or posted retry.
+        beforeInput();
         require(SendMessageTimeout(h,0x0112,(IntPtr)(maximize?0xF030:0xF120),IntPtr.Zero,0x23,800,out result)!=IntPtr.Zero);
       }
       // Mixed-DPI apps and min/max constraints can change the requested bounds.

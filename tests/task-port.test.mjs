@@ -519,3 +519,51 @@ test('Only the initiating phone can confirm the exact pending plan once, without
   assert.deepEqual(decisions,[true])
   assert.equal(card(),null)
 })
+
+test('window assistance is progress-only, scoped to one explicit pair and turn',t=>{
+  const {port,c,turn,call,jobs,req}=fixture(t)
+  c.options={mode:'review'}
+  Object.assign(turn,{status:'running',mode:'review',companion:undefined})
+  jobs.get=()=>({chat:c})
+  let session='original',lease='private-lease',revision=7,reminded=false
+  const requests=[]
+  port.windowPeer=()=>session
+  port.computer={
+    sharedProgress:(peer,id,last)=>peer==='original'&&id===c.id&&last===turn.id&&lease?
+      {phase:'waiting',guide:false,expires:9000,app:'private sample',lease,revision,reminded}:undefined,
+    phoneRequest:(...args)=>requests.push(args)
+  }
+  const get=()=>call('thread.history').phone.coDrive
+  assert.equal(get(),undefined)
+  port.trustedPhone=true
+  const share=get(),packet={...req(),ticket:share.ticket,reminder:share.reminder}
+  assert.equal(share.phase,'waiting')
+  assert.doesNotMatch(JSON.stringify(share),/private|original/)
+  assert.throws(()=>call('window.approve',packet))
+  assert.throws(()=>call('window.stop',{...req(),ticket:share.ticket,device:'other'}))
+  session='another'
+  assert.equal(get(),undefined)
+  assert.throws(()=>call('window.stop',{...req(),ticket:share.ticket}))
+  session='original'
+  assert.ok(call('window.remind',{...packet,id:randomUUID()}).accepted)
+  reminded=true
+  assert.equal(get().reminder,undefined)
+  assert.throws(()=>call('window.remind',{...packet,id:randomUUID()}))
+  reminded=false
+  revision++
+  assert.throws(()=>call('window.remind',{...packet,id:randomUUID()}))
+  lease='changed'
+  assert.throws(()=>call('window.stop',{...packet,id:randomUUID()}))
+  const stop={...req(),ticket:get().ticket}
+  c.followups=[{id:randomUUID(),text:'next',device:'desktop'}]
+  assert.notEqual(req().revision,stop.revision)
+  assert.throws(()=>call('window.stop',{...stop,id:randomUUID(),turn:randomUUID()}))
+  const prior=c.options.mode
+  c.options.mode='read'
+  assert.throws(()=>call('window.stop',{...stop,id:randomUUID()}))
+  c.options.mode=prior
+  // Queue edits during a confirmation sheet must not block a stop of the same lease.
+  assert.ok(call('window.stop',stop).accepted)
+  assert.ok(call('window.stop',stop).duplicate)
+  assert.deepEqual(requests.map(r=>r.at(-1)),['remind','stop'])
+})

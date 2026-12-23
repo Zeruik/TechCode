@@ -45,6 +45,13 @@ function samePicture(r,doc){
     return true
   }catch{return false}
 }
+function fileIdentity(root,file,st){
+  return token([stamp(stat(root)),stamp(stat(path.dirname(file))),stamp(st)])
+}
+function changedCopy(r,copy){
+  // Older completed receipts only recorded the content digest.
+  return copy.source!==r.receipt.sha256||('outputIdentity' in r&&copy.identity!==r.outputIdentity)
+}
 function regular(root,name){
   ensure(typeof name==='string'&&name.length<=500&&!path.isAbsolute(name)&&
     !name.split(/[\\/]/).some(t=>t==='..'||t==='.')&&!/[\u202a-\u202e\u2066-\u2069]/u.test(name)&&
@@ -63,7 +70,7 @@ function regular(root,name){
     }
     const end=stat(inside(root,name))
     ensure(end&&stamp(st)===stamp(end)&&before.mtimeNs===end.mtimeNs&&before.ctimeNs===end.ctimeNs&&end.size===st.size,expired)
-    return {raw,source:sha(raw),identity:token([stamp(stat(root)),stamp(stat(path.dirname(file))),stamp(st)])}
+    return {raw,source:sha(raw),identity:fileIdentity(root,file,st)}
   }finally{fs.closeSync(fd)}
 }
 
@@ -83,11 +90,15 @@ function syncFolder(file){
   const f=fs.openSync(path.dirname(file),'r')
   try{fs.fsyncSync(f)}finally{fs.closeSync(f)}
 }
-function publish(filename,bytes){
+function publish(filename,bytes,created,write){
   // The approved copy name is stable across clients and restarts. Even if
   // the response or the process is lost we never reopen it for writing.
   const fd=fs.openSync(filename,'wx',0o600)
-  try{fs.writeFileSync(fd,bytes);fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+  try{
+    created(fs.fstatSync(fd,{bigint:true}))
+    write(fd,bytes)
+    fs.fsyncSync(fd)
+  }finally{fs.closeSync(fd)}
   syncFolder(filename)
 }
 const genericCopy=(name,id)=>path.join(path.dirname(name),path.basename(name,path.extname(name)).slice(0,74).replace(/[\ud800-\udbff]$/,'')+' · '+id.slice(0,8)+path.extname(name))
@@ -114,7 +125,7 @@ export class ReviewDesk{
       if(this.canGrant(port,this.context(port.root,thread)))return {task:n.task,why:n.why}
     }catch{}
   }
-  constructor(store,{thumbnail,now=Date.now,signal=()=>{},write=publish,busy=()=>false}={}){
+  constructor(store,{thumbnail,now=Date.now,signal=()=>{},write=fs.writeFileSync,busy=()=>false}={}){
     Object.assign(this,{store,thumbnail,now,signal,write,busy})
     this.cells=new CellLinks({regular,available,busy,atomic})
   }
@@ -282,7 +293,7 @@ export class ReviewDesk{
       ...(ctx.remote?{}:{file:r.name,relative:r.output,shareable:this.canGrant(port,ctx),device:grant?token(grant.port.device).slice(0,8):undefined})}
     if(ctx.remote)summary.trail=summary.trail.filter(e=>e.rev>=grant.since&&(!r.pinned||!e.object||e.object===r.pinned))
     if(r.state==='verified'){
-      try{summary.changed=regular(ctx.root,r.output).source!==r.receipt.sha256}
+      try{summary.changed=changedCopy(r,regular(ctx.root,r.output))}
       catch{summary.changed=true}
     }
     if(r.state==='writing'||r.state==='unknown'||terminal.has(r.state))return summary
@@ -336,7 +347,7 @@ export class ReviewDesk{
         typeOf(r.output)==='pptx'&&!this.busy(ctx,r),expired)
       available(root,r.output)
       const copy=regular(root,r.output)
-      ensure(copy.source===r.receipt.sha256,expired)
+      ensure(!changedCopy(r,copy),expired)
       return {r,copy,file:inside(root,r.output)}
     }
     const {r,copy,file}=fetch()
@@ -381,10 +392,10 @@ export class ReviewDesk{
     // modify the copy. Relocate the user only while its bytes still match.
     if(op==='slide'){
       ensure(typeof a.name==='string'&&typeOf(a.name)==='pptx',expired)
-      const {raw,source}=regular(root,a.name)
+      const {raw,source,identity}=regular(root,a.name)
       if(a.source!==undefined)ensure(source===a.source,expired)
       const recorded=r?.state==='verified'&&r.output===a.name
-      const changed=recorded&&source!==r.receipt?.sha256
+      const changed=recorded&&changedCopy(r,{source,identity})
       const matching=recorded&&!changed
       const page=a.page??(matching?r.page:1)
       const {view}=inspectOffice(raw,'pptx',page,this.thumbnail&&((bytes)=>this.thumbnail(bytes,true)))
@@ -583,7 +594,16 @@ export class ReviewDesk{
       const final=regular(ctx.root,r.name)
       ensure(final.source===r.source&&final.identity===r.identity&&
         inside(ctx.root,r.output,true)===file&&!this.busy(ctx,r)&&valid(),expired)
-      this.write(file,bytes)
+      publish(file,bytes,st=>{
+        // Persist the identity of the exclusively created handle before any
+        // payload. Matching bytes at the same path cannot prove authorship.
+        ensure(st.isFile()&&st.nlink===1n&&st.ino!==0n,expired)
+        const pending=this.load(ctx)
+        ensure(pending?.task===r.task&&pending.revision===r.revision&&pending.state==='writing',expired)
+        r.outputIdentity=fileIdentity(ctx.root,file,st)
+        atomic(ctx.file,r)
+        ensure(valid()&&!this.busy(ctx,r)&&stamp(stat(inside(ctx.root,r.output)))===stamp(st),expired)
+      },this.write)
     }catch{
       this.append(ctx,r,'unknown','unconfirmed')
       return
@@ -598,7 +618,7 @@ export class ReviewDesk{
       const doc=this.readSource(ctx,r)
       const plan=this.plan(doc,r)
       const copy=regular(ctx.root,r.output)
-      ensure(copy.source===r.expected)
+      ensure(copy.identity===r.outputIdentity&&copy.source===r.expected)
       proof=verifyOffice(doc,plan,copy.raw)
       const links=this.cells.prepare(ctx,r,proof)
       if(links)this.cells.save(ctx,links)

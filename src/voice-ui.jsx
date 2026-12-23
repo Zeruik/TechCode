@@ -4,10 +4,14 @@ import {I,call,IconBtn} from './widgets.jsx'
 import {voices,dynamicVoices,wave,voiceOptions,readable} from './audio.mjs'
 import {providers} from './providers.mjs'
 const rpc=(kind,a={})=>call('audio',{kind,...a})
+import {streamMic,joinDictation} from './live-mic.mjs'
 import {VoiceFocus,watchTracks,stopTracks} from './voice-focus.mjs'
 const focus=new VoiceFocus()
 focus.watch(window.desktop,document,window)
 export const quietVoice=()=>focus.quiet()
+export function roomDictation(roomKey,options){
+  return streamMic({...options,screen:false,focus,request:(op,args)=>call(op,{...args,roomKey})})
+}
 export function VoiceSettings({s,act,connect}){
   const v=voiceOptions(s.voice)
   const change=x=>act('voice',x)
@@ -25,7 +29,8 @@ export function VoiceSettings({s,act,connect}){
   const vendors=Object.keys(voices).map(k=><option value={k} key={k}>{providers[k].brand}{!s.saved[k]?' · 未配置密钥':''}</option>)
   return <>
     <h3>语音输入</h3><div className="box">
-      <div className="lineChoice"><span>转写服务</span><select aria-label="语音输入服务商" value={v.asr} onChange={e=>change({asr:e.target.value})}>
+      {s.os==='Windows'&&<p className="fine">本机连续听写 · 点击输入框的麦克风即可使用。边说边出字，停顿后逐段追加到草稿。切出窗口停止，语音不会自动发送。配置云端后，可单独点声波按钮使用本机听写。</p>}
+      <div className="lineChoice"><span>云端转写</span><select aria-label="语音输入服务商" value={v.asr} onChange={e=>change({asr:e.target.value})}>
         <option value="">未启用</option>{vendors}</select></div>
       <p className="fine">单次录音最多 2 分钟。结束后交给所选平台转写，只填入草稿。录音中取消或锁屏会丢弃本段，已送出的请求无法收回。</p>
     </div>
@@ -49,6 +54,52 @@ export async function encode(blob){
     for(let i=0;i<raw.length;i++)pcm[i]=Math.round(Math.max(-1,Math.min(1,raw[i]))*32767)
     return wave(new Uint8Array(pcm.buffer),16000)
   }finally{pcm.fill(0);raw.fill(0)}
+}
+export function DictationStatus({live}){
+  if(!live)return null
+  const {draft,phase,missed,review}=live
+  return <div className="liveCaption" data-phase={phase}>
+    <span role="status">{phase==='opening'?'准备本机听写…':phase==='ending'?'正在整理末句…':'听写中'}</span>
+    <span className={draft?'raw':''} dir="auto">{draft||(missed?'有一句没听清，请核对草稿。':review?'部分文字请核对。':phase==='listening'?'继续说，停顿时自动分段。点停止后可发送。':'录音只在本机处理。')}</span>
+  </div>
+}
+export function DraftMic({s,edit,draft,configure,notify,localScreen=false,live,update,blocked}){
+  const ref=useRef(),text=useRef(draft)
+  text.current=draft
+  const cloud=!localScreen&&voiceOptions(s.voice).asr
+  const mine=live?.token&&live.token===ref.current?.token
+  useEffect(()=>()=>ref.current?.cancel(),[s.chat,s.project,s.provider,s.language,cloud])
+  useEffect(()=>{if(blocked)ref.current?.cancel()},[blocked])
+  if(s.os!=='Windows')return <MicButton s={s} append={value=>edit(d=>d+value)} configure={configure} notify={notify}/>
+  function start(){
+    if(ref.current||blocked)return
+    const active=streamMic({request:call,screen:localScreen,focus,
+      report:value=>{if(ref.current===active)update(value)},
+      commit:segments=>{
+        if(ref.current!==active)return
+        text.current=joinDictation(text.current,segments)
+        edit(before=>{
+          try{return joinDictation(before,segments)}catch{return before}
+        })
+      },
+      finished:warning=>{
+        if(ref.current!==active)return
+        ref.current=null
+        update(old=>old?.token===active.token?null:old)
+        if(warning)notify(warning)
+      }})
+    ref.current=active
+    active.start()
+  }
+  if(mine)return <div className="recording">
+    {live.phase==='listening'&&<IconBtn className="danger" icon={Square} label="结束听写，保留末句" onClick={()=>ref.current?.finish()}/>}
+    <IconBtn icon={X} label="关闭麦克风，丢弃未定稿的末句" onClick={()=>ref.current?.cancel()}/>
+  </div>
+  return <>
+    <button type="button" className="iconBtn liveMic" disabled={!!live||!!blocked} aria-label={localScreen?'跨屏连续听写':'连续听写'}
+      title="连续听写 · 本机识别，停顿分段，点击停止后再发送" onClick={start}><I icon={cloud?AudioLines:Mic}/>{!localScreen&&!cloud&&<span>听写</span>}</button>
+    {cloud&&!live&&<MicButton s={s} append={value=>edit(d=>d+value)} configure={configure} notify={notify}/>}
+  </>
 }
 export function MicButton({s,append,configure,notify,trigger,localScreen=false}){
   const [state,S]=useState(''),ref=useRef(),add=useRef();add.current=append

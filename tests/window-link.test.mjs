@@ -4,7 +4,7 @@ import {Computer,command,stopKey} from '../src/desktop.mjs'
 import {execute} from '../src/actions.mjs'
 
 const scope={chat:null,project:'mock',model:'test-model',provider:'local',mode:'review',access:'full'}
-async function prepare(auto=true,multi=false,vision=true,guide=false){
+async function prepare(auto=true,multi=false,vision=true,guide=false,notify=()=>{}){
   const ops=[],cancel=[],shortcuts=new Map()
   const helper={run:async args=>{
     ops.push(args)
@@ -13,7 +13,7 @@ async function prepare(auto=true,multi=false,vision=true,guide=false){
     return true
   },stop:()=>ops.push('stop')}
   const control=new Computer({register:(key,cb)=>{shortcuts.set(key,cb);return true},unregister:key=>shortcuts.delete(key)},
-    ()=>{},id=>cancel.push(id),()=>helper)
+    notify,id=>cancel.push(id),()=>helper)
   const rows=await control.list()
   assert.equal(rows.length,multi?2:1)
   await control.select({id:'fake',guide,ids:multi?['fake','second']:undefined,auto},scope,()=>true,vision)
@@ -379,5 +379,164 @@ test('automatic named control binds button, order, single dispatch and live acce
     access=false
     await assert.rejects(go({op:'activate',ref:2}))
     assert.deepEqual(calls,['inspect','inspect','activate','inspect'])
+  }finally{control.stop()}
+})
+
+test('phone must be enabled by desktop and can never inject an action', async t=>{
+  const {control,c,ops,cancel}=await prepare(false)
+  t.after(()=>control.stop())
+  const peer='paired'
+  const get=()=>control.sharedProgress(peer,c.chatId,c.id)
+  assert.equal(get(),undefined)
+  control.link.windowPeer=peer
+  assert.equal(control.sharedProgress(peer,'other',c.id),undefined)
+  assert.equal(control.sharedProgress(peer,c.chatId,'late'),undefined)
+  const send=action=>control.phoneRequest(peer,c.chatId,c.id,get().lease,action)
+  assert.throws(()=>send('click'))
+  let allow
+  const pending=control.control(c,{op:'see'},()=>new Promise(resolve=>allow=resolve))
+  assert.equal(get().reminded,false)
+  send('remind')
+  assert.equal(get().reminded,true)
+  assert.throws(()=>send('remind'))
+  send('stop')
+  allow()
+  await assert.rejects(pending)
+  assert.equal(get(),undefined)
+  assert.deepEqual(cancel,['chat'])
+  assert.equal(ops.some(r=>r.op==='see'),false)
+})
+
+test('control lease respects monotonic expiry, single-use evidence and late replies',async()=>{
+  const {controlLease}=await import('../src/control-lease.mjs')
+  let wall=100000,mono=100
+  const l=controlLease(1,()=>wall,()=>mono)
+  assert.throws(()=>controlLease(99))
+  const read=l.begin(1,true,null,false)
+  l.finish(read,true)
+  const seen=l.observation
+  assert.throws(()=>l.checkView(seen,2))
+  const stamp=l.begin(1,false,seen,true)
+  assert.throws(()=>l.begin(1,false,seen,true))
+  l.finish(stamp,true)
+  assert.throws(()=>l.finish(stamp,true))
+  mono+=30001;wall-=90000
+  assert.throws(()=>l.checkView(l.observation,1))
+  assert.ok(l.left()<=29999)
+  const late=l.begin(1,true,null,false)
+  mono+=30000
+  assert.throws(()=>l.finish(late,true))
+  assert.equal(l.left(),0)
+})
+
+test('arm rejects a foreground conflict or malformed reply, releases both hotkeys and does not retry',async()=>{
+  for(const reply of [{blocked:'foreground'},{ok:true},null]){
+    const keys=new Set(),ops=[]
+    const helper={run:async a=>{
+      ops.push(a.op)
+      return a.op==='list'?[{id:'one',label:'test',app:'demo'}]:reply
+    },stop:()=>ops.push('stop')}
+    const c=new Computer({register:key=>{keys.add(key);return true},unregister:key=>keys.delete(key)},()=>{},assert.fail,()=>helper)
+    await c.list()
+    await assert.rejects(c.select({id:'one'},scope,()=>true),reply?.blocked?/前台/:/窗口不可用/)
+    assert.equal(keys.size,0)
+    assert.deepEqual(ops,['list','arm','stop'])
+    assert.ok(!c.state().computerActive)
+  }
+})
+
+test('phone stop during dispatch preserves committed effects and rejects queued work and late answers',async t=>{
+  const {TaskPort}=await import('../src/task-port.mjs')
+  const {TaskLedger}=await import('../src/task-ledger.mjs')
+  const {unverified}=await import('../src/control-lease.mjs')
+  const {randomUUID}=await import('node:crypto')
+  const order=[],effects=[],messages=[]
+  const {control,c,cancel,shortcuts}=await prepare(true,false,true,false,m=>{if(m)messages.push(m)})
+  const ledger=new TaskLedger(':memory:')
+  t.after(()=>{control.stop();ledger.close()})
+  const root=process.cwd(),turn={id:c.id,mode:'review',status:'running',items:[],prompt:'sample'}
+  const chat={id:c.chatId,project:root,provider:'local',turns:[turn],options:{mode:'review'}}
+  const store={prefs:{projects:[root]},history:new Map([[chat.id,chat]]),get:()=>chat}
+  const device='paired'
+  const port=new TaskPort({store,root,ledger,device,control:true,trustedPhone:true,
+    valid:()=>true,jobs:{get:()=>({chat})}})
+  port.computer=control
+  port.windowPeer=()=>device
+  control.link.windowPeer=device
+  const call=(op,args={})=>port.handle({op,device,v:1,project:port.project,thread:chat.id,...args})
+  const history=()=>call('thread.history')
+  const auto=(_s,_patch,ok)=>assert.equal(ok,true)
+  const run=input=>control.control(c,input,auto)
+  const helper=control.link.helper,original=helper.run
+  let acknowledge,entered
+  const started=new Promise(resolve=>{entered=resolve})
+  const delayed=new Promise(resolve=>{acknowledge=resolve})
+  helper.run=async(cmd,stamp)=>{
+    order.push('dispatch '+cmd.op)
+    if(cmd.op!=='click')return original(cmd,stamp)
+    effects.push(cmd.x)
+    order.push('commit '+cmd.x)
+    if(cmd.x===2){entered();return delayed}
+    return true
+  }
+  await run({op:'see'})
+  await run({op:'click',x:1,y:2})
+  order.push('ack 1')
+  await run({op:'see'})
+  const h=history(),ticket=h.phone.coDrive.ticket
+  const stop={turn:c.id,revision:h.revision,ticket,id:randomUUID()}
+  const pending=run({op:'click',x:2,y:2})
+  await Promise.race([started,pending])
+  // Queue a fresh observation, then input. Even the observation must not reach the helper.
+  const next=pending.then(()=>{},()=>{}).then(async()=>{
+    await run({op:'see'})
+    await run({op:'click',x:3,y:2})
+  })
+  order.push('queue 3')
+  assert.deepEqual(effects,[1,2])
+  assert.equal(history().phone.coDrive.phase,'controlling')
+  assert.equal(history().phone.coDrive.ticket,ticket)
+  assert.equal(call('window.stop',stop).accepted,true)
+  order.push('stop accepted')
+  assert.equal(messages.at(-1),unverified)
+  assert.equal(control.link,null)
+  assert.equal(shortcuts.size,0)
+  assert.equal(call('window.stop',stop).duplicate,true)
+  assert.throws(()=>call('window.stop',{...stop,id:randomUUID()}))
+  order.push('late ack 2')
+  acknowledge(true)
+  await Promise.all([assert.rejects(pending),assert.rejects(next)])
+  assert.deepEqual(cancel,[chat.id])
+  assert.deepEqual(effects,[1,2])
+  assert.equal(messages.at(-1),unverified)
+  assert.deepEqual(order,['dispatch see','dispatch click','commit 1','ack 1','dispatch see',
+    'dispatch click','commit 2','queue 3','stop accepted','late ack 2'])
+  t.diagnostic(order.join(' -> '))
+})
+
+test('an already drawn phone offer cannot silently switch between two paired sessions',async()=>{
+  const {control}=await prepare()
+  try{
+    let peer='first'
+    control.phoneOffer=()=>peer
+    const offer=()=>control.state().computerActive.phoneOffer
+    const first=offer()
+    assert.ok(first)
+    assert.equal(offer(),first)
+    peer='second'
+    assert.throws(()=>control.shareWithPhone(first),/失效/)
+    assert.ok(!control.link.windowPeer)
+    const second=offer()
+    assert.ok(second&&second!==first)
+    peer=null
+    assert.equal(offer(),undefined)
+    peer='second'
+    assert.throws(()=>control.shareWithPhone(second))
+    const fresh=offer()
+    assert.ok(fresh&&fresh!==second)
+    control.shareWithPhone(fresh)
+    assert.equal(control.link.windowPeer,peer)
+    assert.equal(offer(),undefined)
+    assert.throws(()=>control.shareWithPhone(fresh))
   }finally{control.stop()}
 })

@@ -54,6 +54,35 @@ class CounterForm : Form {
       live.Click+=(s,e)=>{count.Text="Count "+(++clicks);};
       off.Click+=(s,e)=>{rejected++;};
       f.Controls.AddRange(new Control[]{live,off,tick,count,edit});
+      // Reflow after inspection. The button under the old point is a trap,
+      // never the authorized target. Nothing outside this fixture is touched.
+      Action<string> change=op=>{
+        if(op=="move")f.Left+=360;
+        else if(op=="screen"){
+          var second=Array.Find(Screen.AllScreens,a=>!a.Primary);
+          if(second==null)throw new InvalidOperationException();
+          f.Location=new Point(second.WorkingArea.Left+60,second.WorkingArea.Top+100);
+        }else if(op=="swap"||op=="ambiguous"){
+          var first=live.Bounds;live.Bounds=off.Bounds;
+          off.Bounds=first;off.Enabled=true;off.Text=op=="ambiguous"?live.Text:"Decoy";
+        }else if(op=="covered"){
+          off.Enabled=true;off.Text="Decoy";off.Bounds=live.Bounds;off.BringToFront();
+        }else if(op=="popup"){
+          var cover=new CounterForm{Text="Overlay",passive=true,FormBorderStyle=FormBorderStyle.None,
+            TopMost=true,StartPosition=FormStartPosition.Manual,Bounds=f.RectangleToScreen(live.Bounds)};
+          var trap=new Button{Text="Decoy",Dock=DockStyle.Fill};
+          trap.Click+=(s,e)=>{rejected++;};
+          cover.Controls.Add(trap);cover.Show(f);
+        }else if(op=="replace"){
+          var box=live.Bounds;live.Dispose();off.Bounds=box;off.Text="Increment";off.Enabled=true;
+        }else if(op=="duplicate"){off.Enabled=true;off.Text="Increment";}
+        else if(op=="rename")live.Text="Different";
+        else if(op=="title")f.Text="Changed "+args[0];
+        else if(op=="disabled")live.Enabled=false;
+        else if(op=="state-changed")tick.Checked=true;
+        else if(op!="state")throw new InvalidOperationException();
+        if(op!="state")f.Update();
+      };
       var json=new JavaScriptSerializer();
       Action reply=()=>Console.WriteLine(json.Serialize(new {clicks,rejected,ticked=tick.Checked,
           clean=edit.Text=="SyntheticHiddenValue74",target}));
@@ -62,7 +91,7 @@ class CounterForm : Form {
         if(!input.IsCompleted)return;
         string op=input.Result;
         if(op==null||op=="close"){f.Close();return;}
-        if(op!="state"){Environment.Exit(2);return;}
+        change(op);
         reply();input=Task.Run(()=>Console.ReadLine());
       };
       f.Shown+=(s,e)=>{
@@ -109,6 +138,7 @@ function form(exe,label,role){
     }finally{clearTimeout(timeout)}
   }
   return {pid:child.pid,ready:next,state:()=>{child.stdin.write('state\n');return next()},
+    change:op=>{assert.match(op,/^[a-z-]+$/);child.stdin.write(op+'\n');return next()},
     async close(){
       child.stdin.end('close\n')
       const timer=setTimeout(()=>child.kill(),1500)
@@ -131,7 +161,13 @@ export async function launchControlFixture(){
   try{
     win=form(compile(directory,true),label,'target')
     await win.ready()
-    return {label,pid:win.pid,state:win.state,close}
+    return {label,get pid(){return win.pid},state:()=>win.state(),change:op=>win.change(op),close,
+      async reopen(){
+        await win.close()
+        win=form(path.join(directory,'CounterProbe.exe'),label,'target')
+        return win.ready()
+      }
+    }
   }catch(e){await close();throw e}
 }
 
@@ -143,9 +179,15 @@ export async function run(directory,fixtureOnly,host){
   const computer=new Computer({
     register:(key,fn)=>{keys.set(key,fn);return true},unregister:key=>keys.delete(key)
   },()=>{},id=>cancelled.push(id),lost=>{
-    helper=bridge(lost)
-    return {stop:()=>helper.stop(),run:async args=>{
-      const result=await helper.run(args)
+    const wire=bridge(lost)
+    // This test mixes raw observations with host actions on the same pipe.
+    let stamp
+    helper={stop:wire.stop,run(args,grant){
+      if(args.op==='arm')stamp={...grant}
+      return wire.run(args,stamp&&{...stamp,sequence:stamp.sequence++})
+    }}
+    return {stop:()=>helper.stop(),run:async (args,grant)=>{
+      const result=await helper.run(args,grant)
       if(args.op!=='list')return result
       // Computer strips PIDs before exposing the choices. Match on both PID
       // and title before that step and never retain any unrelated row.

@@ -7,7 +7,7 @@ import {inspectModel,localRequest} from './local-transport.mjs'
 import {hasSecret,redact} from './providers.mjs'
 import {localTranscript,prepareCorrection} from './speech-window.mjs'
 import {speechEnds} from './voice-playback.mjs'
-import {supportsCorrection} from './voice-duplex.mjs'
+import {supportsCorrection,correction,listeningLimit} from './voice-duplex.mjs'
 import {localSpeech} from './voice-render.win.mjs'
 
 const changed='对话或模型已切换，请重新进入。'
@@ -72,8 +72,14 @@ export class TalkService {
     this.audio.cancel(room.id,turn.key)
     turn.control.abort()
   }
+  mayDictate(id,key){
+    const r=this.room
+    return !!r&&r.key===key&&r.id===id&&!r.playback&&!r.turn&&this.verify()
+  }
   close(){
     if(!this.room)return
+    const grant=this.audio.pending.get(this.room.id)
+    if(grant?.roomKey===this.room.key)this.audio.cancel(this.room.id,grant.token)
     this.interrupt(this.room)
     this.room.meter?.stop()
     this.silence(this.room)
@@ -177,33 +183,61 @@ export class TalkService {
         &&this.audio.microphone(id)&&!task.control.signal.aborted)
       // Existing tracks keep their own lifetime. No additional getUserMedia.
       grant.kind='local-frames'
-      if(this.transcribe===localTranscript)task.recognize=prepareCorrection(locale(s),task.control.signal)
+      // One activation, one fixed deadline. No follow-up can reopen the microphone.
+      const limit=room.playback.limit
+      task.expires=performance.now()+limit
+      task.maxBytes=limit*32
+      task.bytes=0
+      clearTimeout(task.timer)
+      task.timer=setTimeout(()=>{if(room.turn===task)this.interrupt(room)},limit)
+      task.timer.unref?.()
+      if(this.transcribe===localTranscript)task.recognize=prepareCorrection(locale(s),task.control.signal,limit)
       return true
     }
     if(a.kind==='caption'){
       const task=room.turn
       const over=task?.type==='talkOver'
-      check((over||task?.type==='record') && task.serial===a.serial)
-      task.type='caption'
+      let retained=false,accepted=false
       const grant=this.audio.pending.get(id)
       try {
+        check((over||task?.type==='record') && task.serial===a.serial)
+        accepted=true
+        task.type='caption'
+        if(over){
+          check(performance.now()<task.expires&&a.wav instanceof Uint8Array&&a.wav.length>=44)
+          task.bytes+=a.wav.length-44
+          check(task.bytes<=task.maxBytes)
+        }
         check(grant?.token===task.key && grant.kind===(over?'local-frames':'start') && !task.control.signal.aborted)
         grant.kind='caption'
         const caption=await (task.recognize?task.recognize(a.wav):this.transcribe(a.wav,locale(s),task.control.signal,over))
         check(this.verify() && this.room===room && room.turn===task && !task.control.signal.aborted)
+        if(over)check(performance.now()<task.expires)
+        const p=room.playback
+        check(this.audio.pending.get(id)===grant&&grant.kind==='caption')
+        if(over&&a.continuous===true&&p?.duplex&&p.serial===task.serial&&p.steps?.length&&
+            !correction(caption,p.answer)&&performance.now()<task.expires&&task.bytes<task.maxBytes){
+          task.type='talkOver'
+          grant.kind='local-frames'
+          retained=true
+          // A filler, echo, or uncertain fragment is never a draft.
+          return {uncertain:!!caption.uncertain,continueListening:true}
+        }
         // Not appended to history. Only a later explicit, reviewed request can
         // include text in a model input or user-controlled note.
         return caption
       } finally {
         if(a.wav instanceof Uint8Array)a.wav.fill(0)
-        if(room.turn===task)this.interrupt(room)
+        if(accepted&&!retained&&room.turn===task)this.interrupt(room)
       }
     }
+    check(this.audio.pending.get(id)?.roomKey!==room.key)
     const over=a.kind==='talkOver'
     if(over){
       const p=room.playback
       check(p?.duplex&&p.steps?.length&&p.serial===a.serial&&!p.listening&&!room.turn&&a.confirmed===true)
       p.listening=true
+      p.limit=listeningLimit(p.total,p.wholeReply)
     }else check((a.kind==='record'||a.kind==='ask') && Number.isSafeInteger(a.serial) && a.serial>room.serial)
     this.interrupt(room)
     const task={key:randomUUID(),serial:a.serial,type:a.kind,control:new AbortController()}
@@ -233,6 +267,7 @@ export class TalkService {
       check(!signal.aborted && this.room===room && room.turn===task && this.verify())
       const pair={question,answer:a.narrate===true?'':answer}
       if(a.narrate===true)room.playback={serial:a.serial,pair,answer,ends:speechEnds(answer),
+        wholeReply:a.wholeReply===true&&a.duplex===true,
         duplex:a.duplex===true&&supportsCorrection(locale(s))&&process.platform==='win32'}
       room.history=[...room.history,pair].slice(-3)
       return answer
