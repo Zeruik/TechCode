@@ -17,11 +17,13 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 [3.x](docs/releases/3.x.en.md) · [2.x](docs/releases/2.x.en.md) · [1.x](docs/releases/1.x.en.md) · [All 3.x changes online](https://zeruik.top/releases-3.en.html)
 
+**3.1.6** · Click Skymouse to find windows across displays on Windows. Dictate a draft or try interrupting read-aloud with headphones.
+
 **3.1.5** · On Windows, name apps and buttons across displays. **3.1.4** · Confirm scheduled forecasts on Android. **3.1.3** · Edit and pause schedules from the phone.
 
 ### Try a cross-device review
 
-[Desktop builds and checksums](https://github.com/Zeruik/TechCode/releases/tag/v3.1.5) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.4) · [Try it on two devices](docs/handoff-3.1.md#english) · [Interactive demo](https://zeruik.top/en.html#demo) · [Watch the 45-second walkthrough](https://zeruik.top/media/handoff-2b618e62ef.mp4)
+[Desktop builds and checksums](https://github.com/Zeruik/TechCode/releases/tag/v3.1.6) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.4) · [Try it on two devices](docs/handoff-3.1.md#english) · [Interactive demo](https://zeruik.top/en.html#demo) · [Watch the 45-second walkthrough](https://zeruik.top/media/handoff-2b618e62ef.mp4)
 
 Pick one picture on slide 2 from your computer. Compare two positions on your phone, confirm one and open the new copy. Keep the original for comparison. If the computer stops sharing or the source changes, the phone explains why the review ended and removes the old approval controls.
 

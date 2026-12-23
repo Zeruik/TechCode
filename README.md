@@ -17,11 +17,13 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [官网浏览 3.x 全部更新](https://zeruik.top/releases-3.html)
 
+**3.1.6** 在 Windows 工作对话单击 Skymouse，跨屏自动找窗口。顶部可听写，语音对话可试用耳机插话。
+
 **3.1.5** 在 Windows 上说出应用和按钮即可跨屏操作。**3.1.4** 支持手机确认定时天气。**3.1.3** 支持手机编辑和暂停计划。
 
 ### 体验双端接力
 
-[桌面版下载与校验](https://github.com/Zeruik/TechCode/releases/tag/v3.1.5) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.4) · [双端操作指南](docs/handoff-3.1.md) · [官网在线体验](https://zeruik.top/#demo) · [45 秒双语实录](https://zeruik.top/media/handoff-2b618e62ef.mp4)
+[桌面版下载与校验](https://github.com/Zeruik/TechCode/releases/tag/v3.1.6) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.4) · [双端操作指南](docs/handoff-3.1.md) · [官网在线体验](https://zeruik.top/#demo) · [45 秒双语实录](https://zeruik.top/media/handoff-2b618e62ef.mp4)
 
 在电脑上选中第 2 页的一张图，在手机上对比左右两个位置，再确认要留下的版本。TechCode 把结果另存，供你重新打开检查。电脑撤销分享或更换底稿时，手机会说明审阅为何结束，并关闭此前的确认入口。
 
