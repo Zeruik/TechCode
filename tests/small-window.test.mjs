@@ -117,3 +117,28 @@ test('small local mode neither grants pure chat tools nor hides enabled explicit
   assert(JSON.stringify(selected.seen[0].body).includes('MARK_A86'))
   assert(selected.seen[0].tools.includes('UseSkill'))
 })
+
+test('a failed name lookup plus a directory listing is not a receipt for reading a skill',async t=>{
+  const name='排版核验',id='1'.repeat(32)
+  const rows=[id,'2'.repeat(32)].map(id=>({kind:'skill',id,name,file:'/test/skill.md',body:'校验用正文'}))
+  for(const recovery of [false,true]){
+    const sent=[],story=[['UseSkill',{name}],['Discover',{query:name}]]
+    if(recovery)story.push(['UseSkill',{name:id}])
+    const {run,asks,seen}=await local(t,'请读取「排版核验」技能的正文。',story,{
+      window:{size:8192},mode:'read',discover:()=>rows,skillCatalog:()=>rows,
+      skillOptions:(_c,r)=>({enabled:r.id===id,permitted:r.id===id}),
+      emit:e=>{if(e.type==='text')sent.push(e.delta)}
+    })
+    if(recovery){
+      await run()
+      assert.match(sent.join(''),/收到/)
+      assert(JSON.stringify(seen.at(-1).body).includes('校验用正文'))
+    }else{
+      await assert.rejects(run(),/同名技能.*正文/)
+      assert(!sent.join('').includes('收到'))
+      assert(!JSON.stringify(seen.at(-1).body).includes('校验用正文'))
+    }
+    assert.equal(seen.length,story.length+1)
+    assert.equal(asks.length,0)
+  }
+})

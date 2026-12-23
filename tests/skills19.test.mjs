@@ -137,3 +137,29 @@ test('8K named skills past the first 24 remain discoverable, bounded and revocab
   await assert.rejects(useSkill(c,{name:'id-29'},assert.fail),/审核状态/)
   assert.equal(c.skills.length,0)
 })
+
+test('a small model gets a callable id for a late skill, never a name fallback to a duplicate',async()=>{
+  const id='21c58bf1661c29b9873574f69033dfa4',name='版式核验-30'
+  const rows=[...Array.from({length:29},(_,i)=>skill('other-'+i)),skill(id,name),skill('disabled',name)]
+  const c={project:'sample',provider:'local',window:{size:8192},mode:'review',prompt:'使用已启用的「'+name+'」',
+    skills:[],signal:new AbortController().signal,skillCatalog:()=>rows,discover:()=>rows,
+    skillOptions:(_c,r)=>({enabled:r.id===id,permitted:r.id===id})}
+  const index=skillIndex(c)
+  const [hit]=JSON.parse(index.slice(index.indexOf('[')))
+  assert.deepEqual(hit,{skill:name,UseSkill:{name:id}})
+  assert.doesNotMatch(index,/disabled|demo|Safe/)
+  await assert.rejects(useSkill(c,{name},assert.fail),e=>e.message.includes('Discover')&&
+    e.message.includes(JSON.stringify(hit.UseSkill))&&!e.message.includes('disabled'))
+  assert.equal(c.skills.length,0)
+  await assert.rejects(useSkill(c,hit.UseSkill,(_s,_p,auto)=>{
+    assert.equal(auto,true)
+    c.skillOptions=()=>({enabled:false,permitted:false})
+  }),/已更改/)
+  assert.equal(c.skills.length,0)
+  await assert.rejects(useSkill(c,{name},assert.fail),e=>!e.message.includes(id)&&!e.message.includes('disabled'))
+  c.skillOptions=()=>({enabled:true,permitted:true})
+  await assert.rejects(useSkill(c,{name},assert.fail),e=>!e.message.includes(id)&&!e.message.includes('disabled'))
+  assert.equal(c.skills.length,0)
+  assert.match(await useSkill(c,hit.UseSkill,(_s,_p,auto)=>assert.equal(auto,true)),/Safe 21c58b/)
+  assert.deepEqual(c.skills.map(s=>s.id),[id])
+})

@@ -474,6 +474,9 @@ async function loop(c,messages){
     // Local tool-callers are less stable; give them more room before the guard
     // ends the turn, but never more than a handful of identical failures.
     const retryCap=c.provider==='local'?4:2,failedCap=c.provider==='local'?6:4
+    // Only an actual skill read can settle a failed, explicitly named lookup.
+    // A Discover listing is metadata and must not be streamed as the answer.
+    const pendingSkills=new Set()
     const incompleteWorkers=new Set()
     let delegated=false,summaryAsked=false,dispatched=false,needsPathHandoff=false,pathHandoffRetried=false
     const failures=new Map()
@@ -490,7 +493,7 @@ async function loop(c,messages){
       const insert=()=>!c.worker&&c.steer?.()
       const updates=insert()
       if(updates&&scheduling)throw Error('创建计划时收到新指令，已停止提议。请核对后重新提交。')
-      if(updates){updated=true;c.wordRequest=null;if(staged||draftOnly)throw Error(staged?'收到新指令，本次分章合并已停止。':'收到新指令，本次分章拟稿已停止。请另开一轮继续。');focus=null;expected=null;menu?.steer(updates);messages.push(user(updates));failures.clear();failedSteps=0}
+      if(updates){pendingSkills.clear();updated=true;c.wordRequest=null;if(staged||draftOnly)throw Error(staged?'收到新指令，本次分章合并已停止。':'收到新指令，本次分章拟稿已停止。请另开一轮继续。');focus=null;expected=null;menu?.steer(updates);messages.push(user(updates));failures.clear();failedSteps=0}
       const first=split&&!dispatched
       const locateFirst=first&&!c.textTeam&&i===0&&c.allowFull?.()&&c.allowExpanded?.()&&/(?:[A-Za-z]:[\\/]|\s\/[^\s]+\/)/.test(c.prompt)&&/查找|寻找|找到|find|locate/i.test(c.prompt)
       if(first&&i>=3)throw Error('模型未能完成有效分派。请检查任务范围和协作设置。')
@@ -504,7 +507,7 @@ async function loop(c,messages){
       emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false,rolling),part}})
       let held=''
       const filter=suggestionStream(delta=>{
-        if(proposing||bound)return
+        if(proposing||bound||pendingSkills.size)return
         if(choosePublic)held+=delta
         else if((!c.wordRequest||wordCreated||updated)&&!expected&&(!research||webReceipt))emit({type:'text',part,delta})
       })
@@ -573,6 +576,7 @@ async function loop(c,messages){
       }
       if(c.chatOnly&&calls.length)throw Error('纯聊天不执行工具。如需操作项目，请切换到工作模式。')
       if(!calls.length){
+        if(pendingSkills.size)throw Error('存在同名技能，未确认已读取指定正文。请在技能列表中选中需要的版本后重试。')
         if(bound)throw Error('尚未收到全部窗口操作回执。已收到 '+(bound.receipts?.length||0)+' / '+bound.buttons.length+'，请核对执行记录。')
         if(needsPathHandoff&&!pathHandoffRetried&&!c.hasInserts?.()){
           pathHandoffRetried=true;messages.pop()
@@ -705,7 +709,16 @@ async function loop(c,messages){
             const rel=path.relative(c.project,full)
             if(isWordDraftPath(rel))c.wordDraftWrites.set(fileKey(full),wordDraftReceipt(c,rel))
           }
-        }catch(e){signal.throwIfAborted();failed=true;text=safeError(e);correctable=e.code==='INVALID_PPT_CONTENT';wordMismatch=e.code==='WORD_CRITERIA';serialMismatch=e.code==='PDF_SERIAL_MISMATCH'}
+          if(tool==='UseSkill'&&pendingSkills.size){
+            const loaded=c.skills.find(row=>row.id===args.name)
+            if(loaded)pendingSkills.delete(loaded.name)
+          }
+        }catch(e){
+          signal.throwIfAborted()
+          if(tool==='UseSkill'&&e.code==='AMBIGUOUS_SKILL'&&c.prompt.includes(args.name))pendingSkills.add(args.name)
+          failed=true;text=safeError(e);correctable=e.code==='INVALID_PPT_CONTENT'
+          wordMismatch=e.code==='WORD_CRITERIA';serialMismatch=e.code==='PDF_SERIAL_MISMATCH'
+        }
         if(tool==='Browser'&&c.provider==='local'){
           if(args.op==='click')staleClick=failed&&text==='请先重新读取网页。'
           else if(failed||args.op!=='read')staleClick=false
