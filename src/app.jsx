@@ -465,7 +465,7 @@ function App(){
             setOutbox([...sending.current])
           }
         }
-        M({type:'computer',request,prompt,draftKey});return
+        notify('请单击左下角 Skymouse 后发送，或补充唯一的窗口名称。');return
       }
     }
     const selected=resume?[]:uploads.payload()
@@ -758,7 +758,7 @@ function App(){
       {s.computerActive&&<WindowSession mic={<MicButton localScreen key={draftKey+model} s={s} append={text=>D(d=>d+text)} configure={()=>settings('voice')} notify={notify}/>} session={s.computerActive} stop={()=>act('computer',{kind:'stop'})}/>}
       <div className="body">
         {agent}
-        {['web','docs','workers','terminal'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:pane==='terminal'?<TerminalPane key={project} s={s} notify={notify} hide={()=>AUX('')}/>:<Web hide={()=>AUX('')} connect={s.computerEnabled?()=>M({type:'computer'}):null}/>}</aside></>}
+        {['web','docs','workers','terminal'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:pane==='terminal'?<TerminalPane key={project} s={s} notify={notify} hide={()=>AUX('')}/>:<Web hide={()=>AUX('')} connect={s.computerEnabled?()=>act('computer',{kind:'desktop',scope:scope(s)}):null}/>}</aside></>}
         {panel&&<Panel key={project} s={s} peek={peek} add={add} close={()=>R(false)} act={act}/>}
       </div>
     </main></>}
@@ -843,7 +843,7 @@ function App(){
     {modal?.type==='computer'&&<ComputerPanel s={s} close={closeModal} act={act}
       request={modal.request} sendConnected={modal.prompt===draft.trim()&&modal.draftKey===draftKey&&!locked?
         token=>send(undefined,token):undefined}/>}
-    {modal?.type==='whatsNew'&&<WhatsNew close={closeModal} go={M} computer={s.computerEnabled}
+    {modal?.type==='whatsNew'&&<WhatsNew close={closeModal} go={M} computer={s.computerEnabled} startDesktop={()=>{closeModal();act('computer',{kind:'desktop',scope:scope(s)})}}
       openGoal={()=>M({type:'goal',preferred:'persistent'})}/>}
     {modal?.type==='upgrade'&&<Upgrade s={s} confirm={modal.confirm} issue={modal.installIssue} close={closeModal} act={act}/>}
     {modal?.type==='detach'&&<Dialog title="移出项目" close={closeModal} styleName="choice">

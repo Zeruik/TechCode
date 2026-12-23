@@ -1,3 +1,4 @@
+import {scope as desktopScope} from './companion-state.mjs'
 import {logic} from './logic-runtime.mjs'
 import {tr} from './i18n.mjs'
 import {useRef,useState,useEffect,useLayoutEffect} from 'react'
@@ -371,7 +372,7 @@ export function Editor({s,project,activeTab,picked,diagnose,add,act,notify,dirty
               <b className="truncate" translate="no">{f.name}</b>{f.dirty&&<small>未保存</small>}
             </button>}
           </div>}
-          {pane==='web'?<Web hide={()=>showPane('')} connect={s.computerEnabled?()=>dialog({type:'computer'}):null}/>:pane==='docs'?docPane:pane==='workers'?agentPanel:agent}
+          {pane==='web'?<Web hide={()=>showPane('')} connect={s.computerEnabled?()=>act('computer',{kind:'desktop',scope:desktopScope(s)}):null}/>:pane==='docs'?docPane:pane==='workers'?agentPanel:agent}
         </aside></>}
     </div>
     <footer className="vsStatus">

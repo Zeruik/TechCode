@@ -33,7 +33,7 @@ export function LoginAssist({s,go,connect}){
       {!s.personal&&!outside&&!popup&&external&&kind!=='google'&&<button className="btn primary" title={external} onClick={()=>send('personalLogin')}><Lock size={14}/>在个人标签页中登录</button>}
       {!outside&&external&&<button className={'btn'+(kind==='google'?' primary':'')} title={external} onClick={()=>send('externalLogin')}><ExternalLink size={14}/>用系统浏览器登录</button>}
       {!outside&&h.canva==='cn'&&<button className="btn" title="https://www.canva.com/login/" onClick={()=>send('canvaGlobal')}><ExternalLink size={14}/>Canva 国际版</button>}
-      {outside&&connect&&<button className="btn primary" onClick={connect}><Monitor size={14}/>连接应用窗口</button>}
+      {outside&&connect&&<button className="btn primary" onClick={connect}><Monitor size={14}/>Skymouse · 操作屏幕</button>}
       {!popup&&!outside&&(s.personal?
         <button className="btn" onClick={()=>send('dismissLogin')}>完成</button>:
         <button className="btn" title={h.resume?'':tr('请先返回登录后的网页。')} disabled={!h.resume||s.busy} onClick={()=>send('resumeWeb')}>交回 AI</button>)}

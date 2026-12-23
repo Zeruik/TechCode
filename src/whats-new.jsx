@@ -9,7 +9,7 @@ function Feature({icon:Icon,title,children}){
     <span><b>{title}</b><small>{children}</small></span>
   </li>
 }
-export function WhatsNew({close,go,computer}){
+export function WhatsNew({close,go,computer,startDesktop}){
   return <Dialog title="本次更新" styleName="whatsNew" close={close}>
     <div className="featureScroll" tabIndex={0}>
       <div className="featureIntro">
@@ -73,7 +73,7 @@ export function WhatsNew({close,go,computer}){
         <p>发送大文件前，请将两端都升级到 2.11.1 或更高版本。</p>
       </details>
     </div>
-    <footer>{computer?<button type="button" className="link" onClick={()=>go({type:'computer'})}><Scan size={15}/>Skymouse</button>:<button type="button" className="link" onClick={()=>go({type:'pref',tab:'accounts'})}><Smartphone size={15} aria-hidden="true"/>设置手机接力</button>}
+    <footer>{computer?<button type="button" className="link" onClick={startDesktop}><Scan size={15}/>Skymouse</button>:<button type="button" className="link" onClick={()=>go({type:'pref',tab:'accounts'})}><Smartphone size={15} aria-hidden="true"/>设置手机接力</button>}
       <button type="button" className="btn primary" onClick={close} autoFocus><Check size={16} aria-hidden="true"/>知道了</button>
     </footer>
   </Dialog>

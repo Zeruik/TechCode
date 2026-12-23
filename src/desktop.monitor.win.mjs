@@ -83,12 +83,12 @@ export const monitorSource=String.raw`
       ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;AutoScaleMode=AutoScaleMode.None;
       TopMost=true;StartPosition=FormStartPosition.Manual;Bounds=area;
       BackColor=Color.Lime;TransparencyKey=Color.Lime;Opacity=.84;
-      var region=new Region(ClientRectangle);
-      region.Exclude(Rectangle.Inflate(ClientRectangle,-4,-4));
+      var region=new Region(new Rectangle((Width-330)/2,0,330,25));
+      if(number==0){region.Union(ClientRectangle);region.Exclude(Rectangle.Inflate(ClientRectangle,-4,-4));}
       region.Union(new Rectangle((Width-330)/2,0,330,25));Region=region;
     }
     protected override void OnPaint(PaintEventArgs e){
-      using(var edge=new Pen(Color.Crimson,number==0||current?4:2))e.Graphics.DrawRectangle(edge,1,1,Width-3,Height-3);
+      if(number==0)using(var edge=new Pen(Color.Crimson,4))e.Graphics.DrawRectangle(edge,1,1,Width-3,Height-3);
       stopBadge(e.Graphics,Width,number==0?"正在使用您的电脑":("屏 "+number+(current?" · 正在使用您的电脑":" · 已连接")),escape);
     }
   }
@@ -121,7 +121,7 @@ export const monitorSource=String.raw`
       var area=pickDisplay(listedDisplays,current,w.monitor);
       require(!displayChanged&&area.box.Contains(bounds(w.handle)));
       if(indicators.ContainsKey(w.monitor))continue;
-      var edge=new ScreenBorder(area.work,escape);
+      var edge=new ScreenBorder(area.work,escape,listedDisplays.FindIndex(s=>s.id==area.id)+1);
       indicators.Add(w.monitor,edge);
       edge.Show();ShowWindow(edge.Handle,4);edge.Refresh();
     }

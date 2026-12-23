@@ -62,3 +62,11 @@ test('Escape wins against a late window list, including concurrent resubmission'
   assert.equal(computer.link,null)
   assert.ok(!calls.some(c=>c.op==='arm'))
 })
+test('multi-screen indicators do not turn dictation or inspection into a button-only grant',async t=>{
+  const {computer,d,calls}=await ready(t,()=>[...rows,{...rows[0],app:'NVIDIA Overlay',id:'overlay'}])
+  await computer.bindDesktop(d,'请根据两个应用的内容对比状态',()=>true,true)
+  assert.deepEqual(d.windows.map(w=>w.id),['w0','w1'])
+  assert.equal(d.vision,true)
+  assert.equal(calls.at(-1).named,undefined)
+  assert.equal(calls.at(-1).monitor,undefined)
+})

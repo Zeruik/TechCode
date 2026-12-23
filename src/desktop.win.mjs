@@ -18,6 +18,7 @@ using System.Windows.Forms;
 using UI=System.Windows.Automation;
 
 public class WindowLink : Form {
+  bool buttonsOnly;
   [StructLayout(LayoutKind.Sequential)] struct Rect { public int L,T,W,H; }
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
@@ -109,7 +110,7 @@ public class WindowLink : Form {
   }
   protected override void OnPaint(PaintEventArgs e){
     Graphics g=e.Graphics;
-    using(Pen border=new Pen(Color.Crimson,3)) g.DrawRectangle(border,1,1,Width-3,Height-3);
+    if(indicators.Count==0)using(Pen border=new Pen(Color.Crimson,3)) g.DrawRectangle(border,1,1,Width-3,Height-3);
     if(!indicated.IsEmpty){
       Rectangle box=indicated;
       box.Inflate(2,2);
@@ -288,7 +289,8 @@ public class WindowLink : Form {
       }
       h=w.handle;process=w.process;focus=h;entries.Clear();
       if(a.ContainsKey("monitor"))armDisplay((string)a["monitor"]);
-      if(a.ContainsKey("named"))armIndicators();
+      buttonsOnly=a.ContainsKey("named");
+      if(buttonsOnly||indicators.Count>0)armIndicators();
       if(a.ContainsKey("badge")&&!String.IsNullOrEmpty((string)a["badge"])){
         using(var s=new MemoryStream(Convert.FromBase64String((string)a["badge"])))
         using(var image=Image.FromStream(s))badge=new Bitmap(image);
@@ -298,7 +300,7 @@ public class WindowLink : Form {
       return true;
     }
     require(h!=IntPtr.Zero);
-    if(indicators.Count>0&&op!="inspect"&&op!="focus"&&op!="activate")return new {blocked="仅限已指定的窗口控件。"};
+    if(buttonsOnly&&op!="inspect"&&op!="focus"&&op!="activate")return new {blocked="仅限已指定的窗口控件。"};
     if(guide&&op!="inspect"&&op!="indicate"||!guide&&op=="indicate")
       return new {blocked="所选模式不允许此操作。"};
     if(op=="key")require((int)a["code"]!=27);

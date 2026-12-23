@@ -192,7 +192,7 @@ export class Computer {
         id,app,label:redact(label),monitor,fitsScreen,display:d.monitors.findIndex(m=>m.id===monitor)+1
       }))
       const request=windowRequest(prompt)
-      const eligible=d.rows.filter(w=>w.fitsScreen&&d.monitors.some(m=>m.id===w.monitor))
+      const eligible=d.rows.filter(w=>!/^NVIDIA Overlay$/i.test(w.app)&&w.fitsScreen&&d.monitors.some(m=>m.id===w.monitor))
       let rows=eligible
       if(request){
         const result=resolveWindows(d.rows,request)
@@ -226,7 +226,7 @@ export class Computer {
     if(!d.registered){this.stop();throw Error('请先释放快捷键 Ctrl+Alt+F8。')}
     try{
       if(!armed)try{d.escape=!guide&&!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
-      if(!await d.helper.run({op:'arm',id,guide,...(named||armed?{named:true}:{}),escape:!guide&&d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
+      if(!await d.helper.run({op:'arm',id,guide,...(named?{named:true}:{}),escape:!guide&&d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge})||this.link!==d||!check())throw Error(lost)
       Object.assign(d,{scope,guide,named,consumed:new Set(),sharing:new AbortController(),vision:!guide&&!controlsDisplay&&vision,auto:auto!==false,monitor,controlsDisplay,app:controlsDisplay?'仅控件 · '+controlsDisplay.split('\\').at(-1):monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:armed?d.token:randomUUID()})
       delete d.rows
       this.expiry(d,false)
