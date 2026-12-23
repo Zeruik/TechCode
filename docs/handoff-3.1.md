@@ -12,6 +12,12 @@
 - **连续听写。** Windows 输入框旁点「听写」，或在已有对话点「＋ → 语音对话 → 连续听写」。配置云转写后，点声波图标使用本机连续听写。停止保留末句，切出窗口会停止录音。语音对话内每段最多 600 字，核对后可提问或记要点。新对话可以直接听写到草稿。需要对应的 Windows 离线识别语言包。
 - **耳机插话试验。** 本机 Ollama 配合中英文离线识别。在「语音对话」勾选「本机朗读」和「耳机插话」，默认只听下一次朗读的前 15 秒。如再勾选本次通话每轮允许插话，随各轮朗读听取，最多 65 秒。说「停一下」后核对字幕。听错时直接点「停止朗读」。插话不会自动执行工具或触发电脑急停。
 
+### 如果只成功了一步
+
+例如，先点字符映射表的「选择」，再按计算器的 4。若显示已收到 1/2 个回执，先查看字符框和计算器。已选中的文字可能被同一个字符替换，所以点击后字符数可能没变。若对话窗口挡住了计算器，移开对话窗口，确认 4 尚未输入，再单独说「在计算器按一下 4」。整条请求重发会重复第一步。
+
+[在官网试试窗口移动和弹窗遮挡](https://zeruik.top/#openmouse) · [运行独立的 OpenMouse 示例](https://github.com/Zeruik/OpenMouse#readme)
+
 ## 1. 先试一次纯对话
 
 用同一个对话连续发送下面几句。不需要在「纯对话」和「工作」之间来回切换。
@@ -71,6 +77,12 @@
 - Hide private content. Click Skymouse for all displays or right-click to select specific windows. Ask it to find a blank Calculator and press 4. If the window moves, a supported, unique, reachable control can be found again. An ambiguous or replaced target must be checked again. Use the stop key shown at the top. “What apps are open on my screens?” lists identifiable apps locally. Asking about screen contents may send a screenshot to your selected model.
 - Use the Windows composer mic for live dictation, or choose + and Voice chat in an existing thread. With cloud transcription configured, the waveform icon starts local dictation. Review before sending. Switching away stops capture. Voice chat accepts 600 characters per entry. Install the matching Windows offline speech language first.
 - Try local read-aloud and headphone interruptions with Ollama in English or Chinese. The next spoken reply listens for up to 15 seconds. The per-reply option follows each narration for up to 65 seconds. Say “stop” and review the text, or stop playback manually. Voice input cannot approve or execute actions.
+
+### When only the first step ran
+
+Suppose you asked to click Select in Character Map, then press 4 in Calculator. If one of two clicks was acknowledged, check both apps. A selected character can be replaced by the same character with no change in length. If the chat covered Calculator, move it aside and check whether 4 was entered. Request only the missing step. Sending the whole request again can repeat the first click.
+
+[Try moving a window or covering a button](https://zeruik.top/en.html#openmouse) · [OpenMouse example](https://github.com/Zeruik/OpenMouse/blob/main/README.en.md)
 
 Keep the computer connected, awake and running TechCode. Update both desktop and Android to 3.1 for these steps.
 
