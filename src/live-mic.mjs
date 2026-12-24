@@ -103,7 +103,7 @@ export function streamMic({request,screen,report,commit,finished,focus,conversat
       release=focus.enter(cancel)
       report({token,phase:'opening'})
       window.addEventListener('blur',cancel)
-      if(document.hidden||!document.hasFocus())return cancel()
+      if(document.hidden||!document.hasFocus())return end(conversation?'请切回通话窗口，再点开始连续通话。':undefined)
       ctx=new AudioContext({sampleRate:16000})
       if(!ctx.audioWorklet||ctx.sampleRate!==16000)throw Error(lost)
       await Promise.all([ctx.resume(),ctx.audioWorklet.addModule('./worker-voice.js'),rpc('start',conversation?{confirmed:true}:{})])

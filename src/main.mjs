@@ -1610,14 +1610,15 @@ async function start(){
       if(op==='dictation'){
         const id=event.sender.id,link=computer.link,screen=args.screen===true,roomKey=args.roomKey
         const {project,chat,provider}=store.prefs,model=store.prefs.models[provider]
+        const focused=()=>!!win&&!win.isDestroyed()&&win.isVisible()&&win.isFocused()
         const same=()=>win&&!win.isDestroyed()&&win.isVisible()&&win.webContents.id===id&&
-          (!args.conversation||win.isFocused())&&
+          (!args.conversation||focused())&&
           (roomKey===undefined?!talk.room:!screen&&talk.mayDictate(id,roomKey,args.conversation))&&
           (!screen||link?.registered&&link.app&&computer.link===link)&&
           project===store.prefs.project&&chat===store.prefs.chat&&provider===store.prefs.provider&&model===store.prefs.models[provider]
         const verifier=args.conversation&&args.kind==='start'?talk.kit?.verifier:undefined
         const prepare=entry=>talk.prepare(id,entry)
-        return {value:await dictation(audio,id,args,{same,screen,roomKey,verifier,prepare,language:store.prefs.language||'zh-CN'})}
+        return {value:await dictation(audio,id,args,{same,focused,screen,roomKey,verifier,prepare,language:store.prefs.language||'zh-CN'})}
       }
       if(op==='screenMic'){
         const id=event.sender.id,d=computer.link

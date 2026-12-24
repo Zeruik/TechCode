@@ -94,3 +94,33 @@ test('source changes and loss of the window grant close the original stream; sta
     assert.equal(f.heard.length,0)
   }
 })
+
+test('a background call cannot start and the warning distinguishes focus, session, lock and existing input',async t=>{
+  const f=stub(t)
+  const args={confirmed:true,conversation:randomUUID()}
+  f.context.roomKey=randomUUID()
+  f.context.focused=()=>false
+  f.context.valid=false
+  await assert.rejects(f.send('start',args),/请切回通话窗口/)
+  assert.equal(f.signals.length,0)
+  f.context.focused=()=>true
+  await assert.rejects(f.send('start',args),/对话或模型/)
+  f.context.valid=true
+  f.audio.holds.add('locked')
+  await assert.rejects(f.send('start',args),/授权已过期/)
+  f.audio.holds.clear()
+  assert.equal(f.signals.length,0)
+  await f.send('start',args)
+  await assert.rejects(f.send('start',{...args,token:randomUUID()}),/结束当前录音/)
+  assert.equal(f.signals.length,1)
+  assert(!f.signals[0].aborted)
+})
+
+test('a duplicate start cannot revoke the existing microphone with the same token',async t=>{
+  const f=stub(t)
+  await f.start()
+  await assert.rejects(f.send('start'),/结束当前录音/)
+  assert(!f.signals[0].aborted)
+  assert.equal(await f.send('chunk',{seq:0,data:new Uint8Array([0,0])}),'heard')
+  assert.equal(await f.send('cancel'),true)
+})
