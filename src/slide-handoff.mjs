@@ -17,19 +17,34 @@ export function pictureBase(doc,diff){
   const holes=doc.items.filter(v=>v.edit==='replace'&&v.anchors?.text?.part===part&&
     !intersects(image.rect,v.rect)&&!intersects(dest,v.rect))
     .sort((a,b)=>a.anchors.text.start-b.anchors.text.start)
-  const spans=[],text=[]
-  let cursor=0
-  for(const v of holes){
-    const {start,end}=v.anchors.text
-    ensure(start>=cursor&&end>start&&end<=xml.length)
-    spans.push(sha(xml.slice(cursor,start)),v.key)
-    text.push(sha(xml.slice(start,end)))
-    cursor=end
-  }
-  spans.push(sha(xml.slice(cursor)))
   const other=Object.keys(doc.parts).filter(k=>k!==part).sort().map(k=>[k,sha(doc.parts[k])])
-  return {v:1,field:diff.field,before:diff.before,after:diff.after,shape:image.pictureStamp,
-    layout:sha(JSON.stringify([part,spans,other])),text}
+  const skips=holes.map(v=>({...v.anchors.text,key:v.key}))
+  function layout(exempt){
+    const spans=[]
+    let cursor=0
+    for(const {start,end,key} of exempt){
+      ensure(start>=cursor&&end>start&&end<=xml.length)
+      spans.push(sha(xml.slice(cursor,start)),key)
+      cursor=end
+    }
+    spans.push(sha(xml.slice(cursor)))
+    return sha(JSON.stringify([part,spans,other]))
+  }
+  const text=skips.map(({start,end})=>sha(xml.slice(start,end)))
+  const base={v:1,field:diff.field,before:diff.before,after:diff.after,shape:image.pictureStamp,
+    layout:layout(skips),text}
+  // A second fingerprint omits precisely the numeric value of the other
+  // coordinate. It still covers slide order, object ID, shape, crop, layer,
+  // original bitmap, all other objects and the exact same safe text boxes.
+  // Older proposals deliberately have no such proof.
+  const axis=diff.field==='x'?'y':'x'
+  const anchor=image.anchors[axis]
+  if(anchor?.part===part&&doc.items.every(v=>v.rect)&&
+    xml.slice(anchor.start,anchor.end)===String(image.rect[axis])){
+    const exempt=[...skips,{...anchor,key:[image.key,axis]}].sort((a,b)=>a.start-b.start)
+    base.cross={field:axis,position:image.rect[axis],layout:layout(exempt)}
+  }
+  return base
 }
 
 export function comparePicture(r,doc,identity){
@@ -42,13 +57,23 @@ export function comparePicture(r,doc,identity){
   if(identity!==r.identity)return {...result,reason:'replaced'}
   if(!target||target.edit!=='move')return {...result,reason:'missing'}
   result.current=target.rect[base.field]
-  if(target.pictureStamp!==base.shape)return {...result,reason:'picture'}
+  const changed=target.pictureStamp!==base.shape
+  const axis=base.field==='x'?'y':'x'
+  const before=base.cross?.position,current=target.rect[axis]
+  const reject=changed?'picture':'layout'
+  if(changed&&(r.state!=='held'||result.current!==base.before||
+      base.cross?.field!==axis||!Number.isSafeInteger(before)||before===current))
+    return {...result,reason:'picture'}
   try{
     const {diff}=previewOffice(doc,{...r.draft,page:r.page,source:doc.view.source})
     const fresh=pictureBase(doc,diff)
-    if(fresh.layout!==base.layout||fresh.text.length!==base.text.length||fresh.field!==base.field||
-       fresh.before!==base.before||fresh.after!==base.after)return {...result,reason:'layout'}
+    if(!fresh||fresh.text.length!==base.text.length||fresh.field!==base.field||
+       fresh.before!==base.before||fresh.after!==base.after)return {...result,reason:reject}
+    if(changed){
+      if(!fresh.cross||fresh.cross.layout!==base.cross.layout)return {...result,reason:reject}
+      result.keep={field:axis,before,current}
+    }else if(fresh.layout!==base.layout)return {...result,reason:'layout'}
     result.edited=fresh.text.filter((v,i)=>v!==base.text[i]).length
     return {...result,reason:'ready'}
-  }catch{return {...result,reason:'layout'}}
+  }catch{return {...result,reason:reject}}
 }

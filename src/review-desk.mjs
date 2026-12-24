@@ -140,12 +140,13 @@ export class ReviewDesk{
       typeof r.task==='string'&&/^[a-f0-9-]{36}$/.test(r.task)&&r.output===genericCopy(r.name,r.task),expired)
     return r
   }
-  append(ctx,r,state,op){
+  append(ctx,r,state,op,fromVersion){
     r.last=this.now()
     r.state=state
     r.revision++
     const row={at:r.last,rev:r.revision,op,by:ctx.remote?'phone':'desktop',state,object:r.key||r.pinned}
     if(r.version)row.version=r.version
+    if(fromVersion)row.fromVersion=fromVersion
     r.trail=[...r.trail.slice(-31),row]
     atomic(ctx.file,r)
     this.signal(ctx.thread)
@@ -471,13 +472,14 @@ export class ReviewDesk{
       const doc=inspectOffice(next.raw,typeOf(r.name),r.page)
       ensure(comparePicture(r,doc,next.identity)?.reason==='ready',expired)
       const plan=previewOffice(doc,{...r.draft,page:r.page,source:next.source})
+      const fromVersion=r.version
       this.end(ctx,'source')
       r.source=next.source
       r.identity=next.identity
       r.version=plan.version
       r.pictureBase=pictureBase(doc,plan.diff)
       delete r.undo
-      this.append(ctx,r,'preview','renew')
+      this.append(ctx,r,'preview','renew',fromVersion)
       return this.detail(ctx,r,port)
     }
     if(op==='share'){

@@ -16,6 +16,7 @@ const project=path.join(base,'隔离 样稿'),data=path.join(base,'TechCode')
 fs.mkdirSync(project)
 const profile=new Store(data,project),model='qa:1b'
 const offline=process.argv.includes('--offline')
+const separateAxis=process.argv.includes('--independent-axis')
 const requests=[],blob=path.join(base,'sha256-'+sha('test fixture'))
 fs.writeFileSync(blob,'test fixture')
 const server=http.createServer((req,res)=>{
@@ -113,6 +114,11 @@ for(const step of offline?['local']:['hold','continue','receipt']){
       await panel.getByText('已暂停本次另存',{exact:true}).waitFor()
       await panel.getByText(/现稿中改过的文本框/).waitFor()
       assert.deepEqual(await panel.locator('.rPositions dd').allTextContents(),['40 mm','40 mm','45 mm'])
+      if(separateAxis){
+        const kept=panel.locator('.rChanged').getByText(/保留现稿的另一方向/)
+        await kept.waitFor()
+        assert.match(await kept.innerText(),/Y .*→ 117 mm/)
+      }
       await snap('returned')
       const owner=path.join(project,'~$'+name)
       fs.writeFileSync(owner,'test',{flag:'wx'})
@@ -149,6 +155,7 @@ for(const step of offline?['local']:['hold','continue','receipt']){
   }finally{await app.close()}
   if(step==='hold'){
     change(parts,p2,'Board','Field notes')
+    if(separateAxis)change(parts,p2,'y="4000000"','y="4212000"')
     edited=repack(parts)
     fs.writeFileSync(file,edited)
   }

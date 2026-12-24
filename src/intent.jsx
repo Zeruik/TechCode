@@ -114,7 +114,10 @@ function PictureReturn({review,view,busy,reload,renew}){
     </>}
     {review.canRenew?<div>
       {!!row.edited&&<p>{tr('现稿中改过的文本框')} · {row.edited}</p>}
-      <p>{tr('图片未变。保留其他修改，需重新确认。')}</p>
+      {row.keep?<p>
+        {tr('保留现稿的另一方向')} · {row.keep.field.toUpperCase()} {mm(row.keep.before)} → {mm(row.keep.current)}<br/>
+        {tr('只带回所选方向的移动。核对新预览后再另存。')}
+      </p>:<p>{tr('图片未变。保留其他修改，需重新确认。')}</p>}
     </div>:<p>{reason||tr('请取消旧预览，重新选择目标。')}</p>}
     <div className="rLine">
       <button disabled={busy} onClick={reload}><RefreshCw size={14}/> {tr('刷新预览')}</button>
