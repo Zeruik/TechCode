@@ -33,7 +33,7 @@ profile.select('local',model,{kind:'ollama',model,context:8192,url:'http://127.0
 profile.change({autoModels:true,autoTitles:false,language:'zh-CN',seenHighlights:highlightsVersion,mode:'review',access:'ask'})
 profile.ledger?.close()
 const name='海岸样稿.pptx'
-const file=path.join(project,name),parts=sample()
+const file=path.join(project,name),parts=sample({visible:true})
 const original=repack(parts)
 fs.writeFileSync(file,original)
 console.log(path.basename(base),'original',sha(original))
