@@ -407,6 +407,8 @@ export class TaskPort{
       const items=chat.turns.slice(Math.max(end-4,0),end).map(t=>({
         id:t.id,...(omitNotes(t)?{omitMemory:true}:{}),state:t.status,execution:runSummary(t),model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,4000),
         ...(t.prompt&&t.prompt===safe(t.prompt,4000)&&!t.timer&&!t.transferred&&!t.borrowed?{reusable:true}:{}),
+        ...(t.companion&&t.mode==='review'&&!t.chatOnly?
+          {writeScope:t.workPermit?'once':t.phoneTrusted&&['auto','assist'].includes(t.phoneAccess)?t.phoneAccess:'ask'}:{}),
         kind:t.chatOnly?'chat':'work',mode:t.mode==='review'?'review':'read',
         attachments:(t.media||[]).slice(0,16).map(m=>({name:safe(m.name,96),kind:m.kind==='image'?'image':m.kind==='binary'?'binary':'text',
           ...(m.kind==='binary'?{video:this.clips.describe(this,chat,t,m)}:{}),

@@ -189,7 +189,7 @@ export class MobileModels{
     const key=await this.vault.key(id,this.store.prefs.relay)
     return {provider:id,key}
   }
-  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{omitMemory=false,chatOnly=false,chatSearch=false,lookup,mediaInput=[],phoneHome=false,phoneAuto,disableLookup=false,carryText=false,handoff=false,phoneAccess,phoneTrusted=false,resumeQueue,workPermit}={}){
+  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{omitMemory=false,chatOnly=false,chatSearch=false,lookup,mediaInput=[],phoneHome=false,phoneAuto,limitToRead=false,disableLookup=false,carryText=false,handoff=false,phoneAccess,phoneTrusted=false,resumeQueue,workPermit}={}){
     const {provider,model}=choice,previous=c.turns.at(-1)||{}
     const continuous=phoneAuto===1&&!!(c.id?c.phoneHome:phoneHome)
     const destination=provider===c.provider||continuous?c.id:null
@@ -206,7 +206,9 @@ export class MobileModels{
     jobs.capacity(destination)
     const target=this.target(grants,c,choice,unlocked)
     const workMode=mobileMode(c)
-    const mode=!goal&&!chatOnly&&workMode==='review'&&phoneAccess!=='read'?'review':'read'
+    // A request to inspect only narrows the current turn. Keep the next
+    // turn's independently negotiated phone policy and desktop ceiling.
+    const mode=!goal&&!chatOnly&&!limitToRead&&workMode==='review'&&phoneAccess!=='read'?'review':'read'
     const transfer=handoff&&!destination&&c.id?handoffTurns(c):null
     if(handoff&&!transfer?.length)reject()
     if(mediaInput.some(m=>m.image)){

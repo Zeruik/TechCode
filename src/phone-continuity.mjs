@@ -13,12 +13,19 @@ const request=/(?:读取|读一下|查看|查找|列出|找出|检查|打开|保
 const frequency=/(?:每天|每日|每晚|每早|每周|每个?工作日|每天早上|定时|定期|提醒我|到点|every (?:day|morning|evening|week)|daily|schedule a|remind me)/iu
 const follow=/^(?:再|请|把它|帮我)?(?:继续|接着|改成|另存|改为|追加|合并|把第|整理到|更新一下|接上次|resume|continue|append|save as)/iu
 
+// A user can narrow an otherwise writable turn. A request to inspect an
+// existing file is different from a request to explain files in general.
+const inspectOnly=/(?:仅(?:限)?|只)(?:读(?:取)?|看|查(?:看|阅|找)|访问|浏览|列出|检查|分析|总结)|(?:别|不要|不得|禁止)(?:改|修|写|创建|保存|动文件)|\b(?:(?:only|just)\s+(?:read|look|check|view|inspect|list)|read[- ]only|(?:do not|don.t|without)\s+(?:write|change|modif\w*|edit)\b)/iu
+const noFiles=/^(?:请|请你|麻烦)?(?:(?:别|不要|不用|禁止|无需|不许)(?:操作|查看|访问|读取|使用|动|打开|读文件)|(?:只|仅(?:限)?)(?:聊天|告诉我|回答|讨论|解释|介绍))|^(?:please\s+)?(?:don.t|do not|never)\s+(?:use|read|open|access|inspect|look at)\b/iu
+
 // Pick the least intrusive tool set. The ordinary phone job still runs through
 // the model and the host checks each actual operation at dispatch.
 export function phoneIntent(text,prior,{attachment=false,permit=false}={}){
   const q=String(text||'').normalize('NFKC').trim()
   if(permit)return 'work'
-  if(aboutAssistant(q)||/^(?:别|不要|不用|禁止|无需|仅(?:限)?|只)(?:操作|查看|访问|读取|使用|动|改|写|聊天|告诉我|回答|讨论)/u.test(q))return 'chat'
+  if(aboutAssistant(q)||noFiles.test(q))return 'chat'
+  if(inspectOnly.test(q)&&document.test(q)&&!attachment&&!/^(?:请)?(?:别|不要|不用|禁止|无需)(?:改|写|修改)/u.test(q))return 'work'
+  if(/^(?:请)?(?:别|不要|不用|禁止|无需)(?:改|写|修改)/u.test(q))return 'chat'
   if(frequency.test(q)&&/(?:计划|提醒|设置|任务|通知|发送|推送|发|天气|查|点|\d:\d|schedule|weather|remind|at \d)/iu.test(q))return 'work'
   if(document.test(q)&&(request.test(q)||/^(?:当前|这个|我的|在|看下|请读|读|写|改|查|帮我)/u.test(q)))return 'work'
   if(!attachment&&publicLookup(q))return 'chat'
@@ -28,7 +35,9 @@ export function phoneIntent(text,prior,{attachment=false,permit=false}={}){
 
 export function automaticPhoneTurn(text,prior,access,flags={}){
   const work=phoneIntent(text,prior,flags)==='work'
-  return {phoneAuto:1,chatOnly:!work,mode:work&&access!=='read'?'review':'read',
+  const scoped=work&&!flags.permit&&inspectOnly.test(String(text||'').normalize('NFKC'))
+  return {phoneAuto:1,chatOnly:!work,mode:work&&!scoped&&access!=='read'?'review':'read',
+    ...(scoped?{limitToRead:true}:{}),
     ...(!work&&!flags.attachment&&flags.lookup!==false?{lookup:'auto'}:{})}
 }
 

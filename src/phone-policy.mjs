@@ -20,7 +20,10 @@ export function holdInserts(chat,turn,uncertain=false){
   const held=turn.inserts.filter(i=>!i.used&&i.device===turn.companion)
   if(!held.length)return
   turn.inserts=turn.inserts.filter(i=>!held.includes(i))
-  if(uncertain)for(const row of held){delete row.route;row.review=true}
+  for(const row of held){
+    if(uncertain){delete row.route;row.review=true}
+    else row.unusedInsert=true
+  }
   chat.followups=[...held,...(chat.followups||[])]
   chat.paused=true
 }

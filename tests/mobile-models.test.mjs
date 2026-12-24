@@ -933,6 +933,8 @@ for(const exit of ['stop','restart'])test('unsent phone inserts survive '+exit+'
     assert.deepEqual(saved.followups.map(x=>x.text),['inserted','second','first'])
     assert(saved.paused)
     assert.equal(saved.followups[1].id,id)
+    assert.deepEqual(saved.followups.map(r=>!!r.unusedInsert),[true,true,false])
+    if(exit==='stop')assert.deepEqual(read().queueItems.map(r=>r.recovery),['unused','unused',undefined])
     assert(!saved.turns.at(-1).inserts?.length)
     assert.deepEqual(started,['other'])
     if(exit==='stop'){
@@ -969,6 +971,14 @@ test('after a hard restart uncertain inserts are available for review but never 
     const fresh=new Store(path.dirname(store.file),store.prefs.project)
     const item=fresh.get(c.id).followups[0]
     assert(item.review&&!item.route)
+    const {queueState}=await import('../src/phone-queue.mjs')
+    const recovered=fresh.get(c.id)
+    const p={device:item.device,control:true,recall:()=>true}
+    const view=queueState(p,recovered,null,null)
+    assert.equal(view.queueItems[0].recovery,'uncertain')
+    assert.equal(view.queueItems[0].canPromote,false)
+    assert(!view.canResumeQueue)
+    assert(!queueState({...p,device:'someone-else'},recovered,null,null).queueItems[0].recovery)
     assert.equal(item.text,'review after restart')
   }finally{await stop()}
 })
@@ -1041,6 +1051,14 @@ test('one automatic phone inbox across provider changes, reopening and privacy b
   assert.equal(contexts.at(-1).lookup,'auto')
   assert.equal(contexts.at(-1).chatOnly,true)
   assert(!JSON.stringify(contexts.at(-1).turns).includes('永远不进入'))
+  await dispatch(local,'只读取项目目录里的验收.txt，告诉我第一行')
+  assert(!contexts.at(-1).chatOnly)
+  assert.equal(contexts.at(-1).mode,'read')
+  await dispatch(cloud,'Please only read the file report.md and summarize it')
+  assert(!contexts.at(-1).chatOnly)
+  assert.equal(contexts.at(-1).mode,'read')
+  await dispatch(local,'不要读取文件，告诉我怎样做表格')
+  assert.equal(contexts.at(-1).chatOnly,true)
   await dispatch(cloud,'每天早上 8 点，在本对话发当天上海天气')
   assert(!contexts.at(-1).chatOnly)
   assert.equal(contexts.at(-1).mode,'review')
@@ -1068,6 +1086,7 @@ test('automatic mobile selection honors phone and PC read-only grants, no invent
   port.trustedPhone=true
   await send({permission:'auto'});await done()
   assert.equal(ctx.at(-1).phoneAccess,'auto')
+  assert.equal(history().items.at(-1).writeScope,'auto')
   assert(!ctx.at(-1).allowFull())
   const root=store.get(c.id)
   root.options.mode='read';store.save(root)
@@ -1128,4 +1147,22 @@ test('scheduled turns cannot downgrade the inbox or lend their write permission 
   assert.deepEqual(phonePolicy(c,true,'one').choices,['read'])
   c.turns=[write]
   assert.equal(mobileMode(c),'read')
+})
+
+
+test('inspect-only wording narrows a queued phone turn, never turns the following request into read-only',async t=>{
+  const {read,send,act,c,store,complete,started}=heldQueue(t)
+  c.phoneHome=Date.now();store.save(c)
+  const selection=read().selection
+  await act(send('turn.start',{selection,kind:'auto',text:'请先打个招呼',permission:'ask'}))
+  const lines=['只读取项目里的日记.txt，告诉我末行','在项目里写个回复.md']
+  for(const text of lines)await act(send('turn.queue',{text}))
+  await complete()
+  assert.deepEqual(started.slice(1),lines)
+  const [readOnly,write]=store.get(c.id).turns.slice(-2)
+  assert(!readOnly.chatOnly)
+  assert.equal(readOnly.mode,'read')
+  assert.equal(write.mode,'review')
+  assert.equal(write.phoneAccess,'ask')
+  assert(!write.chatOnly)
 })
