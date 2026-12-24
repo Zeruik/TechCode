@@ -107,3 +107,17 @@ test('an unverified desktop action is not described as success or failure to the
     }
   }
 })
+
+test('the optional language comparison is offline by default with a fixed bilingual holdout',async()=>{
+  const {execFileSync}=await import('node:child_process')
+  const s=execFileSync(process.execPath,['tools/expression-lab.mjs'],{encoding:'utf8'})
+  const data=JSON.parse(s.slice(0,s.lastIndexOf('\n36 isolated turns')))
+  assert.equal(data.matrix.length,12)
+  assert.equal(data.model,'qwen3.5:4b')
+  for(const row of data.matrix){
+    assert.equal(row.prompts.length,3)
+    assert.equal(row.prompts[0]===row.prompts[2],row.exact)
+    assert(!row.prompts.some(s=>s.includes(row.prompt)))
+  }
+  assert.match(s,/No model contacted\. Manifest [a-f0-9]{64}/)
+})
