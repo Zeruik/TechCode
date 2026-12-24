@@ -38,6 +38,26 @@ export function voiceIntent(text,reference=''){
   return words.length<2?'review':'ask'
 }
 
+// Keep a single ongoing utterance past the usual one-minute lifetime
+// only while new final segments keep arriving. A recognizer stall, pause,
+// change of speaker grant or ambiguity must not resurrect an old prefix.
+const fresh=60000,continuousGap=8000,settleWindow=5000
+function retain(rows,now){
+  const last=rows.at(-1)
+  const live=last&&now-last.at<=settleWindow
+  let start=rows.length,chars=0,next=last?.at,unbroken=live
+  while(start>0){
+    const row=rows[start-1]
+    if(next-row.at>continuousGap)unbroken=false
+    if(!unbroken&&now-row.at>fresh)break
+    chars+=row.text.length
+    if(chars>voiceQuestionLimit)break
+    next=row.at
+    start--
+  }
+  return start?rows.slice(start):rows
+}
+
 export class FinalCaptions {
   constructor(now=()=>performance.now()){
     this.time=now
@@ -63,22 +83,22 @@ export class FinalCaptions {
       const {id,text,alternate}=segments[0]
       this.option={id,text,alternate,at:now}
     }
-    this.rows=this.rows.slice(-64).filter(row=>now-row.at<=60000)
+    this.rows=retain(this.rows,now)
     return {...result,segments}
   }
   claimReview(ids,choice){
     const row=this.option
     const text=choice==='original'?row?.text:choice==='alternate'?row?.alternate:null
-    if(!row||this.draft||this.time()-row.at>60000||!Array.isArray(ids)||ids.length!==1||
+    if(!row||this.draft||this.time()-row.at>fresh||!Array.isArray(ids)||ids.length!==1||
       row.id!==ids[0]||typeof text!=='string'||!text.trim()||text.length>voiceQuestionLimit||voiceIntent(text)!=='ask')
       throw Error('字幕已变化，请重新说一遍。')
     this.clear()
     return text
   }
   claim(ids){
-    const rows=this.rows
+    const rows=this.rows=retain(this.rows,this.time())
     const tail=Array.isArray(ids)&&ids.length>0&&ids.length<=rows.length?rows.slice(-ids.length):[]
-    if(!tail.length||this.draft||this.time()-tail[0].at>60000||!tail.every((r,i)=>r.id===ids[i]))
+    if(!tail.length||this.draft||!tail.every((r,i)=>r.id===ids[i]))
       throw Error('字幕已变化，请重新说一遍。')
     this.clear()
     return joinDictation('',tail)

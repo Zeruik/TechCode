@@ -1,5 +1,5 @@
-import {useEffect,useRef,useState} from 'react'
-import {AudioLines,PhoneOff,Mic,MicOff,Send,Volume2,CircleStop,Check,Trash2} from 'lucide-react'
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {ArrowDown,AudioLines,PhoneOff,Mic,MicOff,Send,Volume2,CircleStop,Check,Trash2} from 'lucide-react'
 import {Dialog,call} from './widgets.jsx'
 import {tr} from './i18n.mjs'
 import {encode,quietVoice,roomDictation} from './voice-ui.jsx'
@@ -22,20 +22,43 @@ function Reading({text,other}){
   return <span>{start}{difference&&<mark>{difference}</mark>}{end}</span>
 }
 
+// Keep the two reading positions independent. Text arriving from either
+// stream must not pull a reader away from an earlier line.
+function useReadingPosition(empty){
+  const ref=useRef(null),locked=useRef(false)
+  const [away,setAway]=useState(false)
+  const pin=value=>{
+    if(locked.current===value)return
+    locked.current=value
+    setAway(value)
+  }
+  const latest=()=>{
+    pin(false)
+    if(ref.current)ref.current.scrollTop=ref.current.scrollHeight
+  }
+  useLayoutEffect(()=>{
+    if(empty||!locked.current)latest()
+  })
+  const onScroll=({currentTarget:el})=>{
+    pin(el.scrollHeight-el.clientHeight-el.scrollTop>12)
+  }
+  return {ref,onScroll,away,latest}
+}
+
 function LivePanel({state,session,hang}){
-  const caption=useRef(null)
-  useEffect(()=>{if(caption.current)caption.current.scrollTop=caption.current.scrollHeight},[state.text,state.draft])
+  const caption=useReadingPosition(!state.text&&!state.draft)
   const muted=state.mic==='muted'
   const active=state.mic==='listening'
   const output=state.stage==='speaking'
-  const phase=state.verifying?'正在本机核对插话':output?(state.held?'已暂停朗读，正在听':'正在朗读'):state.stage?'等待本机回复':''
+  const phase=state.verifying?(output?'正在本机核对插话':'正在本机核对字幕'):output?(state.held?'已暂停朗读，正在听':'正在朗读'):state.stage?'等待本机回复':''
   return <section className="roomLive">
     <div role="status" data-on={active}>
       <AudioLines size={18}/>
       <strong>{muted?'已静音':active?'正在听':'正在打开麦克风'}</strong>
       {phase&&<span>{tr(phase)}</span>}
+      {caption.away&&<button className="roomFollow" onClick={caption.latest}><ArrowDown size={14}/>最新字幕</button>}
     </div>
-    <div className="roomWords" ref={caption}>
+    <div className="roomWords" ref={caption.ref} onScroll={caption.onScroll} tabIndex={0} aria-label="实时字幕">
       {state.text}
       {!!state.draft&&<em>{state.text?' ':''}{state.draft}</em>}
       {!state.text&&!state.draft&&<small>{muted?'麦克风已关闭。':'说话时这里会显示实时字幕。'}</small>}
@@ -78,7 +101,8 @@ export function VoiceRoom({s,locked,close,add}){
   const provisional=useRef(false)
   const [discard,discarding]=useState(false)
   const [confirm,askStop]=useState(null),[summary,revise]=useState(null)
-  const seq=useRef(0),active=useRef(null),session=useRef(null),box=useRef(null),feed=useRef(null)
+  const seq=useRef(0),active=useRef(null),session=useRef(null),box=useRef(null)
+  const feed=useReadingPosition(!lines.length)
   const rpc=(kind,fields={},key=session.current?.key)=>call('voiceRoom',{kind,key,...fields})
   function clearCaption(){
     if(provisional.current)change('')
@@ -221,7 +245,6 @@ export function VoiceRoom({s,locked,close,add}){
       window.removeEventListener('pagehide',quiet)
     }
   },[])
-  useEffect(()=>{if(feed.current)feed.current.scrollTop=feed.current.scrollHeight},[lines])
   function hang(){
     end();askStop(null);markers(null);invite(false)
     if(summary!==null){if(!summary.trim())close();else discarding(true);return}
@@ -383,6 +406,7 @@ export function VoiceRoom({s,locked,close,add}){
     listening.lowered?'可能在讲话 · 朗读已压低':listening.out?'朗读中 · 正在听插话':'朗读已停 · 麦克风仍在听':null
   return <Dialog title={summary===null?'语音对话':'通话摘要'} styleName="voiceRoom" close={hang}>
     <div className="roomIdentity"><span className="truncate">{s.current?.title||tr('新对话')}</span>
+      {feed.away&&summary===null&&<button className="roomFollow" onClick={feed.latest}><ArrowDown size={14}/>最新对话</button>}
       <small className="truncate">{room?.model||'仅记要点'}</small></div>
     {summary!==null?<div className="roomEnd">
       <p>仅包含你勾选的原话。保存会追加到本对话草稿，并设为本轮不计入记忆。已共享的草稿可在手机查看。</p>
@@ -413,7 +437,7 @@ export function VoiceRoom({s,locked,close,add}){
         <button className="roomPost" disabled={discard||!summary.trim()||summary.length>roomLimit} onClick={()=>{if(add(summary.trim()))close()}}><Check size={15}/>存入本对话草稿</button>
       </div>
     </div>:<>
-      <div className="roomFeed" aria-live="polite" ref={feed}>
+      <div className="roomFeed" aria-live="polite" ref={feed.ref} onScroll={feed.onScroll}>
         {!lines.length&&<div className="roomIntro">
           <AudioLines size={34}/>
           <strong>只讨论，不执行操作</strong>

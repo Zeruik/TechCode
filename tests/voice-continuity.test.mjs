@@ -889,3 +889,36 @@ test('choosing a reading exposes the actual differing words without normalizing 
   for(const [a,b] of [['第十页','第十二页'],['附录','附录'],['念一下',null]])
     assert.equal(readingDiff(a,b).join(''),a)
 })
+
+
+test('an ongoing thought can last over a minute without reviving stale speech or accepting an expired choice',()=>{
+  let now=0
+  const c=new FinalCaptions(()=>now)
+  function speak(n,dt){
+    const ids=[]
+    for(let i=0;i<n;i++){
+      now+=dt
+      const result=c.observe(complete('一段'))
+      ids.push(result.segments[0].id)
+      c.observe(empty)
+    }
+    return ids
+  }
+  const one=speak(70,1200)
+  assert.equal(c.claim(one),Array(70).fill('一段').join(' '))
+  assert.throws(()=>c.claim(one))
+  const old=speak(30,2500)
+  now+=6100
+  assert.throws(()=>c.claim(old))
+  const stale=speak(2,2000)
+  now+=20000
+  const next=speak(30,2500)
+  assert.throws(()=>c.claim([...stale,...next]))
+  assert.equal(c.claim(next),Array(30).fill('一段').join(' '))
+  const late=speak(2,2200)
+  now+=61000
+  assert.throws(()=>c.claim([...late,...speak(1,100)]))
+  const disputed=c.observe(complete('未确定',true))
+  now+=61000
+  assert.throws(()=>c.claimReview([disputed.segments[0].id],'original'))
+})
