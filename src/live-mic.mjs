@@ -68,6 +68,10 @@ export function streamMic({request,screen,report,commit,finished,focus,conversat
     }).catch(error)
   }
   function input({data}){
+    if(data?.overrun){
+      if(!finishing)end('听写处理跟不上，请稍后重新开始。')
+      return
+    }
     const {seq,block}=data||{}
     if(closed||finishing||seq!==next++||!(block instanceof Float32Array)||block.length!==320){
       block?.fill(0)

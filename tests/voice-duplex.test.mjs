@@ -219,3 +219,35 @@ test('the input node stops at its own frame boundary even if an input keeps pull
     assert.equal(frames,Math.min(expected,2048))
   }
 })
+
+
+test('live dictation absorbs a short busy renderer without gaps, stops on overload and never replays', async()=>{
+  const {runInNewContext}=await import('node:vm')
+  const {readFileSync}=await import('node:fs')
+  let Input
+  runInNewContext(readFileSync(new URL('../src/voice-input.mjs',import.meta.url),'utf8'),{
+    AudioWorkletProcessor:class{port={close(){}}},registerProcessor:(_,input)=>{Input=input}
+  })
+  function channel(mode){
+    const frames=[],node=new Input({processorOptions:{mode}})
+    node.port.postMessage=event=>frames.push(event)
+    return {frames,send:n=>node.process([[new Float32Array(320).fill(n/64)]]),signal:data=>node.port.onmessage({data})}
+  }
+  const voice=channel('dictation')
+  for(let n=0;n<16;n++)assert.equal(voice.send(n),true)
+  for(let n=0;n<16;n++)voice.signal('read')
+  for(let n=16;n<21;n++){assert.equal(voice.send(n),true);voice.signal('read')}
+  assert.deepEqual(voice.frames.map(f=>[f.seq,f.block[0]]),Array.from({length:21},(_,i)=>[i,i/64]))
+  voice.signal('end')
+  assert.equal(voice.send(21),false)
+  assert.equal(voice.frames.length,21)
+  for(const [mode,max] of [['dictation',30],['reply',10],['other',10]]){
+    const idle=channel(mode)
+    for(let n=0;n<max;n++)assert.equal(idle.send(n),true)
+    assert.equal(idle.send(max),false)
+    assert.equal(idle.frames.at(-1).overrun,true)
+    idle.signal('read')
+    assert.equal(idle.send(max+1),false)
+    assert.equal(idle.frames.length,max+1)
+  }
+})

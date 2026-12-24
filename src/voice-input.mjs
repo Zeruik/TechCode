@@ -7,6 +7,11 @@ class VoiceInput extends AudioWorkletProcessor {
     const {mode,limit}=options?.processorOptions||{}
     this.limit=mode==='dictation'?Infinity:
       mode==='reply'&&Number.isSafeInteger(limit)&&limit>=750&&limit<=3250?limit:750
+    // A layout or a GC pause can leave the renderer behind. Audio still
+    // arrives in 20 ms blocks. Keep continuous input bounded at 600 ms
+    // (38,400 bytes of PCM) without holding frames back on the normal path.
+    // A single reply retains its tighter 200 ms limit.
+    this.backlog=mode==='dictation'?30:10
     this.frame=new Float32Array(320)
     this.offset=this.seq=this.unread=0
     this.port.onmessage=e=>{
@@ -21,7 +26,7 @@ class VoiceInput extends AudioWorkletProcessor {
     for(let i=0;i<block.length;i++){
       this.frame[this.offset++]=block[i]
       if(this.offset===320){
-        if(this.unread>=10){
+        if(this.unread>=this.backlog){
           this.frame.fill(0)
           this.ended=true
           this.port.postMessage({overrun:true})
