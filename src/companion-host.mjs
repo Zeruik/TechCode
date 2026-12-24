@@ -1,3 +1,5 @@
+import {acceptNotices,startNotices,notices} from './companion-alerts.mjs'
+import {routeOf} from './phone-route.mjs'
 import {hostIdentity,roomIdentity} from './companion-identity.mjs'
 import WebSocket from 'ws'
 import QRCode from 'qrcode'
@@ -26,8 +28,12 @@ export function relayOrigin(value,testing){
 export class CompanionHost{
   constructor(options){
     Object.assign(this,options)
-    loadDrafts(this)
-    if(this.data&&this.store?.bin)this.store.bin.phone=recycleDrafts(this)
+    if(options.sharedDrafts){
+      for(const key of ['drafts','texts','unindexedDrafts'])this[key]=options.sharedDrafts[key]
+    }else{
+      loadDrafts(this)
+      if(this.data&&this.store?.bin)this.store.bin.phone=recycleDrafts(this)
+    }
   }
   draftsList(){return draftRows(this)}
   openDraft(id){
@@ -107,7 +113,10 @@ export class CompanionHost{
   async dispatch(s,a,current=()=>true){
     if(!this.active(s)||!s.confirmed||a.v!==1||!current())throw Error()
     if(s.all){
-      if(['thread.list','project.list'].includes(a.op))return listScopes(s,a)
+      if(['thread.list','project.list'].includes(a.op)){
+        this.inboxWorkspace?.(s)
+        return listScopes(s,a)
+      }
       if(a.op==='project.newDraft')return newDraft(this,s,a)
       if(a.op==='device.status')return {id:this.store.ledger.id,control:s.control,all:true}
       if(a.op==='events.subscribe'){
@@ -150,8 +159,8 @@ export class CompanionHost{
   status(){
     const s=this.session
     if(!this.active(s)&&!(s?.paused?.size&&s.leaseUntil>Date.now())){
-      if(s&&!s.confirmed&&s.end<=Date.now())this.issue='expired'
-      this.stop()
+      if(s&&(!s.confirmed&&s.end<=Date.now()||s.leaseUntil<=Date.now()))this.issue='expired'
+      this.stop(false,s?.leaseUntil<=Date.now()?'leaseExpired':undefined)
       return {state:'off',blocked:this.blocked,issue:this.issue,connections:this.models.connections()}
     }
     return {state:s.state,background:s.confirmed&&s.background===true&&s.socket?.readyState===1,automatic:s.automatic,localHub:s.localHub,origin:s.origin,root:s.root,code:s.confirmed||s.proof?null:s.channel?.code,
@@ -197,6 +206,8 @@ export class CompanionHost{
     const s=this.session
     if(!this.active(s)||!s.confirmed||!s.control||!chat||chat.archived||chat.id!==cfg.chat||
       cfg.remoteOwner!==digest([s.device])||cfg.phoneGrant&&!s.trustedPhone||
+      cfg.phoneOrigin&&!chat.turns?.some(t=>t.id===cfg.phoneOrigin&&t.companion===s.device&&
+        !t.transferred&&!t.borrowed&&routeOf(chat,t)===cfg.provider&&t.model===cfg.model)||
       ![...s.ports.values()].some(p=>p.valid()&&p.allowed(chat.id)))return false
     return !!this.models.menu(s.grants,chat,false).providers.find(p=>p.id===cfg.provider)?.models.some(m=>m.id===cfg.model)
   }
@@ -205,8 +216,9 @@ export class CompanionHost{
     if(!this.active(s)||!s.confirmed||s.device!==t.companion)return false
     if(t.workPermit&&!s.work?.permits([...s.ports.values()].find(p=>p.root===chat.project&&p.standalone===!!chat.standalone),chat))return false
     if(s.ports?![...s.ports.values()].some(p=>p.root===chat.project&&p.standalone===!!chat.standalone&&p.valid()):chat.project!==s.root)return false
+    if(t.mode==='review'&&chat.options?.mode==='read')return false
     const choice=this.models.menu(s.grants,chat,true).selection
-    return choice?.provider===chat.provider&&choice.model===t.model&&choice.effort===t.effort
+    return choice?.provider===routeOf(chat)&&choice.model===t.model&&choice.effort===t.effort
   }
   close(){this.stop();this.store.ledger?.close();this.store.ledger=null}
   async pair({origin,project,control,cloud,localToken,automatic=false,localHub=false,all=false,days=0,name,trustedPhone=false}){
@@ -263,9 +275,12 @@ export class CompanionHost{
       s.localProbe=new AbortController()
       prepare()
     }
+    if(s.leaseUntil)this.expireLease(s)
+    if(!this.active(s))return this.status()
     this.connect(s)
     if(this.session!==s)return this.status()
     s.pulse=setInterval(()=>{
+      if(s.leaseUntil&&Date.now()>=s.leaseUntil)return this.expireLease(s)
       if(!this.active(s)){if(this.session===s)this.stop();return}
       prepare()
       if(s.confirmed&&Date.now()-s.seen>15000)s.state='offline'
@@ -276,6 +291,17 @@ export class CompanionHost{
       }
     },10000)
     return this.status()
+  }
+  expireLease(s){
+    if(this.session!==s||!s.confirmed||!s.leaseUntil)return
+    clearTimeout(s.expiry)
+    const left=s.leaseUntil-Date.now()
+    if(left<=0){
+      this.issue='expired'
+      return this.stop(false,'leaseExpired')
+    }
+    s.expiry=setTimeout(()=>this.expireLease(s),left)
+    s.expiry.unref?.()
   }
   expirePair(s,ms){
     clearTimeout(s.expiry)
@@ -313,7 +339,10 @@ export class CompanionHost{
       const first=s.entries.find(e=>!e.standalone)||s.entries[0]
       s.entries=[first];s.all=false;s.root=first.root
     }
-    if(s.days&&s.supportsLease)s.leaseUntil=Date.now()+s.days*86400000
+    if(s.days&&s.supportsLease){
+      s.leaseUntil=Date.now()+s.days*86400000
+      this.expireLease(s)
+    }
     try{bindPorts(this,s)}catch{this.stop();return}
     this.handshake(s)
     if(this.active(s))proof.onConfirmed?.(this.status())
@@ -328,6 +357,8 @@ export class CompanionHost{
       return this.send(s,{paired:false,pairVersion:1,challenge:s.challenge,...info,
         ...(proof?{proof:{id:proof.id,attemptsLeft:proof.left,remainingMs:Math.max(0,s.end-Date.now())}}:{})})
     }
+    startNotices(this,s)
+    const alerts=notices(this,s)
     if(!s.ticket||s.renewAt<=Date.now()||rejoined&&s.lastIssue+1000<=Date.now()){
       const end=s.leaseUntil||Date.now()+ticketLifetime
       try{s.ticket=(s.signer||this.identity()).ticket(s.origin,s.room,'phone',end)}
@@ -335,7 +366,7 @@ export class CompanionHost{
       s.lastIssue=Date.now()
       s.renewAt=end-ticketLifetime/2
     }
-    this.send(s,{paired:true,ticket:s.ticket,...info,...(s.supportsProof?{pairVersion:1,challenge:s.challenge}:{}),
+    this.send(s,{paired:true,ticket:s.ticket,...info,...(alerts?{alerts}:{}),...(s.supportsProof?{pairVersion:1,challenge:s.challenge}:{}),
       ...(s.leaseUntil?{until:s.leaseUntil,challenge:s.challenge}:{})})
   }
   send(s,obj){
@@ -394,7 +425,11 @@ export class CompanionHost{
           }
           try{s.peerInfo=peerInfo(a.link,s.peerInfo)}
           catch{this.issue='linkVersion';return this.stop(false,'linkVersion')}
-          if(s.confirmed)s.background=a.background===true
+          s.notices=a.notices===1
+          if(s.confirmed){
+            s.background=a.background===true
+            if(s.notices)acceptNotices(s,a.received)
+          }
           s.state=s.confirmed?'online':s.proof?'proof':'pending'
           this.handshake(s,a.opening===true);return
         }

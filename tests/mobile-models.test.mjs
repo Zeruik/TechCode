@@ -1004,3 +1004,128 @@ test('revocation while running pauses the queue, revokes remembered grants and i
   assert.equal(store.get(c.id).followups[0].id,qid)
   assert.deepEqual(started,['work'])
 })
+
+
+test('one automatic phone inbox across provider changes, reopening and privacy boundaries',async t=>{
+  const contexts=[]
+  const {store,port,start,done,c,history,calls}=fixture(t,ctx=>contexts.push(ctx))
+  const base={v:1,project:port.project,device:port.device}
+  const draft=port.handle({...base,op:'thread.draft'}),local=draft.selection
+  assert.equal(draft.phone.automatic,1)
+  const first={...base,id:randomUUID(),selection:local,revision:draft.revision,op:'thread.start',phoneHome:true,kind:'auto',text:'介绍一下什么是椴树'}
+  const {thread}=await port.submit(first);await done()
+  assert.notEqual(thread,c.id)
+  assert.equal(history(thread).phone.home,true)
+  const prior=store.get(thread)
+  prior.turns[0].items=[{kind:'text',content:'椴树的特征'},{kind:'tool',content:'private test material'}]
+  store.save(prior)
+  const dispatch=async (choice,text,extra={})=>{
+    const req={...start(choice,thread),kind:'auto',text,carryText:true,...extra}
+    const ack=await port.submit(req);await done()
+    assert(ack.accepted)
+    assert(!ack.thread||ack.thread===thread)
+    assert.equal(port.handle({...base,op:'thread.list'}).phoneHome.id,thread)
+    const size=store.get(thread).turns.length
+    assert.equal(size,calls.length)
+    assert((await port.submit(req)).accepted)
+    assert.equal(store.get(thread).turns.length,size)
+  }
+  await assert.rejects(port.submit({...start(cloud,thread,false),kind:'auto'}))
+  await dispatch(cloud,'解释刚才那棵树')
+  assert.deepEqual(history(thread).selection,cloud)
+  assert.equal(calls.at(-1).provider,cloud.provider)
+  assert.equal(contexts.at(-1).turns[0].items[0].content,'椴树的特征')
+  assert(!JSON.stringify(contexts.at(-1).turns).includes('private test material'))
+  await dispatch(cloud,'一条永远不进入交接的话',{omitMemory:true})
+  await dispatch(local,'上海今天的天气怎么样')
+  assert.equal(contexts.at(-1).lookup,'auto')
+  assert.equal(contexts.at(-1).chatOnly,true)
+  assert(!JSON.stringify(contexts.at(-1).turns).includes('永远不进入'))
+  await dispatch(cloud,'每天早上 8 点，在本对话发当天上海天气')
+  assert(!contexts.at(-1).chatOnly)
+  assert.equal(contexts.at(-1).mode,'review')
+  assert.equal(store.history.size,2)
+  assert.equal(store.prefs.chat,c.id)
+  assert.equal(store.get(thread).turns[0].items[1].content,'private test material')
+  const last=history(thread).items.at(-1)
+  assert.equal(last.receipt.provider,cloud.provider)
+  store.open(thread)
+  assert.equal(store.prefs.provider,local.provider)
+  assert.equal(store.prefs.models.local,local.model)
+  assert.equal(store.get(thread).title,'手机端')
+  await assert.rejects(port.submit({...start(cloud,c.id),kind:'auto'}))
+})
+
+test('automatic mobile selection honors phone and PC read-only grants, no invented approval',async t=>{
+  const ctx=[]
+  const {store,port,start,history,c,done}=fixture(t,q=>ctx.push(q))
+  const send=extra=>port.submit({...start(history().selection),text:'给我在项目里创建 a.txt',kind:'auto',...extra})
+  await assert.rejects(send({permission:'auto'}))
+  await assert.rejects(send({permission:'ask',permissionConfirmed:true}))
+  await send({permission:'read'});await done()
+  assert.equal(ctx.at(-1).mode,'read')
+  assert(!ctx.at(-1).chatOnly)
+  port.trustedPhone=true
+  await send({permission:'auto'});await done()
+  assert.equal(ctx.at(-1).phoneAccess,'auto')
+  assert(!ctx.at(-1).allowFull())
+  const root=store.get(c.id)
+  root.options.mode='read';store.save(root)
+  await assert.rejects(send({permission:'auto'}))
+  await send({});await done()
+  assert.equal(ctx.at(-1).mode,'read')
+})
+
+
+test('a paused inbox queue stays in its thread and cannot inherit another phone’s choice or wider grant',async t=>{
+  const {started,read,send,act,c,store,host,s,stop,complete}=heldQueue(t)
+  c.phoneHome=Date.now();store.save(c)
+  const local=read().selection
+  assert.equal(local.provider,'local')
+  await act(send('turn.start',{selection:cloud,sendWith:cloud,kind:'auto',text:'你好',permission:'read',publicLookup:false}))
+  await act(send('turn.queue',{sendWith:cloud,text:'写入笔记.md'}))
+  await act(send('turn.queue',{sendWith:cloud,text:'上海今天天气'}))
+  const late=await stop()
+  let info=read()
+  assert.equal(info.queueKind,'auto')
+  assert.equal(info.queuePermission,'read')
+  assert.deepEqual(info.queueSelection,cloud)
+  assert.deepEqual(host.models.menu(s.grants,store.get(c.id),false,'other-phone').selection,local)
+  await act(send('turn.start',{selection:local,kind:'auto',text:'临时问题'}));await complete()
+  info=read()
+  const resume=permission=>send('turn.start',{kind:info.queueKind,selection:info.queueSelection,sendWith:cloud,permission,resumeQueue:info.queueItems[0].id})
+  await assert.rejects(act(resume('ask')))
+  assert.equal(read().queueItems.length,2)
+  const request=resume('read')
+  await act(request);await complete()
+  assert((await act(late)).duplicate)
+  assert((await act(request)).duplicate)
+  assert.equal(store.history.size,1)
+  assert.deepEqual(started,['你好','临时问题','写入笔记.md','上海今天天气'])
+  const [w,q]=store.get(c.id).turns.slice(-2)
+  assert.equal(w.sourceProvider,cloud.provider)
+  assert.equal(w.mode,'read')
+  assert.equal(w.chatOnly,false)
+  assert.equal(q.sourceProvider,cloud.provider)
+  assert(q.chatOnly&&q.disableLookup&&!q.lookup)
+  assert.equal(read().queueItems.length,0)
+})
+
+
+test('scheduled turns cannot downgrade the inbox or lend their write permission to a phone',async()=>{
+  const {mobileMode,phonePolicy}=await import('../src/phone-policy.mjs')
+  const previous={mobileWorkMode:'review',mode:'read',companion:'one',chatOnly:true,phoneAuto:1,phoneTrusted:true,phoneAccess:'assist'}
+  const weather={timer:'rain',mode:'read',weatherCity:'上海'}
+  const write={timer:'daily',mode:'review',phoneGrant:true}
+  const c={phoneHome:3,turns:[previous,weather]}
+  assert.equal(mobileMode(c),'review')
+  assert.equal(phonePolicy(c,true,'one').current,'assist')
+  assert.equal(phonePolicy(c,false,'two').current,'ask')
+  c.options={mode:'read'}
+  assert.equal(phonePolicy(c,true,'one').current,'read')
+  delete c.options
+  c.turns=[{mode:'read'},write]
+  assert.deepEqual(phonePolicy(c,true,'one').choices,['read'])
+  c.turns=[write]
+  assert.equal(mobileMode(c),'read')
+})

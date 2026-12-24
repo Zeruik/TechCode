@@ -1,3 +1,4 @@
+import {homeProfile,routeOf} from './phone-route.mjs'
 import {displayModel,effortFor,providers,validateModel,visionFor} from './providers.mjs'
 import {chatLocal,endpointKey,localEndpoint,savedLocalProfile} from './local-profile.mjs'
 import {inspectModel} from './local-transport.mjs'
@@ -137,10 +138,11 @@ export class MobileModels{
     for(const {id,name,token,verified,selectable} of this.connections(view)){
       if(!selectable)continue
       if(!grants.some(g=>g.token===token))continue
-      const current=chat.provider===id
+      const current=(active?routeOf(chat):chat.provider)===id
+      const previous=chat.phoneHome?homeProfile(chat,id):null
       // Never route an old relay/local conversation to a different endpoint.
-      if(current&&(id==='relay'&&last.relay!==p.relay||
-        id==='local'&&endpointKey(chatLocal(chat))!==endpointKey(p.localService)))continue
+      if((current||previous)&&(id==='relay'&&(previous||last).relay!==p.relay||
+        id==='local'&&endpointKey(previous?.localService||chatLocal(chat))!==endpointKey(p.localService)))continue
       const chosen=current?options.model:p.models[id]
       const items=this.options(id,view)
       const ids=new Set(items.map(m=>m.id))
@@ -168,8 +170,12 @@ export class MobileModels{
       if(models.length){bindings.push(token);list.push({id,name,models,...(!verified?{unverified:true}:{})})}
     }
     const menu={providers:list,selection,computer,binding:digest(bindings)}
-    if(!active&&device&&device===last.companion&&last.mobileDefault===defaultStamp(chat)){
-      const prior={provider:chat.provider,model:last.model,effort:last.effort}
+    // A shared inbox is not a shared billing preference. Restore the last
+    // deliberate choice of this device, not another phone's paid route.
+    const own=!active&&device&&(chat.phoneHome?chat.turns.findLast(t=>t.companion===device&&!t.transferred&&!t.timer):
+      last.companion===device?last:null)
+    if(own&&own.mobileDefault===defaultStamp(chat)){
+      const prior={provider:routeOf(chat,own),model:own.model,effort:own.effort}
       // Preserve an explicit phone choice across turns until the desktop changes it.
       // If it disappears, require a deliberate new selection, never a paid fallback.
       menu.desktopSelection=selection
@@ -183,9 +189,11 @@ export class MobileModels{
     const key=await this.vault.key(id,this.store.prefs.relay)
     return {provider:id,key}
   }
-  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{omitMemory=false,chatOnly=false,chatSearch=false,lookup,mediaInput=[],phoneHome=false,handoff=false,phoneAccess,phoneTrusted=false,resumeQueue,workPermit}={}){
+  start(jobs,grants,c,prompt,device,prior,choice,unlocked,{omitMemory=false,chatOnly=false,chatSearch=false,lookup,mediaInput=[],phoneHome=false,phoneAuto,disableLookup=false,carryText=false,handoff=false,phoneAccess,phoneTrusted=false,resumeQueue,workPermit}={}){
     const {provider,model}=choice,previous=c.turns.at(-1)||{}
-    const destination=provider===c.provider?c.id:null
+    const continuous=phoneAuto===1&&!!(c.id?c.phoneHome:phoneHome)
+    const destination=provider===c.provider||continuous?c.id:null
+    if(continuous&&handoff)reject()
     let goal
     if(prior){
       if(!destination||provider!=='local'||prior!==previous.goal||prior.state!=='paused'||
@@ -205,7 +213,7 @@ export class MobileModels{
       const entry=this.menu(grants,c,false).providers.find(p=>p.id===provider)?.models.find(m=>m.id===model)
       if(!entry?.vision)reject()
     }
-    const extras={...target,...(omitMemory?{omitMemory:true}:{}),goal,companion:device,mobileDefault:defaultStamp(destination?c:{}),access:'ask',team:null,policy:{writes:false},
+    const extras={...target,...(phoneAuto?{phoneAuto:1,...(disableLookup?{disableLookup:true}:{})}:{}),...(continuous?{phoneRoute:1,sourceProvider:provider,carryText}:{}),...(omitMemory?{omitMemory:true}:{}),goal,companion:device,mobileDefault:defaultStamp(destination?c:{}),access:'ask',team:null,policy:{writes:false},
       mobileWorkMode:workMode,phoneAccess:phoneAccess||'ask',phoneTrusted,...(workPermit?{workPermit}:{}),
       ...(chatOnly?{chatOnly:true,...(chatSearch?{chatSearch:true}:lookup==='auto'?{lookup}:{})}:{}),...(mediaInput.length?{mediaInput}:{}),
       palette:previous.palette,lead:previous.lead||this.store.prefs.lead,compact:true}

@@ -641,3 +641,92 @@ test('A read-only guest cannot use a reconnect hint to retrieve an out-of-list t
   const project=head.rows.find(r=>r.id==='one').project
   assert(!(await dispatch('thread.list',{resumeAt:{project,thread:'one'}})).resumeRow)
 })
+
+test('an absolute lease expires during lock or suspension, without another heartbeat or status query',t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:2000000000000})
+  const events=[]
+  const host=Object.assign(Object.create(CompanionHost.prototype),{
+    jobs:{clearPhoneGrants:key=>events.push(key),entries:new Map()}
+  })
+  const owner={confirmed:true,device:'first',paused:new Set(['lock-screen']),leaseUntil:Date.now()+7*day}
+  host.session=owner
+  host.expireLease(owner)
+  t.mock.timers.tick(7*day-1)
+  assert.equal(host.session,owner)
+  t.mock.timers.tick(1)
+  assert.equal(host.session,null)
+  assert.deepEqual(events,['first'])
+  assert.equal(host.issue,'expired')
+  const replacement=host.session={confirmed:true,device:'second',leaseUntil:Date.now()+day}
+  host.expireLease(owner)
+  assert.equal(host.session,replacement)
+  assert.deepEqual(events,['first'])
+})
+
+
+test('multiple independently paired phones share a single inbox and only their own device grants',async t=>{
+  const {CompanionPool}=await import('../src/companion-pool.mjs')
+  const {host,store,data,jobs,grants,c}=await fixture(t,{receipts:true})
+  host.stop()
+  store.isLoose=p=>p===c
+  store.workspace=()=>c
+  store.get=id=>store.history.get(id)
+  store.history.delete('third')
+  const models={connections:()=>grants,authorize:()=>grants,prepareLocal:async()=>{}}
+  const setup=()=>{
+    const pool=new CompanionPool({store,jobs,data,models,storage:host.storage,guard:r=>r()})
+    const newHost=pool.newHost.bind(pool)
+    pool.newHost=()=>{const h=newHost();h.watch=()=>{};return h}
+    return pool
+  }
+  const pool=setup(),next=setup()
+  t.after(()=>{pool.stop();next.stop()})
+  const connect=async (all,trustedPhone,previous)=>{
+    const result=await pool.pair({automatic:true,all,project:store.prefs.project,days:7,
+      add:!!previous,previous,trustedPhone})
+    const {session:s,host:h}=pool
+    const phone=endpoint(),peer=phone.connect(s.key.pub,s.room,'phone')
+    Object.assign(s,{state:'pending',peer:phone.pub,channel:s.key.connect(phone.pub,s.room,'host'),
+      device:digest(phone.pub),challenge:random(),supportsLease:true,supportsProof:true})
+    assert.throws(()=>pool.confirm(peer.code,null,randomUUID()))
+    const screen=pool.confirm(peer.code,null,result.key)
+    assert.equal(screen.state,'proof')
+    h.verifyPhone(s,{proofId:s.proof.id,challenge:s.challenge,code:screen.verificationCode})
+    assert.equal(s.confirmed,true)
+    return {s,h,key:result.key,run:(op,x)=>h.dispatch(s,{v:1,op,device:s.device,...x})}
+  }
+  const first=await connect(true,true)
+  await assert.rejects(pool.pair({automatic:true,days:7,all:true}))
+  const second=await connect(true,false,first.key)
+  const limited=await connect(false,false,second.key)
+  assert.equal(pool.status().phones.length,3)
+  const {project}=await first.run('project.newDraft',{scopeId:'all',phoneHome:true})
+  assert.equal((await second.run('project.newDraft',{scopeId:'all',phoneHome:true})).project,project)
+  assert(!limited.s.ports.has(project))
+  assert(first.s.ports.get(project).trustedPhone)
+  assert(!second.s.ports.get(project).trustedPhone)
+  assert.notEqual(first.s.ports.get(project).uploads,second.s.ports.get(project).uploads)
+  store.history.set('our-phone',{id:'our-phone',project:c,standalone:true,phoneHome:Date.now(),title:'手机端'})
+  assert.equal((await second.run('project.newDraft',{scopeId:'all',phoneHome:true})).thread.id,'our-phone')
+  const params={project,thread:'our-phone'}
+  const old=await first.run('draft.get',params)
+  const a=await first.run('draft.put',{...params,revision:old.revision,text:'phone A'})
+  assert.notEqual(a.revision,old.revision)
+  assert.equal((await second.run('draft.get',params)).text,'phone A')
+  await assert.rejects(limited.run('draft.get',params))
+  jobs.entries.set('second',{chat:{turns:[{companion:second.s.device}]}})
+  pool.pick(limited.key,true)
+  assert.equal(pool.sessions.length,2)
+  assert(jobs.entries.has('second'))
+  const ids=pool.sessions.map(s=>s.device).sort()
+  jobs.entries.clear()
+  assert(pool.prepareUpgrade('3.2.0'))
+  assert(next.restoreUpgrade('3.2.0'))
+  assert.deepEqual(next.sessions.map(s=>s.device).sort(),ids)
+  assert.equal(next.sessions.filter(s=>s.trustedPhone).length,1)
+  const oldPhone=next.session
+  next.pick(next.selected,true)
+  assert(!next.active(oldPhone))
+  assert(next.active(next.session))
+  assert.equal(next.sessions.length,1)
+})

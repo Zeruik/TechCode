@@ -26,7 +26,9 @@ export function holdInserts(chat,turn,uncertain=false){
 }
 
 export function mobileMode(chat){
-  const last=chat.turns.at(-1)
+  // A background run may be read-only even when the inbox allows documents.
+  // It may also have a write grant of its own. Neither changes later sends.
+  const last=chat.turns.findLast(t=>!t.timer)
   return (chat.options?.mode??last?.mobileWorkMode??last?.mode)==='review'?'review':'read'
 }
 // Desktop and phone consent intersect. Neither grants a shell, remote control,
@@ -40,13 +42,14 @@ export function phonePolicy(chat,trusted,device){
   }
   // Keep the last work selection even after intervening read-only chats.
   // The dedicated thread can start at the highest scope approved on this PC.
-  const prior=chat.turns.findLast(t=>!t.chatOnly&&!t.transferred)
+  const prior=chat.turns.findLast(t=>!t.transferred&&!t.timer&&
+    (chat.phoneHome?t.companion===device&&(!t.chatOnly||t.phoneAuto===1):!t.chatOnly))
   const saved=prior?.companion===device&&prior.phoneTrusted===trusted?prior.phoneAccess:
-    !prior&&chat.phoneHome&&trusted&&!chat.handoff?'auto':undefined
+    chat.phoneHome&&trusted&&!chat.handoff?'auto':undefined
   return {choices,current:choices.includes(saved)?saved:mode==='read'?'read':'ask',trusted}
 }
 export function phoneIdentity(chat,t){
-  return JSON.stringify([t.companion,chat.id,chat.project,chat.provider,t.model,t.relay,t.localService?.url])
+  return JSON.stringify([t.companion,chat.id,chat.project,t.sourceProvider||chat.provider,t.model,t.relay,t.localService?.url])
 }
 export function mayRemember(chat,t,q){
   return !!(t.companion&&t.phoneTrusted&&!t.chatOnly&&!t.plan&&t.mode==='review'&&
@@ -64,6 +67,9 @@ export function handoffTurns(chat){
 }
 export function phoneNotes(chat,prefs){
   if(prefs.autoNotes===false||!chat.notes?.length)return ''
-  const ids=new Set(chat.turns.filter(t=>!omitNotes(t)&&t.chatOnly&&t.companion&&t.status==='done'&&!t.originProject&&!t.chatSearch).map(t=>t.id))
+  const current=chat.turns.at(-1)
+  const scope=t=>!chat.phoneHome||!current?.phoneAuto||t.companion===current.companion&&
+    (t.sourceProvider||chat.provider)===(current.sourceProvider||chat.provider)
+  const ids=new Set(chat.turns.filter(t=>scope(t)&&!omitNotes(t)&&t.chatOnly&&t.companion&&t.status==='done'&&!t.originProject&&!t.chatSearch).map(t=>t.id))
   return chat.notes.filter(n=>ids.has(n.turn)&&prefs.noteBlocks?.[chat.id]?.[n.turn]!=='all'&&n.local&&!hasSecret(n.local)).map(n=>safe(n.local,500)).join('\n').slice(0,4000)
 }

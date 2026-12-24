@@ -1,3 +1,4 @@
+import {automaticPhoneTurn,routeOf,destinationMatches} from './phone-continuity.mjs'
 import {pickHome,homeSlot} from './phone-home.mjs'
 import {randomUUID} from 'node:crypto'
 import {omitNotes} from './turn-privacy.mjs'
@@ -59,10 +60,32 @@ function answerSlice(t,page=0,expected){
   return {answer:answer.slice(at(page*size),at((page+1)*size)),
     ...(marker?{moreText:{marker,page,pages}}:{})}
 }
+// An explicit tap on Send with a visible provider can replace the legacy
+// extra dialog. The route, live grants and revision must all still match.
+const addressed=(a,choice)=>a.cloudConfirmed===true||
+  (a.kind==='auto'||['turn.queue','turn.steer','turn.promote'].includes(a.op))&&!!choice&&
+  a.sendWith?.provider===choice.provider&&a.sendWith?.model===choice.model&&a.sendWith?.effort===choice.effort
 const ticket=(q,t)=>digest([t.id,q.callId,q.tool,q.summary,q.patch,t.access,t.model,...(q.tool==='Schedule'?[q.schedulePreview,t.phoneAccess,t.phoneTrusted]:[])])
 const scheduleCard=(q,t,a)=>a.scheduleApproval===1&&q?.tool==='Schedule'&&!q.worker&&!q.linked&&!q.patch&&
   !t.workPermit&&!t.timer&&!t.goal&&!t.plan&&t.mode==='review'&&typeof q.schedulePreview==='string'&&
   q.schedulePreview.length>0&&safe(q.schedulePreview,6000)===q.schedulePreview
+// Expose a short cause rather than forwarding model errors or private paths.
+export function scheduleNote(row){
+  if(typeof row.note==='string'){
+    if(row.note==='上轮尚未完成，已跳过')return '上次运行还没完成，这次已跳过。'
+    if(row.note==='应用离线或休眠，已跳过')return '电脑离线或休眠期间已跳过，没有补发。'
+    if(row.note.startsWith('电脑时区已改变'))return '电脑时区已变化，计划已暂停。'
+  }
+  const last=row.history[0]
+  if(last?.status!=='error')return ''
+  const text=last.error||''
+  if(text.startsWith('对话正在运行或有待发消息'))return '本对话当时有任务，已跳过。空闲后可以立即运行。'
+  if(text.startsWith('手机配对、项目或模型授权'))return '连接或授权已变化，请重新核对。'
+  if(text.startsWith('本机模型不支持工具调用'))return '本地模型没有工具能力，请检查模型设置。'
+  if(text.startsWith('任务的思考档位'))return '原思考档位已不可用，请检查模型设置。'
+  return '请查看本对话的运行详情，或检查电脑的模型和网络。'
+}
+
 export class TaskPort{
   constructor({store,jobs,ledger,root,device,control,start,valid,menu,unlock,recall,mode=store.prefs.mode,allowStandalone=false,trustedPhone=false}){
     this.draftMode=mode==='review'?'review':'read'
@@ -74,7 +97,7 @@ export class TaskPort{
     this.clips=new PhoneClips()
     this.epoch=randomUUID()
     this.revoked=new Map()
-    this.phone={chat:true,attachments:true,video:1,search:true,autoLookup:1,handoff:true}
+    this.phone={chat:true,attachments:true,video:1,search:true,autoLookup:1,handoff:true,automatic:1}
   }
   // Make actions prepared before a lock or a permission change stale, even
   // when the same phone reconnects and the chat itself did not change.
@@ -146,6 +169,27 @@ export class TaskPort{
   }
   input(a,chat){
     if(a.permit!==undefined)check(a.op==='turn.start'&&!!this.lease)
+    if(a.kind==='auto'){
+      check(!a.handoff&&!a.searchConfirmed&&!a.resumeQueue&&a.lookup===undefined&&a.selection&&
+        (a.carryText===undefined||typeof a.carryText==='boolean')&&a.permissionConfirmed===undefined)
+      const fresh=a.phoneHome===true
+      if(fresh)check(!chat.id&&a.op==='thread.start'&&!this.home())
+      if(chat.id&&chat.phoneHome)check(this.home()?.id===chat.id)
+      if(chat.id&&a.selection.provider!==chat.provider)check(!!chat.phoneHome)
+      const policy=phonePolicy(chat,this.trustedPhone,this.device)
+      const phoneAccess=a.permit?'ask':a.permission??(fresh&&this.trustedPhone&&policy.choices.includes('auto')?'auto':policy.current)
+      check(policy.choices.includes(phoneAccess))
+      const prior=chat.turns.at(-1)
+      const context=prior?.companion===this.device?prior:undefined
+      check(a.publicLookup===undefined||typeof a.publicLookup==='boolean')
+      const route=automaticPhoneTurn(a.text,context,phoneAccess,{attachment:!!a.upload,permit:!!a.permit,lookup:a.publicLookup!==false})
+      if(a.publicLookup===false)route.disableLookup=true
+      const mediaInput=this.uploads.take(a)
+      const workPermit=a.permit===undefined?undefined:this.lease.claim(this,chat,{...a,kind:'work'})
+      return {...(a.omitMemory===true?{omitMemory:true}:{}),...route,phoneHome:fresh,
+        phoneAccess,phoneTrusted:this.trustedPhone,carryText:a.carryText===true,
+        mediaInput,...(workPermit?{workPermit}:{})}
+    }
     const manual=a.kind==='search'
     check(a.kind===undefined||a.kind==='chat'||a.kind==='work'||manual)
     if(manual)check(a.searchConfirmed===true&&!a.upload&&typeof a.text==='string'&&a.text.trim().length<=200)
@@ -174,7 +218,7 @@ export class TaskPort{
     // submitted revision synchronously after it resolves, before any mutation.
     let unlocked
     if(['thread.start','turn.start'].includes(a.op)&&a.selection&&a.selection.provider!=='local'){
-      check(this.control&&this.valid()&&a.v===1&&a.device===this.device&&a.cloudConfirmed===true&&
+      check(this.control&&this.valid()&&a.v===1&&a.device===this.device&&addressed(a,a.selection)&&
         (this.standalone||this.store.prefs.projects.includes(this.root))&&a.project===this.project&&
         (a.op==='thread.start'?a.thread==null&&a.turn==null:this.allowed(a.thread)))
       const c=a.op==='thread.start'?this.draft():this.store.get(a.thread)
@@ -244,7 +288,7 @@ export class TaskPort{
         const row=rows.find(r=>r.id===a.resumeAt.thread&&!r.archived)
         if(row)resumeRow={id:row.id,title:row.title,project:this.project,kind:row.kind,phoneHome:row.id===phoneHome?.id}
       }
-      return {project,phoneHome,...(resumeRow?{resumeRow}:{}),control:this.control,canCreate:!!(this.control&&this.menu),counts,
+      return {project,phoneHome,...(resumeRow?{resumeRow}:{}),control:this.control,canCreate:!!(this.control&&this.menu),automatic:1,counts,
         total:rows.length,rows:rows.slice(page*30,page*30+30)}
     }
     if(a.op==='thread.draft'||a.op==='thread.start'||uploading&&a.thread==null){
@@ -260,7 +304,7 @@ export class TaskPort{
       return ledger.once(this.device,a.id,a,()=>{
         check(canStart&&a.revision===revision&&permitted(menu,a.selection))
         check(typeof a.text==='string'&&a.text.trim()&&a.text.length<=4000&&!hasSecret(a.text))
-        check(a.selection.provider==='local'||(a.cloudConfirmed===true&&unlocked?.provider===a.selection.provider))
+        check(a.selection.provider==='local'||(addressed(a,a.selection)&&unlocked?.provider===a.selection.provider))
         return this.start(draft,a.text.trim(),this.device,undefined,a.selection,unlocked,this.input(a,draft))
       })
     }
@@ -269,7 +313,7 @@ export class TaskPort{
     check(last&&chat.project===root&&!!chat.standalone===this.standalone)
     if(a.op==='schedule.list'||a.op==='schedule.update'){
       check(this.timers&&!chat.archived)
-      const rows=this.timers.rows.filter(r=>r.config.chat===chat.id&&r.config.project===root&&r.config.provider===chat.provider)
+      const rows=this.timers.rows.filter(r=>r.config.chat===chat.id&&r.config.project===root&&destinationMatches(chat,r.config))
       const display=r=>{
         const cfg=r.config,last=r.history[0],rights=timerRights(store.prefs,cfg,chat)
         const owner=cfg.remoteOwner===digest([this.device])
@@ -278,11 +322,15 @@ export class TaskPort{
         const reason=!this.control?'只读设备':!owner?'请在创建计划的设备或电脑上管理':
           cfg.phoneGrant&&!this.trustedPhone?'请在电脑核对文档授权':running?'请等本次执行结束':!r.next?'已结束，请在电脑重新安排':
           r.zone!==zone?'电脑时区已变，请在电脑确认':!this.scheduleAllowed?.(cfg,chat)?'请在电脑核对授权与模型':''
+        const runReason=reason||(!cfg.phonePlan&&!cfg.weatherCity?'请在电脑核对该计划':
+          e||chat.followups?.length?'本对话正忙，等队列处理完再运行':
+          this.timers.busy?'电脑正在安排任务，请稍候刷新':
+          r.enabled&&r.next-Date.now()<=60000?'即将按时执行，无需重复运行':'')
         return {id:r.id,title:safe(r.title,56),summary:safe(r.prompt,240),zone:r.zone,
           time:r.next?new Date(r.next).toLocaleString('sv-SE').slice(0,16):'',rule:r.rule,
-          enabled:r.enabled,running,manage:!reason,reason,model:safe(cfg.model,90),
+          enabled:r.enabled,running,manage:!reason,reason,canRun:!runReason,runReason,model:safe(cfg.model,90),
           access:({write:'普通文档自动写入',ask:'逐项确认',read:'只读',weather:'仅查询天气',blocked:'不可用'})[rights.effective],
-          last:({running:'运行中',done:'已完成',error:'失败，请在电脑查看',stopped:'已停止'})[last?.status],
+          last:({running:'运行中',done:'已完成',error:'失败',stopped:'已停止'})[last?.status],note:scheduleNote(r),
           stamp:digest([this.epoch,this.revoked.get(chat.id),this.device,r,rights,reason])}
       }
       if(a.op==='schedule.list'){
@@ -296,7 +344,10 @@ export class TaskPort{
         check(r&&this.valid())
         const info=display(r)
         check(info.manage&&info.stamp===a.stamp)
-        if(a.action==='edit'){
+        if(a.action==='run'){
+          check(info.canRun&&this.valid()&&this.scheduleAllowed?.(r.config,chat))
+          this.timers.startNow(r.id).catch(()=>this.timers.emit({type:'queue-error'}))
+        }else if(a.action==='edit'){
           check(typeof a.title==='string'&&a.title.trim()&&safe(a.title,56)===a.title&&!/[\x00-\x1f\u202a-\u202e]/.test(a.title))
           check(typeof a.time==='string'&&/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(a.time))
           const time=new Date(a.time.replace(' ','T'))
@@ -354,7 +405,8 @@ export class TaskPort{
         last.phoneTrusted&&phone.policy.choices.includes(last.phoneAccess)?last.phoneAccess:'ask'):null
       const end=Math.max(0,chat.turns.length-page*4)
       const items=chat.turns.slice(Math.max(end-4,0),end).map(t=>({
-        id:t.id,...(omitNotes(t)?{omitMemory:true}:{}),state:t.status,execution:runSummary(t),model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,1600),
+        id:t.id,...(omitNotes(t)?{omitMemory:true}:{}),state:t.status,execution:runSummary(t),model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,4000),
+        ...(t.prompt&&t.prompt===safe(t.prompt,4000)&&!t.timer&&!t.transferred&&!t.borrowed?{reusable:true}:{}),
         kind:t.chatOnly?'chat':'work',mode:t.mode==='review'?'review':'read',
         attachments:(t.media||[]).slice(0,16).map(m=>({name:safe(m.name,96),kind:m.kind==='image'?'image':m.kind==='binary'?'binary':'text',
           ...(m.kind==='binary'?{video:this.clips.describe(this,chat,t,m)}:{}),
@@ -374,7 +426,7 @@ export class TaskPort{
           remember:this.trustedPhone&&mayRemember(chat,last,q)}:null:null
       const reason=!this.control?'仅可查看，请在电脑配对时勾选可用连接。':chat.archived?'已归档的对话仅可查看。':
         !e&&!canStart&&chat.followups?.some(row=>row.device!==this.device)?'请先在电脑处理其他设备的排队消息。':!e&&!canStart?'没有可用的授权连接，请在电脑上验证模型或重新配对。':undefined
-      return {items,revision,resume,provider:chat.provider,...(menu?{providers:menu.providers,selection:menu.selection,desktopSelection:menu.desktopSelection,computer:menu.computer,reason}:{}),more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
+      return {items,revision,resume,provider:routeOf(chat),...(menu?{providers:menu.providers,selection:menu.selection,desktopSelection:menu.desktopSelection,computer:menu.computer,reason}:{}),more:end>4,active:!!e,canStart,mine,turn:last.id,waiting:!!q,approval,
         ...this.neighbors(a,project),...queue,phone,
         kind:last.chatOnly?'chat':'work',mode:mobileMode(chat),searching:!!(e&&last.chatSearch),
         queue:queue.queueItems.slice(0,6).map(x=>safe(x.text,120))}
@@ -425,7 +477,7 @@ export class TaskPort{
           check(item?.canRecall&&typeof a.draftRevision==='string')
           this.recall(chat,original,a.draftRevision)
         }else{
-          check(item?.canPromote&&(chat.provider==='local'||a.cloudConfirmed===true))
+          check(item?.canPromote&&(routeOf(chat)==='local'||addressed(a,menu?.selection)))
           jobs.followBound(chat.id,last.id,'promote',original.text,original.id,undefined,this.device)
         }
         return
@@ -452,22 +504,28 @@ export class TaskPort{
         check(a.op==='turn.start'&&canStart&&queue.canResumeQueue&&a.resumeQueue===first.id&&
           a.text===undefined&&!a.handoff&&!a.upload&&a.kind===queue.queueKind&&permitted(menu,a.selection)&&
           a.selection.provider===sel.provider&&a.selection.model===sel.model&&a.selection.effort===sel.effort&&
-          (sel.provider==='local'||a.cloudConfirmed===true&&unlocked?.provider===sel.provider))
-        const input=this.input(a,chat)
+          (sel.provider==='local'||addressed(a,sel)&&unlocked?.provider===sel.provider))
+        // Only the saved row may supply text, lookup consent and provider.
+        // Resuming an old queue cannot grant it today's wider permissions.
+        const automatic=first.route.kind==='auto'
+        if(automatic)check(!a.permit&&!a.phoneHome&&!a.carryText&&
+          (a.permission===first.route.permission||a.permission==='read'||a.permission==='ask'&&['assist','auto'].includes(first.route.permission)))
+        const input=this.input(automatic?{...a,resumeQueue:undefined,text:first.text,
+          publicLookup:first.route.publicLookup===true}:a,chat)
         return this.start(chat,first.text,this.device,undefined,sel,unlocked,{...input,resumeQueue:first.id})
       }
       check(typeof a.text==='string'&&a.text.trim()&&a.text.length<=4000&&!hasSecret(a.text))
       if(['turn.queue','turn.steer'].includes(a.op)){
         check((a.op==='turn.queue'?queue.canQueue:queue.canSteer)&&e&&mine&&!a.selection&&!a.handoff&&!a.permission&&!a.searchConfirmed)
         if(menu)check(menu.selection?.model===last.model&&menu.selection.effort===last.effort&&
-          (chat.provider==='local'||a.cloudConfirmed===true))
+          (routeOf(chat)==='local'||addressed(a,menu.selection)))
         if(a.lookup!==undefined)check(a.lookup==='auto'&&a.op==='turn.queue'&&last.chatOnly&&!a.upload)
         jobs.followBound(chat.id,last.id,a.op==='turn.queue'?'queue':'insert',a.text,undefined,undefined,this.device,a.omitMemory===true,a.lookup)
         return
       }
       check(canStart&&a.op==='turn.start')
       const choice=a.selection===undefined?menu?.selection:a.selection
-      if(menu)check(permitted(menu,choice)&&(choice.provider==='local'||(a.cloudConfirmed===true&&unlocked?.provider===choice.provider)))
+      if(menu)check(permitted(menu,choice)&&(choice.provider==='local'||(addressed(a,choice)&&unlocked?.provider===choice.provider)))
       else check(!a.selection)
       const input=this.input(a,chat)
       try{return this.start(chat,a.text.trim(),this.device,undefined,choice,unlocked,input)}

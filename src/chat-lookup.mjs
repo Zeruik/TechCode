@@ -141,6 +141,20 @@ export function lookupStatus(t){
   const zh=/^(?:(?:小红|嗨|你好|请问)[, ]*)?(?:(?:你|您|小红|TechCode|这个助手|纯对话))?(?:现在|这里|到底|还|也)?(?:能不能|可不可以|能|会|可以|支持)(?:(?:自动|自己(?:决定)?|按需)?(?:联网|连网|上网)(?:搜(?:索)?|查(?:询)?)?(?:资料|天气|新闻)?|(?:帮我|给我|帮忙)?(?:查询?|看)(?:一下|下)?天气)(?:吗|么|嘛|呢|不|呀|啊)?$/iu
   const en=/^(?:does techcode have internet access|can you (?:go online|(?:browse|search|access) (?:the )?(?:web|internet)|check (?:the )?weather))$/iu
   const auto=t.lookup==='auto'
+  if(t.phoneAuto&&(aboutAssistant(q)&&/做|干|本领|功能|能力|会什么|what can you do/iu.test(q)||
+      /^(?:现在)?你(?:目前|现在)?(?:有(?:什么|哪些|啥)|的)权限(?:是什么)?$/u.test(q))){
+    const name=t.lead?.name||'小红'
+    const read=t.phoneAccess==='read'||t.mobileWorkMode!=='review'
+    const autoDocs=!read&&t.phoneTrusted&&t.phoneAccess==='auto'
+    if(/^what /iu.test(q))return 'I’m '+name+', your TechCode assistant. Ask me to write, summarize, explain, or review files in your shared project. '+
+      (auto?'I can look up public facts as needed. ':'Automatic lookup is off. ')+
+      (read?'This project is read-only.':autoDocs?'I can edit ordinary text documents here.':'I’ll ask before writing.')+
+      ' You can send the task here without changing modes.'
+    return '我是 TechCode 的'+name+'。可以写作、翻译、解读附件，也能查找这个对话已获准使用的项目文件。'+
+      (auto?'需要查天气、新闻等公开信息时，我会按需联网并注明来源。':'按需联网已关闭。')+
+      '\n\n'+(read?'当前项目只读。':(autoDocs?'当前允许直接新建和修改普通文本文档。':t.phoneTrusted&&t.phoneAccess==='assist'?'当前可以新建普通文本文档，改动已有内容先请你核对。':'写入前我会请你核对内容。')+
+        '也可以直接告诉我定时要求，确认计划后生效。')+'直接在这里说就行。'
+  }
   // A capability overview describes what this client actually offers, even
   // with a model that has never encountered TechCode or its mobile settings.
   if(aboutAssistant(q)&&/做|干|本领|功能|能力|会什么|what can you do/iu.test(q)){
@@ -247,4 +261,19 @@ export function optionalLookup(t){
   // Admit only a short public factual query. An otherwise arbitrary message
   // (including a general knowledge question) must never opt in by accident.
   return publicTopic(q)?q:null
+}
+
+// The available toolset for this reply can be much narrower than the inbox.
+// Describe effective, revocable bounds and distinguish them from a call result.
+export function inboxCapabilities(t){
+  if(!t.companion||!t.phoneAuto||t.timer||t.worker||t.plan)return ''
+  const read=t.phoneAccess==='read'||t.mobileWorkMode!=='review'
+  const auto=t.phoneTrusted&&t.phoneAccess==='auto'
+  const assist=t.phoneTrusted&&t.phoneAccess==='assist'
+  return '手机使用同一个对话，不需要切换聊天、联网或工作。'+
+    (t.disableLookup?'已关闭按需联网。':'按需查公开资料和天气，有来源才能报实时结果。')+
+    '只能读共享项目和用户提供的内容。'+(read?'当前只读。':
+      (auto?'可直接修改普通文本文档。':assist?'可新建普通文本文档，改动原文先确认。':'写入普通文本文档需确认。')+
+      '可以提出定时任务，用户确认后生效。')+
+    '终端、桌面控制、其他目录没有开放。只按真实回执说明做过什么，不用无关调用证明权限。'
 }

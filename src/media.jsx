@@ -119,7 +119,7 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus,draft})
     D(old=>{const next=new Map(old);if(list.length)next.set(k,list);else next.delete(k);return next})
   }
   const fail=e=>notify(tr(e.message&&/[\u4e00-\u9fa5]/.test(e.message)?e.message:invalid))
-  async function apply(items,paths=files,replace=false){
+  async function apply(items,paths=files,replace=false,stillCurrent){
     if(current.current!==scope)return
     if(batch.current){notify(tr('正在读取附件…'));return}
     if(locked){notify(tr('排队和插入仅支持文字，请先移除附件。'));return}
@@ -139,7 +139,7 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus,draft})
         }
         list=checkMedia([...list,result],paths.length)
       }
-      if(current.current===scope){change(list);F(paths);focus();return true}
+      if(current.current===scope&&(!stillCurrent||stillCurrent())){change(list);F(paths);focus();return true}
     }catch(e){fail(e)}
     finally{batch.current=false;B(false)}
   }
@@ -161,7 +161,7 @@ export function useMedia({key,files,F,locked,notify,M,project,chat,focus,draft})
       if(current.current===scope)M({type:'media',data,suggested,restore:!!turn,source:turn?{chat,turn:turn.id,id:m.id,project}:null,key})
     }catch(e){fail(e)}
   }
-  const edit=(t,same)=>apply((t.media||[]).map(m=>()=>read(t,m)),same?t.files:[],true)
+  const edit=(t,stillCurrent)=>apply((t.media||[]).map(m=>()=>read(t,m)),t.files||[],true,stillCurrent)
   function paste(e){
     const {files}=e.clipboardData
     if(files.length){e.preventDefault();apply(Array.from(files));return}

@@ -340,3 +340,54 @@ test('Daily phone shorthand locks the weather city and current thread, including
   assert.equal(weatherAction({...c,phoneLive:()=>false}),undefined)
   assert.equal(weatherAction({...c,workPermit:'once'}),undefined)
 })
+
+
+test('paired weather follows the approved model in one mobile inbox and cannot rebind to an unrelated turn',async t=>{
+  const dir=temp(t),store=new Store(dir,newProject(dir,'跨模型天气'))
+  const model='fixture:tool',provider='local'
+  store.select(provider,model,{kind:'compatible',chatOnly:false,url:'http://127.0.0.1:8089/v1',model,context:4096})
+  const {localService,project}=store.prefs
+  const view=()=>({...store.prefs,catalog:{local:{items:[{id:model,levels:['none']}]}}})
+  const timer=new Timers(dir,async()=>assert.fail('unexpected dispatch'),()=>{})
+  const base='openai'
+  const c=store.begin('你好',[],{effort:'none',companion:'device'},
+    {phoneHome:true,project,provider:base,mode:'review',models:{[base]:'gpt-6.2-astra'}})
+  c.turns[0].status='done';store.save(c)
+  const chat=store.begin(sample,[],{localService,effort:'none',companion:'device',phoneAuto:1,phoneRoute:1,sourceProvider:provider},
+    {chat:c.id,project,provider,mode:'review',models:{[provider]:model}})
+  store.save(chat)
+  const turn=chat.turns.at(-1)
+  const prompt='查询上海今日天气',time=new Date(Date.now()+86400000)
+  const args={target:'current',prompt,time:new Date(+time-time.getTimezoneOffset()*60000).toISOString().slice(0,16),rule:'day',title:'早间天气'}
+  const source={...turn,prompt:sample,project,provider,model,localService,chatId:chat.id,mode:'review',effort:'none',signal:new AbortController().signal,phoneLive:()=>true}
+  const {destinationMatches,routeOf}=await import('../src/phone-route.mjs')
+  const {timerRights}=await import('../src/full-consent.mjs')
+  assert.notEqual(chat.provider,provider)
+  for(const corrupt of [{companion:'other'},{id:'stale'},{chatId:'missing'},{companion:null}]){
+    await assert.rejects(propose({...source,...corrupt},args,()=>assert.fail('cross-device proposal'),store,timer,view))
+    assert.equal(timer.rows.length,0)
+  }
+  let asked=0
+  await propose(source,args,async()=>{assert.equal(timer.rows.length,0);asked++},store,timer,view)
+  assert.equal(asked,1)
+  const row=timer.rows[0],cfg=row.config
+  assert.equal(row.createdBy.origin,'phone')
+  assert.equal(cfg.phoneOrigin,turn.id)
+  assert.equal(cfg.weatherCity,'上海')
+  assert(destinationMatches(chat,cfg))
+  assert.equal(timerRights(store.prefs,cfg,chat).effective,'weather')
+  for(const corrupted of [{phoneOrigin:null},{phoneOrigin:chat.turns[0].id},{model:'replaced'},{remoteOwner:null},{weatherCity:null},{chat:'other'}]){
+    assert.equal(destinationMatches(chat,{...cfg,...corrupted}),false)
+  }
+  const bad={...chat,turns:chat.turns.map(t=>({...t,transferred:true}))}
+  assert.equal(destinationMatches(bad,cfg),false)
+  const copy=new Timers(dir,async()=>assert.fail('unexpected replay'),()=>{}).rows[0]
+  const continuation=store.begin(row.prompt,[],{...copy.config,timer:copy.id},
+    {project,provider,mode:'read',models:{[provider]:model},chat:cfg.chat})
+  assert.equal(continuation.id,chat.id)
+  assert.equal(continuation.provider,base)
+  assert.equal(routeOf(continuation),provider)
+  assert.equal(continuation.turns.at(-1).mode,'read')
+  assert.equal(continuation.turns.at(-1).policy.writes,false)
+  assert.equal(store.history.size,1)
+})

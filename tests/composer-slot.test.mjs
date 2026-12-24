@@ -85,3 +85,19 @@ test('an older whole-window reply cannot take focus back from the selected conve
   assert.equal(reconcileWindowState(now,next),next)
   assert.equal(reconcileWindowState(now,s=>({...s,theme:'dark'})).theme,'dark')
 })
+
+
+test('recalling old messages keeps unrelated text, attachments and pending skill choices',async()=>{
+  const {blankComposer,recallMessage}=await import('../src/composer-slot.mjs')
+  const old={prompt:'远端那句话',files:['a.txt'],media:[{}],extensions:['draft']}
+  const incoming={...blankComposer,draft:'本机没发的内容'}
+  assert.deepEqual(recallMessage(incoming,false,old),{value:'本机没发的内容\n远端那句话',occupied:true,skipExtras:true,copyExtras:false})
+  for(const slot of [incoming,{...blankComposer,chosen:['other']},{...blankComposer,files:['b.txt']}]){
+    assert(!recallMessage(slot,false,old).copyExtras)
+  }
+  assert(!recallMessage(blankComposer,true,old).copyExtras)
+  assert(!recallMessage(blankComposer,false,old,false).copyExtras)
+  assert(recallMessage(blankComposer,false,old).copyExtras)
+  assert.equal(recallMessage(incoming,false,{prompt:incoming.draft}).value,incoming.draft)
+  assert.equal(recallMessage({...incoming,draft:'a'.repeat(64000)},false,old),undefined)
+})

@@ -38,7 +38,8 @@ export function savedLocalProfile(service,model,contexts){
   return localProfile({...profile,context:contexts?.[localContextKey(service,model)]??profile.context},model)
 }
 export const localStamp=s=>JSON.stringify(localProfile(s.localService,s.models.local))
-export const chatLocal=chat=>chat?.options?.localService||chat?.turns?.at(-1)?.localService
+export const chatLocal=chat=>chat?.options?.localService||
+  (chat?.phoneHome?chat.turns?.findLast(t=>!t.transferred&&!t.timer&&(t.sourceProvider||chat.provider)==='local')?.localService:chat?.turns?.at(-1)?.localService)
 export function modelKey(s,provider=s.provider,model=s.models[provider]){
   if(provider==='relay')return 'relay/'+s.relay+'#'+model
   const e=provider==='local'&&localEndpoint(s.localService)

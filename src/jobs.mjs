@@ -1,3 +1,4 @@
+import {routeOf,executionView} from './phone-continuity.mjs'
 import {omitNotes,requestsPrivacy} from './turn-privacy.mjs'
 import {phoneIdentity,mayRemember,phoneNotes,holdInserts} from './phone-policy.mjs'
 import {updateNotes,effectiveNotes} from './rolling-memory.mjs'
@@ -278,7 +279,7 @@ export class Jobs{
       inside(chat.project,'.')
       this.store.save(chat)
       const pending=()=>t.inserts?.filter(i=>!i.used)||[]
-      return agent({...chat,chatId:chat.id,...t,...attachments,enableWordSections:true,workerMemory:chat.workers||[],controller,key,emit,ask,request:this.request,controls:this.controls,
+      return agent({...chat,chatId:chat.id,...t,...attachments,enableWordSections:true,workerMemory:chat.workers||[],...executionView(chat),controller,key,emit,ask,request:this.request,controls:this.controls,
         canRemember:()=>current()&&!omitNotes(t),
         priorPdf:(turn,item)=>this.store.mediaPreview(chat.id,turn,item),
         hasInserts:()=>pending().length>0,steer:()=>{
@@ -397,7 +398,7 @@ export class Scheduler{
   get(id){return this.entries.get(id)}
   summary(){
     return [...this.entries.values()].map(({chat,job,reason})=>({
-      id:chat.id,title:chat.title,project:chat.project,provider:chat.provider,reason,model:chat.turns.at(-1).model,
+      id:chat.id,title:chat.title,project:chat.project,provider:routeOf(chat),reason,model:chat.turns.at(-1).model,
       start:chat.turns.at(-1).start||chat.turns.at(-1).at,
       workers:(chat.turns.at(-1).workers||[]).map(({name,avatar,status,model,effort,round,start,end})=>({name,avatar,status,model,effort,round,start,end})),
       waiting:chat.followups?.length||0,
@@ -499,8 +500,9 @@ export class Scheduler{
           try{
             const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
             const editor=editorContext(chat.project,chat.followups[0].editor)
-            const next=this.store.begin(chat.followups[0].text,[],{companion:t.companion,mobileDefault:t.mobileDefault,chatOnly:t.chatOnly,mobileWorkMode:t.mobileWorkMode,phoneTrusted:t.phoneTrusted,phoneAccess:t.phoneAccess,editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
-              {chat:chat.id,project:chat.project,provider:chat.provider,models:{[chat.provider]:model},mode:t.companion?mode:chat.options?.mode||mode,consume:true})
+            const next=this.store.begin(chat.followups[0].text,[],{companion:t.companion,mobileDefault:t.mobileDefault,chatOnly:t.chatOnly,
+                ...(t.phoneAuto?{phoneAuto:1,disableLookup:t.disableLookup}:{}),...(t.phoneRoute?{phoneRoute:1,sourceProvider:routeOf(chat),carryText:t.carryText}:{}),mobileWorkMode:t.mobileWorkMode,phoneTrusted:t.phoneTrusted,phoneAccess:t.phoneAccess,editor,palette,effort,modelName,lead,team,policy,window,compact,access:t.access,relay:t.relay,localService:t.localService},
+              {chat:chat.id,project:chat.project,provider:routeOf(chat),models:{[routeOf(chat)]:model},mode:t.companion?mode:chat.options?.mode||mode,consume:true})
             this.enqueue(next,key,{workerKey:attachments?.workerKey})
             this.send({type:'reload'})
           }catch{this.send({type:'queue-error'})}
@@ -579,7 +581,8 @@ export class Scheduler{
     else{
       if(!e||!['running','queued'].includes(t.status)||e.job?.controller?.signal.aborted)throw Error('任务已经结束，请直接发送。')
       if(typeof text!=='string'||!text.trim()||text.length>24000||hasSecret(text))throw Error('消息为空、过长或包含密钥。')
-      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor,...(hide?{omitMemory:true}:{}),...(device?{device,route:{model:t.model,effort:t.effort,kind:t.chatOnly?'chat':'work',
+      const proposed=kind==='promote'?original:{text:text.trim(),id:randomUUID(),editor,...(hide?{omitMemory:true}:{}),...(device?{device,route:{...(t.phoneRoute?{provider:t.sourceProvider}:{}),model:t.model,effort:t.effort,kind:t.phoneAuto?'auto':t.chatOnly?'chat':'work',
+        ...(t.phoneAuto?{permission:t.phoneAccess,publicLookup:!t.disableLookup}:{}),
         ...(lookup==='auto'&&kind==='queue'&&t.chatOnly?{lookup:'auto'}:{})}}:{})}
       if(kind==='queue'){
         if(c.followups.length>=24)throw Error('最多排队 24 条。')

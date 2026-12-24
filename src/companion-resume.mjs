@@ -5,14 +5,14 @@ import {endpoint} from '../companion/channel.mjs'
 import {roomIdentity} from './companion-identity.mjs'
 import {digest,TaskLedger} from './task-ledger.mjs'
 
-const resumeFile=host=>path.join(host.data,'mobile-upgrade-once.dat')
+const resumeFile=host=>path.join(host.data,host.resumeId?'mobile-upgrade-once-'+host.resumeId+'.dat':'mobile-upgrade-once.dat')
 const windowMs=15*60000
 export function prepareUpgrade(host,version){
   const s=host.session
   if(!host.active(s)||!s.confirmed||!s.automatic||!s.leaseUntil||!secure(host.storage))return false
   try{
     const {signSeed,boxSeed,peer,entries,all,mode,grants,leaseUntil,room,fresh}=s
-    const record={version,at:Date.now(),signSeed,boxSeed,peer,entries,all,mode,leaseUntil,room,fresh,trustedPhone:s.trustedPhone===true,
+    const record={version,resumeId:host.resumeId||null,noticeSince:s.noticeSince,noticeSeq:s.noticeSeq,at:Date.now(),signSeed,boxSeed,peer,entries,all,mode,leaseUntil,room,fresh,trustedPhone:s.trustedPhone===true,
       grants:host.models.handoff?.(grants),
       ledger:host.store.ledger.id,counters:s.channel.counters(),tokens:grants.map(g=>g.token)}
     const blob=host.storage.encryptString(JSON.stringify(record))
@@ -31,7 +31,7 @@ export function restoreUpgrade(host,version,origin){
     fs.unlinkSync(file)
     if(!secure(host.storage)||host.store.ledgerFailed)return false
     const r=JSON.parse(host.storage.decryptString(blob)),now=Date.now()
-    if(r.version!==version||r.at>now||r.at+windowMs<=now||r.leaseUntil<=now||
+    if((r.resumeId||null)!==(host.resumeId||null)||r.version!==version||r.at>now||r.at+windowMs<=now||r.leaseUntil<=now||
        r.leaseUntil>now+7*86400000||!r.entries.every(e=>sameFolder(host.store,e)))return false
     host.store.ledger??=new TaskLedger(path.join(host.data,'task-index.sqlite'))
     if(r.ledger!==host.store.ledger.id)return false

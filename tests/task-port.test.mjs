@@ -567,3 +567,66 @@ test('window assistance is progress-only, scoped to one explicit pair and turn',
   assert.ok(call('window.stop',stop).duplicate)
   assert.deepEqual(requests.map(r=>r.at(-1)),['remind','stop'])
 })
+
+
+test('run a phone schedule once in place, no repeat on replay, while paused or following a late reply',async t=>{
+  const {Timers}=await import('../src/timers.mjs')
+  const {digest}=await import('../src/task-ledger.mjs')
+  const {root,port,call,c}=fixture(t)
+  let granted=true,calls=0,finish
+  port.scheduleAllowed=()=>granted
+  const timers=port.timers=new Timers(root,r=>{
+    calls++
+    assert.equal(JSON.parse(fs.readFileSync(timers.file))[0].history[0].status,'running')
+    return new Promise(resolve=>{finish=()=>resolve({chat:c.id,turn:'weather'})})
+  },()=>{},()=> 'done')
+  const cfg={chat:c.id,project:root,provider:'local',model:'qa',mode:'read',
+    weatherCity:'上海',remoteOwner:digest(['paired']),policy:{writes:false}}
+  const next=Date.now()+900000
+  const id=timers.create({title:'天气',prompt:'查询上海天气',rule:'day',time:next},cfg,Date.now(),'phone')
+  timers.change(id,'toggle')
+  const read=()=>call('schedule.list').rows[0]
+  const req=()=>({id:randomUUID(),plan:id,stamp:read().stamp,action:'run'})
+  assert(read().canRun)
+  assert(!read().enabled)
+  c.followups=[{text:'next'}]
+  assert(!read().canRun)
+  assert.throws(()=>call('schedule.update',req()))
+  delete c.followups
+  const run=req()
+  assert(call('schedule.update',run).accepted)
+  assert(call('schedule.update',run).duplicate)
+  assert(!read().canRun)
+  assert.throws(()=>call('schedule.update',req()))
+  assert.equal(calls,1)
+  finish()
+  await new Promise(r=>setImmediate(r))
+  assert.equal(read().last,'已完成')
+  assert(!read().enabled)
+  assert.equal(timers.rows[0].next,next)
+  assert(call('schedule.update',run).duplicate)
+  assert.throws(()=>call('schedule.update',{...run,id:randomUUID()}))
+  const stale=req()
+  granted=false
+  assert(!read().canRun)
+  assert.throws(()=>call('schedule.update',stale))
+  granted=true
+  timers.rows[0].enabled=true;timers.rows[0].next=Date.now()+10000
+  assert(!read().canRun)
+  assert.throws(()=>call('schedule.update',req()))
+  timers.rows[0].next=next;timers.rows[0].config.remoteOwner=digest(['someone-else'])
+  assert.throws(()=>call('schedule.update',req()))
+  assert.equal(calls,1)
+})
+
+
+test('the phone sees a scheduling reason without arbitrary machine error text or paths',async()=>{
+  const {scheduleNote}=await import('../src/task-port.mjs')
+  const row=error=>({history:[{error,status:'error'}]})
+  assert.match(scheduleNote(row('对话正在运行或有待发消息，本次已跳过。')),/空闲后/)
+  assert.match(scheduleNote({history:[],note:'应用离线或休眠，已跳过'}),/没有补发/)
+  for(const e of ['电脑 \\PRIVATE-LOG','本机模型不支持工具调用。 PRIVATE-LOG']){
+    assert(!scheduleNote(row(e)).includes('PRIVATE-LOG'))
+    assert(!scheduleNote({history:[],note:e}).includes('PRIVATE-LOG'))
+  }
+})

@@ -76,9 +76,13 @@ export class TaskLedger{
     const seq=this.add.run(chat.id,t.id,state,Date.now()).lastInsertRowid
     if(seq%500===0)this.db.prepare('DELETE FROM events WHERE seq<=?').run(seq-10000)
   }
+  head(){
+    this.headQuery??=this.db.prepare('SELECT coalesce(max(seq),0) AS n FROM events')
+    return this.headQuery.get().n
+  }
   list(since,allowed){
     const rows=this.db.prepare('SELECT seq,thread,turn,state,at FROM events WHERE seq>? ORDER BY seq LIMIT 501').all(since)
-    const head=this.db.prepare('SELECT coalesce(max(seq),0) AS n FROM events').get().n
+    const head=this.head()
     const reset=rows.length>500||since>head||!!rows.length&&rows[0].seq!==since+1
     return {reset,cursor:head,events:reset?[]:rows.filter(e=>allowed(e.thread))}
   }

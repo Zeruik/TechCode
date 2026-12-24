@@ -2,6 +2,7 @@ import {hasSecret,redact,validateModel,effortFor,effortLabels,modes,providers} f
 import {chatLocal,endpointKey} from './local-profile.mjs'
 import {taskOptions} from './team.mjs'
 import {digest} from './task-ledger.mjs'
+import {routeOf} from './phone-route.mjs'
 import {timerWriteGrant} from './full-consent.mjs'
 import {future} from './timers.mjs'
 import {forecastCity,zoneName,scheduleLevels} from './weather-plan.mjs'
@@ -9,13 +10,18 @@ import {inside} from './paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export function config(s,a,store){
+export function config(s,a,store,origin){
   const project=a.project||s.project,provider=a.provider||s.provider,mode=a.mode||s.mode,chat=a.chat||null
   const model=validateModel(provider,a.model||s.models[provider])
   if(!(s.projects.includes(project)||s.standalone&&s.project===project||[...store.history.values()].some(c=>c.standalone&&c.project===project))||!Object.hasOwn(modes,mode))throw Error('请选择有效项目和权限。')
   if(chat){
     const row=store.history.get(chat)
-    if(row?.provider!==provider||row.project!==project)throw Error('只能续接同一平台、同一项目中的对话。')
+    const source=origin&&row?.phoneHome&&store.get(chat)?.turns?.at(-1)
+    const routed=source&&origin.chatId===chat&&origin.companion&&origin.companion===source.companion&&
+      source.id&&origin.id===source.id&&source.phoneAuto===1&&source.phoneRoute===1&&!source.borrowed&&
+      !source.transferred&&source.model===model&&routeOf(store.get(chat),source)===provider
+    if(!row||row.archived||row.project!==project||row.provider!==provider&&!routed)
+      throw Error('只能续接同一平台、同一项目中的对话。')
     if(provider==='relay'&&s.relay!==store.get(chat)?.turns.at(-1)?.relay)throw Error('接口已更改，请新建对话。')
     if(provider==='local'&&endpointKey(s.localService)!==endpointKey(chatLocal(store.get(chat))))throw Error('本机服务已更改，请新建对话。')
   }
@@ -86,8 +92,11 @@ export async function propose(c,args,ask,store,timers,view){
   }
   validatePhone()
   const effort=scheduleLevels({list:[c.effort]},provider,c.localService,city)[0]
-  const cfg=config(view(),{project,provider,model,mode,effort,chat,prompt,weatherCity:city,writes:!c.companion&&!c.worker&&!c.plan&&target==='current'&&c.mode==='review'},store)
-  if(c.companion)cfg.remoteOwner=digest([c.companion])
+  const cfg=config(view(),{project,provider,model,mode,effort,chat,prompt,weatherCity:city,writes:!c.companion&&!c.worker&&!c.plan&&target==='current'&&c.mode==='review'},store,c.companion?c:null)
+  if(c.companion){
+    cfg.remoteOwner=digest([c.companion])
+    if(store.history.get(chat)?.provider!==provider)cfg.phoneOrigin=c.id
+  }
   if(c.companion&&city&&provider!=='local')cfg.phonePlan=true
   if(remote){
     cfg.phonePlan=true

@@ -1,3 +1,4 @@
+import {automaticPhoneTurn,homeProfile,destinationMatches} from './phone-continuity.mjs'
 import {readDecisions} from './branch-decisions.mjs'
 import {resolveFork,storeFork,borrowedFile,cut,invalidateForks,epoch} from './fork-lineage.mjs'
 import {applyNoteBlocks} from './note-control.mjs'
@@ -368,7 +369,7 @@ export class Store{
       throw Error('项目已改变，请重新打开。')
     if(chat.archived)throw Error('请先恢复已归档的对话。')
     if(chat.unread){chat.unread=false;this.save(chat)}
-    const saved=chat.options||chat.turns.findLast(t=>!t.timer)||chat.turns.at(-1)
+    const saved=chat.options||chat.phoneHome&&homeProfile(chat)||chat.turns.findLast(t=>!t.timer)||chat.turns.at(-1)
     const {provider,project,standalone=false}=chat,{model}=saved
     const local=provider==='local'?{localService:localProfile(chatLocal(chat),model)}:{}
     if(provider==='relay')local.relay=relayURL(saved.relay)
@@ -464,18 +465,23 @@ export class Store{
       c.phoneHome=Date.now()
     }
     if(c.archived)throw Error('请先恢复已归档的对话。')
-    if(provider!==c.provider||project!==c.project)throw Error('请新建对话，项目和服务商之间不会自动共享历史。')
+    const phoneRoute=!!(background&&c.phoneHome&&
+      (extras.companion&&extras.phoneRoute===1&&extras.phoneAuto===1&&extras.sourceProvider===provider||
+       extras.timer&&(extras.phonePlan||extras.phoneOrigin)&&extras.provider===provider&&extras.chat===c.id&&destinationMatches(c,extras)))
+    if(phoneRoute)extras={...extras,phoneRoute:1,sourceProvider:provider}
+    if(provider!==c.provider&&!phoneRoute||project!==c.project)throw Error('请新建对话，项目和服务商之间不会自动共享历史。')
     if(c.turns.at(-1)?.runNeedsReview&&!extras.goal?.verifyOnly&&
        /^(?:请)?(?:继续|接着|接上次|恢复|重试|再试一次|resume|continue|retry)(?:上次|任务|执行|上一轮)?[。.!！\s]*$/iu.test(prompt.trim()))
       throw Error('操作结果待核对。请先检查文件或目标应用，再决定是否重试。')
+    const previousProfile=c.phoneHome?homeProfile(c,provider):null
     if(provider==='relay'){
       const relay=relayURL(background?extras.relay:this.prefs.relay)
-      if(chat&&(c.turns.at(-1)?.transferred?c.options?.relay:c.turns.at(-1)?.relay)!==relay)throw Error('接口已更改，请新建对话。')
+      if(chat&&(c.phoneHome?previousProfile&&previousProfile.relay!==relay:(c.turns.at(-1)?.transferred?c.options?.relay:c.turns.at(-1)?.relay)!==relay))throw Error('接口已更改，请新建对话。')
       extras={...extras,relay}
     }
     if(provider==='local'){
       const localService=localProfile(background?extras.localService:this.prefs.localService,model)
-      if(chat&&endpointKey(localService)!==endpointKey(chatLocal(c)))throw Error('本机服务已更改，请新建对话。')
+      if(chat&&(!c.phoneHome||previousProfile)&&endpointKey(localService)!==endpointKey(previousProfile?.localService||chatLocal(c)))throw Error('本机服务已更改，请新建对话。')
       extras={...extras,localService}
     }
     if(!background)c.unread=false
@@ -517,6 +523,14 @@ export class Store{
       // strips the route. Inserts, retries and other devices do not inherit it.
       if(queued&&next.companion&&queued.device===next.companion&&queued.route?.kind==='chat'&&
           queued.route.lookup==='auto'&&queued.text===prompt&&next.chatOnly)next.lookup='auto'
+      if(queued&&next.phoneAuto&&queued.device===next.companion&&queued.text===prompt){
+        delete next.lookup
+        if(queued.route?.kind==='auto')next.disableLookup=queued.route.publicLookup!==true
+        const priorTurn=c.turns.at(-1)
+        Object.assign(next,automaticPhoneTurn(prompt,priorTurn?.companion===next.companion?priorTurn:undefined,
+          next.phoneAccess,{lookup:!next.disableLookup}))
+        if(next.plan||next.mobileWorkMode!=='review')next.mode='read'
+      }
       if(!prior&&next.lookup==='auto')Object.assign(next,chatLookup(next,queued?null:c.turns.at(-1)))
       if(omitNotes(next)||omitNotes(prior)||queued?.omitMemory===true||requestsPrivacy(queued?.text)||inheritedPrivacy(c,next.goal)){
         next.omitMemory=true

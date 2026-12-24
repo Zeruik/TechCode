@@ -190,3 +190,17 @@ test('a live grant covers ordinary temporary pages only, and downgrade invalidat
   assert.equal(web.tab.snapshot,null)
   assert.equal(reads,1)
 })
+
+test('all matching phone leases end before a preview is retired, without ending unrelated work',async()=>{
+  const calls=[]
+  const make=(device,id)=>({
+    ports:new Map([[device,{allowed:thread=>thread===id,retire:()=>calls.push(device+' closed')}]]),
+    work:{row:{thread:id},end:()=>calls.push(device+' stopped')}
+  })
+  const active=make('c','another')
+  const companion={session:active,sessions:[make('a','one'),active,make('b','one')],
+    reviews:{forget:id=>calls.push('retired '+id)}}
+  const {revoke}=fixture({companion})
+  await revoke()
+  assert.deepEqual(calls,['a stopped','b stopped','retired one','a closed','b closed'])
+})

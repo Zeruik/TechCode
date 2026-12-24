@@ -1,3 +1,4 @@
+import {destinationMatches} from './phone-route.mjs'
 import {chooseVideoCopy} from './video-io.mjs'
 import {expressionChange} from './expression.mjs'
 import {importPickedFiles} from './picked-files.mjs'
@@ -18,7 +19,7 @@ import {Store,Vault} from './store.mjs'
 import {profileDirectory,defaultProject,prepareProject,installData} from './profile.mjs'
 import {readPdf} from './pdf-reader.mjs'
 import {MobileModels} from './mobile-models.mjs'
-import {CompanionHost} from './companion-host.mjs'
+import {CompanionPool} from './companion-pool.mjs'
 import {confirmedRelay} from './mobile-preference.mjs'
 let companion
 import {Scheduler} from './jobs.mjs'
@@ -232,8 +233,8 @@ async function planRun(p,a){
 let taskSeq=0,snapshotSeq=0
 const emit=obj=>{
   if(obj.type==='finished'){
-    const work=companion?.session?.work
-    if(work?.row?.state==='running'&&work.row.thread===obj.id)work.end('finished')
+    for(const {work} of companion?.sessions||[])
+      if(work?.row?.state==='running'&&work.row.thread===obj.id)work.end('finished')
   }
   if(obj.type==='turn')obj={...obj,taskSeq:++taskSeq}
   if(obj.type==='finished')web.revoke(obj.id)
@@ -251,7 +252,7 @@ let lookup
 import {effectiveNotes} from './rolling-memory.mjs'
 function view(){
   const active=jobs.get(store.prefs.chat)
-  return {...store.prefs,current:active?.chat||store.get(store.prefs.chat),phoneWork:companion?.session?.work?.panel()||null,
+  return {...store.prefs,current:active?.chat||store.get(store.prefs.chat),phoneWork:companion?.pendingWork?.panel()||null,
     engine,...catalog.view(),unavailableChats:store.unavailable.size,pending:active?.job?.requests||[],pool:jobs.summary(),used:jobs.slots.used}
 }
 function state(){
@@ -324,7 +325,7 @@ async function timed(row){
   const key=await vault.key(provider,cfg.relay)
   if(cfg.chat){
     const c=store.get(cfg.chat)
-    if(!c||c.project!==project||c.provider!==provider)throw Error('绑定对话已移除或更换项目。请编辑计划重新绑定。')
+    if(!c||c.project!==project||!destinationMatches(c,cfg))throw Error('绑定对话已移除或更换项目。请编辑计划重新绑定。')
     if(jobs.get(cfg.chat)||c.followups?.length)throw Error('对话正在运行或有待发消息，本次已跳过。')
   }
   jobs.capacity(cfg.chat)
@@ -426,9 +427,14 @@ async function installVerified(idle,expected){
 // prompts. Stopping window sharing here must not abort unrelated chat work.
 function revokeLiveAccess(id,readOnly=false){
   if(!id)return
-  if(companion?.session?.work?.row?.thread===id)companion.session.work.end()
+  // Revoke every matching execution lease before closing its preview.
+  // Include a standalone host while a pairing is being restored.
+  const peers=companion?.sessions??(companion?.session?[companion.session]:[])
+  for(const {work} of peers)if(work?.row?.thread===id)work.end()
   companion?.reviews?.forget(id)
-  for(const port of companion?.session?.ports?.values()||[])if(port.allowed(id))port.retire(id,jobs.get(id)?.chat||store.get(id))
+  for(const {ports} of peers)for(const port of ports?.values()||[]){
+    if(port.allowed(id))port.retire(id,jobs.get(id)?.chat||store.get(id))
+  }
   const link=computer.link
   if(link&&(link.turn?link.chat:link.scope?.chat)===id)computer.stop()
   web.revoke(id)
@@ -485,7 +491,7 @@ async function action(op,a={}){
     case 'mobileIdentity':return companion.identity().publicId
     case 'mobileStatus':return companion.status()
     case 'mobileWorkDecision':{
-      const s=companion.session
+      const s=companion.sessions.find(peer=>peer.work?.row?.id===a.id)
       if(!s?.work||!companion.active(s)||!s.confirmed||!s.control)throw Error('请重新核对手机连接。')
       if(a.revoke===true)s.work.revoke(a.id)
       else s.work.decide(a.id,a.allow)
@@ -505,7 +511,12 @@ async function action(op,a={}){
       return created
     })
     case 'mobileForget':return guard(()=>{store.change({mobileRelay:'',mobileAutomatic:true});return true})
-    case 'mobileRevoke':companion.stop();return companion.status()
+    case 'mobileRevoke':
+      if(a?.key)return companion.pick(a.key,true)
+      companion.stop();return companion.status()
+    case 'mobileFocus':
+      if(!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
+      return companion.pick(a.key)
     case 'decision':{
       if(['commit','remove'].includes(a.action)&&!isolated&&(!win.isVisible()||!win.isFocused()))throw Error('请回到桌面确认。')
       const result=decisionAction(store,a,id=>jobs.get(id))
@@ -529,7 +540,7 @@ async function action(op,a={}){
           if(!isolated&&preference){
             try{store.change(preference)}catch{/* A connection does not require saved preferences. */}
           }
-        })
+        },a.key)
       })
     }
     case 'pasteText':{
@@ -1096,8 +1107,8 @@ async function action(op,a={}){
         const row=timers.rows.find(r=>r.id===a.id)
         if(!a.id||!row)throw Error('定时任务已移除。')
         if(row.config.chat&&(a.op==='run'||a.op==='toggle'&&!row.enabled)){
-          const target=store.history.get(row.config.chat)
-          if(!target||target.archived||target.project!==row.config.project||target.provider!==row.config.provider)
+          const target=store.get(row.config.chat)
+          if(!target||target.archived||target.project!==row.config.project||!destinationMatches(target,row.config))
             throw Error('目标对话已不可用，请编辑定时任务重新绑定。')
         }
         if(a.op==='run')await timers.tick(Date.now(),false,a.id)
@@ -1487,7 +1498,7 @@ async function start(){
     busy:(ctx,r)=>!!jobs.get(ctx.thread)||[r.name,r.output].some(name=>dirtyFiles.has(dirtyKey(path.resolve(ctx.root,name)))),
     thumbnail:(bytes,detail)=>slideThumbnail(bytes,nativeImage,detail)
   })
-  companion=new CompanionHost({computer,windowPeer,appVersion:app.getVersion(),store,jobs,reviews:reviewDesk,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
+  companion=new CompanionPool({computer,windowPeer,appVersion:app.getVersion(),store,jobs,reviews:reviewDesk,storage:safeStorage,data:dir,testing:isolated,guard,models:mobileModels,
     draftsChanged:()=>setImmediate(()=>{if(win&&!win.isDestroyed())emit({type:'reload'})}),
     notify:()=>{if(win&&!win.isDestroyed()&&!win.isFocused())win.flashFrame(true)},
     start:(grants,c,prompt,device,prior,choice,unlocked,extras)=>{

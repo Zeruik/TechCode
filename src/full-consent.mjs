@@ -1,3 +1,4 @@
+import {destinationMatches} from './phone-route.mjs'
 // A separate, explicit scope prevents upgrades from widening older full-access chats.
 // Model choice is not a risk boundary: switching models must not force a fresh
 // full-access confirmation. Only the project, platform, relay/local service and
@@ -10,7 +11,11 @@ export function fullConsent(s,project=s.project,provider=s.provider,relay=s.rela
 export function timerWriteGrant(prefs,cfg,chat){
   if(cfg.mode!=='review'||cfg.weatherCity||cfg.plan||cfg.companion)return
   if(cfg.chat){
-    if(chat?.id!==cfg.chat||chat.project!==cfg.project||chat.provider!==cfg.provider||chat.archived)return
+    if(chat?.id!==cfg.chat||chat.project!==cfg.project||!destinationMatches(chat,cfg))return
+    if(cfg.phoneOrigin){
+      if(cfg.phonePlan&&cfg.phoneGrant===true&&(!chat.options||chat.options.mode==='review'&&chat.options.access==='auto'))return 'paired'
+      return
+    }
     const o=chat.options
     if(cfg.phonePlan&&!o&&cfg.phoneGrant===true)return 'paired'
     if(o?.mode!=='review')return
@@ -21,7 +26,7 @@ export function timerWriteGrant(prefs,cfg,chat){
   if(prefs.policies?.[cfg.project]?.writes===true)return 'project'
 }
 export function timerMayWrite(prefs,t,chat){
-  if(!t.timer||t.access||!t.policy?.writes||t.project!==chat.project||t.provider!==chat.provider)return false
+  if(!t.timer||t.access||!t.policy?.writes||t.project!==chat.project||!destinationMatches(chat,t))return false
   return timerRights(prefs,t,chat).writes
 }
 
@@ -29,7 +34,7 @@ export function timerMayWrite(prefs,t,chat){
 export function timerRights(prefs,cfg,chat){
   const target=cfg.chat?chat:null
   const unavailable=!!cfg.chat&&(!target||target.archived||target.id!==cfg.chat||
-    target.project!==cfg.project||target.provider!==cfg.provider)
+    target.project!==cfg.project||!destinationMatches(target,cfg))
   const read=unavailable||!!cfg.weatherCity||cfg.mode!=='review'||target?.options?.mode==='read'
   const source=read?undefined:timerWriteGrant(prefs,cfg,target)
   return {unavailable,read,source,...timerPolicy(cfg,{unavailable,read,source})}

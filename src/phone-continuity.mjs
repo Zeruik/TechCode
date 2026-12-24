@@ -1,0 +1,61 @@
+// A phone inbox is an address, not a permission or a provider. The desktop
+// binding stays intact. Only the current turn can use a separately granted
+// route. In particular, a text snapshot marked transferred is not a route.
+import {omitNotes} from './turn-privacy.mjs'
+import {safe} from './phone-policy.mjs'
+import {aboutAssistant,publicLookup} from './chat-lookup.mjs'
+
+import {routeOf} from './phone-route.mjs'
+export {homeProfile,routeOf,destinationMatches} from './phone-route.mjs'
+
+const document=/(?:文件夹?|项目|目录|工作区|资料夹|文稿|演示文稿|表格|幻灯片|定时任务|定时计划|日程|[A-Za-z0-9_\p{Script=Han}]\.(?:txt|md|csv|rst|docx?|xlsx?|pptx?|pdf|py|js|ts|html|json)\b|\b(?:folders?|projects?|files?|directory|workspace|schedules?|spreadsheet|word|pptx?|powerpoint|excel|docx?|xlsx?|pdf)\b)/iu
+const request=/(?:读取|读一下|查看|查找|列出|找出|检查|打开|保存|存为|写入|新建|创建|建一|制作|生成|修改|改写|改一下|改为|帮我做|做个|做一|整理成|导出|另存|追加|分析|创建|运行|测试|调试|翻译|列一下|有哪|写一|帮我写|写个|找一下|看看|里面|内容|清单|read|list|open|show|find|search|summari[sz]e|make|check|write|update|edit|create|save|append|generate|change)/iu
+const frequency=/(?:每天|每日|每晚|每早|每周|每个?工作日|每天早上|定时|定期|提醒我|到点|every (?:day|morning|evening|week)|daily|schedule a|remind me)/iu
+const follow=/^(?:再|请|把它|帮我)?(?:继续|接着|改成|另存|改为|追加|合并|把第|整理到|更新一下|接上次|resume|continue|append|save as)/iu
+
+// Pick the least intrusive tool set. The ordinary phone job still runs through
+// the model and the host checks each actual operation at dispatch.
+export function phoneIntent(text,prior,{attachment=false,permit=false}={}){
+  const q=String(text||'').normalize('NFKC').trim()
+  if(permit)return 'work'
+  if(aboutAssistant(q)||/^(?:别|不要|不用|禁止|无需|仅(?:限)?|只)(?:操作|查看|访问|读取|使用|动|改|写|聊天|告诉我|回答|讨论)/u.test(q))return 'chat'
+  if(frequency.test(q)&&/(?:计划|提醒|设置|任务|通知|发送|推送|发|天气|查|点|\d:\d|schedule|weather|remind|at \d)/iu.test(q))return 'work'
+  if(document.test(q)&&(request.test(q)||/^(?:当前|这个|我的|在|看下|请读|读|写|改|查|帮我)/u.test(q)))return 'work'
+  if(!attachment&&publicLookup(q))return 'chat'
+  if(prior?.companion&&!prior.chatOnly&&!prior.timer&&!prior.transferred&&!omitNotes(prior)&&follow.test(q))return 'work'
+  return 'chat'
+}
+
+export function automaticPhoneTurn(text,prior,access,flags={}){
+  const work=phoneIntent(text,prior,flags)==='work'
+  return {phoneAuto:1,chatOnly:!work,mode:work&&access!=='read'?'review':'read',
+    ...(!work&&!flags.attachment&&flags.lookup!==false?{lookup:'auto'}:{})}
+}
+
+// Crossing a provider/device boundary never forwards old tool arguments,
+// file references, credentials, approvals or private memory. This view is
+// ephemeral; the original transcript and its turn IDs are not rewritten.
+export function executionView(chat){
+  const last=chat.turns.at(-1)
+  if(!chat.phoneHome||!last||!chat.turns.some(t=>t.phoneRoute===1))return {}
+  const provider=routeOf(chat,last)
+  // A change of route invalidates any summary made for a different recipient.
+  // The current provider still gets its own history, including older turns.
+  const own=t=>!t.transferred&&!t.borrowed&&!t.originProject&&!t.timer&&!omitNotes(t)&&
+    routeOf(chat,t)===provider&&t.companion===last.companion
+  if(chat.turns.every(own))return {provider}
+  const recent=chat.turns.slice(0,-1)
+  const turns=[]
+  for(const [i,t] of recent.entries()){
+    if(t.transferred||t.borrowed||t.originProject||t.timer||omitNotes(t))continue
+    if(own(t)){turns.push(t);continue}
+    if(i<recent.length-8)continue
+    if(!last.phoneAuto||!last.companion||!t.companion||t.status!=='done'||last.timer||last.carryText!==true)continue
+    turns.push({id:t.id,status:'done',at:t.at,model:t.model,mode:'read',transferred:true,
+      prompt:safe(t.prompt,1600),files:[],media:[],
+      items:[{kind:'text',content:safe((t.items||[]).filter(i=>i.kind==='text'&&!i.worker)
+        .map(i=>i.content).join('\n'),4200)}]})
+  }
+  turns.push(last)
+  return {provider,turns,notes:[],compression:null,workerMemory:[],workers:[],grants:[],handoff:undefined}
+}

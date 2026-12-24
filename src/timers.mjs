@@ -78,6 +78,57 @@ export class Timers{
     }
     if(dirty)this.save()
   }
+  claim(row,now,startup,manual){
+    if(row.zone&&row.zone!==zoneName()){
+      row.enabled=false
+      row.note='电脑时区已改变，任务已暂停。请编辑任务重新确认时间。'
+      this.save()
+      if(manual)throw Error(row.note)
+      return
+    }
+    const overlap=row.history.some(h=>h.status==='running')
+    if(manual&&overlap)throw Error('上轮任务仍在运行，请等待完成。')
+    const missed=!manual&&(startup||now-row.next>60000)
+    if(!manual||row.enabled&&row.next&&row.next<=now){
+      row.next=future(row.rule,row.next,now)
+      if(!row.next)row.enabled=false
+    }
+    if(overlap||missed){
+      row.note=overlap?'上轮尚未完成，已跳过':'应用离线或休眠，已跳过'
+      this.save();return
+    }
+    row.note=''
+    const h={time:now,status:'running',manual:!!manual}
+    row.history=[h,...row.history.slice(0,19)]
+    // Persist the claim before contacting the model to avoid duplicate paid calls.
+    this.save()
+    return h
+  }
+  async launchClaim(row,h){
+    try{
+      const result=await this.launch(row)
+      h.chat=result?.chat??result
+      if(result?.turn)h.turn=result.turn
+      if(result?.permission)h.permission=result.permission
+      h.status=this.lookup(h.chat,h,row)||'running'
+    }
+    catch(e){h.status='error';h.error=reason(e.message)}
+    this.save()
+  }
+  // The phone receipt acknowledges only a durably recorded start. The result
+  // is delivered separately in this chat and may be a failure or interruption.
+  startNow(id,now=Date.now()){
+    const row=this.rows.find(r=>r.id===id)
+    if(!row||this.busy)throw Error('正在安排任务，请稍后重试。')
+    this.busy=true
+    try{
+      const h=this.claim(row,now,false,true)
+      return this.launchClaim(row,h).finally(()=>{this.busy=false})
+    }catch(error){
+      this.busy=false
+      throw error
+    }
+  }
   async tick(now=Date.now(),startup=false,manual){
     if(this.busy){if(manual)throw Error('正在安排任务，请稍后重试。');return}
     if(manual&&!this.rows.some(r=>r.id===manual))throw Error('定时任务已移除。')
@@ -85,38 +136,8 @@ export class Timers{
     try{
       for(const row of this.rows){
         if(manual?row.id!==manual:!row.enabled||row.next>now||!row.next)continue
-        if(row.zone&&row.zone!==zoneName()){
-          row.enabled=false
-          row.note='电脑时区已改变，任务已暂停。请编辑任务重新确认时间。'
-          this.save()
-          if(manual)throw Error(row.note)
-          continue
-        }
-        const overlap=row.history.some(h=>h.status==='running')
-        if(manual&&overlap)throw Error('上轮任务仍在运行，请等待完成。')
-        const missed=!manual&&(startup||now-row.next>60000)
-        if(!manual||row.enabled&&row.next&&row.next<=now){
-          row.next=future(row.rule,row.next,now)
-          if(!row.next)row.enabled=false
-        }
-        if(overlap||missed){
-          row.note=overlap?'上轮尚未完成，已跳过':'应用离线或休眠，已跳过'
-          this.save();continue
-        }
-        row.note=''
-        const h={time:now,status:'running',manual:!!manual}
-        row.history=[h,...row.history.slice(0,19)]
-        // Persist the claim before contacting the model to avoid duplicate paid calls.
-        this.save()
-        try{
-          const result=await this.launch(row)
-          h.chat=result?.chat??result
-          if(result?.turn)h.turn=result.turn
-          if(result?.permission)h.permission=result.permission
-          h.status=this.lookup(h.chat,h,row)||'running'
-        }
-        catch(e){h.status='error';h.error=reason(e.message)}
-        this.save()
+        const h=this.claim(row,now,startup,!!manual)
+        if(h)await this.launchClaim(row,h)
       }
     }finally{this.busy=false}
   }

@@ -41,7 +41,11 @@ export function MobileLink(){
   const [link,L]=useState({state:'off'}),[project,P]=useState(''),[projects,setProjects]=useState([]),[origin,O]=useState(''),[error,E]=useState('')
   const [identity,I]=useState(''),[saved,S]=useState(''),[remember,R]=useState(true),[custom,customize]=useState(false)
   const [busy,B]=useState(''),[selected,A]=useState([]),[expanded,expand]=useState(false)
-  const [trustedPhone,trustPhone]=useState(false)
+  const [trustedPhone,trustPhone]=useState(false),[adding,addPhone]=useState('')
+  const addingPhone=!!adding&&adding===link.key&&!link.pending
+  const resetForm=()=>{
+    A([]);trustPhone(false);setNameInput('');setDays(0);setLocalHub(false);expand(false)
+  }
   const [shareAll,share]=useState(false),[days,setDays]=useState(0),[nameInput,setNameInput]=useState(''),[ready,prepared]=useState(false)
   const revision=useRef(0),inFlight=useRef(false),panel=useRef()
   const name=nameInput.trim().toLowerCase()
@@ -88,7 +92,7 @@ export function MobileLink(){
     if(['scan','pending','proof','online'].includes(link.state))
       panel.current?.scrollIntoView({block:'start'})
   },[link.state,link.nameRequest,link.pin])
-  async function run(op){
+  async function run(op,key){
     if(inFlight.current)return
     inFlight.current=true
     revision.current++;E('');B(op)
@@ -107,10 +111,11 @@ export function MobileLink(){
         L(await call('mobileStatus'))
       }else{
         const args=op==='mobilePair'?{automatic,localHub:canHost&&localHub,origin:automatic?undefined:address,control:!!local,localToken:local?.token,trustedPhone:trustedPhone&&enabled.length>0,
-          cloud,project:shareAll?undefined:project,all:shareAll,...(automatic?{name,days}:{days:0})}
-          :op==='mobileConfirm'?{code:link.code,remember}:undefined
+          cloud,...(addingPhone?{add:true,previous:link.key}:{}),project:shareAll?undefined:project,all:shareAll,...(automatic?{name,days}:{days:0})}
+          :op==='mobileConfirm'?{code:link.code,remember,key:link.key}:key?{key}:undefined
         const response=await call(op,args)
         L(response)
+        if(op==='mobilePair'||op==='mobileRevoke'||op==='mobileFocus')addPhone('')
         if(op==='mobileRefresh')A(v=>v.filter(k=>response.connections?.some(c=>c.token===k&&c.selectable)))
         else A([])
       }
@@ -124,9 +129,22 @@ export function MobileLink(){
         <button className="btn" onClick={()=>run('mobileWorkDecision')}>撤销本次手机授权</button>}
     </div>}
     <div className="split"><h3><Smartphone size={17}/> 手机接力 · Beta</h3>
-      {link.state!=='off'?<button className="btn danger" disabled={!!busy} onClick={()=>run('mobileRevoke')}>断开并撤销</button>
+      {link.state!=='off'&&!addingPhone?<button className="btn danger" disabled={!!busy} onClick={()=>run('mobileRevoke',link.key)}>断开并撤销</button>
         :<button className="link relayChoice" aria-expanded={expanded} onClick={()=>expand(v=>!v)}><Settings2 size={14}/>{custom?'专属中继':'自动连接'}<ChevronDown size={14}/></button>}</div>
-    {link.state==='off'?<>
+    {link.key&&<div className="relayScope">
+      {link.phones?.map(p=><div key={p.key} className="split">
+        <span><Smartphone size={14}/> <b translate="no">{p.code}</b> · {p.state==='online'?tr('已连接'):p.state==='offline'?tr('离线'):tr('正在配对')}</span>
+        {p.selected?<small>{tr('当前设备')}</small>:!link.pending&&!addingPhone&&<button className="link" disabled={!!busy} onClick={()=>run('mobileFocus',p.key)}>选为当前设备</button>}
+      </div>)}
+      {link.phones?.length>1&&<small className="fine">只有当前设备接收主动分享。各手机使用各自的连接授权。</small>}
+      {!link.pending&&<div className="split">
+        <button className="btn" disabled={!!busy} onClick={()=>{
+          resetForm();share(!!link.all);P(link.all?'':link.root||'');addPhone(addingPhone?'':link.key)
+        }}>{addingPhone?tr('取消添加'):tr('再连一部手机')}</button>
+        {link.phones?.length>1&&!addingPhone&&<button className="link" disabled={!!busy} onClick={()=>run('mobileRevoke')}>全部断开</button>}
+      </div>}
+    </div>}
+    {link.state==='off'||addingPhone?<>
       {expanded&&<section className="relayAdvanced">
         <div className="relayMode">
           <button aria-pressed={!custom} disabled={!!busy} onClick={()=>{setLocalHub(false);customize(false)}}><Cloud size={15}/>自动连接</button>
@@ -146,12 +164,12 @@ export function MobileLink(){
         </>}
       </section>}
       <div className="relayScope">
-        <div className="split"><b>共享项目</b><button disabled={!!busy} className="link relayChoice" onClick={()=>run('mobileNewProject')}><FolderPlus size={14}/>新建接力项目</button></div>
+        <div className="split"><b>共享项目</b><button disabled={!!busy||addingPhone} className="link relayChoice" onClick={()=>run('mobileNewProject')}><FolderPlus size={14}/>新建接力项目</button></div>
         <div className="relayMode" role="group" aria-label="共享范围">
           <button aria-pressed={shareAll} disabled={!!busy} onClick={()=>share(true)}>全部项目</button>
           <button aria-pressed={!shareAll} disabled={!!busy} onClick={()=>share(false)}>单个项目</button>
         </div>
-        {shareAll?<p className="fine">包含配对时的全部项目、独立对话和归档。新项目不会自动共享。</p>:<>
+        {shareAll?<p className="fine">包含配对时的全部项目、独立对话和归档。已授权的手机共用「手机端」，其他新项目不自动共享。</p>:<>
           {projects.length>0&&<select className="relayProject" aria-label="共享项目" disabled={!!busy} value={project} onChange={e=>P(e.target.value)}>
             {!project&&<option value="">选择项目</option>}{projects.map(p=><option key={p} value={p}>{p}</option>)}
           </select>}
@@ -180,7 +198,7 @@ export function MobileLink(){
       <div className="mobileGrants">
         <div className="split"><b>允许手机使用的模型连接</b>
           <div className="relayActions">
-            <button className="link" disabled={!!busy} onClick={()=>run('mobileRefresh')}><RefreshCw className={busy==='mobileRefresh'?'spin':''} size={13}/>{busy==='mobileRefresh'?'刷新中…':'刷新'}</button>
+            <button className="link" disabled={!!busy||addingPhone} onClick={()=>run('mobileRefresh')}><RefreshCw className={busy==='mobileRefresh'?'spin':''} size={13}/>{busy==='mobileRefresh'?'刷新中…':'刷新'}</button>
             <button className="link" disabled={!!busy||!usable.length} onClick={()=>A(all?[]:usable.map(c=>c.token))}>{all?'取消全选':'全选'}</button>
           </div>
         </div>
@@ -198,7 +216,7 @@ export function MobileLink(){
         {enabled.length>0&&<label className="fine"><input type="checkbox" checked={trustedPhone} onChange={e=>trustPhone(e.target.checked)}/> 允许手机管理普通文档权限</label>}
         {enabled.length>0&&trustedPhone&&<small className="fine">允许在手机选择自动批准或记住单个文件。仅限共享项目中可预览的普通文本，电脑设为只读时不能写入。屏幕、终端和系统权限不开放。</small>}
         {enabled.length>0&&<small className="fine">共享对话的文字草稿会双向同步。请勿输入密钥等敏感内容。</small>}
-        {cloud.length>0&&<small className="fine">手机可使用所选 API 的额度。发送前会再次提示，跨服务商将新建对话。</small>}
+        {cloud.length>0&&<small className="fine">手机可使用所选 API 的额度。切换服务商时，「手机端」保持原对话，最多交接最近 8 轮文字。</small>}
       </div>
       {(!badName&&(blocked||link.blocked||link.issue))&&<p role="alert">{blocked?tr(blocked):link.issue==='busy'?'连接请求过多，请稍后重试。':link.issue==='expired'?'配对码已过期，请重新生成。':
         link.issue==='attempts'?'四位确认码已连续输错 5 次，本次配对已取消。请重新生成。':
@@ -218,7 +236,7 @@ export function MobileLink(){
         {link.control&&<small>共享对话的文字草稿会双向同步。请勿输入密钥等敏感内容。</small>}
         {link.leaseUntil>0&&<small>{tr('允许重连至')} {new Date(link.leaseUntil).toLocaleString(document.documentElement.lang)}</small>}
       </div>
-      {link.background?<p className="relaySummary">手机在后台，等待返回</p>:link.state==='offline'?<p>连接中断，正在重试…</p>:link.state==='online'?<p className="relaySummary"><Check size={15}/>手机已连接</p>:link.state==='proof'?<div className="relayRequest" role="status">
+      {link.background?<p className="relaySummary">手机正在后台接收消息</p>:link.state==='offline'?<p>连接中断，正在重试…</p>:link.state==='online'?<p className="relaySummary"><Check size={15}/>手机已连接</p>:link.state==='proof'?<div className="relayRequest" role="status">
         <b>请在自己的手机上输入四位确认码</b>
         <strong data-pair-proof="" translate="no" dir="ltr">{link.verificationCode}</strong>
         <small>{tr('尚未授权。请勿转发。剩余 {seconds} 秒，可尝试 {attempts} 次。')

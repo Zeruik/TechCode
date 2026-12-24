@@ -50,3 +50,15 @@ export function composerSlots(slots,event){
   }
   return replace(slots,key,row.draft||row.files.length||row.chosen.length||row.omitMemory?row:null,nextKey)
 }
+
+// Restoring a past message must not discard an unrelated local or paired draft.
+// When the composer is occupied, keep its selections and only append text.
+export function recallMessage(entry,hasMedia,turn,same=true){
+  const text=turn.prompt||''
+  const occupied=!!(entry.draft||entry.files.length||entry.chosen.length||hasMedia)
+  const original=entry.draft||''
+  const value=occupied&&original&&original!==text?original+'\n'+text:text
+  if(value.length>64000)return
+  return {value,occupied,copyExtras:same&&!occupied,
+    skipExtras:!!((!same||occupied)&&(turn.files?.length||turn.media?.length||turn.extensions?.length))}
+}

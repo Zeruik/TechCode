@@ -4,7 +4,7 @@ import {DraftLink} from './desktop-drafts.jsx'
 import {composerBlocks} from './install-gate.mjs'
 import {activateLogic,logic} from './logic-runtime.mjs'
 import {useEffect,useState,useRef,useLayoutEffect,useReducer,useMemo} from 'react'
-import {composerKey,composerSlots,composerFields,blankComposer} from './composer-slot.mjs'
+import {composerKey,composerSlots,composerFields,blankComposer,recallMessage} from './composer-slot.mjs'
 import {useWallpaper} from './wallpapers.jsx'
 import {Commands} from './commands.jsx'
 import {newShell,terminalPool,TerminalPane} from './tty.jsx'
@@ -682,7 +682,20 @@ function App(){
   const settings=tab=>{P(null);M({type:'pref',tab})}
   const theme=t=>act('theme',{theme:t})
   const menuAction=(icon,title,fn,attrs={})=><button onClick={fn} {...attrs}><I icon={icon} size={16}/>{title}</button>
-  const edit=async t=>{const same=!t.originProject||t.originProject===s.project;if(await uploads.edit(t,same)){D(t.prompt);C(same?t.extensions||[]:[]);focus()}}
+  const edit=async t=>{
+    if(submitting||uploads.busy)return
+    const restored=recallMessage(entry,media.length,t,!t.originProject||t.originProject===s.project)
+    if(!restored){notify('草稿已达到字数限制');return}
+    const valid=()=>composeRef.current.entry===entry&&composeRef.current.draftKey===draftKey
+    if(restored.copyExtras){
+      if(!await uploads.edit(t,valid))return
+      C(t.extensions||[])
+    }
+    if(restored.skipExtras)notify('仅取回文字。附件和工具请重新选择。')
+    D(restored.value)
+    if(t.omitMemory)hideTurn(true)
+    focus()
+  }
   const append=text=>{
     if(text.length+draft.length+1>64000){notify('草稿已达到字数限制');return false}
     D(v=>v?v+'\n'+text:text);if(code)showPane('agent');focus();return true

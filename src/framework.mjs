@@ -29,7 +29,7 @@ import {earlierWeather,releaseDomain,priorChatText} from './chat-evidence.mjs'
 import {timerNeedsWeather} from './weather-plan.mjs'
 import {weatherAction,runWeatherAction} from './scheduled-weather.mjs'
 import {slideProposal} from './slide-request.mjs'
-import {optionalLookup,aboutAssistant,weatherQuestion,cityPrompt,lookupDeclined,lookupStatus} from './chat-lookup.mjs'
+import {inboxCapabilities,optionalLookup,aboutAssistant,weatherQuestion,cityPrompt,lookupDeclined,lookupStatus} from './chat-lookup.mjs'
 const user=text=>({role:'user',content:[{type:'text',text}]})
 const workerText=value=>String(value??'').slice(0,4000)
 // Project rules live in plain markdown at the project root, like AGENTS.md in
@@ -81,7 +81,7 @@ export function identity(c){
   const person=c.worker||c.lead
   // The paired service knows its lookup setting. A model with no tools on
   // this particular turn cannot infer what the next question can trigger.
-  if(c.chatOnly&&c.companion&&c.lookup==='auto'&&!c.mediaInput?.length&&aboutAssistant(c.prompt)){
+  if(c.chatOnly&&c.companion&&!c.phoneAuto&&c.lookup==='auto'&&!c.mediaInput?.length&&aboutAssistant(c.prompt)){
     return '你是 TechCode 的'+person.name+'。用用户的语言，第一人称简短回答，最多三句话。'+
       '先说清我能按需查询公开资料。比如直接问上海今天会下雨吗，我会自动查城市天气并注明来源，无需切换模式。'+
       '这次只介绍能力，没查网页，不给实时数据。查不到会说明。也能写作、翻译和总结。'+
@@ -92,7 +92,8 @@ export function identity(c){
       lookupDeclined(c.prompt)?'用户本条明确不查网络，本轮没有发起检索。直接回答，实时数据无法确认时说明未核实。已有城市就不要再追问。不要解说系统规则或给出未经核实的数字。':
       c.lookup==='auto'?'纯对话能按问题自动判断是否需要核实公开信息，无需切换模式或说特定口令。本条未进行检索。未核实的实时信息不能猜。':
       '本轮未联网检索。实时信息未经核实时应明说。不要求用户切换工作模式或猜测其他模式是否联网。')+
-    '只回答当前问题，勿复述内部标签和参考笔记。用户问你能做什么时，用第一人称介绍自己的能力；不用查网页，不把别的问题当作当前任务。不能查看项目、控制设备或声称已执行任何操作。只有需要直接操作项目或设备时才建议工作模式。'
+    (c.phoneAuto?inboxCapabilities(c)+'本条直接回答。没有操作项目；不要假装已经执行。':
+    '只回答当前问题，勿复述内部标签和参考笔记。用户问你能做什么时，用第一人称介绍自己的能力；不用查网页，不把别的问题当作当前任务。不能查看项目、控制设备或声称已执行任何操作。只有需要直接操作项目或设备时才建议工作模式。')
   if(c.textTeam)return '你是 TechCode 的'+(c.worker?'子 Agent ':'主 Agent ')+person.name+'。本轮仅处理用户要求的文字，不查找文件、不检查环境、不使用外部工具。'+
     (c.worker?'只向主 Agent 返回所分配的文字。':'只用 Delegate 按原要求分工，按实际职责命名，最多 '+c.team.limit+' 名。保留原文要求，不添加额外任务。收齐回复后直接交付结果，标明未完成项。')
   const openApps=c.provider==='local'&&!c.computer&&!c.companion&&!c.timer&&!c.worker&&Array.isArray(c.openApps)?c.openApps.filter(Boolean).slice(0,24):[]
@@ -574,7 +575,7 @@ async function loop(c,messages){
         messages.push({role:'user',content:[{type:'tool_result',tool_use_id:call.id,content:name+' 参数已提供，尚未执行。'}]})
         continue
       }
-      if(c.chatOnly&&calls.length)throw Error('纯聊天不执行工具。如需操作项目，请切换到工作模式。')
+      if(c.chatOnly&&calls.length)throw Error(c.phoneAuto?'本条未执行工具。请说明要处理的文件或任务。':'纯聊天不执行工具。如需操作项目，请切换到工作模式。')
       if(!calls.length){
         if(pendingSkills.size)throw Error('存在同名技能，未确认已读取指定正文。请在技能列表中选中需要的版本后重试。')
         if(bound)throw Error('尚未收到全部窗口操作回执。已收到 '+(bound.receipts?.length||0)+' / '+bound.buttons.length+'，请核对执行记录。')
@@ -953,7 +954,7 @@ export async function runAgent(opts){
   }
   const index=c.textTeam||c.companion||c.goal?.verifyOnly?'':skillIndex(c)
   if(index)refs.unshift(index)
-  if(c.companion)refs.unshift('当前为手机接力。工作目录已经是项目根目录。文件路径相对该目录，例如新建 a.txt 时直接写 a.txt，不再加项目名。只能处理当前项目，无法执行命令或操作桌面。只在实际写入并验证后报告成功。')
+  if(c.companion)refs.unshift(inboxCapabilities(c)+'当前为手机接力。工作目录已经是项目根目录。文件路径相对该目录，例如新建 a.txt 时直接写 a.txt，不再加项目名。只能处理当前项目，无法执行命令或操作桌面。只在实际写入并验证后报告成功。')
   if(c.retryNotes)refs.push('上次尝试的记录，仅供核对。先检查已完成或结果未知的操作，避免重复写入、发送或创建任务。已有拒绝仍然有效。\n'+c.retryNotes)
   if(c.files?.length)refs.push('本轮参考文件\n'+c.files.join('\n'))
   c.emit({type:'session',session})

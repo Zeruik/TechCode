@@ -352,7 +352,7 @@ export function Chat({previewMedia,showAgents,s,learn,peek,onPlan,edit,locked,ac
     <div className="history" ref={pane} onScroll={()=>{
       const p=pane.current,dist=p.scrollHeight-p.scrollTop-p.clientHeight
       stick.current=dist<50;setJump(dist>180)
-    }}><div ref={inner} className="width">{s.current.fork?.schema===1&&<div className="branchOrigin"><I icon={GitFork} size={15}/><strong>对话分支</strong> · {s.current.fork.chat.slice(0,6)} / {s.current.fork.turn.slice(0,6)}<p>仅引用分叉前已完成的消息，权限需重新确认。项目记忆不会自动带入。</p></div>}<DecisionList key={s.chat} current={s.current} notify={notify}/>{s.current.turns.map(t=><Turn previewMedia={previewMedia} showAgents={showAgents} onPlan={onPlan} peek={peek} learn={learn} key={t.id} s={s} t={t} act={act} notify={notify} provider={s.provider} edit={edit} locked={locked} pending={s.pending.length>0} job={s.pool.find(j=>j.id===s.chat)}/>)}</div></div>
+    }}><div ref={inner} className="width">{s.current.fork?.schema===1&&<div className="branchOrigin"><I icon={GitFork} size={15}/><strong>对话分支</strong> · {s.current.fork.chat.slice(0,6)} / {s.current.fork.turn.slice(0,6)}<p>仅引用分叉前已完成的消息，权限需重新确认。项目记忆不会自动带入。</p></div>}<DecisionList key={s.chat} current={s.current} notify={notify}/>{s.current.turns.map(t=><Turn previewMedia={previewMedia} showAgents={showAgents} onPlan={onPlan} peek={peek} learn={learn} key={t.id} s={s} t={t} act={act} notify={notify} provider={t.sourceProvider||s.provider} edit={edit} locked={locked} pending={s.pending.length>0} job={s.pool.find(j=>j.id===s.chat)}/>)}</div></div>
     {jump&&<IconBtn label="回到最新回复" icon={ArrowDown} className="jump" onClick={bottom}/>}
   </div>
 }

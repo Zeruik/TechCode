@@ -352,3 +352,19 @@ test('a weather example quoted for editing, a private location or an opt-out nev
     assert.deepEqual(chatLookup(q),{},prompt)
   }
 })
+
+
+test('automatic phone describes actual permissions without requesting a switch or inheriting other grants',async()=>{
+  const {inboxCapabilities}=await import('../src/chat-lookup.mjs')
+  const c={phoneAuto:1,chatOnly:true,companion:'phone',lookup:'auto',mobileWorkMode:'review',phoneTrusted:true,phoneAccess:'auto'}
+  assert.match(lookupStatus({...c,prompt:'你能做啥呀'}),/直接新建和修改/)
+  assert.match(inboxCapabilities(c),/可直接修改普通文本文档/)
+  for(const patch of [{phoneAccess:'ask'},{phoneTrusted:false}]){
+    assert.match(inboxCapabilities({...c,...patch}),/需确认/)
+    assert.doesNotMatch(inboxCapabilities({...c,...patch}),/直接修改/)
+  }
+  assert.match(inboxCapabilities({...c,mobileWorkMode:'read'}),/当前只读/)
+  assert.match(inboxCapabilities({...c,disableLookup:true}),/关闭按需联网/)
+  assert.equal(inboxCapabilities({...c,timer:'now'}),'')
+  assert.equal(inboxCapabilities({...c,companion:null}),'')
+})

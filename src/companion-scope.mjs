@@ -104,26 +104,31 @@ export function listScopes(s,a){
   requireValid(project)
   if(a.op==='project.list')return projects
   rows.sort((a,b)=>(b.updated||0)-(a.updated||0)||a.id.localeCompare(b.id))
-  return {project,phoneHome,...(resumeRow?{resumeRow}:{}),projects,scopeId,counts,control:s.control,canCreate:s.control,
+  return {project,phoneHome,...(resumeRow?{resumeRow}:{}),projects,scopeId,counts,control:s.control,canCreate:s.control,automatic:1,
     total:counts[a.filter||'all']||0,rows:rows.slice(page*30,page*30+30)}
 }
 export function newDraft(host,s,a){
   requireValid(s.control&&s.all&&host.active(s)&&s.confirmed&&['all','standalone'].includes(a.scopeId))
   if(a.phoneHome===true){
+    const shared=host.inboxWorkspace?.(s)
     const first=[...s.ports.values()].find(p=>p.standalone&&p.valid())
     const home=first?.home()
     const owner=home&&[...s.ports.values()].find(p=>p.allowed(home.id)&&p.valid())
     if(owner)return {project:owner.project,thread:{id:home.id,title:'手机端',phoneHome:true,project:owner.project,provider:home.provider}}
+    const empty=shared&&[...s.ports.values()].find(p=>p.root===shared.root&&p.valid()&&
+      ![...host.store.history.values()].some(c=>c.project===p.root))
+    if(empty)return {project:empty.project}
   }
   // Reuse unused workspaces only. Never navigate the desktop behind its user's back.
   const {store}=host
   const occupied=new Set([...store.history.values()].map(c=>c.project))
-  let port=[...s.ports.values()].find(p=>p.standalone&&!occupied.has(p.root)&&p.valid()&&
+  let port=!(a.phoneHome&&host.inboxWorkspace)&&[...s.ports.values()].find(p=>p.standalone&&!occupied.has(p.root)&&p.valid()&&
     (p.root===s.fresh||p.root===store.prefs.project&&!store.prefs.chat)&&!fs.readdirSync(p.root).length)
   if(!port){
     const entry=scopeEntry(store,store.workspace(),true)
     s.entries.push(entry)
     port=addPort(host,s,entry)
+    if(a.phoneHome)host.inboxWorkspace?.(s,entry)
   }
   s.fresh=port.root
   return {project:port.project}
