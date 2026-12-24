@@ -86,6 +86,15 @@ test('attachment is bound to the matching accepted turn only, chat does not down
   assert.deepEqual(item.attachments,[{name:part.name,kind:'text'}])
   assert(!JSON.stringify(item).includes(note.toString()))
   assert.equal(item.kind,'chat')
+  // Older mobile chat turns can retain their desktop review preference.
+  // That preference never gave this read-only conversation file tools.
+  const prior=store.get(c.id)
+  prior.turns.at(-1).mode='review'
+  store.save(prior)
+  assert.equal(history().items.at(-1).mode,'read')
+  assert(!history().items.at(-1).writeScope)
+  prior.turns.at(-1).mode='read'
+  store.save(prior)
   assert.equal(item.model,phone.model)
   assert.equal(item.effort,phone.effort)
   assert.equal(item.receipt.provider,phone.provider)

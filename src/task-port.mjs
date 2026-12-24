@@ -409,7 +409,7 @@ export class TaskPort{
         ...(t.prompt&&t.prompt===safe(t.prompt,4000)&&!t.timer&&!t.transferred&&!t.borrowed?{reusable:true}:{}),
         ...(t.companion&&t.mode==='review'&&!t.chatOnly?
           {writeScope:t.workPermit?'once':t.phoneTrusted&&['auto','assist'].includes(t.phoneAccess)?t.phoneAccess:'ask'}:{}),
-        kind:t.chatOnly?'chat':'work',mode:t.mode==='review'?'review':'read',
+        kind:t.chatOnly?'chat':'work',mode:!t.chatOnly&&t.mode==='review'?'review':'read',
         attachments:(t.media||[]).slice(0,16).map(m=>({name:safe(m.name,96),kind:m.kind==='image'?'image':m.kind==='binary'?'binary':'text',
           ...(m.kind==='binary'?{video:this.clips.describe(this,chat,t,m)}:{}),
           ...(m.pdfScope?{pdfScope:safe(m.pdfScope,128)}:{})})),
