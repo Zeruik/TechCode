@@ -107,3 +107,32 @@ test('overview with zero or many visible windows does not take an arbitrary firs
     assert.equal(d.windows.length,0)
   }
 })
+
+
+test('instant mode enumerates titles only once, after the instruction, while the picker still has its own refresh path',async t=>{
+  const calls=[]
+  const host=new Computer({register:()=>true,unregister(){}},()=>{},()=>{},()=>({
+    async run({op}){
+      calls.push(op)
+      return op==='monitors'?[{id:'m1'},{id:'m0'}]:op==='list'?rows:true
+    },stop(){}
+  }))
+  t.after(()=>host.stop())
+  await host.prepareDesktop(scope,()=>true)
+  assert.deepEqual(calls,['monitors','allDisplays'])
+  assert.equal(host.link.rows,undefined)
+  await host.bindDesktop(host.link,prompt,()=>true,false)
+  assert.deepEqual(calls,['monitors','allDisplays','list','arm'])
+})
+test('instant mode rejects elevated sessions, empty screens and a cancelled preparation without a window read',async()=>{
+  for(const result of [{blocked:'elevated'},[],[{id:'m0'}]]){
+    const calls=[]
+    let alive=true
+    const host=new Computer({register(){throw Error('late')}},()=>{},()=>{},()=>({
+      async run({op}){calls.push(op);alive=false;return result},stop(){}
+    }))
+    await assert.rejects(host.prepareDesktop(scope,()=>alive),result.blocked?{code:'ELEVATED_DESKTOP'}:/本轮/)
+    assert.deepEqual(calls,['monitors'])
+    assert.equal(host.link,null)
+  }
+})

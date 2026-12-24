@@ -624,9 +624,7 @@ async function action(op,a={}){
           const listWindows=async()=>{check();const rows=await computer.list(true,a.kind==='openApp');check();return rows}
           if(a.kind==='desktop'){
             if(!matches(context,a.scope)||context.mode!=='review')throw Error('请先切到工作模式。')
-            await listWindows()
-            await computer.monitors()
-            await computer.standby(context,()=>{check();return true})
+            await computer.prepareDesktop(context,()=>{check();return true})
             return state()
           }
           if(a.kind==='named'){

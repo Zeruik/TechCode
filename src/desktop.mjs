@@ -79,7 +79,7 @@ export function bridge(onLost){
   child.stdin.write(Buffer.from(nativeSource).toString('base64')+'\n')
   return {stop,run:(args,stamp)=>new Promise((resolve,reject)=>{
     if(ended||task){reject(Error(lost));return}
-    task={resolve,reject};timer=setTimeout(failed,args.op==='list'?16000:3500)
+    task={resolve,reject};timer=setTimeout(failed,args.op==='list'||args.op==='monitors'?16000:3500)
     child.stdin.write(JSON.stringify({...args,stamp})+'\n')
   })}
 }
@@ -149,7 +149,7 @@ export class Computer {
     d.phase=phase;d.target=target;d.reminded=false
     this.notify()
   }
-  async list(includeKeys=false,waiting=false){
+  async discover(query){
     if(this.link?.app)throw Error(denied)
     // The native process recompiles its bridge at startup. Reuse only an
     // unarmed picker, invalidating every ID and display grant on refresh.
@@ -160,13 +160,18 @@ export class Computer {
     this.link=d;d.timer=setTimeout(()=>{if(this.link===d)this.stop()},180000)
     d.listing=true
     let rows
-    try{rows=await d.helper.run({op:'list',...(waiting?{waiting:true}:{})})}finally{d.listing=false}
+    try{rows=await d.helper.run(query)}catch(e){if(this.link===d)this.stop();throw e}finally{d.listing=false}
     if(this.link!==d)throw Error(lost)
     if(!Array.isArray(rows)){
       this.stop()
       if(rows?.blocked==='elevated')throw Object.assign(Error('请使用普通用户权限启动 TechCode。'),{code:'ELEVATED_DESKTOP'})
       throw Error(lost)
     }
+    return {d,rows}
+  }
+  async list(includeKeys=false,waiting=false){
+    const {d,rows}=await this.discover({op:'list',...(waiting?{waiting:true}:{})})
+    if(this.link!==d)throw Error(lost)
     d.rows=rows.filter(r=>!r.id.startsWith('waiting:')&&r.process!==process.pid&&!hasSecret(r.label)).map(({id,label,app,monitor,fitsScreen})=>({id,app,monitor,label:redact(label),...(fitsScreen===true?{fitsScreen:true}:{})}))
     if(!includeKeys)return d.rows
     const byId=new Map(rows.map(r=>[r.id,r.windowKey]))
@@ -178,6 +183,15 @@ export class Computer {
     const monitors=await d.helper.run({op:'monitors'})
     if(this.link!==d||!Array.isArray(monitors))throw Error(lost)
     return d.monitors=monitors
+  }
+  async prepareDesktop(scope,check){
+    // Paint only the monitors. A window list taken before the user speaks
+    // would already be stale when they submit the task.
+    if(scope.mode!=='review'||!check())throw Error(denied)
+    const {d,rows}=await this.discover({op:'monitors'})
+    if(this.link!==d)throw Error(lost)
+    d.monitors=rows
+    try{await this.standby(scope,check)}catch(e){if(this.link===d)this.stop();throw e}
   }
   async standby(scope,check){
     const d=this.link
