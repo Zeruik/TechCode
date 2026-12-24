@@ -76,3 +76,13 @@ test('backlog splits at sixteen and approval alerts are scoped to the owner, nev
   job.controller={signal:{aborted:true}}
   assert.deepEqual(read().live,[])
 })
+
+
+test('a failed scheduled turn is distinguishable without leaking the task or the reason',t=>{
+  const {add,read,s}=fixture(t)
+  add('routine',{status:'error',timer:'PRIVATE-id',error:'PRIVATE-outage'})
+  add('reply',{status:'error',companion:s.device})
+  const {items}=read()
+  assert.deepEqual(items.map(r=>[r.kind,r.scheduled]),[['failed',true],['failed',undefined]])
+  assert(!JSON.stringify(items).includes('PRIVATE'))
+})

@@ -61,6 +61,7 @@ function newBatch(host,s){
           t.end<s.noticeSince||t.end>event.at||event.at-t.end>120000||
           !(t.timer||view.c.phoneHome||t.companion===s.device))continue
       const n=notice(s,view,t,t.status==='error'?'failed':t.timer?'scheduled':'message')
+      if(t.timer&&t.status==='error')n.scheduled=true
       if(batchKeys.has(n.key)||s.noticeSeen?.has(n.key))continue
       batchKeys.add(n.key);items.push(n)
       if(items.length===maxBatch){through=event.seq;break}
