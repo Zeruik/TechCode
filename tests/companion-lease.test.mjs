@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {once} from 'node:events'
+import {once,EventEmitter} from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -729,4 +729,38 @@ test('multiple independently paired phones share a single inbox and only their o
   assert(!next.active(oldPhone))
   assert(next.active(next.session))
   assert.equal(next.sessions.length,1)
+})
+
+test('revocation is immediate even when a phone misses the first close notice during handover',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {host,s,peer,dispatch}=await fixture(t,{days:7})
+  const packets=[]
+  const socket=s.socket=Object.assign(new EventEmitter(),{
+    readyState:1,bufferedAmount:0,
+    send(packet){packets.push(new Uint8Array(packet))},
+    close(){this.readyState=2;this.emit('close')}
+  })
+  s.notices=true
+  host.stop()
+  assert.equal(host.session,null)
+  assert(!host.active(s))
+  assert.equal(packets.length,1)
+  assert.equal(socket.readyState,1)
+  const before=s.channel.counters()
+  socket.bufferedAmount=500000
+  t.mock.timers.tick(1300)
+  assert.equal(packets.length,1)
+  socket.bufferedAmount=0
+  t.mock.timers.tick(3500)
+  assert.equal(packets.length,2)
+  assert.deepEqual(peer.open(packets[1]),{revoked:true})
+  assert.throws(()=>peer.open(packets[0]),/Stale message/)
+  await assert.rejects(()=>dispatch('device.status'))
+  t.mock.timers.tick(6600)
+  assert.equal(socket.readyState,2)
+  assert.equal(packets.length,3)
+  assert(packets.every(p=>Buffer.from(p).equals(Buffer.from(packets[0]))))
+  assert.deepEqual(s.channel.counters(),before)
+  t.mock.timers.tick(30000)
+  assert.equal(packets.length,3)
 })

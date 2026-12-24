@@ -25,6 +25,28 @@ export function relayOrigin(value,testing){
     throw Error('请核对专属中继的 HTTPS 地址。')
   return value
 }
+// The relay closes the phone leg when the host leaves. During a display
+// change, handover or a brief radio gap the phone can miss the final frame.
+// After local revocation keep only a bounded delivery window. Re-use the
+// same sealed packet, never reopen the room or sign another ticket.
+function sendLastNotice(socket,packet,drain){
+  socket.send(packet)
+  if(!drain)return socket.close(1000)
+  const timers=[]
+  const cancel=()=>{for(const timer of timers)clearTimeout(timer)}
+  socket.once('close',cancel)
+  for(const ms of [1250,4500,10000,11000]){
+    const timer=setTimeout(()=>{
+      if(socket.readyState!==1)return cancel()
+      try{
+        if(ms===11000)socket.close(1000)
+        else if(!socket.bufferedAmount)socket.send(packet)
+      }catch{cancel();socket.terminate()}
+    },ms)
+    timer.unref?.()
+    timers.push(timer)
+  }
+}
 export class CompanionHost{
   constructor(options){
     Object.assign(this,options)
@@ -187,7 +209,10 @@ export class CompanionHost{
     // Tear down authorization first. Only send a terminal, authenticated
     // status to the old peer. Reconnection must never reopen this session.
     if(!upgrading&&s.channel&&s.socket?.readyState===1){
-      try{s.socket.send(s.channel.seal({revoked:true,reason}));s.socket.close(1000)}
+      try{
+        const drain=s.confirmed&&s.leaseUntil>Date.now()&&!s.hub&&s.origin===sharedRelay&&s.notices
+        sendLastNotice(s.socket,s.channel.seal({revoked:true,reason}),drain)
+      }
       catch{s.socket.terminate()}
     }else s.socket?.terminate()
     // Revoke before draining the final encrypted notice. No more work can run.
