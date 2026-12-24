@@ -4,6 +4,19 @@
 const rate=16000
 const valid=text=>typeof text==='string'&&/^[\p{Script=Han}\s，。！？、；：]+$/u.test(text)
 const letters=text=>text.replace(/[\s，。！？、；：]/gu,'')
+// Windows can display a spoken duration as "1 min." inside a Chinese
+// sentence. Expand only complete, standalone integer units for comparison.
+// Never change a digit, infer clock times or silently use a tentative read.
+const units=new Map([['min','分钟'],['sec','秒'],['hr','小时']])
+const digits='零一二三四五六七八九'
+function forComparison(value){
+  if(typeof value!=='string'||!/\p{Script=Han}/u.test(value))return value
+  return value.replace(/(^|[\p{Script=Han}\s，。！？、；：])([1-9]\d?)[ \t]*(min|sec|hr)\.(?=$|[\p{Script=Han}\s，。！？、；：])/gu,(_m,prefix,n,unit)=>{
+    const tens=Math.floor(n/10)
+    const head=tens?(tens>1?digits[tens]:'')+'十':''
+    return prefix+head+(n%10?digits[n%10]:'')+units.get(unit)
+  })
+}
 export function agrees(first,second){
   return valid(first)&&valid(second)&&letters(first).length>=3&&letters(first)===letters(second)
 }
@@ -52,10 +65,11 @@ export class SentenceReview {
     if(missed)for(const item of this.queue){item.invalid=true;item.row.review=true;delete item.row.alternate}
     for(const {text,review,start,count} of segments){
       const item={row:{text,review:!!review||!!missed}}
+      const reading=forComparison(text)
       // An absent, busy or abstaining verifier does not endorse the
       // recognizer's guess. A tentative alternative is for review only.
-      if((!this.disabled||this.worker.signal?.reason==='failed')&&valid(text))item.row.review=true
-      if(!this.disabled&&!missed&&!this.queue.length&&valid(text)){
+      if((!this.disabled||this.worker.signal?.reason==='failed')&&valid(reading))item.row.review=true
+      if(!this.disabled&&!missed&&!this.queue.length&&valid(reading)){
         const pcm=this.excerpt(start,count)
         if(pcm){
           item.wait=true
@@ -63,8 +77,10 @@ export class SentenceReview {
           this.worker.read(pcm).then(raw=>{
             if(this.closed||item.invalid)return
             const other=typeof raw==='string'?raw:raw?.tentative
-            if(agrees(text,raw))item.row.review=false
-            else if(valid(other)&&letters(other)!==letters(text)){
+            if(agrees(reading,raw)){
+              item.row.text=reading
+              item.row.review=false
+            }else if(valid(other)&&letters(other)!==letters(text)){
               // Even a high SAPI confidence can hide short homophones.
               // Any disagreement is for the speaker to resolve.
               item.row.review=true

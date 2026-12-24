@@ -101,8 +101,12 @@ public sealed class DictateLocal {
           rec.LoadGrammar(new Grammar(listener));
         }catch(ArgumentException){}catch(InvalidOperationException){}catch(NotSupportedException){}
       }
-      rec.EndSilenceTimeout=TimeSpan.FromMilliseconds(360);
-      rec.EndSilenceTimeoutAmbiguous=TimeSpan.FromMilliseconds(680);
+      // A call may finalize a local phrase before the conversational pause.
+      // The renderer still waits for silence and the final review before
+      // asking. Keep standalone dictation's original punctuation windows.
+      bool call=Environment.GetEnvironmentVariable("TC_CALL")=="1";
+      rec.EndSilenceTimeout=TimeSpan.FromMilliseconds(call?160:360);
+      rec.EndSilenceTimeoutAmbiguous=TimeSpan.FromMilliseconds(call?250:680);
       rec.InitialSilenceTimeout=TimeSpan.Zero;
       rec.BabbleTimeout=TimeSpan.Zero;
       bool okay=false;

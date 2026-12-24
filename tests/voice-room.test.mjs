@@ -460,3 +460,16 @@ test('only the selected voice reply can span a longer narration and duplicate st
     await send('end')
   }
 })
+
+
+test('speech boundaries keep punctuation and closing quotes with pronounceable words',async()=>{
+  const {speechEnds}=await import('../src/voice-playback.mjs')
+  const sentence='说'.repeat(56)
+  assert.deepEqual(speechEnds(sentence+'？'),[57])
+  assert.deepEqual(speechEnds(sentence+'？”\n继续。'),[59,62])
+  assert.deepEqual(speechEnds('真的吗？！然后呢？'),[5,9])
+  assert.deepEqual(speechEnds('？再见！'),[4])
+  assert.deepEqual(speechEnds('“开头。”'),[5])
+  assert.deepEqual(speechEnds('第一句。\n\n第二句。'),[6,10])
+  assert.deepEqual(speechEnds('🙂'.repeat(28)+'。'),[57])
+})

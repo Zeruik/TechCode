@@ -251,3 +251,16 @@ test('live dictation absorbs a short busy renderer without gaps, stops on overlo
     assert.equal(idle.frames.length,max+1)
   }
 })
+
+
+test('a terminal question mark at the 56-unit boundary cannot mute a mixed-language answer',
+  {skip:process.platform!=='win32'||process.env.TECHCODE_SAPI_TEST!=='1'},async()=>{
+    const value='这句话是中文，意思是"This is the last sentence." 请问您有什么具体问题或需要帮助的吗？'
+    assert.equal(value.length,57)
+    const result=await localSpeech(value,'zh-CN',AbortSignal.timeout(15000))
+    try{
+      assert.deepEqual(result.segments.map(m=>m.end),[57])
+      assert.equal(result.segments[0].until*2,result.pcm.byteLength)
+      assert.ok(result.pcm.some(Boolean))
+    }finally{result.pcm.fill(0)}
+  })

@@ -1143,3 +1143,115 @@ test('explicit topic changes stop sending older heard history but do not erase t
   assert.equal(f.talk.room.history.length,1)
   assert.equal(f.talk.room.history[0].question,'换个话题，潮汐是怎么来的')
 })
+
+
+test('preparing the local reader requires live capture, sends no words and is scoped to that room',async t=>{
+  const f=await host(t)
+  let count=0,disposed=0
+  const talk=f.talk
+  const entry=f.audio.pending.get(1)
+  const room=talk.room
+  talk.prepareNarrator=(target,language,...args)=>{
+    assert.equal(target,room)
+    assert.equal(language,'zh-CN')
+    assert.deepEqual(args,[])
+    count++
+    room.narrator={close(){disposed++}}
+  }
+  talk.warm=async()=>{}
+  talk.prepare(2,entry)
+  talk.prepare(1,{...entry})
+  assert.equal(count,0)
+  talk.prepare(1,entry)
+  talk.prepare(1,entry)
+  assert.equal(count,1)
+  assert.equal(room.playback,undefined)
+  assert.deepEqual(f.calls,[])
+  talk.close()
+  talk.prepare(1,entry)
+  assert.equal(disposed,1)
+  assert.equal(count,1)
+})
+
+
+test('continuous answers count stable review time once, preserving new words, uncertainty and the selected pause',async()=>{
+  for(const mode of ['agreed','changed','review','next','continued','extended','ordinary']){
+    const s=scenario(),m=s.mic[0]
+    if(mode==='extended')s.call.waitLonger(true)
+    s.frames(5,true)
+    s.frames(35)
+    m.report({phase:'listening',draft:'说明原因',verifying:mode!=='ordinary'})
+    s.frames(4,mode==='continued')
+    const text=mode==='changed'?'原理是什么':'说明原因'
+    m.commit([{text,id:1,review:mode==='review'}])
+    m.report({phase:'listening',draft:mode==='next'?'还':''})
+    assert.equal(s.requests.length,mode==='agreed'?1:0,mode)
+    if(['changed','ordinary','continued','extended'].includes(mode)){
+      s.frames(102)
+      m.report({phase:'listening',draft:''})
+      assert.equal(s.requests.length,1,mode)
+    }
+    if(mode==='review'){
+      s.frames(6)
+      m.report({phase:'listening',draft:''})
+      assert.equal(s.requests.length,0)
+      assert.ok(s.edits.at(-1).review)
+    }
+    s.call.close()
+  }
+})
+
+
+test('punctuation split across transport packets remains visible, with no fake receipt or silent next answer',async()=>{
+  const parts=async function*(){yield '是吗？';yield '！”';yield '下一句。'}
+  const rendered=[]
+  const reply=new SpokenAnswer(parts(),async v=>{
+    rendered.push(v)
+    if(v==='！”')throw Error('no PCM for punctuation')
+    return unitAudio(v)
+  },new AbortController().signal)
+  await reply.read(0)
+  reply.acknowledge({part:0,end:3,through:1000})
+  const mark=await reply.read(1)
+  assert.equal(mark.punctuation,true)
+  assert.equal(mark.text,'！”')
+  assert.equal(mark.pcm,undefined)
+  assert.throws(()=>reply.acknowledge({part:1,end:2,through:1000}))
+  assert.equal(reply.heard,'是吗？')
+  assert.equal((await reply.read(2)).silent,false)
+  reply.acknowledge({part:2,end:4,through:1000})
+  assert.deepEqual(rendered,['是吗？','下一句。'])
+  assert.equal(reply.text,'是吗？！”下一句。')
+  assert.ok((await reply.read(3)).done)
+})
+
+
+test('spoken time units require a complete independent match, not just an equivalent-looking number',async()=>{
+  const samples=[
+    ['1 min.有多少秒','一分钟有多少秒','一分钟有多少秒'],
+    ['再等20 sec.再说','再等二十秒再说','再等二十秒再说'],
+    ['已经过了 12 hr.','已经过了十二小时','已经过了 十二小时'],
+    ['再等3 min.再说','再等四分钟再说',null],
+    ['再等3 min.再说',{tentative:'再等三分钟再说'},null],
+    ['再等3 min.再说','',null],
+    ['再等1.5 min.再说','再等十五分钟再说',null],
+    ['再等10 min.再说','再等一分钟再说',null],
+    ['再等2 min.再说','再等两分钟再说',null],
+    ['再等3 min.再说','再等三秒再说',null],
+    ['昨天 10点','昨天十点',null],
+    ['等3min.py','等三分钟',null],
+    ['原始值是 1 min.','原始值是一分钟',null,true]
+  ]
+  for(const [text,raw,expected,missed=false] of samples){
+    const r=new SentenceReview({read:async()=>raw})
+    r.record(new Uint8Array(10400))
+    const item={text,review:true,start:0,count:4800}
+    const batch=r.update({...empty,segments:[item],missed})
+    await turn()
+    const row=batch.segments[0]||r.update(empty).segments[0]
+    assert.equal(row.review,expected===null,text)
+    assert.equal(row.text,expected??text)
+    if(text==='再等3 min.再说'&&raw==='再等四分钟再说')assert.equal(row.alternate,raw)
+    r.clear()
+  }
+})

@@ -1,6 +1,6 @@
 import {redact} from './providers.mjs'
 import {inspectModel,localRequest} from './local-transport.mjs'
-import {speechEnds} from './voice-playback.mjs'
+import {punctuationOnly,speechEnds} from './voice-playback.mjs'
 
 export const voiceOptions=info=>({...info.tuning?.options,num_ctx:Math.min(info.localContext||4096,4096)})
 const invalid=()=>Error('本机模型没有返回可用文本，请保留要点或稍后重试。')
@@ -92,6 +92,12 @@ export class SpokenAnswer {
       if(!value||this.text.length+value.length>1400)throw invalid()
       const offset=this.text.length
       this.text+=value
+      // A closing quote or repeated stop may arrive in its own packet.
+      // Display it without rendering silence or inventing a receipt.
+      if(punctuationOnly(value)){
+        this.index++
+        return {part:index,text:value,punctuation:true}
+      }
       if(!this.silent){
         try{sample=await this.render(value,this.signal)}
         catch{this.silent=true}

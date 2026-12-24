@@ -133,7 +133,12 @@ export class LiveConversation {
         if(!same())return
         this.forgetOption()
         this.phrases.push(...segments)
-        this.samplesSinceText=0
+        // A second local reading of the same, unchanged final caption
+        // already spent time waiting for speech. Do not wait twice.
+        // New words in the accompanying report reset the counter below.
+        if(this.verifying&&!this.unclear&&segments.length===1&&!segments[0].review&&
+          this.draft===segments[0].text)this.draft=''
+        else this.samplesSinceText=0
       },
       report:state=>{
         if(!same())return
@@ -306,6 +311,7 @@ export class LiveConversation {
       }
       turn.answer+=sample.text
       this.line({serial:turn.serial,answer:turn.answer})
+      if(sample.punctuation)continue
       if(sample.silent){
         this.warning=outputWarning
         this.publish()

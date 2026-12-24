@@ -95,6 +95,13 @@ export class TalkService {
   constructor({audio,state,active,stopTask,kit,transcribe=localTranscript,reply=talkReply,render=localSpeech,warm=warmVoiceModel,stream=voiceAnswers}){
     Object.assign(this,{audio,state,active,stopTask,kit,transcribe,reply,render,warm,stream})
   }
+  prepareNarrator(room,language){
+    if(this.render!==localSpeech||process.platform!=='win32')return
+    try{
+      room.narrator??=localNarrator(language)
+      room.narrator.warm()
+    }catch{room.narrator?.close();room.narrator=null}
+  }
   prepare(id,grant){
     if(!grant?.conversation||grant.kind!=='stream'||this.audio.pending.get(id)!==grant||
       grant.ctl.signal.aborted||!grant.same()||!this.mayDictate(id,grant.roomKey,grant.conversation)||this.active())return
@@ -104,6 +111,9 @@ export class TalkService {
     // Failure only removes this optimization. A real turn reports the error.
     const signal=AbortSignal.any([grant.ctl.signal,AbortSignal.timeout(45000)])
     grant.loading=this.warm(service,signal).catch(()=>{})
+    // Only an established, local live call can prepare the idle reader.
+    // No words or audio are provided during preparation.
+    this.prepareNarrator(this.room,locale(s))
   }
   silence(room){
     const p=room.playback
@@ -390,12 +400,7 @@ export class TalkService {
       if(conversation)task.question=question
       const context=conversation&&changesTopic(question)?[]:room.history
       const service=localProfile(s.localService,model)
-      if(conversation&&this.render===localSpeech&&process.platform==='win32'){
-        try{
-          room.narrator??=localNarrator(locale(s))
-          room.narrator.warm()
-        }catch{room.narrator?.close();room.narrator=null}
-      }
+      if(conversation)this.prepareNarrator(room,locale(s))
       let answer
       if(conversation&&grant.loading){
         await grant.loading

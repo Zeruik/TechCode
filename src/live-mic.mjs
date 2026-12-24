@@ -6,6 +6,9 @@ export function streamMic({request,screen,report,commit,finished,focus,conversat
   const token=crypto.randomUUID()
   const rpc=(kind,a={})=>request('dictation',{kind,token,screen,...(conversation?{conversation}:{}),...a})
   let release,watch,media,ctx,source,node,seq=0,batch=[],next=0,tail=Promise.resolve()
+  // Live calls can pick up a finished local review sooner. Bound outstanding
+  // requests by the same 1.2 s of PCM, not the number of messages.
+  const blocks=conversation?4:6
   let pending=0,closed=false,finishing=false,started=false,review=false,missed=false
   const noop=()=>{}
   const lost='麦克风或听写连接已变化，请重新开始。'
@@ -50,7 +53,7 @@ export function streamMic({request,screen,report,commit,finished,focus,conversat
   }
   function flush(){
     if(!batch.length)return
-    if(pending>=10)throw Error('听写处理跟不上，请稍后重新开始。')
+    if(pending*blocks>=60)throw Error('听写处理跟不上，请稍后重新开始。')
     const bytes=new Int16Array(320*batch.length)
     for(const [i,block] of batch.entries()){
       for(let j=0;j<320;j++)bytes[i*320+j]=Math.min(32767,Math.max(-32768,Math.round(block[j]*32768)))
@@ -83,7 +86,7 @@ export function streamMic({request,screen,report,commit,finished,focus,conversat
       frame?.(block)
       if(closed){block.fill(0);return}
       batch.push(block)
-      if(batch.length>=6)flush()
+      if(batch.length>=blocks)flush()
     }catch(e){block.fill(0);error(e)}
   }
   async function finish(){
