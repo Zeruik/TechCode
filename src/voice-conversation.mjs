@@ -1,4 +1,5 @@
-import {frameSize,similar} from './voice-duplex.mjs'
+import {frameSize} from './voice-duplex.mjs'
+import {PlaybackEcho} from './voice-echo.mjs'
 import {voiceIntent,joinDictation,voiceQuestionLimit,voiceNoteLimit} from './live-captions.mjs'
 import {CallMarks} from './room-evidence.mjs'
 import {LiveSpeaker} from './voice-output.mjs'
@@ -7,35 +8,41 @@ const ignore=()=>{}
 const localWarning='有声音未能确认，请检查草稿。'
 const outputWarning='本机朗读不可用，回复已显示为文字。'
 
-// 20 ms blocks, at most two preceding frames retained. This detector can
+// 20 ms blocks. Only the current player can supply a reference. This detector can
 // temporarily pause audio but never send a question, much less a tool action.
 export class SpeechGate {
   constructor(){
-    this.previous=new Float32Array(frameSize)
-    this.older=new Float32Array(frameSize)
+    this.echo=new PlaybackEcho()
     this.reset()
   }
   reset(){
-    this.previous.fill(0);this.older.fill(0)
+    this.echo.reset()
     this.loud=0;this.silence=100;this.near=false
+    this.onset=0;this.gap=0
   }
   feed(block,speaker){
+    this.echo.filter(block,speaker,this.near)
     let energy=0,crossings=0
     for(let i=0;i<block.length;i++){
       const n=block[i]
       energy+=n*n
       if(i&&n*block[i-1]<0)crossings++
     }
+    // A word may begin with a long unvoiced sound. Only give a short
+    // burst credit when followed immediately by a voiced block. A hiss,
+    // background fan or isolated transient cannot pause the reply alone.
+    const onset=this.onset>=2&&this.onset<=7&&this.gap<=2
     const audible=energy>frameSize*.012**2
-    const echo=audible&&speaker?.samples&&similar(block,speaker.samples,speaker.book.played,this.previous,this.older)
-    this.older.set(this.previous)
-    this.previous.set(block)
-    if(echo)block.fill(0)
-    if(audible&&!echo&&crossings>0&&crossings<145){
-      this.loud++
+    if(audible&&crossings>0&&crossings<145){
+      this.loud=onset?3:this.loud+1
+      this.onset=this.gap=0
       if(this.loud>=3)this.near=true
       if(this.near||this.loud>=2)this.silence=0
     }else{
+      if(energy>frameSize*.007**2&&crossings>=165&&crossings<265){
+        this.onset++
+        this.gap=0
+      }else if(++this.gap>2)this.onset=0
       this.loud=0
       this.silence=Math.min(this.silence+1,200)
     }

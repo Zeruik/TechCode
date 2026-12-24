@@ -52,6 +52,13 @@ export class LiveSpeaker {
     this.samples=this.buffer.getChannelData(0)
     this.book.update(this,'queued',this.book.total)
   }
+  // Audio that has entered the render graph may be present on a loopback
+  // before the device clock acknowledges it. It can be used to cancel echo
+  // but must never move the heard ledger or the resume offset forward.
+  get rendered(){
+    if(!this.source)return this.renderEnd??0
+    return Math.min(this.book.total,Math.max(this.book.played,Math.floor((this.clock.currentTime-this.startTime)*rate)))
+  }
   tick(){
     if(!this.source||this.closed)return
     try{
@@ -78,6 +85,7 @@ export class LiveSpeaker {
     if(!this.source)return
     this.tick()
     if(this.closed)return
+    this.renderEnd=this.rendered
     this.offset=this.book.played
     this.disconnect()
   }

@@ -225,7 +225,9 @@ test('partial captions stay local, output pauses on the third voiced frame, fill
   assert.equal(s.events.at(-1).mic,'listening')
   assert.equal(s.requests.length,2)
   s.call.close()
-  assert.deepEqual([...s.call.gate.previous].filter(Boolean),[])
+  assert.equal(s.call.gate.echo.source,null)
+  assert.deepEqual(s.call.gate.echo.taps,[])
+  assert.ok(s.call.gate.echo.work.every(value=>!value))
   assert.equal(s.ended.length,1)
 })
 
@@ -276,7 +278,7 @@ test('low confidence, missed voice, long notes and a stale partial never enter a
   assert.equal(s.mic.length,1)
 })
 
-test('playback uses device boundaries, can resume only its own suffix and never reports a late frame',async()=>{
+test('playback uses device boundaries, can resume only its own suffix and never reports a late frame',async t=>{
   const heard=[],sources=[]
   let stamp=0
   const clock={
@@ -291,13 +293,18 @@ test('playback uses device boundaries, can resume only its own suffix and never 
     async close(){},async resume(){}
   }
   const v=new LiveSpeaker({heard:e=>heard.push(e),done:assert.fail,create:()=>clock})
+  t.after(()=>v.close())
   await v.start(fakePcm())
   stamp=.067
+  clock.currentTime=.105
   v.hold(true)
+  const rendered=v.rendered
+  assert.ok(rendered>v.book.played&&rendered<v.book.total)
   assert.deepEqual(heard.map(r=>r.end),[3])
   assert.equal(sources[0].stopped,true)
   stamp=clock.currentTime=2
   v.tick()
+  assert.equal(v.rendered,rendered)
   v.hold(false)
   assert.equal(sources.length,2)
   assert.equal(sources[1].offset,heard[0].through/16000)
