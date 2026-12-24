@@ -119,7 +119,7 @@ export class CompanionHost{
     s.socket?.terminate();s.socket=null
     s.state='offline'
     for(const port of s.ports.values())port.suspend()
-    for(const [id,e] of [...this.jobs.entries])if(e.chat.turns.at(-1)?.companion===s.device)this.jobs.stop(id)
+    this.stopDeviceJobs(s.device)
   }
   resume(event){
     const s=this.session
@@ -230,7 +230,17 @@ export class CompanionHost{
     }
     if(!s.confirmed||!s.device)return
     this.jobs.clearPhoneGrants?.(s.device)
-    for(const [id,e] of [...this.jobs.entries])if(e.chat.turns.at(-1)?.companion===s.device)this.jobs.stop(id)
+    this.stopDeviceJobs(s.device)
+  }
+  stopDeviceJobs(device){
+    if(!device)return
+    const owner=digest([device])
+    for(const [id,e] of [...this.jobs.entries]){
+      const t=e.chat.turns.at(-1)
+      // A phone-created document plan runs as a timer, not a live chat turn.
+      // Local public weather was separately confirmed for offline execution.
+      if(t?.companion===device||t?.phonePlan&&t.remoteOwner===owner)this.jobs.stop(id)
+    }
   }
   permitsSchedule(cfg,chat){
     const s=this.session

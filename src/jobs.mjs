@@ -71,6 +71,17 @@ export class Jobs{
     if(!advanceRun(t,'start','request'))throw Error('此任务已启动或结束，请核对执行记录。')
     const lease={run:t.execution.run,epoch:t.execution.epoch}
     const current=()=>this.controller===controller&&!controller.signal.aborted&&chat.turns.at(-1)===t&&mayCommit(t,lease)
+    const live=attachments.phoneLive
+    const checkDevice=()=>{
+      controller.signal.throwIfAborted()
+      if(live&&!current())throw new DOMException('The operation was aborted','AbortError')
+      if(live&&!live()){
+        this.stop()
+        controller.signal.throwIfAborted()
+      }
+    }
+    // A request can wait for a model slot or retry after the initial dispatch.
+    const request=live?(...args)=>{checkDevice();return (this.request||fetch)(...args)}:this.request
     let timer, checkpointTimer, nextWorkers
     const checkpointVisible=()=>{
       if(checkpointTimer)return
@@ -275,11 +286,12 @@ export class Jobs{
     t.status='running'
     t.start=Date.now()
     this.done=Promise.resolve().then(()=>{
-      controller.signal.throwIfAborted()
+      checkDevice()
       inside(chat.project,'.')
       this.store.save(chat)
       const pending=()=>t.inserts?.filter(i=>!i.used)||[]
-      return agent({...chat,chatId:chat.id,...t,...attachments,enableWordSections:true,workerMemory:chat.workers||[],...executionView(chat),controller,key,emit,ask,request:this.request,controls:this.controls,
+      return agent({...chat,chatId:chat.id,...t,...attachments,enableWordSections:true,workerMemory:chat.workers||[],...executionView(chat),controller,key,emit,ask,request,controls:this.controls,
+        phoneLive:live&&(()=>current()&&live()),
         canRemember:()=>current()&&!omitNotes(t),
         priorPdf:(turn,item)=>this.store.mediaPreview(chat.id,turn,item),
         hasInserts:()=>pending().length>0,steer:()=>{
@@ -290,6 +302,7 @@ export class Jobs{
     })
       .then(({session,suggestion})=>{
         if(!current())return
+        checkDevice()
         if(this.pending.size||!advanceRun(t,'verify','result'))throw Error('操作尚未确认，请核对任务状态。')
         chat.session=session
         t.status='done'
@@ -458,7 +471,8 @@ export class Scheduler{
       entry.reason=reason
       if(reason){wait.push(entry);continue}
       const {chat,key,attachments}=entry
-      if(chat.turns.at(-1).companion&&!this.mobileAllowed?.(chat)){
+      const phoneLive=phone.companion?()=>!!this.mobileAllowed?.(chat):phone.phonePlan?()=>!!this.planAllowed?.(phone,chat):undefined
+      if(phoneLive&&!phoneLive()){
         this.stop(chat.id,true)
         continue
       }
@@ -475,9 +489,9 @@ export class Scheduler{
       job.launch(chat,key,{...attachments,...this.runtime,slots:this.slots,workerSlots:this.workerSlots,
         allowExpanded:extended,
         phoneApproval:q=>this.approvedPhoneFile(chat,t,q),
-        phoneLive:t.companion?()=>!!this.mobileAllowed?.(chat):t.phonePlan?()=>!!this.planAllowed?.(t,chat):undefined,
+        phoneLive,
         phoneNotes:t.companion&&t.chatOnly&&!t.chatSearch?phoneNotes(chat,this.store.prefs):undefined,
-        persona:t.companion?undefined:this.store.prefs.persona,
+        persona:t.companion||t.phonePlan?undefined:this.store.prefs.persona,
         deliveryStyle:atStart(this.store.prefs,chat),
         readOnly:()=>t.plan||t.mode==='read'||((!t.timer||t.chat)&&chat.options?.mode==='read'),
         liveAccess:access=>!!access&&!t.companion&&!t.plan&&!t.timer&&!t.phonePlan&&t.mode==='review'&&chat.options?.mode==='review'&&t.access===access&&chat.options.access===access,
@@ -487,7 +501,7 @@ export class Scheduler{
         allowWrite:()=>t.timer?(!t.phonePlan||this.planAllowed?.(t,chat))&&timerMayWrite(this.store.prefs,t,chat):!t.companion&&!t.plan&&!['ask','full','assist'].includes(t.access)&&(t.access==='auto'?chat.options?.access==='auto':t.policy?.writes&&this.store.prefs.policies?.[chat.project]?.writes===true),
         folders:entry.roots.slice(1),
         projectTitle:!chat.standalone&&this.store.prefs.projectTitles?.[chat.project]?.title,
-        ...(t.companion?{memory:undefined,chatMemory:undefined}:effectiveNotes(this.store,chat))},this.agent)
+        ...(t.companion||t.phonePlan?{memory:undefined,chatMemory:undefined}:effectiveNotes(this.store,chat))},this.agent)
       entry.key=undefined
       job.done.finally(()=>{
         this.entries.delete(chat.id)

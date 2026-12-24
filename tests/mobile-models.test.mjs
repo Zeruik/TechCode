@@ -9,7 +9,7 @@ import {localContextKey} from '../src/local-profile.mjs'
 import {Store} from '../src/store.mjs'
 import {Scheduler} from '../src/jobs.mjs'
 import {CompanionHost} from '../src/companion-host.mjs'
-import {TaskLedger} from '../src/task-ledger.mjs'
+import {TaskLedger,digest} from '../src/task-ledger.mjs'
 import {scopeEntry,bindPorts} from '../src/companion-scope.mjs'
 import {TaskPort} from '../src/task-port.mjs'
 
@@ -1184,4 +1184,146 @@ test('inspect-only wording narrows a queued phone turn, never turns the followin
   assert.equal(write.mode,'review')
   assert.equal(write.phoneAccess,'ask')
   assert(!write.chatOnly)
+})
+
+// A scheduled task has a durable definition. Each run still needs its own
+// live authorization if it can read a project or use a shared cloud model.
+function scheduleCase(t,run,scope={}){
+  const env=fixture(t,run)
+  const {c,store,host,jobs,port}=env,s=host.session
+  Object.assign(s,{control:true,trustedPhone:!!scope.phoneGrant,leaseUntil:Date.now()+3600000,ports:new Map([[port.project,port]])})
+  jobs.planAllowed=(cfg,chat)=>host.permitsSchedule(cfg,chat)
+  const cfg={remoteOwner:digest([s.device]),phonePlan:true,chat:c.id,project:c.project,
+    provider:c.provider,model:'qwen3.5:4b',localService:store.prefs.localService,effort:'none',
+    mode:'review',timer:randomUUID(),policy:{writes:false,questions:'none'},...scope}
+  const chat=store.begin('synthetic timer',[],cfg,{chat:c.id,project:c.project,
+    provider:cfg.provider,mode:'review',models:store.prefs.models})
+  store.save(chat)
+  const turn=chat.turns.at(-1)
+  assert.equal(jobs.planAllowed(turn,chat),true)
+  return {...env,chat,s,turn,launch:()=>jobs.enqueue(chat,null,{})}
+}
+
+for(const event of ['lock-screen','revoke','expire']){
+  test('phone plan must still be authorized when its scheduler slot opens · '+event,async t=>{
+    const {store,host,calls,jobs,s,launch,chat,done}=scheduleCase(t)
+    const parallel=store.prefs.parallel
+    store.prefs.parallel=0
+    launch()
+    assert(jobs.get(chat.id)&&!jobs.get(chat.id).job)
+    if(event==='expire')s.leaseUntil=Date.now()-1
+    else if(event==='revoke')host.stop()
+    else host.pause(event)
+    store.prefs.parallel=parallel
+    jobs.drain()
+    await done()
+    assert.equal(calls.length,0)
+    assert.equal(store.get(chat.id).turns.at(-1).status,'stopped')
+    assert(!jobs.get(chat.id))
+  })
+}
+
+for(const event of ['lock-screen','revoke']){
+  test('phone plan already running receives cancellation · '+event,async t=>{
+    const started=Promise.withResolvers(),release=Promise.withResolvers()
+    const {host,launch,chat,done,store}=scheduleCase(t,ctx=>{
+      started.resolve(ctx)
+      return release.promise
+    })
+    launch()
+    const ctx=await started.promise
+    if(event==='revoke')host.stop()
+    else host.pause(event)
+    const cancelled=ctx.controller.signal.aborted
+    release.resolve()
+    await done()
+    assert(cancelled)
+    assert.equal(store.get(chat.id).turns.at(-1).status,'stopped')
+  })
+}
+
+test('expired phone plan cannot send a later request or claim a successful run',async t=>{
+  let sent=0,blocked=false
+  const {s,jobs,launch,chat,store,done}=scheduleCase(t,async ctx=>{
+    await ctx.request('first')
+    s.leaseUntil=Date.now()-1
+    try{await ctx.request('second')}catch{blocked=true}
+  })
+  jobs.request=async()=>{sent++}
+  launch()
+  await done()
+  assert.equal(sent,1)
+  assert(blocked)
+  assert.equal(store.get(chat.id).turns.at(-1).status,'stopped')
+})
+
+test('an authorized plan completes, and independent local weather is not a remote job',async t=>{
+  for(const remote of [true,false]){
+    const {host,launch,chat,done,calls,store}=scheduleCase(t,undefined,{phonePlan:remote})
+    launch()
+    if(!remote)host.stop()
+    await done()
+    assert.equal(calls.length,1)
+    assert.equal(store.get(chat.id).turns.at(-1).status,'done')
+  }
+})
+
+test('revoking a second device does not cancel this phone’s scheduled work',async t=>{
+  const {host,launch,jobs,chat,done,store,models}=scheduleCase(t)
+  const other=new CompanionHost({store,jobs,models})
+  other.session={device:'second-phone',confirmed:true}
+  launch()
+  other.stop()
+  await done()
+  assert.equal(store.get(chat.id).turns.at(-1).status,'done')
+  host.stop()
+})
+
+test('revoke between a confirmed phone write and commit, then restart offline without reusing the grant',async t=>{
+  const {execute}=await import('../src/actions.mjs')
+  let intents=0,denied=0
+  const {host,jobs,chat,store,launch,done,turn}=scheduleCase(t,async ctx=>{
+    assert(ctx.phoneLive())
+    assert(!ctx.memory&&!ctx.chatMemory&&!ctx.persona)
+    const c={...ctx,signal:ctx.controller.signal,allowWrite:()=>true,
+      announce(){},auto(){},prepareWrite(){intents++;host.stop()}}
+    await assert.rejects(execute(c,{name:'Write',input:{file_path:'plan.txt',content:'draft'}}),/aborted|授权|中止|停止/i)
+    denied++
+  },{phoneGrant:true})
+  store.prefs.persona='private-host-profile'
+  launch()
+  await done()
+  assert.equal(intents,1)
+  assert.equal(denied,1)
+  assert.equal(store.get(chat.id).turns.at(-1).status,'stopped')
+  assert.deepEqual(fs.readdirSync(chat.project),[])
+  let ranAgain=false
+  const fresh=new Store(path.dirname(store.file),store.prefs.project)
+  const next=new Scheduler(fresh,()=>{},null,async()=>{ranAgain=true;return {}})
+  next.planAllowed=jobs.planAllowed
+  const replay=fresh.begin('next scheduled run',[],{timer:turn.timer,phonePlan:true,
+    chat:chat.id,project:chat.project,remoteOwner:turn.remoteOwner,phoneGrant:true,
+    provider:'local',model:turn.model,localService:turn.localService},
+    {chat:chat.id,project:chat.project,provider:'local',mode:'review',models:store.prefs.models})
+  next.enqueue(replay,null,{})
+  await next.get(chat.id)?.job?.done
+  assert.equal(fresh.get(chat.id).turns.at(-1).status,'stopped')
+  assert(!ranAgain)
+  assert.deepEqual(fs.readdirSync(chat.project),[])
+})
+
+
+test('a callback that outlives a finished phone schedule cannot issue another model call',async t=>{
+  let late,sent=0
+  const {jobs,launch,chat,done,store}=scheduleCase(t,async ctx=>{
+    late=ctx
+    await ctx.request('only')
+  })
+  jobs.request=async()=>{sent++}
+  launch()
+  await done()
+  await assert.rejects(async()=>late.request('orphan'),{name:'AbortError'})
+  assert(!late.phoneLive())
+  assert.equal(sent,1)
+  assert.equal(store.get(chat.id).turns.at(-1).status,'done')
 })
