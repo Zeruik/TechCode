@@ -1,3 +1,4 @@
+import {unverified} from './control-lease.mjs'
 import {unconfirmedTool} from './run-projection.mjs'
 import {responseGuidance,feedback} from './expression.mjs'
 import {transferHint} from './model-transfer.mjs'
@@ -507,11 +508,17 @@ async function loop(c,messages){
       const proposing=scheduling
       const active=proposing?declarations.filter(d=>d.name==='Schedule'):canLearn(c)?offered:offered.filter(tool=>tool.name!=='Remember')
       emit({type:'context',info:{...limitLoop(messages,c.window,estimate(active)+estimate(system),c.compact!==false,rolling),part}})
+      // A tool call can follow a premature success claim in the same
+      // stream. Show live host events but defer this prose until a final reply.
+      const holdDesktop=!choosePublic&&tools.has('Computer')
       let held=''
       const filter=suggestionStream(delta=>{
         if(proposing||bound||pendingSkills.size)return
         if(choosePublic)held+=delta
-        else if((!c.wordRequest||wordCreated||updated)&&!expected&&(!research||webReceipt))emit({type:'text',part,delta})
+        else if((!c.wordRequest||wordCreated||updated)&&!expected&&(!research||webReceipt)){
+          if(holdDesktop)held+=delta
+          else emit({type:'text',part,delta})
+        }
       })
       // A revoked grant must also fence observations already in this turn,
       // including a provider's preflight, stream or retry. Plain chat is independent.
@@ -631,6 +638,10 @@ async function loop(c,messages){
           messages.push(user('在同一权限内继续推进目标。完成验证请用 GoalStatus 设置 review 并报告证据。遇到障碍或拒绝请报告 paused，不得绕过。'))
           continue
         }
+        if(holdDesktop&&held){
+          requestSignal.throwIfAborted()
+          emit({type:'text',part,delta:held})
+        }
         if(!c.worker&&!c.timer)c.suggestion=meta.suggestion
         return content.map(p=>p.text||'').join('')
       }
@@ -672,6 +683,11 @@ async function loop(c,messages){
         const previous=failures.get(digest)
         if(!c.hasInserts?.()&&previous?.count>=retryCap)throw Error('相同操作反复失败，已停止重试。请查看工具记录。\n'+tool+' · '+previous.reason+'\n换个方式重试：例如改用 Read 分块读取、缩短路径、调整参数，或换一个工具完成同一目标。')
         let serialMismatch=false,verifiedParagraphs,office,said=false,text,failed=false,correctable=false,wordMismatch=false
+        let uncertainInput=false
+        const toolEvent=e=>{
+          if(e.type==='desktopUncertain'&&e.callId===callId)uncertainInput=true
+          emit(e)
+        }
         const announce=summary=>{if(!said){emit({type:'tool',callId,tool,summary:redact(summary)});said=true}}
         try{
           if(staged&&(calls.length!==1||Object.keys(call.input).length))throw Error('分章合并不接受模型传入的路径或其他参数，未写入。')
@@ -703,7 +719,7 @@ async function loop(c,messages){
             const r=await c.ask({tool,callId,summary:question,options,until:c.policy?.questions==='wait'?null:Date.now()+180000},signal)
             text=r?.text?'用户自填答复 · '+r.text+'\n这不是权限批准。':
               r?.choice!=null?(r.auto?'未收到回复，按安全可逆建议继续 · ':'用户选择 · ')+options[r.choice]+'。这不是权限批准。':'用户跳过此问题，请勿假定已获授权。'
-          }else text=await execute({...c,desktopCallId:callId,firstOfficeOutput:expected==='CreateOffice'&&!madeOffice,createOnly:quickDraft,step:part,announce,wordVerified:count=>{verifiedParagraphs=count},officeWritten:receipt=>{madeOffice=true;office=receipt},auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
+          }else text=await execute({...c,emit:toolEvent,desktopCallId:callId,firstOfficeOutput:expected==='CreateOffice'&&!madeOffice,createOnly:quickDraft,step:part,announce,wordVerified:count=>{verifiedParagraphs=count},officeWritten:receipt=>{madeOffice=true;office=receipt},auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
             prepareWrite:(name,after)=>emit({type:'writeIntent',callId,name,after}),
             confirm:q=>c.ask({tool,callId,...q},signal)},args!==call.input?{...call,input:args}:call,tools.get(tool).exec)
           if(c.wordDraftWrites&&['Write','Edit'].includes(tool)){
@@ -746,6 +762,9 @@ async function loop(c,messages){
             return receipt
           }
         }
+        // An input that may have reached another app ends the turn even if
+        // a localized helper error has changed. No more inference or retries.
+        if(uncertainInput)throw Error(unverified)
         if(proposing){
           if(failed)throw Error(text)
           if(!text)throw Error('未收到定时任务创建回执，请先在任务列表核对。')

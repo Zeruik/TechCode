@@ -238,3 +238,27 @@ test('a checkbox result without proof never advances to another named window',as
   assert.equal(f.ops.filter(c=>c.op==='activate').length,1)
   assert.equal(f.text(),'')
 })
+
+test('lost input readback stops the model loop even for unknown wording and disabled style hints',async t=>{
+  for(const mode of ['wording','missing','transport']){
+    const f=await fixture(t,{multi:true,auto:true,steps:buttonCalls(),snapshot:cmd=>{
+      if(cmd.op!=='activate')return {}
+      if(mode==='transport')throw Error('transport lost')
+      return mode==='missing'?{controls:null}:{blocked:'操作已发送，暂时无法读回结果。请核对目标，不要重复点击。',uncertain:true}
+    }})
+    await assert.rejects(f.run('帮我完成窗口里的两步检查',{deliveryStyle:null}),/未确认|暂时无法读回/)
+    assert.equal(f.text(),'')
+    assert.equal(f.requests.filter(x=>x==='/v1/chat/completions').length,2)
+    assert.equal(f.events.filter(e=>e.type==='desktopUncertain').length,1)
+    assert.deepEqual(f.ops.map(c=>c.op),['inspect','activate'])
+  }
+})
+
+test('ordinary desktop steps report the final answer once after both windows return',async t=>{
+  const f=await fixture(t,{multi:true,auto:true,steps:buttonCalls()})
+  await f.run('帮我完成窗口里的两步检查',{deliveryStyle:null})
+  assert.deepEqual(f.ops.map(c=>c.op),['inspect','activate','inspect','activate'])
+  assert.equal(f.text(),'两边都完成了。')
+  const lastCall=f.events.findLastIndex(e=>e.type==='toolResult')
+  assert.ok(lastCall>=0&&f.events.findIndex(e=>e.type==='text')>lastCall)
+})

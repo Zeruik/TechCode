@@ -428,29 +428,31 @@ export class Computer {
     check()
     const stamp=d.lease.begin(target,reading,observed,!reading&&!mark)
     d.result=reading||mark?null:'pending'
+    const uncertain=()=>{
+      d.unknown=true
+      d.result='unknown'
+      c.desktopReceipt?.('unknown')
+    }
     let result
     try{
       result=await d.helper.run(cmd,stamp)
       check()
       d.lease.finish(stamp,!!target&&!result?.blocked&&(reading||cmd.op==='activate'))
     }catch(error){
+      if(d.lease.submitted)uncertain()
       if(this.link===d)this.stop(true,d.lease.submitted?unverified:lost)
       throw error
     }
     if(result?.blocked){
-      d.result=result.uncertain?'unknown':'blocked'
-      if(result.uncertain)c.desktopReceipt?.('unknown')
+      if(result.uncertain)uncertain()
+      else d.result='blocked'
       if(result.revoked){
         try{
           if(result.notSubmitted===true&&!result.uncertain)c.desktopReceipt?.('withheld',result.blocked)
         }finally{this.stop(true,result.blocked)}
       }
-      if(result.uncertain){
-        // Do not give a fresh tool call permission to repeat an unknown effect.
-        d.unknown=true
-        this.notify(result.blocked)
-      }
-      if(cmd.op==='focus'&&result.blocked.startsWith('已切到目标窗口'))return result.blocked
+      if(result.uncertain)this.notify(result.blocked)
+      else if(cmd.op==='focus'&&result.blocked.startsWith('已切到目标窗口'))return result.blocked
       throw Error(result.blocked)
     }
     // Re-arm the timer for the remaining interval. Activity cannot extend it.
@@ -462,13 +464,16 @@ export class Computer {
     }
     if(layout){
       const actual=layoutSnapshot(result)
-      if(!actual)throw Error('未确认窗口位置，请重新读取。')
+      if(!actual){uncertain();throw Error('未确认窗口位置，请重新读取。')}
       return '窗口 '+target+' 实测外框（屏幕像素）'+JSON.stringify(actual)+'。布局已更新，请重新观察。'
     }
     if(target>0)d.layout=layoutSnapshot(result?.layout)
     const geometry=d.layout?'外框（屏幕像素）'+JSON.stringify(d.layout)+'。':''
     if(cmd.op==='inspect'||cmd.op==='activate'){
-      if(!Array.isArray(result?.controls))throw Error(lost)
+      if(!Array.isArray(result?.controls)){
+        if(cmd.op==='activate')uncertain()
+        throw Error(lost)
+      }
       d.window=target
       d.controls=visibleControls(result.controls)
       d.partial=!!result.truncated||d.controls.size!==result.controls.length
@@ -482,7 +487,7 @@ export class Computer {
         const matches=[...d.controls.values()].filter(r=>r.name===d.named.buttons[target-1])
         const known=!d.partial&&matches.length===1&&matches[0].role==='checkbox'&&typeof matches[0].checked==='boolean'
         if(row&&(!known||matches[0].checked!==desired)){
-          d.unknown=true;d.result='unknown';c.desktopReceipt?.('unknown')
+          uncertain()
           throw Error('已发送点击，复选框回读结果未确认。请核对，勿重复点击。')
         }
         if(!row&&known&&matches[0].checked===desired){
