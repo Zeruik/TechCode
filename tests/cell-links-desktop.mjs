@@ -7,6 +7,7 @@ import {_electron} from 'playwright-core'
 import {Store} from '../src/store.mjs'
 import {highlightsVersion} from '../src/release-info.mjs'
 import {unpack,sha} from '../src/office-parts.mjs'
+import {linkedBook} from './cell-links-book.mjs'
 import {makeOffice} from '../src/create-office.mjs'
 import {inspectOffice} from '../src/office-intent.mjs'
 
@@ -21,7 +22,7 @@ profile.ledger?.close()
 const name='巡展.pptx',book='统计.xlsx'
 const file=path.join(project,name),workbook=path.join(project,book)
 const original=makeOffice({file_path:name,slides:['73','73','73'].map(title=>({title}))}).bytes
-const write=n=>fs.writeFileSync(workbook,makeOffice({file_path:book,rows:[['海风',n]]}).bytes)
+const write=(n,options)=>fs.writeFileSync(workbook,linkedBook(n,options))
 fs.writeFileSync(file,original)
 write(73)
 console.log(path.basename(base),'original',sha(original))
@@ -64,7 +65,7 @@ for(const step of ['bind','check','commit']){
         const fields=panel.locator('.cellSource')
         await fields.locator('summary').click()
         await fields.locator('input').first().fill(book)
-        await fields.locator('input').last().fill('B1')
+        await fields.locator('input').last().fill(i===1?'B1':'C1')
         await click(fields,'读取单元格')
         await click(fields,'保留文字并关联')
         await fields.getByText('已关联',{exact:true}).waitFor()
@@ -86,6 +87,19 @@ for(const step of ['bind','check','commit']){
         for(let i=0;i<2;i++)assert.deepEqual(await all.nth(i).locator('dd').allTextContents(),['73',String(n)])
       }
       if(step==='check'){
+        for(const [state,options] of [['style',{color:'FFB32325'}],['formula',{formula:true}]]){
+          write(73,options)
+          await click(panel,'核对数据')
+          await panel.locator('.cellTrace[data-state='+state+']').filter({hasText:'幻灯片 2'}).waitFor({timeout:8000})
+          const first=panel.locator('.cellTrace').filter({hasText:'幻灯片 1'})
+          assert.equal(await first.getAttribute('data-state'),'other')
+          assert.equal(await panel.locator('.cellTrace').count(),2)
+          assert.equal(await panel.locator('.cellDelta').count(),0)
+          assert.deepEqual(decks(),[name])
+          await snap(state)
+          console.log('selective',state,sha(fs.readFileSync(workbook)))
+        }
+        write(81)
         await refresh(81)
         await snap('affected')
         write(84)

@@ -109,7 +109,8 @@ export class CellLinks{
       const table=books.get(book),item=table?.data.get(cell)
       const state=source!==r.source?'slideChanged':!item||typeof item.sheet!=='string'||sha(item.sheet)!==sheet?'unknown':
         item.kind==='formula'?'formula':item.text===null||item.kind!==kind?'unknown':
-        sha(item.text)!==value?'data':item.style!==style?'style':table.source!==r.ref.source?'other':'same'
+        sha(item.text)!==value?'data':item.style!==style&&item.previousStyle!==style?'style':
+        table.source!==r.ref.source?'other':'same'
       const row={...summary(r),state,current:state==='slideChanged'?undefined:table?.source?.slice(0,10)}
       if(state==='data'){
         try{

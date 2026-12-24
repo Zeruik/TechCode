@@ -251,6 +251,33 @@ export function renderOffice(doc,plan){
 // alone. We can invalidate a known dependency, never assert a recalculation.
 // Excel stores an index, not the actual label, in a shared-string cell. Only
 // resolve referenced entries. Keep the workbook's own styles and serials intact.
+// An Excel styles part is shared by every cell. Track the records used by
+// this xf, including inherited styles. Hash nodes once even for a large table.
+// This affects the impact report only. Saving still checks the entire file.
+function linkedStyle(parts,styles,xf,parents){
+  const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(parts['xl/styles.xml'])
+  const colors=by(styles,'colors',X)
+  const palette=parts['xl/theme/theme1.xml']
+  const cached=new Map(),keys=new Map()
+  const nodeHash=n=>{
+    if(!n||!Number.isInteger(n.open))return ''
+    if(!cached.has(n))cached.set(n,sha(text.slice(n.open,n.after)))
+    return cached.get(n)
+  }
+  const index=(group,name)=>children(by(styles,group,X),name,X)
+  const fonts=index('fonts','font'),fills=index('fills','fill'),borders=index('borders','border')
+  const formats=new Map(index('numFmts','numFmt').map(n=>[n.attrs.numFmtId,n]))
+  const common=[nodeHash(colors),palette?sha(palette):'']
+  const record=n=>n?.attrs&&[nodeHash(n),nodeHash(fonts[n.attrs.fontId??0]),nodeHash(fills[n.attrs.fillId??0]),
+    nodeHash(borders[n.attrs.borderId??0]),nodeHash(formats.get(n.attrs.numFmtId))]
+  return id=>{
+    if(!/^(0|[1-9]\d{0,5})$/.test(id))return
+    const style=xf[id]
+    if(!style)return
+    if(!keys.has(id))keys.set(id,sha(JSON.stringify(['cell-style-v2',common,record(style),record(parents[style.attrs.xfId])])))
+    return keys.get(id)
+  }
+}
 function cellDisplay(parts,book){
   const shared=parts['xl/sharedStrings.xml']?children(xml(parts['xl/sharedStrings.xml'],'sst',X),'si',X):[]
   const styles=parts['xl/styles.xml']&&xml(parts['xl/styles.xml'],'styleSheet',X)
@@ -287,6 +314,8 @@ function cellDisplay(parts,book){
   // identifiers, percentages or masked values must never become plain inputs.
   const parents=children(by(styles,'cellStyleXfs',X),'xf',X)
   const general=style=>style&&(!style.attrs.numFmtId||style.attrs.numFmtId==='0')&&!by(style,'protection',X)
+  let linked
+  if(styles)display.styleKey=id=>(linked??=linkedStyle(parts,styles,xf,parents))(id)
   display.plain=c=>{
     if(!styles)return c.attrs.s===undefined||c.attrs.s==='0'
     const style=xf[c.attrs.s??0]
@@ -372,7 +401,9 @@ export function cellInputs(raw,addresses){
     const key=c.attrs.r
     if(!addresses.has(key))return
     const type=c.attrs.t||'n'
-    const style=sha(JSON.stringify([styleHash,c.attrs.s||'0']))
+    const index=c.attrs.s||'0'
+    const previousStyle=sha(JSON.stringify([styleHash,index]))
+    const style=display.styleKey?.(index)??previousStyle
     const value=cache?.text||''
     const plain=['s','inlineStr'].includes(type)
     const text=plain?display(c,value,true):value
@@ -384,7 +415,7 @@ export function cellInputs(raw,addresses){
     const kind=f?'formula':!valid?'unknown':plain?'text':number?'number':'unknown'
     // Only a literal is eligible. In particular the last saved result of an
     // Excel formula is never evidence of a current calculation.
-    result.set(key,{kind,style,sheet:name,text:kind==='text'||kind==='number'?text:null})
+    result.set(key,{kind,style,previousStyle,sheet:name,text:kind==='text'||kind==='number'?text:null})
   })
   return result
 }

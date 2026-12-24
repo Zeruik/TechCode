@@ -3,6 +3,7 @@ import path from 'node:path'
 import os from 'node:os'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {linkedBook} from './cell-links-book.mjs'
 import {makeOffice} from '../src/create-office.mjs'
 import {ReviewDesk} from '../src/review-desk.mjs'
 import {inspectOffice,cellInputs} from '../src/office-intent.mjs'
@@ -214,4 +215,18 @@ test('unknown, protected, secret-like, unavailable and formula cells never discl
   fs.renameSync(f.data,f.data+'.missing')
   assert(check().every(r=>r.state==='unknown'&&!r.delta))
   assert.equal(f.call('cellList',a).rows.length,2)
+})
+
+test('changing one font shared by selected cells only flags the cells that use that font',()=>{
+  const styles=options=>{
+    const map=cellInputs(linkedBook(73,options),new Set(['B1','C1']))
+    return ['B1','C1'].map(id=>map.get(id).style)
+  }
+  const color='FFFF2C11'
+  const before=styles(),after=styles({color})
+  assert.equal(before[0],after[0],'B1 uses a separate font')
+  assert.notEqual(before[1],after[1])
+  const shared=styles({shared:true}),both=styles({shared:true,color})
+  assert.notEqual(shared[0],both[0])
+  assert.notEqual(shared[1],both[1])
 })
