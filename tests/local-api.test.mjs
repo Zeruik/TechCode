@@ -177,3 +177,38 @@ test('handoff uses the saved context for its local endpoint and model',t=>{
   assert.equal(store.prefs.localService.context,250000)
   assert.equal(store.get(first.id).turns[0].localService.context,65536)
 })
+
+
+test('revocation during local model inspection never sends a prompt, even on the next retry',async t=>{
+  const paths=[]
+  let valid=true
+  const svc=await listen(t,(url,res)=>{
+    paths.push(url)
+    if(url==='/v1/models'){
+      valid=false
+      return reply(res,{data:[{id:model,max_model_len:8192}]})
+    }
+    reply(res,{choices:[{message:{content:'unexpected'},finish_reason:'stop'}]})
+  })
+  const opts={provider:'local',signal,model,localService:svc,phoneLive:()=>valid}
+  for(let i=0;i<2;i++)
+    await assert.rejects(modelStep(prompt,opts,()=>{}),/手机授权已结束/)
+  assert.deepEqual(paths,['/v1/models'])
+})
+
+
+test('Ollama checks phone plan authorization again after inspecting the blob',async t=>{
+  const file=path.join(dir(t),'sha256-'+'a'.repeat(64))
+  fs.writeFileSync(file,'fixture')
+  const meta={model,size:2e6,details:{format:'gguf'},modelfile:'FROM "'+file+'"',capabilities:['tools']}
+  const paths=[]
+  let active=true
+  const svc=await listen(t,(url,res)=>{
+    paths.push(url)
+    if(url.endsWith('/show'))active=false
+    reply(res,url.endsWith('/show')?meta:{models:[meta]})
+  })
+  const opts={provider:'local',signal,model,localService:{...svc,kind:'ollama',context:8192},phoneLive:()=>active}
+  await assert.rejects(modelStep(prompt,opts,()=>{}),/手机授权已结束/)
+  assert.deepEqual(paths,['/v1/api/tags','/v1/api/show'])
+})

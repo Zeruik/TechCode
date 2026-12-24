@@ -190,7 +190,11 @@ export function localBody(req,model,effort='none'){
 
 export async function localStep(req,res,opts){
   const {model,signal,worker}=opts,profile=localProfile(opts.localService,model)
+  // Local transports use a direct HTTP client. Metadata may take time to
+  // load, and the phone lease can expire before we send any conversation.
+  if(opts.phoneLive&&!opts.phoneLive())throw Error('手机授权已结束。')
   const info=await inspectModel(model,profile,signal)
+  if(opts.phoneLive&&!opts.phoneLive())throw Error('手机授权已结束。')
   const effort=opts.effort||info.levels[0]
   if(!info.levels.includes(effort)||worker&&(!info.workerSafe||!['enabled','medium','high','xhigh','max'].includes(effort)))
     throw Error('本机模型不支持所选思考档位。请刷新模型列表后重试。')
