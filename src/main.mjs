@@ -1542,6 +1542,9 @@ async function start(){
     const turn=turns?.findLast(t=>t.timer===row.id&&(h.turn?t.id===h.turn:t.at>=h.time))
     return turn?.status==='queued'?'running':turn?.status
   })
+  timers.onStartFailure=(thread,run)=>{
+    if(store.history.has(thread))store.ledger.recordEvent(thread,run,'schedule-failed')
+  }
   companion.timers=timers
   const tick=startup=>{if(!lock&&!ctrl)guard(()=>timers.tick(Date.now(),startup)).catch(()=>emit({type:'queue-error'}))}
   tick(true)

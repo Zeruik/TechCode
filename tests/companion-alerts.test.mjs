@@ -86,3 +86,60 @@ test('a failed scheduled turn is distinguishable without leaking the task or the
   assert.deepEqual(items.map(r=>[r.kind,r.scheduled]),[['failed',true],['failed',undefined]])
   assert(!JSON.stringify(items).includes('PRIVATE'))
 })
+
+
+test('a schedule can fail before any turn exists; only its still-bound inbox can alert',async t=>{
+  const {Timers}=await import('../src/timers.mjs')
+  const {mkdtempSync,rmSync}=await import('node:fs')
+  const {tmpdir}=await import('node:os')
+  const {join}=await import('node:path')
+  const dir=mkdtempSync(join(tmpdir(),'tc-start-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const {host,add,s,read}=fixture(t)
+  const {ledger}=host.store
+  const timer=host.timers=new Timers(dir,async()=>{throw Error('PRIVATE')},()=>{})
+  timer.onStartFailure=(id,run)=>ledger.recordEvent(id,run,'schedule-failed')
+  const once={title:'PRIVATE',prompt:'PRIVATE',time:Date.now()+300000,rule:'once'}
+  const bind=c=>timer.create(once,{chat:c.id,project:c.project,provider:'local'})
+  const c=add('inbox',{status:'done'},{provider:'local'})
+  const id=bind(c)
+  const run=async(id,n=1)=>{
+    t.mock.timers.tick(n)
+    await timer.startNow(id)
+  }
+  await run(id)
+  assert.equal(c.turns.length,1)
+  const h=timer.rows[0].history[0]
+  assert(!h.chat&&!h.turn&&h.status==='error')
+  const first=read()
+  assert.deepEqual(first.items.map(n=>[n.kind,n.scheduled,n.beforeStart,n.thread]),[['failed',true,true,c.id]])
+  assert(!JSON.stringify(first).includes('PRIVATE')&&!JSON.stringify(first).includes(id))
+  assert.deepEqual(read(),first)
+  // A new occurrence supersedes the first, even while its receipt is delayed.
+  await run(id)
+  const second=read()
+  assert.notEqual(first.via,second.via)
+  assert.equal(second.items.length,1)
+  acceptNotices(s,first.via)
+  assert.deepEqual(read(),second)
+  acceptNotices(s,second.via)
+  assert(!read().items)
+  await run(bind(add('other',{}, {provider:'local',project:'unshared'})))
+  await run(bind(add('archive',{}, {provider:'local',archived:true})))
+  await run(bind(add('switched',{}, {provider:'relay'})))
+  assert(!read().items)
+  await run(id)
+  assert(read().items)
+  timer.rows.find(r=>r.id===id).config.chat='other'
+  assert(!read().items)
+  const removed=bind(c)
+  await run(removed)
+  assert(read().items)
+  timer.change(removed,'remove')
+  assert(!read().items)
+  const last=bind(c)
+  await run(last)
+  assert(read().items)
+  c.archived=true
+  assert(!read().items)
+})

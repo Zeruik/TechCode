@@ -72,8 +72,10 @@ export class TaskLedger{
   record(chat){
     const t=chat.turns.at(-1)
     if(!t)return
-    const state=t.status
-    const seq=this.add.run(chat.id,t.id,state,Date.now()).lastInsertRowid
+    this.recordEvent(chat.id,t.id,t.status)
+  }
+  recordEvent(thread,id,state){
+    const seq=this.add.run(thread,id,state,Date.now()).lastInsertRowid
     if(seq%500===0)this.db.prepare('DELETE FROM events WHERE seq<=?').run(seq-10000)
   }
   head(){

@@ -112,8 +112,14 @@ export class Timers{
       if(result?.permission)h.permission=result.permission
       h.status=this.lookup(h.chat,h,row)||'running'
     }
-    catch(e){h.status='error';h.error=reason(e.message)}
+    catch(e){
+      h.status='error';h.error=reason(e.message)
+      // There is no chat turn to notify from when e.g. the model is offline.
+      if(!h.chat&&!h.turn&&row.config?.chat)h.failedStart=randomUUID()
+    }
     this.save()
+    // A missing notice must never cause a repeat launch or invalidate a claim.
+    if(h.failedStart)try{this.onStartFailure?.(row.config.chat,h.failedStart)}catch{}
   }
   // The phone receipt acknowledges only a durably recorded start. The result
   // is delivered separately in this chat and may be a failure or interruption.
