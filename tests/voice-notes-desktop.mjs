@@ -13,6 +13,18 @@ const project=path.join(base,'Project'),data=path.join(base,'TechCode')
 fs.mkdirSync(project)
 const store=new Store(data,project)
 store.change({autoModels:false,autoTitles:false,language:'zh-CN',seenHighlights:highlightsVersion,access:'ask'})
+const threads=process.argv.includes('--threads')
+if(threads)store.select('local','qwen3.5:4b',{kind:'ollama',model:'qwen3.5:4b',context:4096,url:'http://127.0.0.1:11434'})
+const [second,own]=threads?['另一个样本','口述样本'].map(title=>{
+  store.project(project)
+  const chat=store.begin(title,[])
+  chat.title=title
+  chat.titleSource='manual'
+  Object.assign(chat.turns[0],{status:'done',items:[{kind:'text',id:'done',content:title}]})
+  store.save(chat)
+  return chat
+}):[]
+if(threads)store.open(own.id)
 store.ledger?.close()
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(SystemRoot|windir|path|comspec|TEMP|TMP|ProgramData|ProgramFiles|PATHEXT|SystemDrive)$/i.test(k)))
 Object.assign(env,{HOME:base,USERPROFILE:base,APPDATA:base,LOCALAPPDATA:base,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1'})
@@ -49,6 +61,35 @@ try{
   const note=async text=>{
     await room.locator('.roomInput textarea').fill(text)
     await click('记为要点')
+  }
+  const select=async target=>{
+    await w.locator('.convo .mainLink').filter({hasText:target.title}).first().click()
+    // The host may have accepted the click before the next React commit.
+    // Check the first frame with the new title, not a timeout or a poll of the draft.
+    await w.waitForFunction(title=>document.querySelector('.topbar b.truncate')?.textContent===title,target.title)
+    const ready=await init()
+    assert.equal(ready.chat,target.id)
+    assert.equal(ready.current.turns.length,1)
+  }
+  const omit=w.locator('.fileTag').filter({hasText:'本轮不计入记忆'})
+  const otherDraft='另一条对话的原草稿'
+  if(threads){
+    assert.equal(first.chat,own.id)
+    await w.evaluate(()=>{
+      const frames=window.chatFrames=[]
+      const read=()=>{
+        const t=document.querySelector('.topbar b.truncate')?.textContent
+        const value=document.querySelector('.composer textarea')?.value
+        if(t&&value!==undefined&&frames.at(-1)?.[0]!==t)frames.push([t,value])
+      }
+      const observer=new MutationObserver(read)
+      observer.observe(document.querySelector('.topbar'),{subtree:true,characterData:true,childList:true})
+      read()
+    })
+    await select(second)
+    await draft.fill(otherDraft)
+    await select(own)
+    assert.equal(await draft.inputValue(),'')
   }
   const before='尚未发送的原草稿'
   await draft.fill(before)
@@ -129,6 +170,33 @@ try{
   await click('确认丢弃')
   await room.waitFor({state:'detached'})
   assert.equal(await draft.inputValue(),final)
+  if(threads){
+    for(let n=0;n<2;n++){
+      assert.equal(await omit.count(),1)
+      await select(second)
+      assert.equal(await draft.inputValue(),otherDraft)
+      assert.equal(await omit.count(),0)
+      await open()
+      await room.locator('.roomInput textarea').waitFor()
+      assert.equal(await room.locator('.roomFeed article').count(),0)
+      await note('不要留下')
+      await click('挂断')
+      assert.equal(await read.inputValue(),'不要留下')
+      await click('丢弃')
+      await click('确认丢弃')
+      await room.waitFor({state:'detached'})
+      assert.equal(await draft.inputValue(),otherDraft)
+      assert.equal(await omit.count(),0)
+      await select(own)
+      assert.equal(await draft.inputValue(),final)
+      assert.equal(await omit.count(),1)
+    }
+  }
+  if(threads){
+    const frames=await w.evaluate(()=>window.chatFrames)
+    assert.deepEqual(frames,[[own.title,''],[second.title,''],[own.title,''],
+      [second.title,otherDraft],[own.title,final],[second.title,otherDraft],[own.title,final]])
+  }
   const last=await init()
   assert.equal(last.chat,first.chat)
   assert.equal(last.history.length,first.history.length)
