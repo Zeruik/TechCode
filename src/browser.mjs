@@ -1,3 +1,4 @@
+import {publicReadDecision,sensitiveControl} from './operation-policy.mjs'
 import {WebHandoff,webPrefs} from './web-handoff.mjs'
 import {BrowserLibrary} from './browser-library.mjs'
 import {privatePage,webOrigin,secureLink,googleAuth,googleChoice} from './web-login-policy.mjs'
@@ -391,18 +392,21 @@ export class WebPanel{
       return JSON.stringify(this.tabs.filter(t=>!t.personal&&t.owner===owner).map(t=>({tabId:t.id,role:t.role,title:redact(t.wc.getTitle()).slice(0,120),activity:t.activity||''})))
     }
     // A pending new tab has no generation to invalidate on lock or revocation.
-    const authorize=async(summary,ordinary)=>{
+    const authorize=async(summary,ordinary,requested,tab)=>{
       const ticket={owner}
       const eligible=!!ordinary&&!c.timer&&!c.plan&&!c.worker
-      const auto=eligible&&!!c.allowFull?.()
+      const byTurn=()=>publicReadDecision(c,{op,url:requested,ordinary:eligible,owner:owner&&(!tab||tab.owner===owner),personal:tab?.personal,manual:tab?.manual})
+      const byFull=()=>eligible&&!!c.allowFull?.()
+      const auto=byFull()?byFull:byTurn()?byTurn:null
       this.pendingApprovals.add(ticket)
       try{
         // Preserve the target decision while waiting. The permission picker
         // must never infer eligibility from a model-supplied URL or label.
-        await ask(summary,undefined,auto,{browserAuto:eligible&&!!owner})
+        await ask(summary,undefined,!!auto,{browserAuto:eligible&&!!owner})
         c.signal.throwIfAborted()
         if(!this.pendingApprovals.has(ticket))throw Error('浏览器授权已改变，请重新确认。')
-        return auto||eligible&&!!c.allowFull?.()
+        if(auto&&!auto())throw Error('浏览器授权已改变，请重新确认。')
+        return auto||(byFull()?byFull:null)
       }finally{this.pendingApprovals.delete(ticket)}
     }
     if(op==='new'||op==='open')url=browserUrl(requestedBrowserUrl(url,c.prompt))
@@ -421,9 +425,9 @@ export class WebPanel{
         c.announce?.('沿用本轮已打开的标签页')
         return JSON.stringify({tabId:existing.id,reused:true,next:existing.snapshot?'本轮已读取该页。请继续处理剩余任务。':'请用此 tabId 调用 read，无需重复打开。'})
       }
-      const full=await authorize('新建临时标签页 · '+url,ordinaryOrigin(url,c.prompt))
+      const grant=await authorize('新建临时标签页 · '+url,ordinaryOrigin(url,c.prompt),url)
       c.signal.throwIfAborted()
-      if(full&&!c.allowFull())throw Error('项目或文件授权已改变，请重新确认。')
+      if(grant&&!grant())throw Error('项目或文件授权已改变，请重新确认。')
       const first=!this.tab
       const tab=this.create(false,owner,false)
       tab.role=this.pageRole(c.prompt,url)
@@ -503,10 +507,10 @@ export class WebPanel{
     const site=webOrigin(op==='open'?url:at)
     const ordinaryTarget=!pointed||!target.link||target.link.length<400&&(webOrigin(target.link)===site||target.navigation&&webOrigin(target.link)&&!privatePage(target.link))
     const ordinaryLink=!pointed||!target.link||(!privatePage(target.link)&&ordinaryOrigin(target.link,c.prompt))
-    const full=await authorize(summary,site&&ordinaryOrigin(site,c.prompt)&&ordinaryTarget&&ordinaryLink&&
-      !(op==='open'&&privatePage(url))&&(!to||webOrigin(to)===site))
+    const grant=await authorize(summary,site&&ordinaryOrigin(site,c.prompt)&&ordinaryTarget&&ordinaryLink&&
+      !(op==='open'&&privatePage(url))&&(!to||webOrigin(to)===site)&&!(op==='click'&&sensitiveControl(target?.label)),op==='open'?url:at,tab)
     c.signal.throwIfAborted()
-    if(!selected()||tab.manual||tab.pending||tab.busy||tab.generation!==revision||previous!==tab.snapshot||at!==address()||full&&!c.allowFull())throw Error('浏览器状态已改变，请重新申请。')
+    if(!selected()||tab.manual||tab.pending||tab.busy||tab.generation!==revision||previous!==tab.snapshot||at!==address()||grant&&!grant())throw Error('浏览器状态已改变，请重新申请。')
     tab.busy=true;tab.activity=titles[op];this.sync()
     const limit=AbortSignal.any([c.signal,AbortSignal.timeout(35000)])
     let cancel,channel
@@ -537,7 +541,7 @@ export class WebPanel{
         const pageAction=prepare=>{
           limit.throwIfAborted()
           if(!selected()||tab.manual||tab.personal||tab.generation!==revision||tab.snapshot!==previous||
-            tab.pending||address()!==at||full&&!c.allowFull())throw Error('网页状态已改变。')
+            tab.pending||address()!==at||grant&&!grant())throw Error('网页状态已改变。')
           const input={op,ref:index,text:prepare?'':text,mark,at,prepare,keyboard:explicit&&!tab.view.getVisible()}
           const code='('+webPage.toString()+')('+JSON.stringify(input)+')'
           return Promise.race([wc.executeJavaScriptInIsolatedWorld(911,[{code}],!prepare&&op==='click'),stopped])
@@ -557,7 +561,7 @@ export class WebPanel{
             if(t.link&&privatePage(t.link))t.link=webOrigin(t.link)||''
           }
           limit.throwIfAborted()
-          if(!selected()||full&&!c.allowFull())throw Error('标签页或授权已改变。')
+          if(!selected()||grant&&!grant())throw Error('标签页或授权已改变。')
           c.wordRequest?.observe(at,result.title)
           if(referencePage)result.controls=[]
           if(tab.role)result.role=tab.role
@@ -567,7 +571,7 @@ export class WebPanel{
         }
         if(op==='click'){
           limit.throwIfAborted()
-          if(!selected()||tab.manual||wc.isDestroyed()||wc.getURL()!==at||tab.generation!==revision||full&&!c.allowFull())throw Error('网页状态已改变。')
+          if(!selected()||tab.manual||wc.isDestroyed()||wc.getURL()!==at||tab.generation!==revision||grant&&!grant())throw Error('网页状态已改变。')
           const point=result.point,zoom=wc.getZoomFactor()
           if(!point||!Number.isInteger(point.x)||!Number.isInteger(point.y))throw Error('缺少点击位置。')
           const position={x:Math.round(point.x*zoom),y:Math.round(point.y*zoom)}
@@ -576,12 +580,12 @@ export class WebPanel{
               if(result.keyboard){
                 for(const type of ['keyDown','keyUp']){
                   limit.throwIfAborted()
-                  if(!selected()||tab.generation!==revision||tab.manual||full&&!c.allowFull())throw Error('网页状态已改变。')
+                  if(!selected()||tab.generation!==revision||tab.manual||grant&&!grant())throw Error('网页状态已改变。')
                   await channel.sendCommand('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})})
                 }
               }else               for(const type of ['mouseMoved','mousePressed','mouseReleased']){
                 limit.throwIfAborted()
-                if(!selected()||tab.generation!==revision||tab.manual||full&&!c.allowFull())throw Error('网页状态已改变。')
+                if(!selected()||tab.generation!==revision||tab.manual||grant&&!grant())throw Error('网页状态已改变。')
                 await channel.sendCommand('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,...(type==='mouseMoved'?{}:{button:'left',clickCount:1})})
               }
           }else{

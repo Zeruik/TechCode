@@ -190,6 +190,10 @@ export class Jobs{
           this.store.save(chat)
         }
       }
+      else if(e.type==='desktopUncertain'){
+        const item=find(e.callId)
+        if(item?.tool==='Computer'&&!item.done)item.unconfirmed=true
+      }
       else if(e.type==='toolResult'){
         const item=find(e.callId)
         if(item){
@@ -475,6 +479,7 @@ export class Scheduler{
         persona:t.companion?undefined:this.store.prefs.persona,
         deliveryStyle:atStart(this.store.prefs,chat),
         readOnly:()=>t.plan||t.mode==='read'||((!t.timer||t.chat)&&chat.options?.mode==='read'),
+        liveAccess:access=>!!access&&!t.companion&&!t.plan&&!t.timer&&!t.phonePlan&&t.mode==='review'&&chat.options?.mode==='review'&&t.access===access&&chat.options.access===access,
         allowNamed:()=>!t.companion&&!t.plan&&!t.timer&&t.mode==='review'&&chat.options?.mode==='review'&&t.access==='auto'&&chat.options.access==='auto',
         allowFull:()=>!t.companion&&t.mode==='review'&&!t.plan&&!t.timer&&t.access==='full'&&chat.options?.access==='full',
         allowAssist:()=>!t.companion&&t.access==='assist'&&chat.options?.access==='assist'&&!t.items.some(i=>i.denied)&&t.items.filter(i=>i.assisted).length<8,

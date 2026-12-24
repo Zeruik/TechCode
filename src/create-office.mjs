@@ -1,3 +1,4 @@
+import {newOfficeGrant} from './operation-policy.mjs'
 import {zipSync,strToU8} from 'fflate'
 import {createHash} from 'node:crypto'
 import {wordParagraphs,wordXmlLimit} from './word-reader.mjs'
@@ -202,11 +203,12 @@ export async function createOffice(c,args,ask){
   const hash=createHash('sha256').update(JSON.stringify(merge?[name,staged.parts]:args))
   if(/\.docx$/iu.test(name))hash.update(after)
   const digest=hash.digest('hex')
-  const auto=!merge&&!c.timer&&!!c.allowFull?.()
+  const permit=issued=>merge||c.timer?undefined:c.allowFull?.()?'full':newOfficeGrant(c,name,issued)
+  const grant=permit(),auto=grant==='assist'?'assist':!!grant
   const preview=merge?'分章来源（按此顺序）：\n'+staged.parts.map(p=>[p.name,p.rule,
     p.image&&'标题下插图 '+p.image.name+' · SHA-256 '+p.image.hash].filter(Boolean).join(' · ')).join('\n')+'\n\n正文：\n'+after:after
   await ask(name,{before:null,after:preview,digest,...(merge?{wordSections:{chapters:staged.parts.length,paragraphs:staged.paragraphs.length}}:{})},auto)
-  if(auto&&!c.allowFull())throw Error('此模式不允许该操作。')
+  if(auto&&grant!==permit(true))throw Error('此模式不允许该操作。')
   if(merge&&c.hasInserts?.())throw Error('收到新指令，本次分章合并已停止。')
   check()
   if(merge&&JSON.stringify(readWordDrafts(c,args.sections).parts)!==JSON.stringify(staged.parts))throw Error('分章草稿在确认期间有变动，请重新预览并确认。')

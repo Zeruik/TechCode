@@ -467,7 +467,7 @@ async function loop(c,messages){
     const scheduling=tools.has('Schedule')&&!c.goal&&isPlanRequest(c.prompt)
     let scheduleNudge=false
     let webReceipt=false,webAttempt=false,webReminded=false
-    let correctedPpt=false,correctedWord=false,requestedWord=false,wordCreated=false,updated=false
+    let madeOffice=false,correctedPpt=false,correctedWord=false,requestedWord=false,wordCreated=false,updated=false
     let expected=scheduling||research||c.textTeam?null:staged?'CreateOffice':expectedFileTool(c),retry=false,fileNudge=false,failedSteps=0,invalidWindowArgs=0,previousShot
     if(c.companion&&expected==='CreateOffice'&&!tools.has(expected))
       throw Error('手机接力暂不支持生成 Office 文件。请在电脑发送此任务，或先整理为 Markdown 文稿。')
@@ -701,7 +701,7 @@ async function loop(c,messages){
             const r=await c.ask({tool,callId,summary:question,options,until:c.policy?.questions==='wait'?null:Date.now()+180000},signal)
             text=r?.text?'用户自填答复 · '+r.text+'\n这不是权限批准。':
               r?.choice!=null?(r.auto?'未收到回复，按安全可逆建议继续 · ':'用户选择 · ')+options[r.choice]+'。这不是权限批准。':'用户跳过此问题，请勿假定已获授权。'
-          }else text=await execute({...c,createOnly:quickDraft,step:part,announce,wordVerified:count=>{verifiedParagraphs=count},officeWritten:receipt=>{office=receipt},auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
+          }else text=await execute({...c,desktopCallId:callId,firstOfficeOutput:expected==='CreateOffice'&&!madeOffice,createOnly:quickDraft,step:part,announce,wordVerified:count=>{verifiedParagraphs=count},officeWritten:receipt=>{madeOffice=true;office=receipt},auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted}),
             prepareWrite:(name,after)=>emit({type:'writeIntent',callId,name,after}),
             confirm:q=>c.ask({tool,callId,...q},signal)},args!==call.input?{...call,input:args}:call,tools.get(tool).exec)
           if(c.wordDraftWrites&&['Write','Edit'].includes(tool)){

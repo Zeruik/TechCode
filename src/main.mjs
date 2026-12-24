@@ -656,7 +656,7 @@ async function action(op,a={}){
       const peer=a.windowPeer
       const validPeer=()=>peer===undefined||!!peer&&peer===phoneOffer({scope:expected})
       if(!validPeer())throw Error('手机连接已变化，请刷新后重新选择。')
-      await computer.select({...a,armed:false,named:undefined,guide:a.guide!==false},expected,()=>validPeer()&&matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
+      await computer.select({...a,armed:false,catalogue:false,named:undefined,guide:a.guide!==false},expected,()=>validPeer()&&matches(scope(view()),a.scope)&&matches(expected,a.scope),vision,win.getNativeWindowHandle().readUInt32LE(0).toString())
       return state()
     }
     case 'editDirty':

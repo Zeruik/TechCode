@@ -49,8 +49,10 @@ const expression=['ZH','EN'].map(tag=>{
   if(lines.length!==1||lines[0].length<16||lines[0].length>180)throw Error('Invalid expression guide '+tag)
   return lines[0].slice(3)
 })
+const helper=process.platform==='win32'&&process.argv.includes('--package')?
+  (await import('./build-window-helper.mjs')).buildWindowHelper('build/windows'):null
 const results=await Promise.all([
-  esbuild.build({...common,entryPoints:['src/main.mjs'],define:{TECHCODE_EXPRESSION:JSON.stringify(expression),TECHCODE_SKILLS:JSON.stringify(skillDocs)},alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
+  esbuild.build({...common,entryPoints:['src/main.mjs'],define:{TECHCODE_SKYMOUSE:JSON.stringify(helper?.sha256||''),TECHCODE_EXPRESSION:JSON.stringify(expression),TECHCODE_SKILLS:JSON.stringify(skillDocs)},alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
     banner:{js:"import {createRequire as _cr} from 'node:module';const require=_cr(import.meta.url);"}}),
   esbuild.build({...common,entryPoints:{ui:'src/app.jsx',quick:'src/quick.jsx',pet:'src/pet.jsx',monaco:'src/monaco.mjs',...workers},outdir:root,loader:{'.ttf':'dataurl'},jsx:'automatic',target:'chrome135',minify:true,
     define:{'process.env.NODE_ENV':'"production"'}}),
@@ -92,6 +94,7 @@ if(process.argv.includes('--package')){
   const out='out/'+productName
   fs.mkdirSync(out,{recursive:true})
   fs.cpSync('node_modules/electron/dist',out,{recursive:true,filter:f=>!f.endsWith('default_app.asar')&&!f.endsWith('electron.exe')&&(!/[\\/]locales[\\/]/.test(f)||/(zh-CN|en-US)\.pak$/.test(f))})
+  fs.copyFileSync(helper.file,path.join(out,'resources','Skymouse.exe'))
   const archive=path.join(out,'resources','app.asar')
   await createPackage(root,archive)
   console.log('Packaged content review',reviewPayload(archive,version,entries))
@@ -117,7 +120,7 @@ if(process.argv.includes('--package')){
     'version','chrome_100_percent.pak','chrome_200_percent.pak','resources.pak','icudtl.dat',
     'snapshot_blob.bin','v8_context_snapshot.bin','vk_swiftshader_icd.json',
     'd3dcompiler_47.dll','dxcompiler.dll','electron_wer.dll','ffmpeg.dll','vk_swiftshader.dll','vulkan-1.dll',
-    'locales/en-US.pak','locales/zh-CN.pak','resources/app.asar']
+    'locales/en-US.pak','locales/zh-CN.pak','resources/app.asar','resources/Skymouse.exe']
   for(const f of [...'index terminal types interfaces eventEmitter2 shared/conout utils windowsTerminal windowsPtyAgent windowsConoutConnection worker/conoutSocketWorker conpty_console_list_agent'.split(' ').map(s=>'lib/'+s+'.js'),'prebuilds/win32-x64/conpty.node','prebuilds/win32-x64/conpty_console_list.node']){
     const rel='resources/terminal/'+f
     fs.mkdirSync(path.dirname(out+'/'+rel),{recursive:true})

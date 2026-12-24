@@ -162,10 +162,11 @@ export function WindowSession({session,stop,mic,sharePhone}){
   const {phase,app,count,target,screen,stopKey}=session
   const text=phase==='ready'?tr('已连接'):phase==='waiting'?tr('等待确认'):
     phase==='guiding'?tr('仅指引'):phase==='reading'?tr('正在读取窗口'):phase==='controlling'?tr('正在操作窗口'):tr('共享中')
+  const automatic=session.displays&&phase==='ready'&&!session.guide
   return <div className="windowSession" data-phase={phase}>
     <Monitor size={15} aria-hidden="true"/>
-    <span>{session.guide&&phase!=='guiding'?tr('仅指引')+' · ':''}{text}</span>
-    <span className="raw truncate" title={app}>{target>0&&count>1?target+'/'+count+' · ':''}{app}</span>
+    <span role="status" title={automatic?tr('常规操作自动执行，涉及提交或覆盖时会再核对。'):undefined}>{session.guide&&phase!=='guiding'?tr('仅指引')+' · ':''}{automatic?tr('本轮自动找窗口'):target===0&&session.displays&&phase==='connected'?tr('正在找窗口'):text}</span>
+        {!automatic&&<span className="raw truncate" title={app}>{target>0&&count>1?target+'/'+count+' · ':''}{app}</span>}
     {session.displays&&<span>{session.displays} 屏</span>}
     {session.phone?<span title="受信手机可以查看进度、提醒审批及停止。断开手机连接将结束本轮协作。">手机可急停</span>:
       session.phoneOffer&&<button type="button" title="允许当前受信手机查看本轮进度、提醒和停止。断开连接将停止协作。" onClick={()=>sharePhone(session.phoneOffer)}>启用手机急停</button>}

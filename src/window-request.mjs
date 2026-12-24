@@ -1,3 +1,4 @@
+import {sensitiveControl} from './operation-policy.mjs'
 // Resolve explicit local instructions. Only the host can create an expiring grant.
 const calculators=['calculatorapp','calculator','calc']
 const aliases={
@@ -37,8 +38,9 @@ export function windowRequest(prompt){
 export function matchingWindows(rows,name){
   if(!name)return []
   const key=normalize(name)
-  const apps=Object.hasOwn(aliases,key)?aliases[key]:[key]
-  return rows.filter(row=>apps.includes(normalize(row.app))||apps!==calculators&&row.label.trim().toLowerCase()===name.toLowerCase())
+  const known=Object.hasOwn(aliases,key)
+  const apps=known?aliases[key]:[key]
+  return rows.filter(row=>apps.includes(normalize(row.app))||!known&&row.label.trim().toLowerCase()===name.toLowerCase())
 }
 export function resolveWindows(rows,request){
   const groups=(request.names||[request.name]).map(name=>matchingWindows(rows,name))
@@ -65,13 +67,12 @@ export function namedButtons(request){
     const digit=/^(?:数字(?:键)?)?([零一二三四五六七八九0-9])(?:键)?$/u.exec(clean[index])?.[1]
     if(digit)clean[index]=String('零一二三四五六七八九'.indexOf(digit)>=0?'零一二三四五六七八九'.indexOf(digit):digit)
   }
-  if(clean.every(b=>b&&b.length<=64&&!/[，,。；;？?\p{C}]|密码|登录|付款|支付|转账|删除|清空|发送|发布|安装|授权|允许|保存|提交|确认|购买|验证码|复制|剪切|粘贴|拷贝|清除历史|copy|paste|pay|send|delete|install|confirm|allow|submit|password|purchase|sign in/iu.test(b)))return clean
+  if(clean.every(b=>b&&b.length<=64&&!/[，,。；;？?\p{C}]/u.test(b)&&!sensitiveControl(b))) return clean
 }
 
 // Only the original host instruction sets the desired state. Tool arguments
 // cannot turn a state request into a toggle or vice versa.
-export function desiredCheck(prompt,index){
-  const request=windowRequest(prompt)
+export function desiredCheck(prompt,index,request=windowRequest(prompt)){
   const action=request?.verbs?.[index]??(request?.buttons?undefined:request?.action)
   if(action?.startsWith('取消勾选'))return false
   if(action?.startsWith('勾选'))return true

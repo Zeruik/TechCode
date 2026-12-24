@@ -220,7 +220,11 @@ export async function execute(c,call,exec){
   }
   if(tool==='Computer'){
     if(!c.computer?.matches(c)||c.plan||c.worker||c.timer||mode!=='review')throw Error('本轮没有共享窗口。')
-    return c.computer.control(c,args,ask)
+    return c.computer.control({...c,desktopReceipt:(state,reason)=>{
+      if(!c.desktopCallId||signal.aborted)return
+      if(state==='withheld')c.emit?.({type:'toolResult',callId:c.desktopCallId,failed:true,text:reason})
+      if(state==='unknown')c.emit?.({type:'desktopUncertain',callId:c.desktopCallId})
+    }},args,ask)
   }
   if(tool==='Remember'){
     if(!canLearn(c)||!c.remember||c.worker||c.timer||c.plan)throw Error('本任务不能保存记忆。')
@@ -360,7 +364,13 @@ export async function execute(c,call,exec){
     return scan(project,full,args,tool==='Grep',signal)
   }
   const trusted=!c.worker&&mode==='review'&&!!c.allowFull?.()
-  if(tool==='Bash'){await ask(summary,undefined,trusted&&(!c.folders?.length||c.allowExpanded?.()));return command(args.command,project,signal)}
+  if(tool==='Bash'){
+    const permitted=()=>!!c.allowFull?.()&&(!c.folders?.length||c.allowExpanded?.())
+    const auto=trusted&&permitted()
+    await ask(summary,undefined,auto)
+    if(auto&&!permitted())throw Error('项目或文件授权已改变，请重新确认。')
+    return command(args.command,project,signal)
+  }
   if(!['Write','Edit'].includes(tool)||c.worker&&!c.writeSet.has(fileKey(full)))throw Error('未分配此文件的写入权限。')
   const checkBuffer=()=>{if(c.isDirty?.(full))throw Error('文件有未保存的编辑，已阻止写入。')}
   checkBuffer()
@@ -396,6 +406,9 @@ export async function execute(c,call,exec){
   inside(base,full,true)
   if(read()!==before)throw Error('文件在等待期间被修改，请重新读取并确认。')
   if(c.timer&&ordinary&&!c.allowWrite?.())throw Error('定时任务的文档授权已撤销，未写入。')
+  if(trusted&&!c.allowFull?.()||workerFile&&!c.allowExpanded?.()||ordinary&&!workerFile&&!c.allowWrite?.()||
+     assisted&&c.liveAccess&&!c.liveAccess('assist'))
+    throw Error('项目或文件授权已改变，请重新确认。')
   if((c.companion||c.phonePlan)&&c.phoneLive&&!c.phoneLive())throw Error('手机授权已结束，未写入。')
   fs.mkdirSync(path.dirname(full),{recursive:true})
   const temp=inside(base,path.join(path.dirname(full),'.techcode-'+randomUUID()+'.tmp'),true)

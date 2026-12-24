@@ -17,9 +17,9 @@ export const guardSource=String.raw`
     require(GetLastInputInfo(ref info));
     return info.time;
   }
-  void receive(Dictionary<string,object> a){
+  bool receive(Dictionary<string,object> a){
     var op=(string)a["op"];
-    if(!grantClock.IsRunning&&(op=="list"||op=="monitors"||op=="allDisplays"))return;
+    if(!grantClock.IsRunning&&(op=="list"||op=="monitors"||op=="allDisplays"))return true;
     var stamp=(Dictionary<string,object>)a["stamp"];
     var key=new Guid((string)stamp["lease"]);
     int ms=(int)stamp["remaining"];
@@ -36,9 +36,10 @@ export const guardSource=String.raw`
     // Host clicks (such as responding to an approval) precede the command.
     // Taking over a target by hand invalidates an outstanding action.
     if(now!=lastActivity){
-      require(op=="inspect"||op=="see"||isHost(GetForegroundWindow()));
+      if(op!="inspect"&&op!="see"&&!isHost(GetForegroundWindow()))return false;
       lastActivity=now;
     }
+    return true;
   }
   void beforeInput(){
     if(!nativeSession)return; // only in-process fixtures have no pipe

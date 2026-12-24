@@ -27,7 +27,7 @@ export async function directControl(c,execute){
     let started=false
     const announce=summary=>{started=true;emit({type:'tool',callId,tool,summary:redact(summary)})}
     try{
-      await execute({...c,announce,confirm:q=>c.ask({tool,callId,...q},signal),
+      await execute({...c,desktopCallId:callId,announce,confirm:q=>c.ask({tool,callId,...q},signal),
         auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted})},{name:tool,input})
       signal.throwIfAborted()
       emit({type:'toolResult',callId,failed:false,text:input.op==='inspect'?'已在本机查找控件。':input.op==='indicate'?'仅标出控件，未点击。':'已发送点击并重新读取窗口。'})

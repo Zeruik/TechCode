@@ -136,3 +136,17 @@ test('instant mode rejects elevated sessions, empty screens and a cancelled prep
     assert.equal(host.link,null)
   }
 })
+
+
+test('a request for directions without an app name cannot gain input via the catalogue',async t=>{
+  for(const text of ['只给我指一下在哪里，别点','哪个应用有增加按钮？请不要替我操作','只看一眼当前界面','Find the counter, do not click']){
+    const {computer,calls,d}=await ready(t)
+    await computer.bindDesktop(d,text,()=>true,true)
+    assert.equal(calls.at(-1).catalogue,true)
+    assert.equal(calls.at(-1).guide,true)
+    assert.equal(d.vision,false)
+    assert.equal(d.guide,true)
+    assert.equal(d.named,undefined)
+    computer.stop()
+  }
+})

@@ -308,6 +308,33 @@ public class WindowLink : Form {
   ${guardSource}
   ${layoutSource}
   ${monitorSource}
+  // The discovery list contains no control views or bitmaps. Resolve its
+  // original ordinal only on an explicit read. "granted" still holds at most
+  // eight actual targets, irrespective of how many windows were discovered.
+  List<WindowInfo> catalogue;
+  bool bindObservation(Dictionary<string,object> a){
+    int index=(int)a["window"]-1;
+    require(index>=0&&index<catalogue.Count&&!displayChanged);
+    var target=catalogue[index];
+    int slot=granted.IndexOf(target);
+    require(pid(target.handle)==target.process&&GetAncestor(target.handle,3)==target.handle);
+    if(slot<0){
+      if(granted.Count>=8)return false;
+      var area=pickDisplay(listedDisplays,displays(),target.monitor);
+      require(indicators.ContainsKey(area.id)&&area.box.Contains(bounds(target.handle)));
+      require(target.fitsScreen&&title(target.handle)==target.label);
+      require(target.keypad==IntPtr.Zero||calculatorChild(target.keypad,target.handle,target.keypadOwner));
+      require(SetProp(target.handle,prop,nonce));
+      slot=granted.Count;granted.Add(target);
+    }
+    require(GetProp(target.handle,prop)==nonce);
+    if(h==IntPtr.Zero){
+      h=target.handle;process=target.process;focus=h;
+      check();Show();ShowWindow(Handle,4);require(IsWindowVisible(Handle));Refresh();
+    }
+    a["window"]=slot+1;
+    return true;
+  }
   object command(Dictionary<string,object> a){
     var op=(string)a["op"];
     if(op=="monitors")return monitorList();
@@ -339,6 +366,21 @@ public class WindowLink : Form {
       escape=a.ContainsKey("escape")&&a["escape"] is bool&&(bool)a["escape"];
       guide=a.ContainsKey("guide")&&a["guide"] is bool&&(bool)a["guide"];
       require(!guide||(!escape&&!a.ContainsKey("monitor")));
+      if(a.ContainsKey("badge")&&!String.IsNullOrEmpty((string)a["badge"])){
+        using(var s=new MemoryStream(Convert.FromBase64String((string)a["badge"])))
+        using(var image=Image.FromStream(s))badge=new Bitmap(image);
+      }
+      if(a.ContainsKey("catalogue")){
+        require(indicators.Count>0&&!displayChanged&&catalogue==null&&!a.ContainsKey("monitor")&&!a.ContainsKey("named"));
+        catalogue=new List<WindowInfo>{entries[(string)a["id"]]};
+        foreach(string id in (System.Collections.IEnumerable)a["others"]){
+          var next=entries[id];
+          require(catalogue.Count<200&&!catalogue.Contains(next));catalogue.Add(next);
+        }
+        entries.Clear();
+        if(a.ContainsKey("hostPid")&&a.ContainsKey("hostWindow"))watchHost((int)a["hostPid"],(string)a["hostWindow"]);
+        return true;
+      }
       var w=entries[(string)a["id"]];
       require(w.keypad==IntPtr.Zero||calculatorChild(w.keypad,w.handle,w.keypadOwner));
       require(pid(w.handle)==w.process&&title(w.handle)==w.label&&SetProp(w.handle,prop,nonce));
@@ -353,14 +395,12 @@ public class WindowLink : Form {
       if(a.ContainsKey("monitor"))armDisplay((string)a["monitor"]);
       buttonsOnly=a.ContainsKey("named");
       if(buttonsOnly||indicators.Count>0)armIndicators();
-      if(a.ContainsKey("badge")&&!String.IsNullOrEmpty((string)a["badge"])){
-        using(var s=new MemoryStream(Convert.FromBase64String((string)a["badge"])))
-        using(var image=Image.FromStream(s))badge=new Bitmap(image);
-      }
       check();Show();ShowWindow(Handle,4);require(IsWindowVisible(Handle));Refresh();
       if(a.ContainsKey("hostPid")&&a.ContainsKey("hostWindow"))watchHost((int)a["hostPid"],(string)a["hostWindow"]);
       return true;
     }
+    if(catalogue!=null&&(op=="inspect"||op=="see")&&!bindObservation(a))
+      return new {blocked="本次已查看八个不同窗口，请开启新一轮共驾。"};
     require(h!=IntPtr.Zero);
     if(buttonsOnly&&op!="inspect"&&op!="focus"&&op!="activate")return new {blocked="仅限已指定的窗口控件。"};
     if(guide&&op!="inspect"&&op!="indicate"||!guide&&op=="indicate")
@@ -471,7 +511,12 @@ public class WindowLink : Form {
           if(input.IsCompleted){
             string line=input.Result;if(line==null)break;
             var request=json.Deserialize<Dictionary<string,object>>(line);
-            w.receive(request);
+            if(!w.receive(request)){
+              // A definite refusal before command dispatch. The pipe stays
+              // open until the host has read it or cancelled the session.
+              Console.WriteLine(json.Serialize(new {blocked="检测到键鼠接管或前台切换，已停止。本步未发送。",revoked=true,notSubmitted=true}));
+              Console.ReadLine();break;
+            }
             var data=w.command(request);
             Console.WriteLine(json.Serialize(data));
             input=System.Threading.Tasks.Task.Run(()=>Console.ReadLine());

@@ -70,15 +70,16 @@ const suggestions=[
   [CodeXml,'编写脚本','帮我写一个 Python 脚本，完成以下任务：\n'],
   [ScanSearch,'理解项目','请查看这个项目的目录结构，解释主要模块的职责，告诉我从哪里开始阅读代码。']
 ]
-function SkyMouse({active,open,stop,picker}){
-  const label='Skymouse · '+tr(active?'停止共享窗口':'操作屏幕')
-  return <button type="button" className="skyMouse" onContextMenu={e=>{e.preventDefault();if(!active)picker()}} title={active?label:label+' · 全部显示器，右键手动选窗'} aria-label={label} aria-pressed={!!active} onClick={active?stop:open}>
+function SkyMouse({active,starting,open,stop,picker}){
+  const label='Skymouse · '+tr(starting?'正在连接，点击取消':active?'停止共享窗口':'操作屏幕')
+  return <button type="button" className="skyMouse" onContextMenu={e=>{e.preventDefault();if(!active&&!starting)picker()}} title={active||starting?label:label+' · '+tr('本轮跨屏找窗口，常规操作自动执行。右键手动选窗。')} aria-label={label} aria-pressed={!!active} aria-busy={starting} onClick={active||starting?stop:open}>
+    {starting?<LoaderCircle size={20} className="spin" aria-hidden="true"/>:<>
     <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" fill="currentColor" fillRule="evenodd">
       <path d="M16 2Q20 0 23 5Q29 5 29 11Q34 16 29 21Q29 27 23 27Q20 32 16 30Q11 32 8 27Q2 27 3 21Q-2 16 3 11Q2 5 9 5Q11 0 16 2Z M10 9Q9 9 9.5 11L14 23Q15 25 16 23L18 18L23 16Q25 15 23 14Z"/>
-    </svg>
+    </svg></>}
   </button>
 }
-function Sidebar({s,act,modal,menu,hide,connect}){
+function Sidebar({s,act,modal,menu,hide,connect,starting,startDesktop}){
   const [fold,F]=useState({})
   const [all,A]=useState({})
   const drag=useRef(null)
@@ -199,7 +200,7 @@ function Sidebar({s,act,modal,menu,hide,connect}){
       <IconBtn icon={CircleHelp} label="帮助与版权" className={s.update?.available?'liveWeb':''} onClick={()=>modal({type:'help'})}/>
       <IconBtn icon={ChartColumn} label="用量统计" onClick={()=>modal({type:'pref',tab:'usage'})}/>
       <button title={'TechCode 框架 '+s.engine} className="engine" onClick={()=>modal({type:'help'})}><span className={s.engine?'dot on':'dot'}/>{s.engine?'v'+s.engine:'检查框架'}</button>
-      {s.computerEnabled&&<SkyMouse active={s.computerActive} picker={()=>modal({type:'computer'})} open={()=>act('computer',{kind:'desktop',scope:scope(s)})} stop={()=>act('computer',{kind:'stop'})}/>}
+      {s.computerEnabled&&<SkyMouse active={s.computerActive} starting={starting} picker={()=>modal({type:'computer'})} open={startDesktop} stop={()=>act('computer',{kind:'stop'})}/>}
     </div>
   </aside>
 }
@@ -314,7 +315,11 @@ function App(){
   const [modal,M]=useState(null),[pop,P]=useState(null),[toast,T]=useState(''),[bootErr,B]=useState('')
   const area=useRef(),timer=useRef(),ignoreEnter=useRef(false),sending=useRef(new Set()),finding=useRef(null)
   const [outbox,setOutbox]=useState([]),sendPending=outbox.length>0,submitting=outbox.includes(draftKey)
-  const chatRef=useRef()
+  const chatRef=useRef(),opening=useRef(null)
+  const [starting,setStarting]=useState(false)
+  const [screenOffer,offerScreen]=useState(null)
+  const composeRef=useRef()
+  composeRef.current={draftKey,entry}
   // Keep unfinished answers only in renderer memory while the request is pending.
   const replies=useRef(new Map())
   useEffect(()=>{
@@ -442,6 +447,31 @@ function App(){
       else notify(e.message)
     }
   }
+  async function startDesktop(){
+    if(opening.current||s.computerActive)return
+    const request=act('computer',{kind:'desktop',scope:scope(s)})
+    opening.current=request
+    setStarting(true)
+    try{
+      const result=await request
+      if(result?.computerActive?.token&&chatRef.current===s.chat)focus()
+      return result?.computerActive?.token
+    }finally{
+      if(opening.current===request){opening.current=null;setStarting(false)}
+    }
+  }
+  async function sendWithDesktop(){
+    if(!screenOffer||screenOffer.entry!==entry||screenOffer.key!==draftKey||opening.current||finding.current)return
+    const token=await startDesktop()
+    if(!token)return
+    let sent
+    try{
+      if(composeRef.current.entry===entry&&composeRef.current.draftKey===draftKey)sent=await send(undefined,token)
+    }finally{
+      if(!sent)await act('computer',{kind:'abandon',token})
+      offerScreen(null)
+    }
+  }
   async function deliver(op,args,keep=false){
     // Enter and clicks may arrive before React has committed the busy state.
     if(sending.current.has(draftKey))return
@@ -457,6 +487,11 @@ function App(){
     return deliver('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,omitMemory,editor:code?activeTab.current:undefined})
   }
   async function send(goal,connected){
+    if(opening.current&&!connected){
+      const state=await opening.current
+      if(!state?.computerActive?.token||composeRef.current.entry!==entry||composeRef.current.draftKey!==draftKey)return
+      connected=state.computerActive.token
+    }
     if(dictating){notify('请先结束听写，核对草稿后发送。');return}
     const command=!goal?.text&&!locked&&/^\/(persistent|持续(?:模式)?|goal|目标)(?:\s+([\s\S]*))?$/i.exec(draft.trim())
     if(command){
@@ -494,7 +529,8 @@ function App(){
             setOutbox([...sending.current])
           }
         }
-        notify('请单击左下角 Skymouse 后发送，或补充唯一的窗口名称。');return
+        offerScreen({entry,key:draftKey})
+        return
       }
     }
     const selected=resume?[]:uploads.payload()
@@ -688,6 +724,12 @@ function App(){
           title="保留聊天记录，跳过自动摘要和后续模型上下文"><I icon={ShieldHalf} size={14}/>本轮不计入记忆<I icon={X} size={13}/></button></div>}
         <DraftLink key={draftKey} root={s.project} thread={s.chat} owner={writeSlot} value={draft} edit={D} omitMemory={omitMemory} hide={hideTurn}/>
         <DictationStatus live={dictating}/>
+        {screenOffer?.entry===entry&&screenOffer.key===draftKey&&!s.computerActive&&!locked&&<div className="fileTags">
+          <button type="button" className="fileTag warm" onClick={sendWithDesktop} disabled={starting||submitting||!!dictating} title={tr('常规操作自动执行，涉及提交或覆盖时会再核对。')}>
+            <I icon={Monitor} size={14}/>{tr('开启 Skymouse 并发送')}
+          </button>
+          <IconBtn icon={X} size={14} label={tr('关闭')} onClick={()=>offerScreen(null)}/>
+        </div>}
         {offlineSlide&&<div className="rOffline"><FileText size={14}/><span>{tr('仅在本机预览，保留草稿，不发送。')}</span></div>}
         <textarea onPaste={uploads.paste} ref={area} value={draft} rows={1} onChange={e=>D(e.target.value)}
           aria-label="输入任务" maxLength={64000} spellCheck={false}
@@ -774,7 +816,7 @@ function App(){
     <div className="brandIntro" aria-hidden="true" onAnimationEnd={e=>{if(e.target===e.currentTarget)e.target.style.display='none'}}><img alt="" src="./xiaohong.webp"/><strong>TechCode</strong></div>
     {code?<Editor key={project} {...{s,project,activeTab,picked,diagnose,act,add,notify,dirty,locked,agent,agentPanel,agentButton,showCode,pane,showPane,webAlive,peek,docPane,projectMenu,modal:M}}/>:<>
       {overlay&&<div className="drawerShade" aria-hidden="true" onClick={toggleNav}/>}
-    {side&&<Sidebar {...{s,act,modal:M,menu,connect,hide:toggleNav}}/>}
+    {side&&<Sidebar {...{s,act,modal:M,menu,connect,hide:toggleNav,starting,startDesktop}}/>}
     <main inert={overlay}>
       <div className="captionSurface"><header className="topbar drag" onDoubleClick={e=>{if(customFrame&&!e.target.closest('button'))act('window',{action:'maximize'})}}>
         {!side&&<><IconBtn icon={PanelLeft} label="展开侧栏" className="reopenNav" onClick={toggleNav}/><IconBtn icon={SquarePen} label="新建对话" onClick={()=>act('new')}/></>}
@@ -797,7 +839,7 @@ function App(){
       {s.computerActive&&<WindowSession sharePhone={shareId=>act('computer',{kind:'sharePhone',shareId})} mic={<DraftMic localScreen key={draftKey+model} s={s} draft={draft} edit={D} live={dictating} update={dictate} blocked={!!modal||submitting} configure={()=>settings('voice')} notify={notify}/>} session={s.computerActive} stop={()=>act('computer',{kind:'stop'})}/>}
       <div className="body">
         {agent}
-        {['web','docs','workers','terminal'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:pane==='terminal'?<TerminalPane key={project} s={s} notify={notify} hide={()=>AUX('')}/>:<Web hide={()=>AUX('')} connect={s.computerEnabled?()=>act('computer',{kind:'desktop',scope:scope(s)}):null}/>}</aside></>}
+        {['web','docs','workers','terminal'].includes(pane)&&<><Split name="右侧宽度" resize={dx=>WW(w=>Math.min(innerWidth*.76,Math.max(310,w-dx)))}/><aside className="webDock" style={{width:pane==='docs'?Math.max(webWidth,innerWidth*.43):webWidth}}>{pane==='docs'?docPane:pane==='workers'?agentPanel:pane==='terminal'?<TerminalPane key={project} s={s} notify={notify} hide={()=>AUX('')}/>:<Web hide={()=>AUX('')} connect={s.computerEnabled?startDesktop:null}/>}</aside></>}
         {panel&&<Panel key={project} s={s} peek={peek} add={add} close={()=>R(false)} act={act}/>}
       </div>
     </main></>}
@@ -882,7 +924,7 @@ function App(){
     {modal?.type==='computer'&&<ComputerPanel s={s} close={closeModal} act={act}
       request={modal.request} sendConnected={modal.prompt===draft.trim()&&modal.draftKey===draftKey&&!locked?
         token=>send(undefined,token):undefined}/>}
-    {modal?.type==='whatsNew'&&<WhatsNew close={closeModal} go={M} computer={s.computerEnabled} startDesktop={()=>{closeModal();act('computer',{kind:'desktop',scope:scope(s)})}}
+    {modal?.type==='whatsNew'&&<WhatsNew close={closeModal} go={M} computer={s.computerEnabled} startDesktop={()=>{closeModal();startDesktop()}}
       openGoal={()=>M({type:'goal',preferred:'persistent'})}/>}
     {modal?.type==='upgrade'&&<Upgrade s={s} confirm={modal.confirm} issue={modal.installIssue} close={closeModal} act={act}/>}
     {modal?.type==='detach'&&<Dialog title="移出项目" close={closeModal} styleName="choice">

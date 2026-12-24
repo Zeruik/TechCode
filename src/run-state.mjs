@@ -35,7 +35,7 @@ export function mayCommit(turn,lease){
     (tape.phase==='running'||tape.phase==='waiting')
 }
 
-export const uncertainEffect=turn=>!!turn.items?.some(i=>i.kind==='tool'&&!i.done&&!i.denied&&mayAffect(i.tool))
+export const uncertainEffect=turn=>!!turn.items?.some(i=>i.kind==='tool'&&(!i.done||i.tool==='Computer'&&i.unconfirmed===true)&&!i.denied&&mayAffect(i.tool))
 
 export function recoverRun(turn){
   // The v2 transcript is the compatibility boundary. Never resume an old call.

@@ -66,3 +66,8 @@
 .appPicker .windowModes button{padding:6px 12px;border-radius:10px;border:1px solid var(--line);font-size:13px;color:var(--sub);background:transparent}
 .appPicker .windowModes button[aria-pressed="true"]{color:var(--red);background:color-mix(in srgb,var(--red) 9%,transparent);border-color:color-mix(in srgb,var(--red) 39%,transparent)}
 .appPicker .windowModes span{margin-left:auto;max-width:45%;font-size:12px;color:var(--sub)}
+
+.windowSession{flex-wrap:wrap;justify-content:center}
+.windowSession [role="status"]{max-width:100%;overflow-wrap:anywhere}
+.skyMouse[aria-busy=true]{color:var(--red)}
+@media(prefers-reduced-motion:reduce){.skyMouse[aria-busy=true] svg{animation:none}}
