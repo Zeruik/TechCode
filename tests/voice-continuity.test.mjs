@@ -1021,3 +1021,51 @@ test('the model sees no sentence until the user chooses the entire mixed reading
   assert.equal(f.calls.length,1)
   assert.equal(f.calls[0].at(-1).content,'第十页 不要动标题')
 })
+
+
+test('a long utterance stays intact for the visible review window, never for automatic resubmission',()=>{
+  for(const wait of [6100,15200,54800]){
+    for(const choice of ['original','alternate']){
+      let now=0
+      const c=new FinalCaptions(()=>now)
+      const ids=[],prefix=[]
+      for(let i=0;i<34;i++){
+        now+=2100
+        const text='第'+i+'项'
+        ids.push(c.observe(complete(text)).segments[0].id)
+        prefix.push(text)
+      }
+      now+=2100
+      ids.push(c.observe(ambiguousSpeech).segments[0].id)
+      const until=now+wait
+      for(;now<until;now+=100)c.observe(empty)
+      assert.throws(()=>c.claim(ids))
+      assert.throws(()=>c.claimReview([ids[0],ids.at(-1)],choice))
+      const suffix=choice==='original'?'请打开第三列':'请打开第三页'
+      assert.equal(c.claimReview(ids,choice),[...prefix,suffix].join(' '))
+      assert.throws(()=>c.claimReview(ids,choice))
+    }
+  }
+})
+
+test('silence cannot prolong review across expiry, fresh speech, a gap, or revocation',()=>{
+  for(const transition of ['expire','mute','draft','missed','verify','speak']){
+    let ms=0
+    const c=new FinalCaptions(()=>ms)
+    const ids=[]
+    for(let i=0;i<36;i++){
+      ms+=2000
+      ids.push(c.observe(i===0?ambiguousSpeech:complete('完整')).segments[0].id)
+    }
+    ms+=12000
+    c.observe(empty)
+    if(transition==='expire'){ms+=48001;c.observe(empty)}
+    if(transition==='mute')c.clear()
+    if(transition==='draft')c.observe({...empty,draft:'另一句'})
+    if(transition==='missed')c.observe({...empty,missed:true})
+    if(transition==='verify')c.observe({...empty,verifying:true})
+    if(transition==='speak')c.observe(complete('新的话'))
+    assert.throws(()=>c.claimReview(ids,'alternate'),transition)
+    assert.throws(()=>c.claim(ids),transition)
+  }
+})

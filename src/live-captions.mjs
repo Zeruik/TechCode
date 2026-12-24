@@ -86,22 +86,24 @@ export class FinalCaptions {
     this.draft=!!result.draft
     const now=this.time()
     const segments=result.segments.map(row=>({...row,id:++this.next,review:!!(row.review||result.missed)}))
-    if(this.draft||segments.length||result.verifying)this.option=null
+    if(this.draft||segments.length||result.verifying||(this.option&&now-this.option.at>fresh))this.option=null
     if(!result.missed){
       for(const {id,text,review,alternate} of segments)this.rows.push({id,text,review,alternate,at:now})
-      // Only the newest complete batch can be explicitly approved. A gap
-      // clears all rows and a new final makes old button IDs unusable.
-      if(!this.draft&&!result.verifying&&segments.length)this.option={at:now,min:segments.length}
     }
     this.rows=retain(this.rows,now)
+    // Freeze the bounded suffix for a single explicit correction. Silence
+    // may trim the automatic window while the user reads a long sentence.
+    // Empty frames cannot refresh the deadline or restore a lost option.
+    if(!result.missed&&!this.draft&&!result.verifying&&segments.length&&this.rows.some(r=>r.review))
+      this.option={at:now,min:segments.length,rows:this.rows.slice()}
     return {...result,segments}
   }
   claimReview(ids,choice){
     const option=this.option
     const invalid=()=>{throw Error('字幕已变化，请重新说一遍。')}
     if(!option||this.draft||this.time()-option.at>fresh||!Array.isArray(ids)||
-      ids.length<option.min||ids.length>this.rows.length)invalid()
-    const rows=this.rows.slice(-ids.length)
+      ids.length<option.min||ids.length>option.rows.length)invalid()
+    const rows=option.rows.slice(-ids.length)
     if(!rows.every((r,i)=>r.id===ids[i]&&(!i||r.at-rows[i-1].at<=continuousGap)))invalid()
     const text=reviewedCaption(rows,choice)
     if(!text)invalid()
