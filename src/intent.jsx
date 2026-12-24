@@ -2,6 +2,7 @@ import {useState,useEffect,useRef} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronLeft,ChevronRight,FileCheck2,Focus,Image,LockKeyhole,RefreshCw,Smartphone,TextCursorInput,Undo2} from 'lucide-react'
 import {call,IconBtn,basename} from './widgets.jsx'
 import {tr} from './i18n.mjs'
+import {slideTarget} from './slide-request.mjs'
 import {LinkedCells,CellSource} from './cell-links.jsx'
 import './intent.css'
 import {LayoutTool,SeriesRows} from './layout-tool.jsx'
@@ -84,10 +85,43 @@ function Difference({diff:d}){
   </div>
 }
 const eventLabel=op=>({
-  begin:tr('选择对象'),preview:tr('预览差异'),renew:tr('按新底稿预览'),share:tr('手机核对'),layoutPreview:tr('核对所选修改'),
+  begin:tr('选择对象'),hold:tr('我来改'),preview:tr('预览差异'),renew:tr('按新底稿预览'),share:tr('手机核对'),layoutPreview:tr('核对所选修改'),
   revoke:tr('停止共享'),undo:tr('撤回修改'),accept:tr('确认并另存'),cancel:tr('取消预览'),
   readback:tr('已另存并读回'),unconfirmed:tr('结果待核对'),closedUnconfirmed:tr('手动核对')
 })[op]
+function PictureReturn({review,view,busy,reload,renew}){
+  const row=review.comparison
+  const held=review.state==='held'
+  const reason={
+    replaced:tr('文件已被替换，请重新选择图片。'),
+    missing:tr('找不到原来的图片，请重新选择。'),
+    layout:tr('版式、关联文件或其他对象有变化，请重新选择图片。'),
+    picture:tr('图片或位置已被修改，请重新选择图片。')
+  }[row.reason]
+  return <section className="rReview rChanged" aria-label={tr('位置对照')}>
+    <div role="status">
+      <strong>{held?tr('已暂停本次另存'):tr('底稿已改变')}</strong>
+      {held&&<p>{tr('已停止共享。请先保存并关闭原稿，再刷新预览。')}</p>}
+      {review.stale&&<code>{review.source.slice(0,8)} → {view.source.slice(0,8)}</code>}
+    </div>
+    {row.field&&<>
+      <b>{tr('位置对照')} · #{review.key} · {row.field.toUpperCase()}</b>
+      <dl className="rPositions">
+        <div><dt>{tr('原位置')}</dt><dd>{mm(row.before)}</dd></div>
+        <div><dt>{tr('现位置')}</dt><dd>{Number.isFinite(row.current)?mm(row.current):'—'}</dd></div>
+        <div><dt>{tr('计划位置')}</dt><dd>{mm(row.after)}</dd></div>
+      </dl>
+    </>}
+    {review.canRenew?<div>
+      {!!row.edited&&<p>{tr('现稿中改过的文本框')} · {row.edited}</p>}
+      <p>{tr('图片未变。保留其他修改，需重新确认。')}</p>
+    </div>:<p>{reason||tr('请取消旧预览，重新选择目标。')}</p>}
+    <div className="rLine">
+      <button disabled={busy} onClick={reload}><RefreshCw size={14}/> {tr('刷新预览')}</button>
+      {review.canRenew&&<button disabled={busy} onClick={renew}>{tr('按新底稿预览')}</button>}
+    </div>
+  </section>
+}
 function Decisions({review}){
   if(!review?.trail?.length)return null
   return <details className="rDecisions">
@@ -181,7 +215,7 @@ function Summary({row,submit,act,select,project,invoke}){
   </div>
 }
 
-export function Intent({s,name,back,select,act,firstPage=1}){
+export function Intent({s,name,back,select,act,firstPage=1,localMove}){
   const project=s.project,thread=s.chat
   const [state,set]=useState(null),[review,put]=useState(null),[busy,B]=useState(false),[issue,E]=useState('')
   const [key,K]=useState(''),[text,T]=useState(''),[sharing,S]=useState(false),[current,Now]=useState(Date.now())
@@ -214,8 +248,17 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     try{
       const r=await fn()
       if(live.current&&stamp===gate.current){
-        if(r.view&&r.identity){
+        if(r.unavailable||r.view&&r.identity){
           set(r);assign(r.review)
+          if(r.preselect&&!r.conflict&&!r.unavailable){
+            if(r.review&&!['verified','cancelled','stale'].includes(r.review.state)){
+              E(tr('请先处理当前预览。草稿已保留。'))
+            }else{
+              const id=slideTarget(r.view,r.preselect)
+              focus(r.view.items.find(item=>item.key===id))
+              T(r.preselect.instruction)
+            }
+          }
           if(r.locate){
             const item=r.view.items.find(o=>o.key===r.locate.key&&o.edit==='replace')
             if(!item)throw Error(tr('请重新选择目标。'))
@@ -228,11 +271,11 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     }catch(e){if(live.current)E(e.message)}
     finally{working.current=false;if(live.current)B(false)}
   }
-  const open=page=>run(()=>invoke('open',{page}))
+  const open=(page,preselect)=>run(async()=>({...await invoke('open',{page}),preselect}))
   const reload=()=>open(view?.page||1)
   useEffect(()=>{
     live.current=true
-    if(initial.current){initial.current=false;open(firstPage)}
+    if(initial.current){initial.current=false;open(firstPage,localMove)}
     return ()=>{live.current=false}
   },[])
   useEffect(()=>{
@@ -268,7 +311,7 @@ export function Intent({s,name,back,select,act,firstPage=1}){
     },2400)
     return ()=>{stopped=true;clearInterval(handle)}
   },[review?.task,review?.revision,review?.until])
-  const pending=review&&['pick','preview','writing','unknown'].includes(review.state)
+  const pending=review&&['pick','preview','held','writing','unknown'].includes(review.state)
   const done=['verified','writing','unknown'].includes(review?.state)
   const view=(pending&&review?.view)||state?.view
   const selected=view?.items.find(item=>item.key===key&&item.edit)
@@ -289,7 +332,7 @@ export function Intent({s,name,back,select,act,firstPage=1}){
       if(!dirty.current&&['renew','accept'].includes(action)){
         try{
           const next=await invoke('open',{page:r.page})
-          if(live.current&&next.review?.stale){set(next);assign(next.review)}
+          if(live.current&&(next.unavailable||next.review?.stale||next.review?.state==='held')){set(next);assign(next.review)}
         }catch{/* Keep the reason returned by the attempted operation. */}
       }
       throw e
@@ -304,13 +347,13 @@ export function Intent({s,name,back,select,act,firstPage=1}){
   const diff=pending&&review?.diff
   const terminal=done&&!pending
   const inspecting=diff&&!editing
-  const activeView=inspecting||done
+  const activeView=inspecting||done||review?.stale||review?.state==='held'
   useEffect(()=>{
     if(activeView)panel.current?.scrollTo({top:0})
   },[activeView,review?.version,review?.state])
   const numberEdit=edit==='number'
   const isMove=edit==='move'
-  const stale=review?.stale
+  const stale=!state?.unavailable&&(review?.stale||review?.state==='held')
   const disabled=pending||busy||!!state?.conflict
   const selectedDiff=diff&&key===diff.key
   const linkScope={page:view?.page,source:view?.source,identity:state?.identity}
@@ -324,10 +367,19 @@ export function Intent({s,name,back,select,act,firstPage=1}){
       <span className="spacer"/>
       <IconBtn icon={RefreshCw} label="刷新预览" onClick={reload}/>
     </div>
-    {issue&&!stale&&<p role="alert" className="rIssue">{issue}</p>}
+    {issue&&<p role="alert" className="rIssue">{issue}</p>}
+    {state?.unavailable&&<section className="rReview rChanged">
+      <p role="alert">{tr('无法读取原稿或目标页。请保存文件后刷新，或取消旧预览。')}</p>
+      <div className="rLine">
+        <button disabled={busy} onClick={()=>open(review?.page||1)}>{tr('刷新预览')}</button>
+        {pending&&<button disabled={busy} onClick={()=>submit('cancel')}>{tr('取消预览')}</button>}
+      </div>
+    </section>}
     {state?.conflict&&<button onClick={()=>select(state.conflict)}>继续核对 · {basename(state.conflict)}</button>}
     {done&&<Summary {...{row:review,submit,act,select,project,invoke}}/>}
-    {stale&&<section className="rReview rChanged">
+    {stale&&review.comparison&&<PictureReturn {...{review,view,busy,reload}}
+      renew={()=>submit('renew',{source:view.source,identity:state.identity})}/>}
+    {stale&&!review.comparison&&<section className="rReview rChanged">
       <div role="alert"><strong>{review.staleRule?tr('规则已变化，请重新预演。'):review.staleCell?tr('表格已改变，请重新核对。'):tr('底稿已改变')}</strong>
         {!review.staleRule&&!review.staleCell&&<code>{review.source.slice(0,8)} → {view.source.slice(0,8)}</code>}</div>
       {review.canRenew?<><p>{tr('图片未变。保留其他修改，需重新确认。')}</p>
@@ -355,13 +407,13 @@ export function Intent({s,name,back,select,act,firstPage=1}){
       </div>
       {view.type==='pptx'&&<>
         {!pending&&!key&&<LayoutTool key={view.source+'-'+view.page+'-'+review?.revision} {...{view,review,state,invoke,run,busy}}/>}
-        <MapSlide {...{view,choose,focused:key,diff:inspecting?diff:null,pinned:pending&&review.pinned}}/>
+        <MapSlide {...{view,choose:stale?null:choose,focused:stale?review.key:key,diff:inspecting?diff:null,pinned:pending&&review.pinned}}/>
         <small>{diff?.series?tr('位置示意 · 首个所选页面'):'位置示意 · 仅限本页'}</small>
         {view.items.some(row=>row.kind==='picture'&&!row.thumb)&&<small>{tr('部分图片仅显示位置，请按对象编号核对。')}</small>}
       </>}
       {!inspecting&&view.type==='xlsx'&&<FormulaGrid view={view} focused={key} choose={choose} disabled={busy} pinned={pending&&review.pinned}/>}
       {!inspecting&&view.type!=='xlsx'&&<div className="rRows">
-        {view.items.map(item=><button className="rRow" key={item.key} disabled={!item.edit||busy||!!(pending&&review.pinned&&review.pinned!==item.key)}
+        {view.items.map(item=><button className="rRow" key={item.key} disabled={stale||!item.edit||busy||!!(pending&&review.pinned&&review.pinned!==item.key)}
           aria-pressed={item.key===key} onClick={()=>choose(item)} title={item.reason||item.text||item.name}>
           {item.kind==='picture'?<Image size={15}/>:<TextCursorInput size={15}/>}
           <span>{item.rect&&item.text?<><b>{item.text}</b><small>{item.name}</small></>:item.name}<small>{item.rect?'X '+mm(item.rect.x)+'   Y '+mm(item.rect.y):item.text}</small></span>
@@ -397,6 +449,7 @@ export function Intent({s,name,back,select,act,firstPage=1}){
         {view.type==='pptx'&&diff.edit==='move'&&!diff.series&&!shareActive&&<LayoutTool sample key={'layout-'+review.version} {...{view,review,state,invoke,run,busy}}/>}
         <div>{review.copy}</div>
         <div className="rLine">
+          {review.canHold&&<button onClick={()=>submit('hold')} disabled={busy} title={tr('暂停这次另存并停止共享')}>{tr('我来改')}</button>}
           {!review.binding&&!diff.series&&<button onClick={()=>editAgain(true)} disabled={busy}>调整修改</button>}
           {!!review.previous&&<button onClick={()=>submit('undo')} disabled={busy}><Undo2 size={14}/> 撤回修改</button>}
           <button className="primary" onClick={()=>submit('accept')} disabled={busy||!selectedDiff||dirty.current}><Check size={15}/> 确认并另存</button>

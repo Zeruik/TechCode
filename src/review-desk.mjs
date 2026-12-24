@@ -10,6 +10,7 @@ import {maxDocSize,ensure,sha} from './office-parts.mjs'
 import {inspectOffice,previewOffice,renderOffice,verifyOffice} from './office-intent.mjs'
 import {CellLinks} from './cell-links.mjs'
 import {scopeVersion} from './scope-version.mjs'
+import {pictureBase,comparePicture} from './slide-handoff.mjs'
 import {slideRequest,slideTarget} from './slide-request.mjs'
 import {layoutRule,proposedRule,layoutSurvey,surveyPlan,seriesPlan} from './slide-recipe.mjs'
 
@@ -21,7 +22,7 @@ const token=v=>sha(JSON.stringify(v))
 const stamp=s=>[s.dev,s.ino,s.birthtimeNs].join('/')
 const stat=f=>fs.lstatSync(f,{bigint:true,throwIfNoEntry:false})
 const stateSize=160*1024
-const modes=new Set(['pick','preview','cancelled','writing','unknown','verified','stale'])
+const modes=new Set(['pick','preview','held','cancelled','writing','unknown','verified','stale'])
 const terminal=new Set(['verified','cancelled','stale'])
 const typeOf=name=>path.extname(name).slice(1).toLowerCase()
 class EditorBusy extends Error{
@@ -34,16 +35,6 @@ function available(root,name){
   const owners=['~$'+leaf,'.~lock.'+leaf+'#']
   if(/\.docx$/i.test(leaf)&&leaf.length>7)owners.push('~$'+leaf.slice(2))
   if(owners.some(v=>stat(path.join(dir,v))))throw new EditorBusy()
-}
-function samePicture(r,doc){
-  if(r?.state!=='preview'||r?.draft?.edit!=='move'||!r.pictureStamp||r.page!==doc.view.page)return false
-  if(r.key!==r.pinned||r.draft.key!==r.key)return false
-  const target=doc.items.find(item=>item.key===r.key)
-  if(target?.edit!=='move'||target.pictureStamp!==r.pictureStamp)return false
-  try{
-    previewOffice(doc,{...r.draft,page:r.page,source:doc.view.source})
-    return true
-  }catch{return false}
 }
 function fileIdentity(root,file,st){
   return token([stamp(stat(root)),stamp(stat(path.dirname(file))),stamp(st)])
@@ -259,7 +250,7 @@ export class ReviewDesk{
   grant(ctx,r){
     const g=this.grants.get(ctx.scope)
     if(!g)return
-    if(!r||g.task!==r.task||g.until<=this.now()||!this.canGrant(g.port,ctx)){
+    if(!r||r.state==='held'||g.task!==r.task||g.until<=this.now()||!this.canGrant(g.port,ctx)){
       if(g.until<=this.now())this.end(ctx,'expired')
       else this.grants.delete(ctx.scope)
       return
@@ -296,6 +287,7 @@ export class ReviewDesk{
       try{summary.changed=changedCopy(r,regular(ctx.root,r.output))}
       catch{summary.changed=true}
     }
+    if(r.state==='held')return {...summary,shareable:false}
     if(r.state==='writing'||r.state==='unknown'||terminal.has(r.state))return summary
     const doc=this.readSource(ctx,r,true)
     if(r.draft?.edit==='series'){
@@ -316,6 +308,7 @@ export class ReviewDesk{
     if(ctx.remote){
       this.safePage(view,r)
     }
+    if(!ctx.remote&&r.state==='preview'&&r.pictureBase?.v===1)summary.canHold=true
     const plan=r.version?this.plan(doc,r):null
     // Only a proposal already in this grant and for this same object can
     // cross devices. The private desktop undo stack stays on the desktop.
@@ -404,20 +397,35 @@ export class ReviewDesk{
     }
     if(op==='open'){
       const page=a.page??1
-      const {raw,identity}=regular(root,a.name)
-      let doc=inspectOffice(raw,typeOf(a.name),page,this.thumbnail)
+      let currentFile,doc
+      try{
+        currentFile=regular(root,a.name)
+        doc=inspectOffice(currentFile.raw,typeOf(a.name),page,this.thumbnail)
+      }catch(error){
+        if(!r||r.name!==a.name||!['held','pick','preview'].includes(r.state))throw error
+        // A rename, an editor's transient partial file or a removed page
+        // must not trap the thread. Never show the old page as current.
+        this.end(ctx,'unavailable')
+        return {unavailable:true,review:{...publicDiff(r),trail:r.trail.slice(-8)},shareable:false}
+      }
+      const {raw,identity}=currentFile
       let review
       if(r?.name===a.name){
-        try{review=this.detail(ctx,r,port)}
-        catch{
-          if(r.state==='preview'&&r.page!==page&&r.page<=doc.view.total){
-            try{doc=inspectOffice(raw,typeOf(a.name),r.page,this.thumbnail)}catch{/* Keep the visible page; never grant the proposed edit. */}
+        if(r.state!=='held'){
+          try{review=this.detail(ctx,r,port)}
+          catch{/* The current file is still available for local comparison. */}
+        }
+        if(!review){
+          if(['preview','held'].includes(r.state)&&r.page!==page&&r.page<=doc.view.total){
+            try{doc=inspectOffice(raw,typeOf(a.name),r.page,this.thumbnail)}catch{/* Missing target. */}
           }
           const current=doc.view.page===r.page?doc:null
-          review={...publicDiff(r),trail:r.trail.slice(-8),stale:true,
+          const comparison=comparePicture(r,current,identity)
+          const changed=identity!==r.identity||doc.view.source!==r.source
+          review={...publicDiff(r),trail:r.trail.slice(-8),stale:changed||r.state!=='held',
             staleRule:r.draft?.edit==='series'&&current?.view.source===r.source,
             staleCell:!!r.draft?.binding&&current?.view.source===r.source,
-            canRenew:!!current&&samePicture(r,current)}
+            comparison,canRenew:comparison?.reason==='ready'&&(changed||r.state==='held')}
         }
       }
       return {view:doc.view,review,identity,prior:r?.task||null,priorRevision:r?.revision||0,
@@ -439,11 +447,19 @@ export class ReviewDesk{
     if(op==='status')return this.detail(ctx,r,port)
     // Host revocation for this task wins over a draft edit which raced it.
     if(op==='revoke'){
+      ensure(r.state!=='held',expired)
       this.end(ctx,'revoked')
       this.append(ctx,r,r.state,'revoke')
       return this.detail(ctx,r,port)
     }
     ensure(r.revision===a.revision,expired)
+    if(op==='hold'){
+      ensure(r.state==='preview'&&r.pinned&&r.pinned===r.key&&r.draft?.edit==='move'&&
+        r.version===a.version&&r.key===a.key&&r.pictureBase?.v===1,expired)
+      this.end(ctx,'revoked')
+      this.append(ctx,r,'held','hold')
+      return this.local({root,thread,port},{action:'open',name:r.name,page:r.page})
+    }
     if(op==='renew'){
       // Desktop-only. Old decisions and the phone grant belong to the old
       // source. Even an independent title edit requires a new confirmation.
@@ -451,14 +467,15 @@ export class ReviewDesk{
       available(ctx.root,r.name)
       const next=regular(ctx.root,r.name)
       ensure(next.source===a.source&&next.identity===a.identity&&
-        (r.source!==next.source||r.identity!==next.identity),expired)
+        (r.state==='held'||r.source!==next.source||r.identity!==next.identity),expired)
       const doc=inspectOffice(next.raw,typeOf(r.name),r.page)
-      ensure(samePicture(r,doc),expired)
+      ensure(comparePicture(r,doc,next.identity)?.reason==='ready',expired)
       const plan=previewOffice(doc,{...r.draft,page:r.page,source:next.source})
       this.end(ctx,'source')
       r.source=next.source
       r.identity=next.identity
       r.version=plan.version
+      r.pictureBase=pictureBase(doc,plan.diff)
       delete r.undo
       this.append(ctx,r,'preview','renew')
       return this.detail(ctx,r,port)
@@ -518,7 +535,7 @@ export class ReviewDesk{
     }
   }
   act(ctx,r,port,op,a,valid=()=>true){
-    ensure(['pick','preview'].includes(r.state),expired)
+    ensure(['pick','preview'].includes(r.state)||(!ctx.remote&&r.state==='held'&&op==='cancel'),expired)
     if(op==='cancel'){
       this.grants.delete(ctx.scope)
       delete r.draft
@@ -561,7 +578,7 @@ export class ReviewDesk{
       r.key=key
       r.draft=proposed
       r.version=plan.version
-      r.pictureStamp=doc.items.find(row=>row.key===key)?.pictureStamp
+      r.pictureBase=key===r.pinned?pictureBase(doc,plan.diff):undefined
       this.append(ctx,r,'preview',op)
       if(grant)grant.prior=prior
       return

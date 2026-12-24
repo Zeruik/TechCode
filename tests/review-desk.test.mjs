@@ -11,7 +11,8 @@ import {TaskLedger} from '../src/task-ledger.mjs'
 import {TaskPort} from '../src/task-port.mjs'
 import {CompanionHost} from '../src/companion-host.mjs'
 import {ReviewDesk} from '../src/review-desk.mjs'
-import {sha} from '../src/office-parts.mjs'
+import {sha,repack} from '../src/office-parts.mjs'
+import {sample} from './picture-fixture.mjs'
 import {inspectOffice} from '../src/office-intent.mjs'
 
 test('whole-page review keeps the chosen image within the phone byte limit without dropping objects',()=>{
@@ -490,4 +491,41 @@ test('missing copy after receipt stays missing through restart and cannot be rep
   assert.equal(opened.receipt.sha256,done.receipt.sha256)
   assert.throws(()=>fresh.local({root,thread},{action:'accept',name,...p}))
   assert.equal(fs.existsSync(saved),false)
+})
+
+
+test('taking over a picture withdraws the phone decision and renewing never restores access',t=>{
+  const {desk,port,local,remote,thread,root,row}=setup(t)
+  local('cancel',row)
+  const name='Coast.pptx'
+  fs.writeFileSync(path.join(root,name),repack(sample()))
+  const call=(action,options={})=>local(action,{name,...options})
+  const o=call('open',{page:2})
+  const pick=call('begin',{source:o.view.source,page:2,identity:o.identity,pinned:'257/7',prior:o.prior,priorRevision:o.priorRevision})
+  const draft={edit:'move',key:'257/7',instruction:'右移5毫米'}
+  const preview=call('preview',{...pick,draft})
+  const shared=call('share',preview)
+  const badge=desk.badge(port,thread)
+  const visible=remote('view',badge)
+  assert.deepEqual(visible.view.items.map(o=>o.key),['257/7'])
+  assert.doesNotMatch(JSON.stringify(visible),/pictureBase|canHold|Board/)
+  assert.throws(()=>remote('hold',badge))
+  assert.throws(()=>call('hold',preview))
+  const frozen=call('hold',shared)
+  assert.equal(frozen.review.state,'held')
+  assert.equal(desk.badge(port,thread),undefined)
+  assert.equal(desk.ended(port,thread).why,'revoked')
+  for(const op of ['view','preview','accept','cancel'])assert.throws(()=>remote(op,badge))
+  assert.throws(()=>call('share',frozen.review))
+  const fresh=call('renew',{task:shared.task,revision:frozen.review.revision,identity:frozen.identity,source:frozen.view.source})
+  assert.equal(fresh.until,0)
+  assert.equal(desk.badge(port,thread),undefined)
+  const reshare=call('share',fresh)
+  const next=desk.badge(port,thread)
+  assert.notEqual(next.access,badge.access)
+  assert.throws(()=>remote('accept',{...next,access:badge.access}))
+  assert.throws(()=>remote('accept',badge))
+  assert.equal(fs.existsSync(path.join(root,reshare.relative)),false)
+  assert.equal(remote('accept',next).accepted,true)
+  assert.equal(call('open').review.state,'verified')
 })

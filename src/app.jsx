@@ -1,4 +1,5 @@
 import {Fragment} from 'react'
+import {slideRequest} from './slide-request.mjs'
 import {DraftLink} from './desktop-drafts.jsx'
 import {composerBlocks} from './install-gate.mjs'
 import {activateLogic,logic} from './logic-runtime.mjs'
@@ -360,7 +361,7 @@ function App(){
   useLayoutEffect(()=>{DOC([]);Doc('');AUX(old=>old==='docs'||old==='terminal'?'':old)},[s?.project])
   function peek(name,review){
     if(!previewable(name))return false
-    invite(review?.task?review:null)
+    invite(review?.task||review?.localMove?review:null)
     setClip(null)
     DOC(old=>old.includes(name)?old:[...old.slice(-11),name]);Doc(name)
     showPane('docs');return true
@@ -467,6 +468,11 @@ function App(){
     const prompt=goal?.text||draft.trim()
     if(!prompt||sending.current.has(draftKey)||uploads.busy)return
     if(locked)return resume?undefined:follow('queue')
+    if(!goal?.text&&!connected&&offlineSlide){
+      const {name,page}=offlineSlide
+      peek(name,{name,page,thread:s.chat,project:s.project,localMove:offlineSlide})
+      return
+    }
     if(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider]){connect(s.provider);return}
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
     if(!connected&&!goal?.text&&!s.computerActive&&s.computerEnabled&&s.mode==='review'&&!files.length&&!chosen.length&&!uploads.hasDraft){
@@ -608,6 +614,11 @@ function App(){
   const {provider,project,mode,models}=s
   const local=provider==='local',current=s.current,model=models[provider]
   const connected=local?s.local.includes(model):s.saved[provider]
+  // An offline shortcut only opens the existing desktop editor and prefills
+  // the move. It never dispatches a turn, transfers a draft or grants access.
+  const offlineSlide=!connected&&!locked&&!code&&!dictating&&!s.standalone&&mode==='review'&&
+    !s.computerActive&&!chosen.length&&!media.length&&!files.length&&!uploads.busy&&!s.current?.followups?.length&&
+    slideRequest({project,prompt:draft.trim()})
   const changeModel=(id,model=models[id])=>{
     if(!model||(id==='local'?!s.local.includes(model):!s.saved[id]))return connect(id)
     if(current&&id!==provider){
@@ -677,6 +688,7 @@ function App(){
           title="保留聊天记录，跳过自动摘要和后续模型上下文"><I icon={ShieldHalf} size={14}/>本轮不计入记忆<I icon={X} size={13}/></button></div>}
         <DraftLink key={draftKey} root={s.project} thread={s.chat} owner={writeSlot} value={draft} edit={D} omitMemory={omitMemory} hide={hideTurn}/>
         <DictationStatus live={dictating}/>
+        {offlineSlide&&<div className="rOffline"><FileText size={14}/><span>{tr('仅在本机预览，保留草稿，不发送。')}</span></div>}
         <textarea onPaste={uploads.paste} ref={area} value={draft} rows={1} onChange={e=>D(e.target.value)}
           aria-label="输入任务" maxLength={64000} spellCheck={false}
           placeholder={suggestion?tr('按 Tab 填入')+' · '+suggestion:locked?'写补充指令，可插入当前任务或排队发送…':current?'继续提问或补充要求…':'描述你想完成的任务，或添加文件作为参考…'}
@@ -703,6 +715,7 @@ function App(){
           </>}
           <DraftMic key={draftKey+model} s={s} draft={draft} edit={D} live={dictating} update={dictate} blocked={!!modal||submitting} configure={()=>settings('voice')} notify={notify}/>
           {locked?<button className="send" aria-label={s.pending.length?'终止本轮':'停止任务'} title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:s.chat})}><Square size={12} fill="currentColor"/></button>:
+            offlineSlide?<button className="send" aria-label={tr('在本机预览')} title={tr('在本机预览')+' · Enter'} onClick={send} disabled={submitting}><FileText size={18}/></button>:
             <button className="send" aria-label="发送" title="发送 · Enter" aria-busy={submitting} disabled={!!dictating||submitting||!draft.trim()||uploads.busy} onClick={send}>{submitting?<LoaderCircle size={17} className="spin"/>:<ArrowUp size={20} strokeWidth={2.4}/>}</button>}
         </div>
       </div>

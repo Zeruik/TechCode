@@ -10,13 +10,7 @@ import {makeOffice} from '../src/create-office.mjs'
 import {unpack,sha,repack} from '../src/office-parts.mjs'
 import {inspectOffice,previewOffice,renderOffice,verifyOffice,parseMove} from '../src/office-intent.mjs'
 
-const change=(parts,f,from,to)=>{
-  const s=Buffer.from(parts[f]).toString()
-  assert.notEqual(s,s.replace(from,to))
-  parts[f]=Buffer.from(s.replace(from,to))
-}
-const deck='ppt/presentation.xml',p2='ppt/slides/slide2.xml'
-const request='右移5毫米。项目里的海岸样稿.pptx，仅修改第2页第一张图片（对象 ID 7）的位置，标题、其他页和其他对象不要动。请另存成校样.pptx，原件不能覆盖，若能力不足直接说明，不能用新建演示文稿代替。'
+import {change,deck,p2,request,sample} from './picture-fixture.mjs'
 test('an unambiguous move offers a local review without tools or model access',async()=>{
   const ctx={project:'demo',prompt:request}
   const req=slideRequest(ctx)
@@ -67,14 +61,6 @@ test('chat → explicit desktop preview → separate approval, double clicks sta
   assert.equal(call('open').review.state,'verified')
   assert.equal(fs.readdirSync(root).filter(f=>f.endsWith('.pptx')).length,2)
 })
-function sample(){
-  const parts=unpack(makeOffice({file_path:'A.pptx',slides:[{title:'A'},{title:'Board 🌅'},{title:'C'}]}).bytes)
-  const img=(id,x)=>'<p:pic><p:nvPicPr><p:cNvPr id="'+id+'" name="card"/></p:nvPicPr><p:blipFill><a:blip r:embed="rThumb"/></p:blipFill><p:spPr><a:xfrm><a:off x="'+x+'" y="4000000"/><a:ext cx="540000" cy="200000"/></a:xfrm></p:spPr></p:pic>'
-  change(parts,p2,'</p:spTree>',img(7,1440000)+img(8,5500000)+'</p:spTree>')
-  parts['ppt/media/rect.png']=Buffer.of(90,1,2,3)
-  change(parts,'ppt/slides/_rels/slide2.xml.rels','</Relationships>','<Relationship Id="rThumb" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/rect.png"/></Relationships>')
-  return parts
-}
 function preview(doc,key,extra={}){
   const row=doc.items.find(r=>r.key===key)
   return previewOffice(doc,{source:doc.view.source,page:doc.view.page,key,edit:row?.edit,instruction:'只把第 2 页这张图右移 5 mm，标题别动。',...extra})
@@ -410,4 +396,124 @@ test('file selection preserves quoted basenames and excludes filenames from page
   assert.equal(slideRequest(ctx)?.name,'海岸样稿.pptx')
   assert.equal(slideRequest({...ctx,prompt:'另存为副本.pptx，'+ctx.prompt.split('，')[0]}),null)
   assert.equal(slideRequest({...ctx,prompt:'请不要右移5mm。海岸样稿.pptx第2页第一张图片'}),null)
+})
+
+
+for(const [kind,part,before,after] of [
+  ['theme','ppt/theme/theme1.xml','C83932','5788AB'],
+  ['master','ppt/slideMasters/slideMaster1.xml','<p:cSld>','<p:cSld name="Edited">'],
+  ['layout','ppt/slideLayouts/slideLayout1.xml','name="Blank"','name="New layout"'],
+  ['different object position',p2,'x="5500000"','x="6300000"'],
+  ['picture layer',p2,'id="8" name="card"','id="8" name="chart"'],
+  ['title style',p2,'sz="4000"','sz="5600"']
+]){
+  test('a changed '+kind+' must not reuse the proposed move even when its picture still matches',t=>{
+    const {root,call,parts,save,a}=moveReview(t)
+    change(parts,part,before,after)
+    save()
+    const next=call('open')
+    assert.equal(next.review.stale,true)
+    assert.equal(next.review.canRenew,false)
+    assert.throws(()=>call('renew',renew(next)))
+    assert.throws(()=>call('accept',a))
+    assert.equal(fs.existsSync(path.join(root,a.relative)),false)
+  })
+}
+
+
+test('desktop takeover survives restart, retains the comparison and does not restore old approvals',t=>{
+  const {file,root,call,parts,save,a}=moveReview(t)
+  assert.equal(a.canHold,true)
+  const held=call('hold',a)
+  assert.equal(held.review.state,'held')
+  assert.equal(held.review.stale,false)
+  assert.equal(held.review.canRenew,true)
+  for(const action of ['accept','share','preview','undo','hold'])assert.throws(()=>call(action,held.review))
+  const original=fs.readFileSync(file)
+  const reopen=(action,attrs={})=>new ReviewDesk({base:root}).local({root},{name:path.basename(file),action,...attrs})
+  const first=reopen('open')
+  assert.equal(first.view.page,2)
+  assert.equal(first.review.state,'held')
+  fs.writeFileSync(path.join(root,'~$展示.pptx'),'')
+  assert.throws(()=>reopen('renew',renew(first)),/正在编辑/)
+  fs.unlinkSync(path.join(root,'~$展示.pptx'))
+  assert.deepEqual(original,fs.readFileSync(file))
+  change(parts,p2,'Board','Private replacement title')
+  save()
+  assert.throws(()=>reopen('renew',renew(first)))
+  const revised=reopen('open')
+  assert.equal(revised.review.stale,true)
+  assert.deepEqual(revised.review.comparison,{reason:'ready',before:1440000,current:1440000,after:1620000,field:'x',edited:1})
+  assert.doesNotMatch(JSON.stringify(revised.review),/Board|Private replacement/)
+  const plan=reopen('renew',renew(revised))
+  assert.equal(plan.state,'preview')
+  assert.equal(plan.until,0)
+  assert.equal(plan.previous,0)
+  assert.notEqual(plan.revision,a.revision)
+  for(const old of [a,held.review,revised.review])assert.throws(()=>reopen('accept',old))
+  assert.equal(fs.existsSync(path.join(root,plan.relative)),false)
+  const current=fs.readFileSync(file)
+  const result=reopen('accept',plan)
+  assert.equal(result.state,'verified')
+  const copy=unpack(fs.readFileSync(path.join(root,plan.relative)))
+  assert.equal(copy[p2].toString(),parts[p2].toString().replace('x="1440000"','x="1620000"'))
+  assert.deepEqual(current,fs.readFileSync(file))
+  assert.throws(()=>reopen('accept',plan))
+})
+test('the same layout does not restore permission or accept an old desktop decision',t=>{
+  const {root,call,a}=moveReview(t)
+  const held=call('hold',a)
+  const resumed=call('renew',renew(held))
+  assert.equal(resumed.version,a.version)
+  assert.ok(resumed.revision>held.review.revision)
+  assert.throws(()=>call('accept',a))
+  assert.equal(fs.existsSync(path.join(root,a.relative)),false)
+  const again=call('hold',resumed)
+  assert.equal(call('cancel',again.review).state,'cancelled')
+  assert.throws(()=>call('renew',renew(again)))
+})
+test('do not move another file with the same name, even if its bytes match',t=>{
+  const {root,file,call,a}=moveReview(t)
+  const origin=path.join(root,'old.pptx')
+  fs.renameSync(file,origin)
+  fs.copyFileSync(origin,file)
+  const replaced=call('open')
+  assert.equal(replaced.review.comparison.reason,'replaced')
+  assert.equal(replaced.review.canRenew,false)
+  assert.throws(()=>call('renew',renew(replaced)))
+  assert.throws(()=>call('accept',a))
+})
+test('a manual position change gets its own current value and never a silent second move',t=>{
+  const {call,parts,save,a}=moveReview(t)
+  call('hold',a)
+  change(parts,p2,'x="1440000"','x="1620000"')
+  save()
+  const row=call('open')
+  assert.deepEqual(row.review.comparison,{reason:'picture',field:'x',before:1440000,current:1620000,after:1620000})
+  assert.equal(row.review.canRenew,false)
+  assert.throws(()=>call('renew',renew(row)))
+  assert.equal(call('cancel',row.review).state,'cancelled')
+})
+
+
+test('a missing or unreadable draft after manual takeover can be retired without touching another file',t=>{
+  const {call,file,root,a}=moveReview(t)
+  call('hold',a)
+  const backup=path.join(root,'kept.pptx')
+  fs.renameSync(file,backup)
+  const old=fs.readFileSync(backup)
+  for(const missing of [true,false]){
+    if(!missing)fs.writeFileSync(file,'still saving')
+    const opened=call('open')
+    assert.equal(opened.unavailable,true)
+    assert.equal(opened.review.state,'held')
+    assert.equal(opened.view,undefined)
+    assert.equal(opened.review.canRenew,undefined)
+    assert.throws(()=>call('accept',a))
+    assert.throws(()=>call('share',opened.review))
+    if(!missing)assert.equal(call('cancel',opened.review).state,'cancelled')
+  }
+  assert.equal(fs.readFileSync(file,'utf8'),'still saving')
+  assert.deepEqual(old,fs.readFileSync(backup))
+  assert.equal(fs.existsSync(path.join(root,a.relative)),false)
 })

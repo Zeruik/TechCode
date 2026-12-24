@@ -171,8 +171,8 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
     else notify('请先在预览区选中文字')
   }
   useEffect(()=>{
-    const requested=intentRequest?.project===project&&intentRequest?.thread===s.chat&&intentRequest?.name===name&&!seq
-    R(requested?{scope,page:intentRequest.page}:null)
+    const requested=intentRequest?.project===project&&intentRequest?.thread===s.chat&&intentRequest?.name===name&&(!seq||intentRequest.localMove)
+    R(requested?{scope,page:intentRequest.page,localMove:intentRequest.localMove}:null)
     P(null)
     setWordScope('')
   },[scope,intentRequest])
@@ -207,7 +207,7 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
       <IconBtn label={big?'还原预览':'展开预览'} icon={big?Minimize2:Maximize2} onClick={()=>B(!big)}/>
       <IconBtn label="收起预览" icon={PanelRightClose} onClick={hide}/>
     </header>
-    {review?.scope===scope&&canReview?<Intent key={scope} {...{s,name,select,act}} firstPage={review.page} back={()=>R(null)}/>:<>
+    {review?.scope===scope&&canReview?<Intent key={JSON.stringify([scope,review.page,review.localMove])} {...{s,name,select,act}} firstPage={review.page} localMove={review.localMove} back={()=>R(null)}/>:<>
     <header className="docActions">
       {canReview&&<button className="inline intentToggle" onClick={()=>R({scope,page:position?.page})}><Focus size={15}/>意图锁</button>}
       {presentation&&!reading&&<button className="inline" onClick={()=>P(null)}>位置示意</button>}
