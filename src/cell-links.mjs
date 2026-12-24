@@ -3,12 +3,13 @@ import path from 'node:path'
 import {checkSecrets} from './attachments.mjs'
 import {inside} from './paths.mjs'
 import {sha,ensure} from './office-parts.mjs'
-import {cellInputs,inspectOffice} from './office-intent.mjs'
+import {cellInputs,inspectOffice,layoutPage} from './office-intent.mjs'
 
 const changed='数据来源已改变，请重新核对表格和演示稿。'
 const unsupported='请使用普通文字或数字，公式和旧缓存不能直接填入。'
 const tooMany='本对话的表格关联已满，请先解除不再需要的关联。'
 const token=data=>sha(JSON.stringify(data))
+const checkVersion=(row,links)=>token([row,links.map(token)])
 const matches=(link,key)=>link.key===key
 const id=name=>sha(path.normalize(name))
 const location=(ctx)=>inside(path.dirname(ctx.file),path.basename(ctx.file,'.json')+'-cells.json',true)
@@ -75,7 +76,8 @@ export class CellLinks{
     this.atomic(location(ctx),{v:1,scope:ctx.scope,rows,checksum:token([ctx.scope,rows])})
   }
   // Never consult other workbooks while simply viewing an Office file.
-  check(ctx,rows,source){
+  check(ctx,rows,deck){
+    const {source}=deck
     const books=new Map()
     for(const r of rows){
       if(source!==r.source)continue
@@ -86,8 +88,21 @@ export class CellLinks{
     for(const [book,cells] of books){
       try{
         const file=this.load(ctx,book)
-        books.set(book,{source:file.source,data:cellInputs(file.raw,cells)})
+        books.set(book,{source:file.source,identity:file.identity,data:cellInputs(file.raw,cells)})
       }catch{books.set(book,null)}
+    }
+    // Decode the presentation at most once per explicit check. Recover the
+    // old value from the exact bound object, never from the matching text
+    // of another object or an unverified workbook's formula cache.
+    const pages=new Map()
+    let doc
+    const original=({page,key})=>{
+      if(!pages.has(page)){
+        doc??=inspectOffice(deck.raw,'pptx',page)
+        const items=doc.view.page===page?doc.items:layoutPage(doc,page).items
+        pages.set(page,new Map(items.filter(v=>v.edit==='replace').map(v=>[v.key,v.text])))
+      }
+      return pages.get(page).get(key)
     }
     return rows.map(r=>{
       const {book,cell,kind,style,value,sheet}=r.ref
@@ -95,7 +110,18 @@ export class CellLinks{
       const state=source!==r.source?'slideChanged':!item||typeof item.sheet!=='string'||sha(item.sheet)!==sheet?'unknown':
         item.kind==='formula'?'formula':item.text===null||item.kind!==kind?'unknown':
         sha(item.text)!==value?'data':item.style!==style?'style':table.source!==r.ref.source?'other':'same'
-      return {...summary(r),state,current:table?.source?.slice(0,10)}
+      const row={...summary(r),state,current:state==='slideChanged'?undefined:table?.source?.slice(0,10)}
+      if(state==='data'){
+        try{
+          const {ref,text}=reading(book,table,cell,item)
+          const before=original(r)
+          ensure(typeof before==='string'&&sha(before)===value,changed)
+          checkSecrets(before)
+          const version=checkVersion({...r,ref},rows)
+          row.delta={before,after:text,version}
+        }catch{row.state='unknown'}
+      }
+      return row
     })
   }
   local(ctx,r,a){
@@ -106,7 +132,7 @@ export class CellLinks{
     const target=id(a.name)
     const rows=index(ctx),own=rows.filter(row=>row.target===target)
     if(a.action==='cellList')return {rows:own.map(summary)}
-    if(a.action==='checkCells')return {rows:this.check(ctx,own,deck.source)}
+    if(a.action==='checkCells')return {rows:this.check(ctx,own,deck)}
     ensure(!r||['verified','cancelled','stale'].includes(r.state),'请先处理当前预览。')
     if(a.action==='unlinkCell'){
       const row=own.find(row=>token(row)===a.version)
@@ -118,8 +144,9 @@ export class CellLinks{
     ensure(item?.edit==='replace',changed)
     const data=this.read(ctx,a.book,a.cell)
     const next={target,source:deck.source,page:a.page,key:a.key,ref:data.ref}
-    const version=token([next,own.map(token)])
+    const version=checkVersion(next,own)
     if(a.action==='cellValue'){
+      if(a.checked!==undefined)ensure(a.checked===version,changed)
       return {ref:data.ref,text:data.text,version,match:data.text===item.text}
     }
     ensure(a.action==='bindCell'&&item.text===data.text&&a.version===version,changed)

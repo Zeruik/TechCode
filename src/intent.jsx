@@ -341,7 +341,8 @@ export function Intent({s,name,back,select,act,firstPage=1,localMove}){
   const preview=()=>submit('preview',{draft:{key,edit,...(edit==='move'?{instruction:text}:{text})}})
   const locate=row=>run(async()=>{
     const data=await invoke('open',{page:row.page})
-    if(data.identity!==state.identity||data.view.source!==state.view.source||data.conflict)throw Error(tr('底稿已改变'))
+    if(data.identity!==state.identity||data.view?.source!==state.view.source||data.conflict||
+       data.review&&!['verified','cancelled','stale'].includes(data.review.state))throw Error(tr('底稿已改变'))
     return {...data,locate:row}
   })
   const diff=pending&&review?.diff
@@ -430,7 +431,7 @@ export function Intent({s,name,back,select,act,firstPage=1,localMove}){
           <span className="spacer"/>
           <button onClick={preview} disabled={!text.trim()||busy}>预览差异</button>
         </div>
-        {cells&&edit==='replace'&&<CellSource key={key+'-'+(suggestion?.version||'')} scope={linkScope} invoke={invoke} selected={selected}
+        {cells&&edit==='replace'&&<CellSource key={key+'-'+(suggestion?.value?.version||suggestion?.version||'')} scope={linkScope} invoke={invoke} selected={selected}
           disabled={busy} suggest={suggestion} preview={linkedPreview} refresh={()=>relink(i=>i+1)}/>}
       </div>}
 

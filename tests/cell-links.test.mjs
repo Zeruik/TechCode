@@ -157,3 +157,61 @@ test('a recoverable review includes cell references; no sheet is followed when a
   const {view,identity}=run('open')
   assert.deepEqual(run('cellList',{source:view.source,identity}),{rows:[]})
 })
+
+test('an explicit check shows exactly the affected objects and protects the reviewed values from a later edit',t=>{
+  const f=fixture(t)
+  const slides=['73','73','73'].map(title=>({title}))
+  fs.writeFileSync(f.src,makeOffice({file_path:f.name,slides}).bytes)
+  f.bind(3,'B1');f.bind(1,'B1')
+  f.write(81)
+  f.restart()
+  const a=f.open(1)
+  const cached=f.call('cellList',a).rows
+  assert.equal(cached.length,2)
+  assert(cached.every(row=>!row.delta&&!row.state))
+  const list=f.call('checkCells',a).rows
+  assert.deepEqual(list.map(r=>[r.page,r.state,r.delta?.before,r.delta?.after]),[[3,'data','73','81'],[1,'data','73','81']])
+  const [third,first]=list
+  assert.notEqual(first.delta.version,third.delta.version)
+  const look=checked=>f.call('cellValue',{...a,book:f.book,cell:'B1',checked})
+  assert.throws(()=>look(third.delta.version),/数据来源/)
+  assert.equal(look(first.delta.version).text,'81')
+  assert.throws(()=>look(''),/数据来源/)
+  f.write(83)
+  assert.throws(()=>look(first.delta.version),/数据来源/)
+  assert.equal(f.call('checkCells',a).rows[1].delta.after,'83')
+  // Inserting a slide must not reassign an old page/object to a different one.
+  fs.writeFileSync(f.src,makeOffice({file_path:f.name,slides:[{title:'插页'},...slides]}).bytes)
+  assert.throws(()=>f.call('checkCells',a))
+  const after=f.call('checkCells',f.open(1)).rows
+  assert(after.every(row=>row.state==='slideChanged'&&!row.current&&!row.delta))
+})
+
+test('unknown, protected, secret-like, unavailable and formula cells never disclose a proposed replacement',t=>{
+  const f=fixture(t)
+  f.bind(3,'A1');f.bind(2,'B1')
+  const a=f.open()
+  const check=()=>f.call('checkCells',a).rows
+  f.write(99,'formula')
+  assert.equal(check()[1].state,'formula')
+  assert(!check()[1].delta)
+  const marker='api_key='+'x'.repeat(25)
+  const parts=unpack(makeOffice({file_path:f.book,rows:[['DEMO',79]]}).bytes)
+  const part='xl/worksheets/sheet1.xml'
+  parts[part]=Buffer.from(Buffer.from(parts[part]).toString().replace('DEMO',marker))
+  fs.writeFileSync(f.data,repack(parts))
+  const rows=check()
+  assert.equal(rows[0].state,'unknown')
+  assert(!JSON.stringify(rows).includes(marker))
+  assert.deepEqual([rows[1].delta.before,rows[1].delta.after],['73','79'])
+  f.write(79,'hidden')
+  assert(check().every(r=>r.state==='unknown'&&!r.delta))
+  f.write(79,'style')
+  const lock=path.join(f.root,'~$'+f.book)
+  fs.writeFileSync(lock,'editing')
+  assert(check().every(r=>r.state==='unknown'&&!r.delta))
+  fs.unlinkSync(lock)
+  fs.renameSync(f.data,f.data+'.missing')
+  assert(check().every(r=>r.state==='unknown'&&!r.delta))
+  assert.equal(f.call('cellList',a).rows.length,2)
+})
