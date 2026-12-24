@@ -1,6 +1,6 @@
 // Pure view over a single run. A group denotes the siblings actually dispatched
 // by one Delegate, never a dependency inferred from proximity or model prose.
-import {runSummary,mayAffect} from './run-projection.mjs'
+import {runSummary,mayAffect,unconfirmedTool} from './run-projection.mjs'
 
 const actionKinds=new Set(['Read','Glob','Grep','Write','Edit','Search','WebSearch','CreateOffice','UseSkill','Bash',
   'Schedule','AskUser','GoalStatus','Browser','Computer','Environment','TextStats','JsonCheck','Delegate'])
@@ -32,6 +32,7 @@ export function resolveJoin(nodes,join='all'){
 
 function actionState(i,run,proof){
   if(i.denied)return 'denied'
+  if(unconfirmedTool(i))return 'unknown'
   if(i.failed)return 'failed'
   if(!i.done){
     if(['unknown','stopped','done','failed'].includes(run.phase)||i.end)return mayAffect(i.tool)?'unknown':'stopped'

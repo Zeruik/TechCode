@@ -1,3 +1,4 @@
+import {returnedTool} from './run-projection.mjs'
 import {useEffect,useState} from 'react'
 import {SkillDiff} from './workshop.jsx'
 import {Dialog,call,projectName} from './widgets.jsx'
@@ -49,7 +50,7 @@ export function Share({s,c,append,close,notify}){
 export function Learn({s,t,act,close,notify}){
   const [accepted,A]=useState(!!t.accepted),[list,L]=useState([]),[base,H]=useState(null)
   const [feedback,F]=useState(''),[pending,P]=useState(null),[busy,G]=useState(false)
-  const tools=[...new Set(t.items.filter(i=>i.kind==='tool'&&i.done&&!i.failed).map(i=>toolName(i.tool)))]
+  const tools=[...new Set(t.items.filter(returnedTool).map(i=>toolName(i.tool)))]
   const initial={name:'',description:'',body:'## '+tr('执行步骤')+'\n1. '+tr('确认用户目标、项目范围及验收标准。')+'\n'+
     (tools.length?'2. '+tr('核对工具结果')+' ('+tools.map(n=>tr(n)).join(', ')+')\n':'')+
     '\n## '+tr('验证')+'\n'+tr('检查生成的文件和测试结果。列出未验证的部分。')}

@@ -1,3 +1,4 @@
+import {unconfirmedTool} from './run-projection.mjs'
 // First-party response guidance. No tools, authority or inspection of
 // previous chats. Never use model prose to label an execution successful.
 export const expressionName='techcode-plain-language'
@@ -49,16 +50,19 @@ export function feedback(){
   const seen=new Set()
   return function next(items,en=false){
     if(!Array.isArray(items))return ''
-    let ok=0,failed=0,denied=0
+    let ok=0,failed=0,denied=0,unknown=0
     for(const i of items){
       if(i.kind!=='tool'||!i.done||!i.id||seen.has(i.id))continue
       seen.add(i.id)
       if(i.denied)denied++
+      else if(unconfirmedTool(i))unknown++
       else if(i.failed)failed++
       else ok++
     }
-    if(!ok&&!failed&&!denied)return ''
-    return en?'\nNew tool receipts (success / failure / denied): '+[ok,failed,denied].join('/')+'.':
-      '\n新增工具回执（成功／失败／拒绝） '+[ok,failed,denied].join('/')+'。'
+    const caution=unknown?(en?'\nDesktop actions with unconfirmed results: '+unknown+'. Check the target before proceeding. Do not repeat.':
+      '\n电脑操作结果未确认 '+unknown+' 次。先核对目标状态，不得直接重做。'):''
+    if(!ok&&!failed&&!denied)return caution
+    return caution+(en?'\nNew tool receipts (success / failure / denied): '+[ok,failed,denied].join('/')+'.':
+      '\n新增工具回执（成功／失败／拒绝） '+[ok,failed,denied].join('/')+'。')
   }
 }

@@ -93,3 +93,17 @@ test('editing and status requests avoid canned tool and delivery text',()=>{
   assert.match(reply('Return a status update for incident E-71'),/promises/)
   assert.doesNotMatch(reply('Report error E-71 exported in a client email'),/E-71|diagnostic/)
 })
+
+test('an unverified desktop action is not described as success or failure to the next model request',()=>{
+  for(const failed of [true,false]){
+    for(const english of [true,false]){
+      const next=feedback(),item={id:'a',kind:'tool',tool:'Computer',unconfirmed:true,summary:'private desktop',failed}
+      assert.equal(next([item],english),'')
+      item.done=true
+      const summary=next([item],english)
+      assert.match(summary,english?/unconfirmed/i:/未确认/)
+      assert.doesNotMatch(summary,/private desktop|1\/0\/0|0\/1\/0/)
+      assert.equal(next([item],english),'')
+    }
+  }
+})

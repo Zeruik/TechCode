@@ -1,3 +1,4 @@
+import {unconfirmedTool,returnedTool} from './run-projection.mjs'
 import {automaticPhoneTurn,routeOf,destinationMatches} from './phone-continuity.mjs'
 import {pickHome,homeSlot} from './phone-home.mjs'
 import {randomUUID} from 'node:crypto'
@@ -25,11 +26,13 @@ function receipt(t,provider){
   const n=x=>Number.isSafeInteger(x)&&x>=0?x:undefined
   const duration=t.end&&(t.start||t.at)?n(t.end-(t.start||t.at)):undefined
   const tools=(t.items||[]).filter(i=>i.kind==='tool')
+  const unconfirmed=tools.filter(unconfirmedTool).length
   return {source:t.companion?'phone':t.timer?'timer':'desktop',provider:safe(provider,32),...(lookup?{directLookup:lookup}:{}),
     ...(t.intentDraft&&t.status==='done'&&!t.requests&&!tools.length?{localPreview:'slide'}:{}),
     reported:(t.reported||[]).slice(0,4).filter(v=>/^[A-Za-z0-9][A-Za-z0-9:._/-]{0,150}$/.test(v)&&!hasSecret(v)),
     input:n(t.tokens?.input),output:n(t.tokens?.output),requests:n(t.requests),duration,
-    completed:tools.filter(i=>i.done&&!i.failed&&!i.denied).length,failed:tools.filter(i=>i.failed||i.denied).length}
+    completed:tools.filter(returnedTool).length,failed:tools.filter(i=>i.denied||i.failed&&!unconfirmedTool(i)).length,
+    ...(unconfirmed?{unconfirmed}:{})}
 }
 const outcome=(state,goal,accepted=false)=>{
   if(state==='running'||state==='queued')return state
@@ -417,7 +420,7 @@ export class TaskPort{
         goal:goalCard(t.goal),at:amount(t.at),workMap:workMap(t,{limit:16}),
         ...answerSlice(t),
         error:safe(t.error,250),workers:(t.workers||[]).slice(-10).map(w=>[safe(w.name,30),w.status]),
-        tools:(t.items||[]).filter(i=>i.kind==='tool').slice(-12).map(i=>[safe(i.tool,40),i.denied?'拒绝':i.failed?'失败':i.done?'完成':t.end?'已中断':'进行中']),
+        tools:(t.items||[]).filter(i=>i.kind==='tool').slice(-12).map(i=>[safe(i.tool,40),i.denied?'拒绝':unconfirmedTool(i)?'待核对':i.failed?'失败':i.done?'完成':t.end?'已中断':'进行中']),
         files:(t.artifacts||[]).slice(-8).map((x,i)=>({i:t.artifacts.length-Math.min(8,t.artifacts.length)+i,name:safe(path.basename(x.file),80),verified:x.verified,
           ...(x.verified&&/^[a-f0-9]{64}$/.test(x.sha256)?{sha256:x.sha256,bytes:x.bytes}:{})}))
       }))

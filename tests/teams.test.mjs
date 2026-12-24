@@ -227,3 +227,15 @@ test('explicit text-only delegation cannot expand into inspecting project files'
   assert.equal(workers,1)
   assert.deepEqual(f.events.filter(e=>e.type==='tool').map(e=>e.tool),['Delegate'])
 })
+
+test('a returned tool error is not proof that a desktop action did not happen, even after a long interruption',()=>{
+  const lost={kind:'tool',id:'a',tool:'Computer',unconfirmed:true,done:true,failed:true,summary:'private screen label'}
+  const pending=resumeCheckpoint({items:[lost,{kind:'tool',tool:'Computer',done:true,failed:true}]})
+  assert.match(pending,/"tool":"Computer","state":"unknown"/)
+  assert.match(pending,/"tool":"Computer","state":"failed"/)
+  const old=resumeCheckpoint({items:[lost,...Array.from({length:20},(_,id)=>({id,tool:'Search',kind:'tool',done:true}))]})
+  assert.match(old,/"tool":"Computer","state":"unknown"/)
+  const stopped=resumeCheckpoint({items:[{kind:'tool',tool:'Computer',end:123},...Array.from({length:18},()=>({kind:'tool',tool:'Search',done:true}))]})
+  assert.match(stopped,/"tool":"Computer","state":"unknown"/)
+  assert.doesNotMatch(old+pending,/private screen label/)
+})

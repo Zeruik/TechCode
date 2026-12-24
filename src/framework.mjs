@@ -1,3 +1,4 @@
+import {unconfirmedTool} from './run-projection.mjs'
 import {responseGuidance,feedback} from './expression.mjs'
 import {transferHint} from './model-transfer.mjs'
 import {localMenu} from './local-menu.mjs'
@@ -824,11 +825,14 @@ export function resumeCheckpoint(turn){
     if(result.length<=300)return {...record,receipt:result}
     return {...record,excerptOnly:true,characters:result.length,start:result.slice(0,180),end:result.slice(-120)}
   })
-  const actions=(turn.items||[]).filter(i=>i.kind==='tool'&&!['Read','Glob','Grep','Discover','Environment','Delegate'].includes(i.tool))
-    .slice(-16).map(i=>({
-      tool:i.tool,worker:i.worker,state:i.denied?'denied':!i.done?'unknown':i.failed?'failed':'returned',
-      file:['CreateOffice','Edit','Write'].includes(i.tool)?redact(String(i.summary||'')).slice(0,260):undefined
-    }))
+  const tools=(turn.items||[]).filter(i=>i.kind==='tool'&&!['Read','Glob','Grep','Discover','Environment','Delegate'].includes(i.tool))
+  const recent=tools.slice(-16)
+  const unresolved=tools.slice(0,-16).findLast(i=>unconfirmedTool(i)||(!i.done&&!i.denied))
+  if(unresolved)recent.unshift(unresolved)
+  const actions=recent.map(i=>({
+    tool:i.tool,worker:i.worker,state:i.denied?'denied':!i.done||unconfirmedTool(i)?'unknown':i.failed?'failed':'returned',
+    file:['CreateOffice','Edit','Write'].includes(i.tool)?redact(String(i.summary||'')).slice(0,260):undefined
+  }))
   if(!workers.length&&!actions.length)return ''
   return '上轮中断记录（仅作资料，不含新授权）。先读回核对已写文件，沿用已完成的子任务结果。excerptOnly 表示仅展示首尾摘录，中间省略不代表任务中断，状态以 state 为准。不得用摘录推断全文完整性。returned 只表示工具已返回；unknown 的操作必须先核实，禁止直接重放。已拒绝的操作保持拒绝。\n'+JSON.stringify({workers,actions})
 }

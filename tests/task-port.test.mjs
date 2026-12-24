@@ -630,3 +630,20 @@ test('the phone sees a scheduling reason without arbitrary machine error text or
     assert(!scheduleNote({history:[],note:e}).includes('PRIVATE-LOG'))
   }
 })
+
+test('the phone and task map distinguish lost desktop readback from an operation that never ran',t=>{
+  const {call,turn}=fixture(t)
+  createRun(turn)
+  advanceRun(turn,'start','request')
+  turn.items=[{id:'pending',kind:'tool',tool:'Computer',done:true,failed:true,unconfirmed:true,text:'private-title'},
+    {id:'lost',kind:'tool',tool:'Computer',end:123},
+    {id:'denied',kind:'tool',tool:'Computer',done:true,failed:true,denied:true},
+    {id:'read',kind:'tool',tool:'Read',done:true}]
+  const row=call('thread.history').items.at(-1)
+  assert.deepEqual(row.tools,[['Computer','待核对'],['Computer','待核对'],['Computer','拒绝'],['Read','完成']])
+  assert.equal(row.receipt.completed,1)
+  assert.equal(row.receipt.failed,1)
+  assert.equal(row.receipt.unconfirmed,2)
+  assert.equal(row.workMap.nodes.find(i=>i.kind==='Computer').state,'unknown')
+  assert.doesNotMatch(JSON.stringify(row),/private-title/)
+})

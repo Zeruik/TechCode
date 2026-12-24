@@ -1,3 +1,4 @@
+import {unconfirmedTool,returnedTool} from './run-projection.mjs'
 import {directLookup} from './direct-lookup.mjs'
 import {BringBack,DecisionList} from './branch-panel.jsx'
 import {logicKey} from './logic-runtime.mjs'
@@ -39,7 +40,8 @@ function WriteCheck({turn,s,locked,notify}){
 
 function ExecutionReceipt({turn:t}){
   const count=(t.items||[]).filter(i=>i.kind==='tool')
-  const failed=count.filter(i=>i.denied||i.failed).length
+  const failed=count.filter(i=>i.denied||i.failed&&!unconfirmedTool(i)).length
+  const unknown=count.filter(unconfirmedTool).length
   const signed=t.artifacts?.filter(f=>f.sha256)||[]
   return <details className="executionReceipt">
     <summary aria-label={t.companion?'手机发起 · 执行凭证':'执行凭证'}><ChevronRight size={12}/><span>展开详情</span><span>收起详情</span></summary>
@@ -47,7 +49,7 @@ function ExecutionReceipt({turn:t}){
       {(t.intentDraft||directLookup(t))?<span>{t.intentDraft?tr('意图锁'):directLookup(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
       <span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>
       {t.tokens&&<span>输入 {t.tokens.input.toLocaleString()} · 输出 {t.tokens.output.toLocaleString()} Token</span>}
-      {count.length>0&&<span>工具成功 {count.filter(i=>i.done&&!i.failed&&!i.denied).length} / {count.length}{failed?' · 失败或拒绝 '+failed:''}</span>}
+      {count.length>0&&<span>工具成功 {count.filter(returnedTool).length} / {count.length}{failed?' · 失败或拒绝 '+failed:''}{unknown?' · '+tr('结果待核对')+' '+unknown:''}</span>}
       {signed.map(f=><span key={f.file}>写后核验 · {f.file} · {f.bytes} B<br/>SHA-256 <code>{f.sha256}</code></span>)}
       <ProgressMap turn={t} manual/>
     </div>
@@ -177,12 +179,12 @@ export function Approval({q,act,more,chat,turn,grant,replies}){
 
 export function Tool({item:x,running,child=false}){
   const [open,O]=useState(false)
-  const success=x.done&&!x.failed,active=!x.done&&!x.end&&running
+  const success=returnedTool(x),active=!x.done&&!x.end&&running
   return <details className="tool" onToggle={e=>O(e.currentTarget.open)}>
     <summary>
       <I icon={ico[x.tool]||Puzzle} size={16}/><span>{x.worker&&!child?x.worker+' · ':''}{toolName(x.tool)}</span><code className="truncate" title={x.summary}>{x.summary}</code>
       <Duration start={x.start} end={x.end} live={active}/>
-      {active?<I icon={LoaderCircle} size={14} className="spin"/>:success?<I icon={Check} size={14} className="pos"/>:<span className="minor">{x.denied?'已拒绝':x.done?'未成功':'已中止'}</span>}
+      {active?<I icon={LoaderCircle} size={14} className="spin"/>:success?<I icon={Check} size={14} className="pos"/>:<span className="minor">{x.denied?'已拒绝':unconfirmedTool(x)?tr('结果待核对'):x.done?'未成功':'已中止'}</span>}
       <I icon={ChevronRight} size={14} className="expand"/>
     </summary>
     {open&&<div>

@@ -49,6 +49,10 @@ export function replayRun(tape){
 
 const passive=new Set(['Read','Glob','Grep','GoalStatus','TextStats','JsonCheck','WebSearch','AskUser','UseSkill','Environment'])
 export const mayAffect=tool=>!passive.has(tool)
+// Once input reaches the OS, a missing readback is neither a negative receipt
+// nor evidence of success. Never infer the effect from a tool error string.
+export const unconfirmedTool=i=>i.kind==='tool'&&!i.denied&&i.tool==='Computer'&&(i.unconfirmed===true||!i.done&&!!i.end)
+export const returnedTool=i=>i.kind==='tool'&&i.done&&!i.denied&&!i.failed&&!unconfirmedTool(i)
 
 export function runSummary(t){
   if(t.runNeedsReview)return {phase:'unknown'}
