@@ -1,0 +1,81 @@
+// An optional *second* local reading can corroborate a completed caption.
+// No fuzzy correction, rubric specific to a demo, or lower SAPI threshold.
+// Keep only a rolling PCM tail in RAM during an explicitly enabled call.
+const rate=16000
+const valid=text=>typeof text==='string'&&/^[\p{Script=Han}\s，。！？、；：]+$/u.test(text)
+const letters=text=>text.replace(/[\s，。！？、；：]/gu,'')
+export function agrees(first,second){
+  return valid(first)&&valid(second)&&letters(first).length>=3&&letters(first)===letters(second)
+}
+
+export class SentenceReview {
+  constructor(worker){
+    this.worker=worker
+    this.ring=new Int16Array(10*rate)
+    this.total=0
+    this.queue=[]
+    this.closed=false
+    this.revoke=()=>{
+      this.disabled=true
+      this.ring.fill(0)
+      for(const item of this.queue){
+        item.pcm?.fill(0)
+        item.wait=false
+        item.invalid=true
+        item.row.review=true
+        delete item.row.alternate
+      }
+    }
+    if(worker.signal?.aborted)this.revoke()
+    else worker.signal?.addEventListener('abort',this.revoke,{once:true})
+  }
+  record(data){
+    if(this.closed||this.disabled)return
+    const view=new DataView(data.buffer,data.byteOffset,data.byteLength)
+    for(let i=0;i<data.byteLength;i+=2)this.ring[this.total++%this.ring.length]=view.getInt16(i,true)
+  }
+  excerpt(start,count){
+    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(count)||count<rate/5||count>rate*8||
+        start<Math.max(0,this.total-this.ring.length)||start+count>this.total)return null
+    const samples=new Int16Array(count+11200)
+    for(let i=0;i<count;i++)samples[3200+i]=this.ring[(start+i)%this.ring.length]
+    return samples
+  }
+  clear(){
+    this.worker.signal?.removeEventListener('abort',this.revoke)
+    this.closed=true
+    this.revoke()
+    this.queue=[]
+  }
+  update({draft,segments,missed}){
+    if(this.closed)return {draft:'',segments:[],missed:true}
+    if(missed)for(const item of this.queue){item.invalid=true;item.row.review=true;delete item.row.alternate}
+    for(const {text,review,start,count} of segments){
+      const item={row:{text,review:!!review||!!missed}}
+      if(!this.disabled&&!missed&&!this.queue.length&&valid(text)){
+        const pcm=this.excerpt(start,count)
+        if(pcm){
+          item.wait=true
+          item.pcm=pcm
+          this.worker.read(pcm).then(other=>{
+            if(this.closed||item.invalid)return
+            if(agrees(text,other))item.row.review=false
+            else if(valid(other)&&letters(other)!==letters(text)){
+              // Even a high SAPI confidence can hide short homophones.
+              // Any disagreement is for the speaker to resolve.
+              item.row.review=true
+              if(other.length>=2&&other.length<=600)item.row.alternate=other
+            }
+          }).catch(()=>{}).finally(()=>{pcm.fill(0);item.wait=false})
+        }
+      }
+      this.queue.push(item)
+    }
+    if(this.queue.length>16)throw Error('听写处理跟不上，请稍后重新开始。')
+    const ready=[]
+    while(this.queue.length&&!this.queue[0].wait)ready.push(this.queue.shift().row)
+    const result={draft:[...this.queue.map(x=>x.row.text),draft].filter(Boolean).join(' '),segments:ready,missed}
+    if(this.queue.length)result.verifying=true
+    return result
+  }
+}

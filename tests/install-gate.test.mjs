@@ -13,11 +13,11 @@ test('idle install requires five minutes and all opt-ins, no dirty surfaces or l
   const w=ok=>({isDestroyed:()=>false,webContents:{isDestroyed:()=>false,executeJavaScript:async()=>ok}})
   assert(await rendererClear(w(true),null,true));assert(!await rendererClear(w(true),w(false),true));assert(!await rendererClear(null,null,true))
 })
-const windowFor=(dataset={updateClear:'1'},sync='',dialog=false)=>({
+const windowFor=(dataset={updateClear:'1'},sync='',dialog=false,draftRevision)=>({
   isDestroyed:()=>false,webContents:{isDestroyed:()=>false,executeJavaScript:async script=>{
     const result=runInNewContext(script,{document:{
       documentElement:{dataset},querySelector:selector=>selector==='[data-draft-sync]'?
-        sync?{dataset:{draftSync:sync}}:null:dialog?{}:null
+        sync?{dataset:{draftSync:sync,draftRevision}}:null:dialog?{}:null
     }})
     return structuredClone(result)
   }}
@@ -75,4 +75,23 @@ test('pet allows only a visible, exact request and cannot persist or elevate per
   assert(!petRequest({tool:'Browser',summary:'form',webOrigin:'example.org'}))
   const plan=petRequest({tool:'AskUser',summary:'pick',callId:'plan',options:['a','b']})
   petDecision(jobs,plan,where,{call:'plan',kind:'choose',choice:1});assert.deepEqual(calls.at(-1),['a','b','plan',null,1])
+})
+
+test('only the exact saved active draft can release a deliberate install, never idle or a different blocker',async()=>{
+  const rev='bc'.repeat(32),verify=v=>v===rev
+  const w=(issue='draft',sync='saved',id=rev)=>windowFor({updateClear:'0',updateReasons:issue},sync,false,id)
+  const check=(main,v=verify,idle=false,quick)=>inspectInstall(()=>({}),main,quick,idle,v)
+  assert.deepEqual(await check(w()),[])
+  assert.deepEqual(await check(w(),()=>Promise.resolve(true)),['draft'])
+  assert.deepEqual(await check(w(),()=>false),['draft'])
+  assert.deepEqual(await check(w('draft','saved','bad')),['draft'])
+  assert.deepEqual(await check(w('draft','saved','ab'.repeat(32))),['draft'])
+  assert.deepEqual(await rendererReasons(w(),null,true,verify),['draft'])
+  assert.deepEqual(await check(w('draft,files')),['draft','files'])
+  assert.deepEqual(await check(w('draft,other')),['draft','other'])
+  assert.deepEqual(await check(w('draft','pending')),['draft','pending'])
+  assert.deepEqual(await check(w('draft','conflict')),['draft','conflict'])
+  assert.deepEqual(await check(w(),verify,false,w()),['quick'])
+  assert.deepEqual(await inspectInstall(()=>({audio:true}),w(),null,false,verify),['audio'])
+  assert.deepEqual(await rendererReasons(w()),['draft'])
 })

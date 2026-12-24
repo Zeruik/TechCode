@@ -3,7 +3,9 @@ import {AudioLines,PhoneOff,Mic,MicOff,Send,Volume2,CircleStop,Check,Trash2} fro
 import {Dialog,call} from './widgets.jsx'
 import {tr} from './i18n.mjs'
 import {encode,quietVoice,roomDictation} from './voice-ui.jsx'
-import {joinDictation} from './live-mic.mjs'
+import {joinDictation,voiceNoteLimit,voiceQuestionLimit} from './live-captions.mjs'
+import {CaptionKit} from './voice-kit.jsx'
+import {LiveConversation} from './voice-conversation.mjs'
 import {holdAudio,readAloud} from './voice-local.mjs'
 import {playAnswer} from './voice-playback.mjs'
 import {supportsCorrection} from './voice-duplex.mjs'
@@ -15,7 +17,37 @@ import './voice-room.css'
 const sounds={tap:'短促敲击',key:'高频短响',tone:'稳定音调',low:'低频响动',rustle:'摩擦声',burst:'气流声',other:'其他声响'}
 const time=us=>(us/1e6).toFixed(2)+' s'
 
+function LivePanel({state,session,hang}){
+  const caption=useRef(null)
+  useEffect(()=>{if(caption.current)caption.current.scrollTop=caption.current.scrollHeight},[state.text,state.draft])
+  const muted=state.mic==='muted'
+  const active=state.mic==='listening'
+  const output=state.stage==='speaking'
+  const phase=state.verifying?'正在本机核对插话':output?(state.held?'已暂停朗读，正在听':'正在朗读'):state.stage?'等待本机回复':''
+  return <section className="roomLive">
+    <div role="status" data-on={active}>
+      <AudioLines size={18}/>
+      <strong>{muted?'已静音':active?'正在听':'正在打开麦克风'}</strong>
+      {phase&&<span>{tr(phase)}</span>}
+    </div>
+    <div className="roomWords" ref={caption}>
+      {state.text}
+      {!!state.draft&&<em>{state.text?' ':''}{state.draft}</em>}
+      {!state.text&&!state.draft&&<small>{muted?'麦克风已关闭。':'说话时这里会显示实时字幕。'}</small>}
+    </div>
+    {!!state.warning&&<small className="roomWarning">{tr(state.warning)}</small>}
+    <div className="roomBar">
+      <button aria-pressed={muted} onClick={()=>muted?session.start():session.mute()}>
+        {muted?<MicOff size={16}/>:<Mic size={16}/>}{muted?'解除静音':'静音'}</button>
+      {state.stage&&<button onClick={()=>session.stopReply()}><CircleStop size={16}/>{output?'停止朗读':'停止回答'}</button>}
+      <button onClick={()=>session.close()}>切回手动</button>
+      <button className="roomStop" onClick={hang}><PhoneOff size={15}/>挂断</button>
+    </div>
+  </section>
+}
+
 export function VoiceRoom({s,locked,close,add}){
+  const [continuous,display]=useState(null),conversation=useRef(null)
   const [room,setRoom]=useState(null),[status,setStatus]=useState('opening')
   const [note,tell]=useState(''),[lines,show]=useState([]),[input,change]=useState('')
   const [review,reviewing]=useState(false),[uncertain,warn]=useState(false)
@@ -99,7 +131,38 @@ export function VoiceRoom({s,locked,close,add}){
     active.current=null
     setStatus('')
   }
+  function reviewQuestion(value){
+    if(input||status||!room||confirm)return
+    conversation.current?.close()
+    clearCaption()
+    change(value);reviewing('self');warn(true);ack(false);tell('')
+    requestAnimationFrame(()=>box.current?.focus())
+  }
+  function startConversation(){
+    if(!room?.model||conversation.current||muted||guest||input||status||active.current||document.hidden||confirm)return
+    clearCaption();allowOver(false);tell('')
+    const key=room.key
+    const instance=new LiveConversation({
+      mic:opts=>roomDictation(key,opts),
+      rpc:(kind,params)=>rpc(kind,params,key),
+      next:()=>++seq.current,
+      emit:display,
+      line:row=>show(rows=>{
+        if(!row.serial||row.question)return [...rows,{...row,include:false}]
+        return rows.map(item=>item.serial===row.serial?{...item,...row}:item)
+      }),
+      finish:message=>{
+        if(conversation.current!==instance)return
+        conversation.current=null
+        display(null)
+        if(message)tell(tr(message))
+      }
+    })
+    conversation.current=instance
+    instance.start()
+  }
   function end(){
+    conversation.current?.close()
     endTurn()
     if(session.current)rpc('end').catch(()=>{})
     session.current=null
@@ -116,9 +179,13 @@ export function VoiceRoom({s,locked,close,add}){
     }
     const off=window.desktop.listen(e=>{if(e.type==='quiet')quiet()})
     const visible=()=>{if(document.hidden)quiet()}
-    const blur=()=>{invite(false);closeInput()}
+    const blur=()=>{
+      conversation.current?.close('通话已结束，录音不会自动恢复。')
+      invite(false);closeInput()
+    }
     document.addEventListener('visibilitychange',visible)
     const deviceChanged=()=>{
+      conversation.current?.close()
       audioGeneration.current++
       allowOver(false)
       auto(false)
@@ -130,7 +197,7 @@ export function VoiceRoom({s,locked,close,add}){
     window.addEventListener('blur',blur)
     window.addEventListener('pagehide',quiet)
     window.speechSynthesis?.getVoices()
-    rpc('open',{chat:s.chat,project:s.project}).then(value=>{
+    rpc('open',{chat:s.chat,project:s.project,scratch:!s.current&&!s.chat}).then(value=>{
       if(left){rpc('end',{},value.key).catch(()=>{});return}
       session.current=value
       setRoom(value);setStatus('')
@@ -147,7 +214,7 @@ export function VoiceRoom({s,locked,close,add}){
   function hang(){
     end();askStop(null);markers(null);invite(false)
     if(summary!==null){if(!summary.trim())close();else discarding(true);return}
-    if(!lines.length&&!input.trim()){close();return}
+    if(!lines.length&&!input.trim()&&!continuous?.draft&&!continuous?.text){close();return}
     // Only deliberately selected, confirmed user lines enter the summary.
     // Provisional captions and assistant claims are never source material.
     revise(roomSummary(lines,tr(guestLabel)))
@@ -156,6 +223,7 @@ export function VoiceRoom({s,locked,close,add}){
     const key=e=>{
       if(e.key!=='Escape'||e.isComposing)return
       e.preventDefault()
+      if(conversation.current)return conversation.current.close()
       if(confirm)return askStop(null)
       if(status==='speaking'||active.current?.capture)return endTurn()
       if(discard)discarding(false)
@@ -178,7 +246,7 @@ export function VoiceRoom({s,locked,close,add}){
       commit:segments=>{
         if(turn!==active.current)return
         const next=joinDictation(text,segments)
-        if(next.length>600)throw Error('本段最多 600 字，末句未加入。请核对后分段继续。')
+        if(next.length>voiceNoteLimit)throw Error('本次要点已满，请先挂断并整理。')
         text=next
         provisional.current=true
         change(text);reviewing('self');ack(false)
@@ -266,10 +334,10 @@ export function VoiceRoom({s,locked,close,add}){
     const question=input.trim()
     if(!room||!question||confirm||status&&status!=='speaking'||document.hidden)return
     if(!captionAction(review,acknowledged,local?'ask':'note'))return
-    if(lines.length>=40)return tell(tr('本次要点已满，请先挂断并整理。'))
+    if(!local&&lines.reduce((n,row)=>n+(row.manualNote?row.question.length+1:0),question.length)>roomLimit)return tell(tr('本次要点已满，请先挂断并整理。'))
     if(!local){
       endTurn()
-      show(rows=>[...rows,{question,include:review!=='guest'&&!uncertain,guest:review==='guest'}])
+      show(rows=>[...rows,{question,manualNote:true,include:review!=='guest'&&!uncertain,guest:review==='guest'}])
       change('');clearCaption();tell('')
       return
     }
@@ -303,10 +371,29 @@ export function VoiceRoom({s,locked,close,add}){
   const talkState=listening?.decoding?'正在本机核对插话':listening?.listening?
     listening.lowered?'可能在讲话 · 朗读已压低':listening.out?'朗读中 · 正在听插话':'朗读已停 · 麦克风仍在听':null
   return <Dialog title={summary===null?'语音对话':'通话摘要'} styleName="voiceRoom" close={hang}>
-    <div className="roomIdentity"><span className="truncate">{s.current.title}</span>
+    <div className="roomIdentity"><span className="truncate">{s.current?.title||tr('新对话')}</span>
       <small className="truncate">{room?.model||'仅记要点'}</small></div>
     {summary!==null?<div className="roomEnd">
       <p>仅包含你勾选的原话。保存会追加到本对话草稿，并设为本轮不计入记忆。已共享的草稿可在手机查看。</p>
+      {lines.some(row=>!row.include)&&<details className="roomRecap">
+        <summary>从本次通话补充原话</summary>
+        <div>{lines.map((row,index)=>{
+          if(row.include)return null
+          const insert=question=>{
+            const fragment=roomSummary([{...row,question,include:true}],tr(guestLabel))
+            revise(value=>value?value+'\n'+fragment:fragment)
+            show(rows=>rows.map((old,i)=>i===index?{...old,include:true}:old))
+          }
+          return <article key={index}>
+            <button disabled={discard} onClick={()=>insert(row.question)}>
+              <span>{row.question}</span><small>{row.review?'核对后加入':'加入摘要'}</small>
+            </button>
+            {row.alternate&&<button disabled={discard} onClick={()=>insert(row.alternate)}>
+              <span>{row.alternate}</span><small>采用另一种听法</small>
+            </button>}
+          </article>
+        })}</div>
+      </details>}
       <textarea autoFocus aria-label="通话摘要" placeholder="决定、待办或未解决的问题" value={summary} maxLength={roomLimit} onChange={e=>revise(e.target.value)}/>
       {!!input&&<p>未提交的字幕或输入未加入摘要。</p>}
         {summary.length>roomLimit&&<p role="alert">{tr('摘要过长，请缩短后保存。')} {summary.length} / {roomLimit}</p>}
@@ -319,13 +406,21 @@ export function VoiceRoom({s,locked,close,add}){
         {!lines.length&&<div className="roomIntro">
           <AudioLines size={34}/>
           <strong>只讨论，不执行操作</strong>
-          <p>{s.os==='Windows'?'点「连续听写」可边说边看，或按住说完一句。请单人近讲，核对后再发。不会保存原始录音。':'输入文字，核对后提问或记为要点。'}</p>
-          <p>{room?.model?'只有确认的文字会交给本机模型。通话只参考最近三轮。':'可先记要点。问答需要选择本机 Ollama 模型。'}</p>
+          {continuous?<p>可以一直接着说，也可以随时打断。说「先别说」只停止朗读。</p>:<>
+          <p>{s.os==='Windows'?'连续通话可以随时打断。只想记录时选「连续听写」，核对后再发。不会保存原始录音。':'输入文字，核对后提问或记为要点。'}</p>
+          {!room?.model&&<p>可先记要点。问答需要选择本机 Ollama 模型。</p>}
+          </>}
         </div>}
-        {lines.map(({question,answer,include,guest},index)=><article key={index}>
+        {lines.map(({question,answer,include,guest,review:unverified,alternate,stopped,joined,error},index)=><article key={index}>
           <label><input type="checkbox" checked={include} onChange={()=>show(rows=>rows.map((v,i)=>i===index?{...v,include:!v.include}:v))}/>
             <span>{guest&&<b>{tr(guestLabel)} · </b>}{question}</span><small>加入摘要</small></label>
+          {unverified&&<small>待核对，未提问</small>}
+          {unverified&&alternate&&<button className="roomAlternate" disabled={!!input||!!status||!room||!!confirm}
+            onClick={()=>reviewQuestion(alternate)}><small>另一种听法，点此核对</small><span>{alternate}</span></button>}
+          {(unverified||error)&&!input&&!status&&room&&!confirm&&<button className="roomCorrect"
+            onClick={()=>reviewQuestion(question)}>{continuous?'切回手动并修改':'修改后提问'}</button>}
           {answer&&<div>{answer}</div>}
+          {stopped&&<small>{error?tr(error):tr(joined?'已合并到下一句':'已打断')}</small>}
         </article>)}
       </div>
       {!!track?.marks.length&&<details className="roomTrace">
@@ -334,17 +429,27 @@ export function VoiceRoom({s,locked,close,add}){
           {track.marks.map(m=><div key={m.atUs}><time>{time(m.atUs)} – {time(m.untilUs)}</time> · {tr(sounds[m.shape])}</div>)}
         </details>}
       <div className="roomInput">
+        {continuous?<LivePanel state={continuous} session={conversation.current} hang={hang}/>:<>
+        {s.os==='Windows'&&room?.model&&supportsCorrection(s.language)&&!input&&!muted&&!guest&&!status&&!confirm&&<div className="roomBar roomCall">
+          <div id="roomPolicy">单人近讲，建议戴耳机。说完一句自动交给本机模型回答。切出窗口即停止。</div>
+          <button className="roomPost" onClick={startConversation} aria-describedby="roomPolicy"><AudioLines size={17}/>开始连续通话</button>
+        </div>}
         <div role="status" data-on={live?.phase==='listening'||status==='recording'||status==='listening'||!!listening?.listening}>
-          {live?<>{tr(live.phase==='opening'?'准备本机听写…':live.phase==='ending'?'正在整理末句…':'听写中')} · {caption.length}/600</>:talkState?tr(talkState):note||({opening:tr('正在准备'),starting:tr('正在打开麦克风'),listening:tr('正在采样环境声 · 不转写'),recording:tr('录音中，松开转写'),decoding:tr('正在本机转写'),answering:tr('等待本机回复'),speaking:tr('正在朗读')})[status]||
+          {live?<>{tr(live.phase==='opening'?'准备本机听写…':live.phase==='ending'?'正在整理末句…':'听写中')} · {caption.length}/{voiceNoteLimit}</>:talkState?tr(talkState):note||({opening:tr('正在准备'),starting:tr('正在打开麦克风'),listening:tr('正在采样环境声 · 不转写'),recording:tr('录音中，松开转写'),decoding:tr('正在本机转写'),answering:tr('等待本机回复'),speaking:tr('正在朗读')})[status]||
            (review?uncertain?'识别不确定，请核对。多人同时说话请丢弃重录。':'请核对字幕。':muted?'已静音':'按住说或输入文字')}</div>
+        </>}
+        {s.os==='Windows'&&room?.model&&(!s.language||['zh','zh-CN'].includes(s.language))&&
+          <CaptionKit rpc={rpc} live={!!continuous} busy={!!status||!!confirm||guest}/>}
         {s.os==='Windows'&&room&&<div className="roomBar roomSources">
           <AppSound rpc={rpc}/>
-          <label title="仅在你启动采样或按住说时分析，不记录原声。"><input type="checkbox" checked={ambient} onChange={e=>environment(e.target.checked)}/>环境声提示</label>
-          {ambient&&<button disabled={!active.current?.ambientOnly&&(!canHold||!!status||guest)} onClick={()=>active.current?.ambientOnly?endTurn():press(true)}>
+          {!continuous&&<label title="仅在你启动采样或按住说时分析，不记录原声。"><input type="checkbox" checked={ambient} onChange={e=>environment(e.target.checked)}/>环境声提示</label>}
+          {!continuous&&ambient&&<button disabled={!active.current?.ambientOnly&&(!canHold||!!status||guest)} onClick={()=>active.current?.ambientOnly?endTurn():press(true)}>
             {active.current?.ambientOnly?'停止采样':'测 3 秒环境声'}</button>}
         </div>}
-        <textarea ref={box} aria-label="核对字幕或输入文字" maxLength={600} rows={2} value={caption}
+        {!continuous&&<>
+        <textarea ref={box} aria-label="核对字幕或输入文字" maxLength={voiceNoteLimit} rows={2} value={caption}
           disabled={!idle||disabled} placeholder="核对字幕或输入文字" onChange={e=>edit(e.target.value)}/>
+        {input.length>voiceQuestionLimit&&!live&&<small>长段已留在通话中，请分段提问。</small>}
         {review&&!confirm&&!live?<div className="roomBar roomConsent">
           <label><input type="checkbox" checked={acknowledged} onChange={e=>ack(e.target.checked)}/>
             {review==='guest'?'对方同意，仅留匿名要点':'已核对，只有我说的话'}</label>
@@ -373,7 +478,7 @@ export function VoiceRoom({s,locked,close,add}){
           </>}
           {live?<button onClick={endTurn}>取消末句</button>:<>
           <button disabled={disabled||!idle||!input.trim()||!captionAction(review,acknowledged,'note')} onClick={()=>ask(false)}>记为要点</button>
-          {room?.model&&review!=='guest'&&<button className="roomPost" disabled={!idle||!input.trim()||!captionAction(review,acknowledged,'ask')} onClick={()=>ask(true)}><Send size={15}/>确认提问</button>}
+          {room?.model&&review!=='guest'&&<button className="roomPost" disabled={!idle||!input.trim()||input.length>voiceQuestionLimit||!captionAction(review,acknowledged,'ask')} onClick={()=>ask(true)}><Send size={15}/>确认提问</button>}
           </>}
         </div>
         <div className="roomBar">
@@ -392,6 +497,7 @@ export function VoiceRoom({s,locked,close,add}){
           {locked&&room&&<button onClick={stopTask}><CircleStop size={15}/>停止任务</button>}
           <button className="roomStop" onClick={hang}><PhoneOff size={15}/>挂断</button>
         </div>
+        </>}
         </>}
       </div>
     </>}

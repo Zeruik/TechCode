@@ -712,7 +712,7 @@ function App(){
         <button className={'control '+(!connected?'warm':'')} disabled={locked} title={provider==='relay'&&s.relay||local&&s.localService?.url||providers[provider].endpoint} onClick={()=>connect(provider)}><I icon={local?Monitor:Cloud} size={15}/>{connected?(local?'本机接口':providers[provider].brand+' API'):status(s,provider)}</button>
         <span className="spacer"/>
         <IconBtn icon={GoalIcon} label="目标模式" size={16} onClick={openGoal}/>
-        {current&&locked&&<IconBtn icon={PhoneCall} label="语音对话" size={15} onClick={()=>M({type:'voiceRoom',key:draftKey})}/>}
+        <IconBtn icon={PhoneCall} label={locked?'语音对话':'通话'} size={15} disabled={!!dictating||submitting} onClick={()=>M({type:'voiceRoom',key:draftKey})}/>
         <IconBtn icon={MessagesSquare} label="引用其他对话" size={15} onClick={()=>M({type:'share'})}/>
         {team.enabled&&!locked&&<button className={'control '+(/^\/(?:team|分工) /.test(draft)?'warm':'')} title="要求主 Agent 先分派子任务"
           onClick={()=>{D(v=>/^\/(?:team|分工) /.test(v)?v.slice(v.indexOf(' ')+1):(!s.language||s.language==='zh-CN'?'/分工 ':'/team ')+v);focus()}}>先分工</button>}
@@ -912,7 +912,7 @@ function App(){
     </Dialog>}
     {modal?.type==='connect'&&<Connections s={s} initial={modal.id} close={closeModal} sync={S} notify={notify}/>}
     {modal?.type==='pref'&&<Studio levels={levels} access={access} trust={()=>M({type:'trust',scope:scope(s)})} tab={modal.tab} s={s} draft={draft} close={closeModal} theme={theme} connect={connect} notify={notify} act={act}/>}
-    {modal?.type==='voiceRoom'&&modal.key===draftKey&&current&&<VoiceRoom s={s} locked={locked} close={closeModal}
+    {modal?.type==='voiceRoom'&&modal.key===draftKey&&<VoiceRoom s={s} locked={locked} close={closeModal}
       add={text=>{
         if(!append(text))return false
         hideTurn(true)

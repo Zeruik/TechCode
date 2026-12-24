@@ -1,20 +1,8 @@
 import {watchTracks,stopTracks} from './voice-focus.mjs'
 
-// Commit complete segments once. The changing hypothesis is only a preview.
-// Keep dictated content editable and separate from all program actions.
-export function joinDictation(before,segments){
-  let value=before
-  for(const row of segments){
-    if(typeof row?.text!=='string'||!row.text.trim())continue
-    const text=row.text.trim()
-    const space=/[\p{L}\p{N}]$/u.test(value)&&/^[\p{L}\p{N}]/u.test(text)
-    value+=(space?' ':'')+text
-  }
-  if(value.length>64000)throw Error('草稿已达长度上限，请分段发送。')
-  return value
-}
+export {joinDictation} from './live-captions.mjs'
 
-export function streamMic({request,screen,report,commit,finished,focus}){
+export function streamMic({request,screen,report,commit,finished,focus,conversation,frame}){
   const token=crypto.randomUUID()
   const rpc=(kind,a={})=>request('dictation',{kind,token,screen,...a})
   let release,watch,media,ctx,source,node,seq=0,batch=[],next=0,tail=Promise.resolve()
@@ -53,12 +41,12 @@ export function streamMic({request,screen,report,commit,finished,focus}){
     const msg=e?.message
     end(typeof msg==='string'&&/[\u4e00-\u9fff]/.test(msg)?msg:'听写中断，请检查麦克风和 Windows 语音语言包。')
   }
-  function update({draft,segments,missed:unclear}){
+  function update({draft,segments,missed:unclear,verifying}){
     if(closed)return
-    if(segments.length)commit(segments)
+    if(segments.length)commit(segments,{missed:unclear})
     review||=segments.some(row=>row.review)
     missed||=!!unclear
-    report({token,phase:finishing?'ending':'listening',draft,review,missed})
+    report({token,phase:finishing?'ending':'listening',draft,review,missed,unclear:!!unclear,verifying:!!verifying})
   }
   function flush(){
     if(!batch.length)return
@@ -87,8 +75,12 @@ export function streamMic({request,screen,report,commit,finished,focus}){
       return
     }
     node.port.postMessage('read')
-    batch.push(block)
-    try{if(batch.length>=6)flush()}catch(e){error(e)}
+    try{
+      frame?.(block)
+      if(closed){block.fill(0);return}
+      batch.push(block)
+      if(batch.length>=6)flush()
+    }catch(e){block.fill(0);error(e)}
   }
   async function finish(){
     if(closed||finishing)return
@@ -114,7 +106,7 @@ export function streamMic({request,screen,report,commit,finished,focus}){
       if(document.hidden||!document.hasFocus())return cancel()
       ctx=new AudioContext({sampleRate:16000})
       if(!ctx.audioWorklet||ctx.sampleRate!==16000)throw Error(lost)
-      await Promise.all([ctx.resume(),ctx.audioWorklet.addModule('./worker-voice.js'),rpc('start')])
+      await Promise.all([ctx.resume(),ctx.audioWorklet.addModule('./worker-voice.js'),rpc('start',conversation?{conversation,confirmed:true}:{})])
       if(closed)return
       const selected=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true},video:false})
       if(closed){stopTracks(selected);return}

@@ -1,3 +1,5 @@
+import {SentenceReview} from './voice-review.mjs'
+import {FinalCaptions,validCallId} from './live-captions.mjs'
 import {startLocalStream} from './voice-stream.win.mjs'
 
 const ended='听写已停止。已转写的文字保留在草稿。'
@@ -9,14 +11,24 @@ export async function dictation(audio,id,args,context,create=startLocalStream){
   let entry=current()
   const valid=()=>entry&&entry===current()&&!audio.holds.size&&!entry.ctl.signal.aborted&&entry.same()
   try{
-    if(typeof token!=='string'||!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(token))throw Error(ended)
+    if(!validCallId(token))throw Error(ended)
     if(kind==='cancel')return !!entry?.same&&audio.cancel(id,token)
     if(kind==='start'){
       if(entry||audio.holds.size||!context.same())throw Error('请先结束当前录音，再开启连续听写。')
       entry={provider:context.screen?'local-screen':'local-dictation',kind:'loading',token,time:Date.now(),
         ctl:new AbortController(),same:context.same,roomKey:context.roomKey,seq:0}
+      if(args.conversation!==undefined){
+        if(context.screen||!context.roomKey||!validCallId(args.conversation)||args.confirmed!==true)throw Error(ended)
+        entry.conversation=args.conversation
+        entry.captions=new FinalCaptions()
+        if(context.verifier)entry.review=new SentenceReview(context.verifier)
+        entry.ctl.signal.addEventListener('abort',()=>{
+          entry.captions.clear()
+          entry.review?.clear()
+        },{once:true})
+      }
       audio.pending.set(id,entry)
-      entry.speech=create(context.language,entry.ctl.signal)
+      entry.speech=create(context.language,entry.ctl.signal,!!entry.review,!!entry.conversation)
       await entry.speech.ready
       if(!valid())throw Error(ended)
       entry.kind='start';entry.time=Date.now()
@@ -27,6 +39,7 @@ export async function dictation(audio,id,args,context,create=startLocalStream){
     if(entry?.token!==token||!entry?.speech||!valid())throw Error(ended)
     if(kind==='capture'&&entry.kind==='start'&&audio.microphone(id)){
       entry.kind='stream'
+      if(entry.conversation)context.prepare?.(entry)
     }else if(kind==='chunk'&&entry.kind==='stream'&&seq===entry.seq){
       if(!(data instanceof Uint8Array)||data.byteLength<2||data.byteLength>12800||data.byteLength%2)throw Error(ended)
       ++entry.seq
@@ -40,7 +53,11 @@ export async function dictation(audio,id,args,context,create=startLocalStream){
     }else throw Error(ended)
     clearTimeout(entry.timer)
     entry.timer=setTimeout(()=>audio.cancel(id,token),5000)
-    return kind==='capture'?true:entry.speech.push(data)
+    if(kind==='capture')return true
+    entry.review?.record(data)
+    const raw=entry.speech.push(data)
+    const result=entry.review?entry.review.update(raw):raw
+    return entry.captions?entry.captions.observe(result):result
   }catch(error){
     if(entry?.token===token&&entry===current()&&entry?.same)audio.cancel(id,token)
     throw error

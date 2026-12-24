@@ -53,17 +53,23 @@ export function installMessage(reasons,restart=false){
 const probe=idle=>`(() => {
   const {updateClear,updateReasons}=document.documentElement.dataset
   const issues=updateClear==='1'?[]:(updateReasons||'main').split(',')
-  const sync=document.querySelector('[data-draft-sync]')?.dataset.draftSync
+  const mirror=document.querySelector('[data-draft-sync]')?.dataset
+  const sync=mirror?.draftSync
   if(sync&&sync!=='saved')issues.push(sync)
   if(${idle===true}&&document.querySelector('.scrim:not(:has(.autoUpdateNotice)),.pop,.ideMenu,.palette,.dividing,dialog[open]'))issues.push('modal')
+  if(!${idle===true}&&issues.length===1&&issues[0]==='draft'&&sync==='saved'&&mirror.draftRevision)
+    return {draftRevision:mirror.draftRevision}
   return issues.length?issues:true
 })()`
-export async function rendererReasons(main,quick,idle=false){
+export async function rendererReasons(main,quick,idle=false,verifyDraft){
   const inspect=async(w,role)=>{
     try{
       if(!w||w.isDestroyed()||w.webContents.isDestroyed())return role==='quick'?[]:['main']
       const result=await w.webContents.executeJavaScript(probe(idle))
       if(result===true)return []
+      if(!idle&&role==='main'&&typeof result?.draftRevision==='string'){
+        return /^[a-f0-9]{64}$/.test(result.draftRevision)&&verifyDraft?.(result.draftRevision)===true?[]:['draft']
+      }
       if(role==='quick'||!Array.isArray(result)||!result.length)return [role]
       return result.map(key=>typeof key==='string'&&(key==='dirty'||Object.hasOwn(surface,key))?key:'main')
     }catch{return [role]}
@@ -76,9 +82,9 @@ export async function rendererReasons(main,quick,idle=false){
 export async function rendererClear(main,quick,idle=false){
   return !(await rendererReasons(main,quick,idle)).length
 }
-export async function inspectInstall(snapshot,main,quick,idle=false){
+export async function inspectInstall(snapshot,main,quick,idle=false,verifyDraft){
   const before=installReasons(snapshot(),idle)
   if(idle&&before.length)return before
-  const windows=await rendererReasons(main,quick,idle)
+  const windows=await rendererReasons(main,quick,idle,verifyDraft)
   return [...new Set([...before,...windows,...installReasons(snapshot(),idle)])]
 }

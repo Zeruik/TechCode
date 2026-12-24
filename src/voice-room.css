@@ -59,3 +59,41 @@
 .voiceRoom .roomInput{max-height:65vh;overflow:auto;overscroll-behavior:contain}
 .voiceRoom [role=status][data-on=true]{color:var(--accent);font-weight:600}
 @media(max-height:720px){.voiceRoom .roomIntro svg{display:none}.voiceRoom .roomFeed{min-height:96px}}
+
+
+.voiceRoom .roomCall{padding:11px 12px;border-radius:15px;background:color-mix(in srgb,var(--accent) 5%,var(--card));gap:12px}
+.voiceRoom .roomCall>div{flex:1 1 216px;color:var(--sub);line-height:1.6;font-size:12px}
+.voiceRoom .roomCall .roomPost{min-height:42px;font-weight:600}
+.voiceRoom .roomFeed article>small,.voiceRoom .roomWords small{font-size:12px;color:var(--sub)}
+.voiceRoom .roomLive{display:grid;gap:12px}
+.voiceRoom .roomLive [role=status]{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.voiceRoom .roomLive [role=status] span{margin-left:auto;color:var(--sub);font-weight:400}
+.voiceRoom .roomWords{font-size:17px;line-height:1.65;max-height:20vh;min-height:64px;overflow:auto;overflow-wrap:anywhere;background:var(--nav);padding:12px 16px;border-radius:14px;user-select:text}
+.voiceRoom .roomWords em{color:var(--sub);font-style:normal;border-bottom:1px dotted currentColor}
+.voiceRoom .roomWarning{color:var(--accent);font-size:12px;line-height:1.5}
+.voiceRoom .roomLive button{min-height:42px}
+@media(max-height:680px){.voiceRoom .roomInput{max-height:57vh}.voiceRoom .roomIntro p{line-height:1.4;margin:3px 0}.voiceRoom .roomCall{padding:7px 9px}}
+
+
+.voiceRoom .roomKit{font-size:12px;gap:7px;flex-wrap:wrap}
+.voiceRoom .roomKit span{display:flex;align-items:center;gap:6px}
+.voiceRoom .roomKit small{color:var(--sub);font-size:12px;line-height:1.5;flex:1 1 200px}
+.voiceRoom .roomKit button,.voiceRoom .roomCorrect{color:var(--sub);font-size:12px;padding:4px 9px;min-height:32px}
+.voiceRoom .roomCorrect{justify-self:start;color:var(--accent);border-radius:10px;border:1px solid var(--line)}
+.voiceRoom .roomCorrect:hover{background:var(--nav)}
+.voiceRoom .roomKit button:enabled:hover{color:var(--fg)}
+
+
+.voiceRoom .roomAlternate{display:grid;gap:6px;justify-self:start;max-width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 12px;overflow-wrap:anywhere;text-align:left}
+.voiceRoom .roomAlternate small{color:var(--sub)}
+.voiceRoom .roomAlternate:not(:disabled):hover{background:var(--nav)}
+.voiceRoom .roomFeed{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--sub) 46%,transparent) transparent}
+
+.roomRecap{min-width:0;overflow-wrap:anywhere}
+.roomRecap summary{cursor:pointer;font-size:13px;line-height:1.5;font-weight:500}
+.roomRecap>div{margin-top:8px;max-height:min(180px,24vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.roomRecap article{background:var(--nav);border-radius:12px;padding:4px;margin-bottom:5px}
+.voiceRoom .roomRecap article button{display:flex;align-items:center;justify-content:space-between;text-align:start;width:100%;gap:12px;height:auto;min-height:36px;white-space:normal;padding:6px 9px;border-radius:9px;line-height:1.45}
+.roomRecap article button small{color:var(--accent);flex:none}
+.roomRecap article button span{min-width:0;overflow-wrap:anywhere}
+.roomRecap article button:hover,.roomRecap article button:focus-visible{background:var(--hover)}

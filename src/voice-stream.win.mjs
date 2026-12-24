@@ -83,13 +83,42 @@ public sealed class DictateLocal {
           rec.LoadGrammar(shortcut);
         }catch(ArgumentException){}catch(InvalidOperationException){}catch(NotSupportedException){}
       }
+      if(Environment.GetEnvironmentVariable("TC_CALL")=="1"&&(engine.Culture.Name=="zh-CN"||engine.Culture.Name=="en-US")){
+        try{
+          var pause=new GrammarBuilder();
+          pause.Culture=engine.Culture;
+          pause.Append(engine.Culture.Name=="zh-CN"?
+            new Choices("先别说","别说了","等一下","请等一下","先停一下","停止朗读","暂停","打住","先别说了","停一下"):
+            new Choices("stop","pause","please stop","hold on","stop talking","please wait"));
+          rec.LoadGrammar(new Grammar(pause));
+          // Brief listener acknowledgements can sound like unrelated
+          // homophones in unrestricted dictation. Keep these call-only.
+          var listener=new GrammarBuilder();
+          listener.Culture=engine.Culture;
+          listener.Append(engine.Culture.Name=="zh-CN"?
+            new Choices("哦","嗯","嗯嗯","嗯哼","对","是啊","好","好的","是的","知道了","我在听","你继续","没错"):
+            new Choices("ok","okay","yes","yeah","right","mm-hmm","I see","go on","uh huh"));
+          rec.LoadGrammar(new Grammar(listener));
+        }catch(ArgumentException){}catch(InvalidOperationException){}catch(NotSupportedException){}
+      }
       rec.EndSilenceTimeout=TimeSpan.FromMilliseconds(360);
       rec.EndSilenceTimeoutAmbiguous=TimeSpan.FromMilliseconds(680);
       rec.InitialSilenceTimeout=TimeSpan.Zero;
       rec.BabbleTimeout=TimeSpan.Zero;
       bool okay=false;
       rec.SpeechHypothesized+=(o,e)=>send("H",e.Result.Text);
-      rec.SpeechRecognized+=(o,e)=>send(e.Result.Confidence<0.8?"U":"F",e.Result.Text);
+      bool timed=Environment.GetEnvironmentVariable("TC_TIMED")=="1";
+      rec.SpeechRecognized+=(o,e)=>{
+        bool certain=e.Result.Confidence>=0.8;
+        if(timed){
+          var clip=e.Result.Audio;
+          if(clip!=null){
+            send(certain?"C":"T",clip.AudioPosition.Ticks/625+" "+clip.Duration.Ticks/625+" "+e.Result.Text);
+            return;
+          }
+        }
+        send(certain?"F":"U",e.Result.Text);
+      };
       rec.SpeechRecognitionRejected+=(o,e)=>send("R","?");
       rec.RecognizeCompleted+=(o,e)=>{okay=e.Error==null&&!e.Cancelled;done.Set();};
       var format=new SpeechAudioFormatInfo(16000,AudioBitsPerSample.Sixteen,AudioChannel.Mono);
@@ -108,14 +137,19 @@ public sealed class DictateLocal {
 const unavailable='无法启动本机连续听写，请在 Windows 检查语音语言包。'
 const ended='听写已中断，已确认的文字仍在草稿中。'
 const locales=new Map([['zh-CN','zh-CN'],['zh','zh-CN'],['en','en-US'],['en-US','en-US'],['de','de-DE'],['fr','fr-FR'],['ja','ja-JP'],['es','es-ES']])
-export function speechEvents(){
+export function speechEvents(timed=false){
   let draft='',segments=[],missed=false
   return {
     push(line){
-      if(!/^[HFUR][A-Za-z0-9+/]{1,16384}={0,2}$/.test(line)||segments.length>=48)throw Error(ended)
+      if(!/^[HFURTC][A-Za-z0-9+/]{1,16384}={0,2}$/.test(line)||segments.length>=48)throw Error(ended)
       const text=Buffer.from(line.slice(1),'base64').toString('utf8').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu,' ').trim()
       if(!text||text.length>4096||text.includes('\ufffd'))throw Error(ended)
       draft=line[0]==='H'?text:''
+      if(line[0]==='T'||line[0]==='C'){
+        const fields=timed&&/^(\d{1,15}) (\d{1,8}) (.+)$/.exec(text)
+        if(!fields)throw Error(ended)
+        segments.push({text:fields[3],review:line[0]==='T',start:Number(fields[1]),count:Number(fields[2])})
+      }
       if(line[0]==='R')missed=true
       if(line[0]==='F'||line[0]==='U')segments.push({text,review:line[0]==='U'})
     },
@@ -127,14 +161,14 @@ export function speechEvents(){
     clear(){draft='';segments=[];missed=false}
   }
 }
-export function startLocalStream(language,signal){
+export function startLocalStream(language,signal,timed=false,conversation=false){
   const locale=locales.get(language)
   if(!locale||process.platform!=='win32')throw Error(unavailable)
   signal.throwIfAborted()
   const root=process.env.SystemRoot,cwd=path.join(root,'System32'),ps=path.join(cwd,'WindowsPowerShell','v1.0')
   const child=spawn(path.join(ps,'powershell.exe'),['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
-    {windowsHide:true,cwd,env:{TC_LOCALE:locale,SystemRoot:root,windir:root,Path:cwd,PSModulePath:path.join(ps,'Modules')}})
-  const events=speechEvents()
+    {windowsHide:true,cwd,env:{TC_LOCALE:locale,TC_CALL:conversation?'1':'0',TC_TIMED:timed?'1':'0',SystemRoot:root,windir:root,Path:cwd,PSModulePath:path.join(ps,'Modules')}})
+  const events=speechEvents(timed)
   let data='',seen=false,closing=false,stopped=false,gotEnd=false,resolveStart,rejectStart,resolveEnd,rejectEnd,timer
   const ready=new Promise((ok,no)=>{resolveStart=ok;rejectStart=no})
   const done=new Promise((ok,no)=>{resolveEnd=ok;rejectEnd=no})

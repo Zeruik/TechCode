@@ -1,5 +1,6 @@
 // Conversation-only, desktop-owned, transient. No execution tools, global
 // history, cloud credentials, or file paths are arguments to the local model.
+import {voiceQuestionLimit,validCallId,voiceIntent} from './live-captions.mjs'
 import {randomUUID} from 'node:crypto'
 import {startAppMeter} from './app-sound.mjs'
 import {localProfile} from './local-profile.mjs'
@@ -8,7 +9,7 @@ import {hasSecret,redact} from './providers.mjs'
 import {localTranscript,prepareCorrection} from './speech-window.mjs'
 import {speechEnds} from './voice-playback.mjs'
 import {supportsCorrection,correction,listeningLimit} from './voice-duplex.mjs'
-import {localSpeech} from './voice-render.win.mjs'
+import {localSpeech,localNarrator} from './voice-render.win.mjs'
 
 const changed='对话或模型已切换，请重新进入。'
 const offline='本机模型没有返回可用文本，请保留要点或稍后重试。'
@@ -17,7 +18,7 @@ const modelFor=s=>s.provider==='local' && (!s.localService || s.localService.kin
 const stamp=s=>JSON.stringify([s.project,s.chat,s.provider,s.models?.[s.provider],locale(s),modelFor(s)&&localProfile(s.localService,modelFor(s))])
 const check=(row)=>{if(!row)throw Error(changed)}
 function textOf(value) {
-  if(typeof value!=='string'||!value.trim()||value.length>600||hasSecret(value)||/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(value))
+  if(typeof value!=='string'||!value.trim()||value.length>voiceQuestionLimit||hasSecret(value)||/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(value))
     throw Error('请使用不含密钥的短句。')
   return value.trim()
 }
@@ -32,12 +33,27 @@ export function talkMessages(history,text) {
   return [{role:'system',content:'This is a private voice discussion. Reply in the language of the question, in two short spoken sentences. You have no tools or task authority. Do not claim to have executed, approved, stopped, saved or sent anything. Ask if essential context is missing.'},
     ...visible,{role:'user',content:text}]
 }
+const voiceOptions=info=>({...info.tuning?.options,num_ctx:Math.min(info.localContext||4096,4096)})
+// Only a locally verified Ollama model can be warmed. No utterance, prompt or
+// tool is attached. A partial sentence must not restart a cold model load.
+export async function warmVoiceModel(service,signal,checkModel=inspectModel,request=localRequest){
+  check(service.kind==='ollama'&&service.model)
+  const info=await checkModel(service.model,service,signal)
+  signal.throwIfAborted()
+  const res=await request(service,'chat',signal,{model:service.model,options:voiceOptions(info),stream:false})
+  let bytes=0
+  for await(const part of res){
+    signal.throwIfAborted()
+    if((bytes+=part.length)>8192)throw Error(offline)
+  }
+}
+
 export async function talkReply(service,messages,signal,checkModel=inspectModel,request=localRequest) {
   check(service.kind==='ollama'&&service.model)
   const info=await checkModel(service.model,service,signal)
   signal.throwIfAborted()
   const body={model:service.model,messages,stream:false,
-    options:{...info.tuning?.options,num_ctx:Math.min(info.localContext||4096,4096),num_predict:256,temperature:0.25}}
+    options:{...voiceOptions(info),num_predict:256,temperature:0.25}}
   if(info.levels.includes('none')&&info.levels.length>1)body.think=false
   const response=await request(service,'chat',signal,body)
   let size=0
@@ -57,8 +73,18 @@ export async function talkReply(service,messages,signal,checkModel=inspectModel,
 }
 
 export class TalkService {
-  constructor({audio,state,active,stopTask,transcribe=localTranscript,reply=talkReply,render=localSpeech}){
-    Object.assign(this,{audio,state,active,stopTask,transcribe,reply,render})
+  constructor({audio,state,active,stopTask,kit,transcribe=localTranscript,reply=talkReply,render=localSpeech,warm=warmVoiceModel}){
+    Object.assign(this,{audio,state,active,stopTask,kit,transcribe,reply,render,warm})
+  }
+  prepare(id,grant){
+    if(!grant?.conversation||grant.kind!=='stream'||this.audio.pending.get(id)!==grant||
+      grant.ctl.signal.aborted||!grant.same()||!this.mayDictate(id,grant.roomKey,grant.conversation)||this.active())return
+    const s=this.state(),service=localProfile(s.localService,modelFor(s))
+    if(grant.loading)return
+    // Scope preparation to the capture, not to an individual model reply.
+    // Failure only removes this optimization. A real turn reports the error.
+    const signal=AbortSignal.any([grant.ctl.signal,AbortSignal.timeout(45000)])
+    grant.loading=this.warm(service,signal).catch(()=>{})
   }
   silence(room){
     room.playback?.control?.abort()
@@ -72,15 +98,21 @@ export class TalkService {
     this.audio.cancel(room.id,turn.key)
     turn.control.abort()
   }
-  mayDictate(id,key){
+  mayDictate(id,key,conversation){
     const r=this.room
-    return !!r&&r.key===key&&r.id===id&&!r.playback&&!r.turn&&this.verify()
+    if(!r||r.key!==key||r.id!==id||!this.verify())return false
+    if(conversation===undefined)return !r.playback&&!r.turn
+    const s=this.state()
+    return validCallId(conversation)&&!!modelFor(s)&&supportsCorrection(locale(s))&&
+      (!r.turn||r.turn.conversation===conversation)&&(!r.playback||r.playback.conversation===conversation)
   }
   close(){
     if(!this.room)return
     const grant=this.audio.pending.get(this.room.id)
     if(grant?.roomKey===this.room.key)this.audio.cancel(this.room.id,grant.token)
     this.interrupt(this.room)
+    this.kit?.close()
+    this.room.narrator?.close()
     this.room.meter?.stop()
     this.silence(this.room)
     this.room.history.length=0
@@ -94,7 +126,7 @@ export class TalkService {
   async handle(id,a={}){
     const s=this.state()
     if(a.kind==='open'){
-      check(!this.audio.holds.size && s.chat && a.chat===s.chat && s.project===a.project)
+      check(!this.audio.holds.size && (s.chat||(!s.chat&&a.scratch===true)) && a.chat===s.chat && s.project===a.project)
       this.close()
       const key=randomUUID()
       this.room={id,key,scope:stamp(s),history:[],serial:0}
@@ -103,6 +135,15 @@ export class TalkService {
     const room=this.room
     check(room && room.key===a.key && room.id===id && this.verify())
     if(a.kind==='end'){this.close();return true}
+    if(a.kind==='kit'){
+      check(this.kit&&modelFor(s)&&['zh','zh-CN'].includes(locale(s)))
+      if(a.action==='status')return this.kit.status
+      if(a.action==='off')return this.kit.close()
+      check(a.confirmed===true&&!this.audio.pending.has(id)&&!room.playback&&!room.turn)
+      if(a.action==='load')return this.kit.use(false)
+      check(a.action==='download'&&this.kit.status.phase==='missing')
+      return this.kit.use(true)
+    }
     if(a.kind==='sources'){
       room.meter?.stop()
       const meter=room.meter=startAppMeter()
@@ -139,7 +180,8 @@ export class TalkService {
       const p=room.playback
       check(p?.duplex&&a.serial===p.serial&&!p.control)
       p.control=new AbortController()
-      const sample=await this.render(p.answer,locale(s),p.control.signal)
+      const sample=await (room.narrator&&p.conversation?room.narrator.render(p.answer,p.control.signal):
+        this.render(p.answer,locale(s),p.control.signal))
       try{
         check(this.room===room&&this.verify()&&room.playback===p&&!p.control.signal.aborted)
         check(sample.segments.length===p.ends.length&&sample.segments.every((m,i)=>m.end===p.ends[i]))
@@ -169,7 +211,7 @@ export class TalkService {
       // Deliberate two-click stop. This command cannot be synthesized by ASR,
       // model output, a saved note, or a mobile session.
       const entry=last()
-      check(a.confirmed===true && a.turn && entry?.chat?.turns?.at(-1)?.id===a.turn)
+      check(s.chat && a.confirmed===true && a.turn && entry?.chat?.turns?.at(-1)?.id===a.turn)
       this.stopTask(s.chat)
       return true
     }
@@ -231,16 +273,38 @@ export class TalkService {
         if(accepted&&!retained&&room.turn===task)this.interrupt(room)
       }
     }
-    check(this.audio.pending.get(id)?.roomKey!==room.key)
+    const grant=this.audio.pending.get(id)
+    const conversation=a.conversation
+    if(conversation!==undefined){
+      check(a.kind==='ask'&&a.text===undefined&&a.narrate===true&&a.duplex===true&&
+        this.mayDictate(id,room.key,conversation)&&grant?.roomKey===room.key&&grant.conversation===conversation&&
+        grant.kind==='stream'&&grant.token===a.token&&grant.captions&&!grant.ctl.signal.aborted&&grant.same())
+    }else check(grant?.roomKey!==room.key)
     const over=a.kind==='talkOver'
     if(over){
       const p=room.playback
-      check(p?.duplex&&p.steps?.length&&p.serial===a.serial&&!p.listening&&!room.turn&&a.confirmed===true)
+      check(p?.duplex&&!p.conversation&&p.steps?.length&&p.serial===a.serial&&!p.listening&&!room.turn&&a.confirmed===true)
       p.listening=true
       p.limit=listeningLimit(p.total,p.wholeReply)
     }else check((a.kind==='record'||a.kind==='ask') && Number.isSafeInteger(a.serial) && a.serial>room.serial)
+    let caption
+    if(conversation){
+      caption=textOf(grant.captions.claim(a.ids))
+      check(voiceIntent(caption,room.playback?.answer)==='ask')
+      // If the speaker continues before hearing any complete sentence, keep
+      // the unfinished user request, never the model's unheard answer. An
+      // explicit stop, a stale serial or a new call cannot revive it.
+      const old=room.turn||room.playback
+      if(old?.conversation===conversation&&old.serial===a.previous&&!old.pair?.answer){
+        const prefix=old.question||old.pair?.question
+        if(prefix){
+          if(prefix.length+1+caption.length>1200)throw Error('长段已留在通话中，请分段提问。')
+          caption=prefix+'\n'+caption
+        }
+      }
+    }
     this.interrupt(room)
-    const task={key:randomUUID(),serial:a.serial,type:a.kind,control:new AbortController()}
+    const task={key:randomUUID(),serial:a.serial,type:a.kind,conversation,control:new AbortController()}
     if(!over)this.silence(room)
     room.serial=a.serial
     room.turn=task
@@ -259,17 +323,30 @@ export class TalkService {
       const model=modelFor(s)
       if(!model)throw Error('问答需要先选择本机 Ollama 模型。')
       if(this.active())throw Error('本机模型正在处理任务，请稍后再问。')
-      const question=textOf(a.text)
+      const question=caption??textOf(a.text)
+      if(conversation)task.question=question
       const service=localProfile(s.localService,model)
+      if(conversation&&this.render===localSpeech&&process.platform==='win32'){
+        try{
+          room.narrator??=localNarrator(locale(s))
+          room.narrator.warm()
+        }catch{room.narrator?.close();room.narrator=null}
+      }
       let answer
+      if(conversation&&grant.loading){
+        await grant.loading
+        check(!signal.aborted&&this.room===room&&room.turn===task&&this.verify()&&
+          !grant.ctl.signal.aborted&&this.audio.pending.get(id)===grant&&grant.same())
+        if(this.active())throw Error('本机模型正在处理任务，请稍后再问。')
+      }
       try {answer=await this.reply(service,talkMessages(room.history,question),signal)}
       catch {throw Error(offline)}
       check(!signal.aborted && this.room===room && room.turn===task && this.verify())
       const pair={question,answer:a.narrate===true?'':answer}
-      if(a.narrate===true)room.playback={serial:a.serial,pair,answer,ends:speechEnds(answer),
+      if(a.narrate===true)room.playback={serial:a.serial,conversation,pair,answer,ends:speechEnds(answer),
         wholeReply:a.wholeReply===true&&a.duplex===true,
         duplex:a.duplex===true&&supportsCorrection(locale(s))&&process.platform==='win32'}
-      room.history=[...room.history,pair].slice(-3)
+      room.history=[...room.history.filter(item=>item.answer),pair].slice(-3)
       return answer
     } finally {if(room.turn===task)this.interrupt(room)}
   }

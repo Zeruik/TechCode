@@ -189,7 +189,7 @@ test('a verified movie over 8 MiB survives recycle and restore, no other binary 
 
 import {CompanionHost} from '../src/companion-host.mjs'
 import {digest} from '../src/task-ledger.mjs'
-import {scopeEntry,syncDraft} from '../src/companion-scope.mjs'
+import {scopeEntry,syncDraft,verifiedInstallDraft} from '../src/companion-scope.mjs'
 
 function pairedDraft(t,persistent=true){
   const env=fixture(t)
@@ -295,4 +295,40 @@ test('a locked phone draft cache prevents cleanup of an empty workspace on a col
   const ticket=fresh.bin.move(c.id,[],fresh.bin.eligible(c))
   assert(fs.existsSync(dir))
   assert.equal(fresh.bin.restore(ticket).id,c.id)
+})
+
+test('a visible saved badge is not proof: re-read the exact authorized draft on disk, fail closed on drift',t=>{
+  const {host,c,port,file,draft}=pairedDraft(t)
+  const verify=()=>verifiedInstallDraft(host,draft.revision)
+  const p=host.store.prefs
+  assert.equal(p.chat,c.id)
+  assert.equal(verify(),true)
+  assert.equal(verifiedInstallDraft(host,'0'.repeat(64)),false)
+  assert.equal(verifiedInstallDraft(host,'empty'),false)
+  const original=fs.readFileSync(file)
+  const saved=JSON.parse(host.storage.decryptString(original))
+  for(const delta of [{thread:'other'},{project:'new'},{text:'changed'},{revision:'other'},{omitMemory:false}]){
+    fs.writeFileSync(file,host.storage.encryptString(JSON.stringify({...saved,...delta})))
+    assert.equal(verify(),false)
+    assert.equal(syncDraft(host,port,{op:'draft.get',thread:c.id}).text,draft.text)
+  }
+  fs.writeFileSync(file,original)
+  assert.ok(verify())
+  const backend=host.storage.getSelectedStorageBackend
+  host.storage.getSelectedStorageBackend=()=>'basic_text'
+  assert.equal(verify(),false)
+  host.storage.getSelectedStorageBackend=backend
+  c.archived=Date.now()
+  host.store.save(c)
+  assert.equal(verify(),false)
+  delete c.archived
+  host.store.save(c)
+  assert.equal(verify(),true)
+  fs.unlinkSync(file)
+  assert.equal(verify(),false)
+  assert.equal(fs.existsSync(file),false)
+})
+test('an in-memory mobile draft must still block installation',t=>{
+  const {host,draft}=pairedDraft(t,false)
+  assert.equal(verifiedInstallDraft(host,draft.revision),false)
 })

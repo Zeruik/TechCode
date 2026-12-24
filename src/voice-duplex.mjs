@@ -57,7 +57,7 @@ export function correction(caption,reference){
 
 // Short-lived waveform similarity for echo rejection. No speech or speaker
 // embedding is learned. If the reference is missing, do not auto-interrupt.
-function similar(block,reference,at,previous,older){
+export function similar(block,reference,at,previous,older){
   let energy=0
   for(let i=0;i<block.length;i+=4)energy+=block[i]*block[i]
   if(energy<.002)return false

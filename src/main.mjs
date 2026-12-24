@@ -43,6 +43,7 @@ import {config,propose,accept,newProject,shareRows} from './workflows.mjs'
 import {Timers} from './timers.mjs'
 import {forecastCity,scheduleLevels} from './weather-plan.mjs'
 import {TalkService} from './voice-room.mjs'
+import {VoiceKit} from './voice-kit.mjs'
 import {localTranscript} from './speech-window.mjs'
 import {dictation} from './live-dictation.mjs'
 import {AudioService} from './voice.mjs'
@@ -71,7 +72,7 @@ let openingWindow
 import {fullConsent,timerRights} from './full-consent.mjs'
 import {indexedTimerOptions} from './scope-version.mjs'
 import {installBlocked,installReasons,installMessage,inspectInstall} from './install-gate.mjs'
-import {secure as secureDrafts} from './companion-scope.mjs'
+import {secure as secureDrafts,verifiedInstallDraft} from './companion-scope.mjs'
 import {globalShortcut,powerMonitor,nativeImage} from 'electron'
 import {visionFor} from './providers.mjs'
 import {officialDocs} from './official-models.mjs'
@@ -380,7 +381,13 @@ async function installVerified(idle,expected){
   if(installChecking)return stop('正在确认安装条件，请稍候。')
   installChecking=true
   try{
-    const reasons=await inspectInstall(blocking,win,pet?.quick,idle)
+    let checked
+    const verify=revision=>{
+      if(!verifiedInstallDraft(companion,revision))return false
+      checked=revision
+      return true
+    }
+    const reasons=await inspectInstall(blocking,win,pet?.quick,idle,verify)
     if(reasons.length)return stop(installMessage(reasons,!!updates.installedExecutable))
     if(!ready())return false
     if(!windows){
@@ -394,7 +401,9 @@ async function installVerified(idle,expected){
         }finally{updates.installing=false;updates.emit()}
       }
       // A system installer can remain open while the user starts more work.
-      const restart=await inspectInstall(blocking,win,pet?.quick,false)
+      checked=undefined
+      const restart=await inspectInstall(blocking,win,pet?.quick,false,verify)
+      if(checked&&!verifiedInstallDraft(companion,checked))restart.push('draft')
       if(restart.length)return stop(installMessage(restart,true))
       if(!ready())return false
       ctrl=true
@@ -405,6 +414,7 @@ async function installVerified(idle,expected){
     const file=updates.installer()
     if(!ready())return false
     const held=installReasons(blocking(),idle)
+    if(checked&&!verifiedInstallDraft(companion,checked))held.push('draft')
     if(held.length)return stop(installMessage(held))
     ctrl=true
     const child=spawn(file,['/DIR='+root,'/SILENT','/SP-','/NORESTART','/NOCLOSEAPPLICATIONS','/TECHCODEUPDATE=1'],{cwd:path.dirname(file),detached:true,shell:false,stdio:'ignore'})
@@ -1560,7 +1570,9 @@ async function start(){
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
   audio=new AudioService(vault,request,url=>win.webContents.session.resolveProxy(url))
-  talk=new TalkService({audio,state:()=>store.prefs,
+  win.webContents.on('render-process-gone',()=>talk?.close())
+  win.on('closed',()=>talk?.close())
+  talk=new TalkService({audio,state:()=>store.prefs,kit:windows?new VoiceKit(dir):null,
     active:id=>id?jobs.get(id):jobs.summary().some(item=>item.provider==='local'),stopTask:id=>jobs.stop(id)})
   const unwatch=audio.watchPower(powerMonitor,()=>{
     talk.close()
@@ -1594,10 +1606,13 @@ async function start(){
         const id=event.sender.id,link=computer.link,screen=args.screen===true,roomKey=args.roomKey
         const {project,chat,provider}=store.prefs,model=store.prefs.models[provider]
         const same=()=>win&&!win.isDestroyed()&&win.isVisible()&&win.webContents.id===id&&
-          (roomKey===undefined?!talk.room:!screen&&talk.mayDictate(id,roomKey))&&
+          (!args.conversation||win.isFocused())&&
+          (roomKey===undefined?!talk.room:!screen&&talk.mayDictate(id,roomKey,args.conversation))&&
           (!screen||link?.registered&&link.app&&computer.link===link)&&
           project===store.prefs.project&&chat===store.prefs.chat&&provider===store.prefs.provider&&model===store.prefs.models[provider]
-        return {value:await dictation(audio,id,args,{same,screen,roomKey,language:store.prefs.language||'zh-CN'})}
+        const verifier=args.conversation&&args.kind==='start'?talk.kit?.verifier:undefined
+        const prepare=entry=>talk.prepare(id,entry)
+        return {value:await dictation(audio,id,args,{same,screen,roomKey,verifier,prepare,language:store.prefs.language||'zh-CN'})}
       }
       if(op==='screenMic'){
         const id=event.sender.id,d=computer.link

@@ -9,10 +9,11 @@ const mirrors=new WeakMap()
 // A keyed editor is remounted for each destination. Late IPC replies cannot
 // edit the next thread. The attachment and model pickers remain local.
 export function DraftLink({root,thread,value,edit,owner=edit,omitMemory,hide}){
-  const [state,set]=useState('')
+  const [{state,revision},set]=useState({state:''})
   const ref=useRef(),hidden=useRef(omitMemory),local=useRef(value),linked=useRef(false)
   useLayoutEffect(()=>{
     if(local.current===value&&hidden.current===omitMemory)return
+    set(old=>old.revision?{state:'pending'}:old)
     hidden.current=omitMemory
     local.current=value
     if(linked.current)ref.current?.changed()
@@ -34,14 +35,20 @@ export function DraftLink({root,thread,value,edit,owner=edit,omitMemory,hide}){
       const sync=ref.current=draftSync({
         cache,privateDraft:()=>hidden.current,local:()=>local.current,
         read:()=>exchange({}),put:(text,revision,_,omitMemory)=>exchange({text,revision,omitMemory}),
-        notify:set,apply:(text,priv)=>{local.current=text;hidden.current=priv;edit(text);hide(priv)}
+        notify:state=>{
+          const b=cache.base
+          const exact=state==='saved'&&b?.persistent&&b.text&&b.text===local.current&&!!b.omitMemory===!!hidden.current
+          const revision=exact?b.revision:undefined
+          set(old=>old.state===state&&old.revision===revision?old:{state,revision})
+        },
+        apply:(text,priv)=>{local.current=text;hidden.current=priv;edit(text);hide(priv)}
       })
       sync.poll()
     },80)
     return ()=>{clearTimeout(timer);ref.current?.stop(false);ref.current=null}
   },[root,thread,owner,edit,hide])
   if(!state||state==='saved'&&!value)return null
-  return <div data-draft-sync={state} className="fine" style={{display:'flex',gap:10,padding:'3px 8px',alignItems:'center'}} role="status">
+  return <div data-draft-sync={state} data-draft-revision={revision} className="fine" style={{display:'flex',gap:10,padding:'3px 8px',alignItems:'center'}} role="status">
     {state==='conflict'?<>两端草稿不同
       <button onClick={()=>ref.current?.resolve(true)}>采用手机草稿</button>
       <button onClick={()=>ref.current?.resolve(false)}>保留电脑草稿</button></>:

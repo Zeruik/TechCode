@@ -270,6 +270,24 @@ export function localSlot(host,root,thread){
   return {...r,control:true,valid:()=>validDraft(host,r),allowed:id=>id===r.thread}
 }
 
+// A 'saved' badge can also mean a volatile mirror. Before a manual upgrade,
+// reread only this slot from encrypted storage, without trusting the cache
+// or changing the live draft index. A revision alone is not proof of a save.
+export function verifiedInstallDraft(host,revision){
+  try{
+    if(typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision)||!secure(host.storage))return false
+    const p=host.store.prefs
+    const port=localSlot(host,p.project,p.chat)
+    if(!port||!!port.folder.standalone!==!!p.standalone||host.unindexedDrafts?.has(port.id))return false
+    const cached=host.texts?.get(port.id)
+    if(!cached?.text||cached.revision!==revision)return false
+    const check={storage:host.storage,data:host.data,texts:new Map(),drafts:new Map(host.drafts)}
+    const saved=syncDraft(check,port,{op:'draft.get',thread:port.thread})
+    return saved.persistent&&check.texts.has(port.id)&&saved.revision===revision&&
+      cached.text===saved.text&&!!cached.omitMemory===!!saved.omitMemory
+  }catch{return false}
+}
+
 // Deleted conversations remain recoverable until the separately confirmed OS
 // transfer. Move ciphertext into that same ticket, never a project or draft body.
 // Exclusive links avoid overwriting either side. A crash between link and unlink
