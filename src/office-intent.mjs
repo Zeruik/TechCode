@@ -14,6 +14,11 @@ const number=(v,min=0)=>{
 const by=(n,tag,uri)=>children(n,tag,uri)[0]
 const all=(n,tag,uri)=>[...descendants(n,tag,uri)]
 const absent=(n,list,uri)=>list.every(k=>!descendants(n,k,uri).next().value)
+// Only an absent lock or an explicit false permits editing. Unknown values
+// and a selection lock require inspection in the original application.
+const unlocked=v=>v===undefined||v.trim()==='false'||v.trim()==='0'
+const editable=(node,tag,property)=>all(node,tag,A).every(({attrs})=>
+  unlocked(attrs.noSelect)&&unlocked(attrs[property]))
 const pane=(type,total,page,items,props={})=>{
   ensure(Number.isSafeInteger(page)&&page>=1&&page<=total,conflict)
   return {type,total,page,items,...props}
@@ -77,14 +82,16 @@ function slide(parts,page,thumbnail,onlyThumbnail,focusThumbnail){
       if(transform.attrs.flipH||transform.attrs.flipV)fit.complete=false
       if(picture){
         ensure(absent(s,['hlinkClick','hlinkHover'],A))
-        for(const lock of all(s,'picLocks',A))ensure(!['1','true'].includes(lock.attrs.noMove))
+        ensure(editable(s,'picLocks','noMove'))
         const link=one(one(s,'blipFill',P),'blip',A)
         ensure(!link.rels.link&&link.rels.embed&&absent(s,['videoFile','audioFile'],A))
         const media=relationship(parts,part)(link.rels.embed,'image',/^ppt\/media\/[^/]+\.(png|jpe?g)$/i)
         row.imageHash=sha(parts[media])
         // A relationship points to the original bitmap. Embedding its full
         // thumbnail could disclose the part hidden by a crop or mask.
-        const plain=all(s,'srcRect',A).every(r=>Object.values(r.attrs).every(v=>/^(?:0|0%)$/.test(v)))&&
+        // A stretch rectangle can also push pixels outside the frame.
+        const plain=['srcRect','fillRect'].every(tag=>all(s,tag,A)
+          .every(r=>Object.values(r.attrs).every(v=>/^(?:0|0%)$/.test(v))))&&
           absent(s,['tile','custGeom','alphaModFix','alphaBiLevel','alphaRepl'],A)&&
           !link.children.length&&all(s,'prstGeom',A).every(g=>g.attrs.prst==='rect')
         if(!plain)fit.complete=false
@@ -105,7 +112,7 @@ function slide(parts,page,thumbnail,onlyThumbnail,focusThumbnail){
         const texts=all(box,'t',A)
         row.text=clean(texts.map(n=>n.text).join(' '),300)
         ensure(absent(box,['fld','br','hlinkClick'],A)&&texts.length===1&&texts[0].text&&texts[0].text.length<=300)
-        ensure(all(s,'spLocks',A).every(lock=>!['1','true'].includes(lock.attrs.noTextEdit)))
+        ensure(editable(s,'spLocks','noTextEdit'))
         row.anchors={text:literal(parts,part,texts[0])}
         row.text=texts[0].text
         row.edit='replace'

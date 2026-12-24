@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
-import {unpack,sha} from '../src/office-parts.mjs'
+import {unpack,repack,sha} from '../src/office-parts.mjs'
 import {inspectOffice,renderOffice,verifyOffice} from '../src/office-intent.mjs'
 import {layoutRule,layoutSurvey,surveyPlan} from '../src/slide-recipe.mjs'
 import {ReviewDesk} from '../src/review-desk.mjs'
@@ -109,4 +109,44 @@ test('no late write if the rule is withdrawn while the decision is being committ
   const r=review.local({root},{...p,name:'未见.pptx',action:'accept'})
   assert.equal(r.state,'unknown')
   assert(!fs.existsSync(output))
+})
+
+test('a picture with an active, padded or unknown move or selection lock is never offered for a batch move',()=>{
+  const rule=layoutRule({axis:'x',ppm:33000},randomUUID())
+  for(const [lock,editable] of [['noMove="1"',false],['noMove=" true "',false],['noMove="unknown"',false],
+    ['noSelect="true"',false],['noMove="false" noSelect="0"',true],['noChangeAspect="1"',true]]){
+    const parts=unpack(deck(['lock'])),file='ppt/slides/slide1.xml'
+    parts[file]=Buffer.from(parts[file].toString().replace('noMove="1"',lock))
+    const doc=inspectOffice(repack(parts),'pptx')
+    const picture=doc.view.items.find(row=>row.kind==='picture')
+    assert.equal(!!picture.edit,editable,lock)
+    assert.equal(layoutSurvey(doc,rule,1).rows[0].why,editable?undefined:'locked',lock)
+  }
+})
+
+test('an inset or expanded destination rectangle cannot expose the complete original in a thumbnail or automatic slide rule',()=>{
+  const rule=layoutRule({axis:'x',ppm:33000},randomUUID())
+  for(const [attrs,visible] of [['',true],['r="0%"',true],['l="-20000"',false],['t="3%"',false]]){
+    const parts=unpack(deck(['square'])),file='ppt/slides/slide1.xml'
+    parts[file]=Buffer.from(parts[file].toString().replace('<a:fillRect/>','<a:fillRect '+attrs+'/>'))
+    let reads=0
+    const doc=inspectOffice(repack(parts),'pptx',1,()=>{reads++;return 'bitmap'})
+    assert.equal(reads,Number(visible),attrs)
+    const pic=doc.view.items.find(r=>r.kind==='picture')
+    assert.equal(!!pic.thumb,visible)
+    assert.equal(pic.edit,'move')
+    assert.equal(layoutSurvey(doc,rule,1).rows[0].why,visible?undefined:'shape')
+  }
+})
+
+test('text editing honours both edit and selection locks without treating an aspect lock as a text restriction',()=>{
+  for(const [flag,allowed] of [['noTextEdit=" true "',false],['noTextEdit="unknown"',false],
+    ['noSelect="1"',false],['noTextEdit="false" noSelect="0"',true],['noChangeAspect="1"',true]]){
+    const parts=unpack(deck(['none'])),file='ppt/slides/slide1.xml'
+    parts[file]=Buffer.from(parts[file].toString().replace('<p:cNvSpPr txBox="1"/>',
+      '<p:cNvSpPr txBox="1"><a:spLocks '+flag+'/></p:cNvSpPr>'))
+    const row=inspectOffice(repack(parts),'pptx').view.items.find(r=>r.kind==='text')
+    assert.ok(row?.text)
+    assert.equal(row.edit,allowed?'replace':undefined,flag)
+  }
 })
