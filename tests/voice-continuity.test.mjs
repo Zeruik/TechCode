@@ -922,3 +922,102 @@ test('an ongoing thought can last over a minute without reviving stale speech or
   now+=61000
   assert.throws(()=>c.claimReview([disputed.segments[0].id],'original'))
 })
+
+test('a disputed last clause can be corrected without re-speaking an agreed prefix',async t=>{
+  const f=await host(t)
+  const a=await f.caption('第一段保持不变')
+  const b=await f.caption('请解释第三列',true,'请解释第三页')
+  const ids=[a,b],choice={ids,confirmed:true,choice:'alternate'}
+  for(const extra of [{ids},{...choice,ids:[b,a]},{...choice,ids:[a,a,b]},{...choice,ids:[a-1,b]},
+    {...choice,text:'替换整句'},{...choice,previous:2},{...choice,confirmed:false}]){
+    await assert.rejects(f.ask(b,extra))
+  }
+  assert.equal(f.calls.length,0)
+  await f.ask(b,choice)
+  assert.equal(f.calls[0].at(-1).content,'第一段保持不变 请解释第三页')
+  await f.send('silence',{serial:b})
+  await assert.rejects(f.ask(b,{...choice,serial:b+1}))
+  assert.equal(f.calls.length,1)
+})
+
+test('a single disagreement at the end keeps both full readings on the same live mic',()=>{
+  const s=scenario(),m=s.mic[0]
+  m.commit([{id:11,text:'我想了解'}])
+  m.commit([{id:12,text:'风向',review:true,alternate:'方向'}])
+  s.frames(42)
+  m.report({phase:'listening',draft:''})
+  const row=s.edits.at(-1)
+  assert.equal(row.question,'我想了解 风向')
+  assert.equal(row.alternate,'我想了解 方向')
+  assert.equal(s.requests.length,0)
+  assert.ok(s.call.choose(row.option,'alternate'))
+  assert.deepEqual(s.messages[0].ids,[11,12])
+  assert.equal(s.edits.at(-1).question,'我想了解 方向')
+  assert.equal(s.mic.length,1)
+  assert.equal(s.call.choose(row.option,'alternate'),false)
+  s.call.close()
+})
+
+test('late confirmation cannot reintroduce a previous speaking turn or combine a stop cue',()=>{
+  for(const [prefix,tail,gap] of [['先停一下','想了解',500],['请解释','请暂停',200],['很久以前','请解释',11000]]){
+    let t=0
+    const c=new FinalCaptions(()=>t)
+    c.observe(complete(prefix))
+    t+=gap
+    c.observe(complete(tail,true))
+    assert.throws(()=>c.claimReview([1,2],'original'))
+  }
+})
+
+
+test('a fresh nearby stop cue can silence a reply which happens to quote that cue',async()=>{
+  const s=scenario()
+  s.finish('怎样禁止朗读',1)
+  s.requests[0].resolve('你可以说先别说。');await turn()
+  s.renders[0].resolve(fakePcm());await turn()
+  // A transcript echo alone must not stop or restart the player.
+  s.finish('先别说',2)
+  assert.ok(!s.players[0].closed)
+  s.frames(4,true)
+  s.finish('先别说',3)
+  assert.equal(s.players[0].closed,true)
+  assert.equal(s.requests.length,1)
+  assert.equal(s.events.at(-1).mic,'listening')
+  s.call.close()
+})
+
+
+test('unconfirmed clauses are never auto-claimed, but one explicit full-text comparison may cover a low-confidence prefix',()=>{
+  for(const at of [0,1]){
+    const c=new FinalCaptions()
+    const input=[complete('第十页',true),complete('不要总标题',true)]
+    input[at].segments[0].alternate=at?'不要动标题':'第十一页'
+    for(const line of input)c.observe(line)
+    assert.throws(()=>c.claim([1,2]))
+    assert.throws(()=>c.claimReview([1],'original'))
+    assert.equal(c.claimReview([1,2],'alternate'),at?'第十页 不要动标题':'第十一页 不要总标题')
+    assert.throws(()=>c.claimReview([1,2],'original'))
+  }
+  const two=new FinalCaptions()
+  two.observe(ambiguousSpeech)
+  two.observe(ambiguousSpeech)
+  assert.throws(()=>two.claimReview([1,2],'alternate'))
+  assert.throws(()=>two.claimReview([1,2],'original'))
+  const lost=new FinalCaptions()
+  lost.observe({...complete('第十页',true),missed:true})
+  lost.observe(ambiguousSpeech)
+  assert.throws(()=>lost.claimReview([1,2],'original'))
+})
+
+test('the model sees no sentence until the user chooses the entire mixed reading',async t=>{
+  const f=await host(t)
+  const a=await f.caption('第十页',true)
+  const b=await f.caption('不要总标题',true,'不要动标题')
+  const opts={ids:[a,b],choice:'alternate',confirmed:true}
+  await assert.rejects(f.ask(b,{ids:opts.ids}))
+  await assert.rejects(f.ask(b,{...opts,confirmed:false}))
+  assert.equal(f.calls.length,0)
+  await f.ask(b,opts)
+  assert.equal(f.calls.length,1)
+  assert.equal(f.calls[0].at(-1).content,'第十页 不要动标题')
+})

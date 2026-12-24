@@ -58,6 +58,21 @@ function retain(rows,now){
   return start?rows.slice(start):rows
 }
 
+// Only a single ambiguous reading may differ in a confirmed question.
+// Other low-confidence words must remain visible in both full readings.
+// Never combine several alternatives without a separate manual review.
+export function reviewedCaption(rows,choice){
+  const uncertain=rows.filter(r=>r.review)
+  const choices=uncertain.filter(r=>r.alternate)
+  if(!uncertain.length||choices.length>1||!['original','alternate'].includes(choice)||
+    rows.some(r=>voiceIntent(r.text)==='quiet'))return null
+  const replacement=choice==='alternate'?choices[0]:null
+  if(choice==='alternate'&&(!replacement||typeof replacement.alternate!=='string'||
+    replacement.alternate.length>voiceQuestionLimit||voiceIntent(replacement.alternate)!=='ask'))return null
+  const text=joinDictation('',replacement?rows.map(r=>r===replacement?{text:r.alternate}:r):rows)
+  return text.length<=voiceQuestionLimit&&voiceIntent(text)==='ask'?text:null
+}
+
 export class FinalCaptions {
   constructor(now=()=>performance.now()){
     this.time=now
@@ -70,35 +85,33 @@ export class FinalCaptions {
     if(result.missed)this.clear()
     this.draft=!!result.draft
     const now=this.time()
-    const segments=result.segments.map(row=>{
-      const segment={...row,id:++this.next,review:!!(row.review||result.missed)}
-      if(segment.review)this.rows=[]
-      else this.rows.push({id:segment.id,text:row.text,at:now})
-      return segment
-    })
-    // Keep only the last disputed reading for an explicit correction.
-    // A draft, gap, new speech or recognition on another grant invalidates it.
+    const segments=result.segments.map(row=>({...row,id:++this.next,review:!!(row.review||result.missed)}))
     if(this.draft||segments.length||result.verifying)this.option=null
-    if(!this.draft&&!result.missed&&!result.verifying&&segments.length===1&&segments[0].review){
-      const {id,text,alternate}=segments[0]
-      this.option={id,text,alternate,at:now}
+    if(!result.missed){
+      for(const {id,text,review,alternate} of segments)this.rows.push({id,text,review,alternate,at:now})
+      // Only the newest complete batch can be explicitly approved. A gap
+      // clears all rows and a new final makes old button IDs unusable.
+      if(!this.draft&&!result.verifying&&segments.length)this.option={at:now,min:segments.length}
     }
     this.rows=retain(this.rows,now)
     return {...result,segments}
   }
   claimReview(ids,choice){
-    const row=this.option
-    const text=choice==='original'?row?.text:choice==='alternate'?row?.alternate:null
-    if(!row||this.draft||this.time()-row.at>fresh||!Array.isArray(ids)||ids.length!==1||
-      row.id!==ids[0]||typeof text!=='string'||!text.trim()||text.length>voiceQuestionLimit||voiceIntent(text)!=='ask')
-      throw Error('字幕已变化，请重新说一遍。')
+    const option=this.option
+    const invalid=()=>{throw Error('字幕已变化，请重新说一遍。')}
+    if(!option||this.draft||this.time()-option.at>fresh||!Array.isArray(ids)||
+      ids.length<option.min||ids.length>this.rows.length)invalid()
+    const rows=this.rows.slice(-ids.length)
+    if(!rows.every((r,i)=>r.id===ids[i]&&(!i||r.at-rows[i-1].at<=continuousGap)))invalid()
+    const text=reviewedCaption(rows,choice)
+    if(!text)invalid()
     this.clear()
     return text
   }
   claim(ids){
     const rows=this.rows=retain(this.rows,this.time())
     const tail=Array.isArray(ids)&&ids.length>0&&ids.length<=rows.length?rows.slice(-ids.length):[]
-    if(!tail.length||this.draft||!tail.every((r,i)=>r.id===ids[i]))
+    if(!tail.length||this.draft||!tail.every((r,i)=>!r.review&&r.id===ids[i]))
       throw Error('字幕已变化，请重新说一遍。')
     this.clear()
     return joinDictation('',tail)

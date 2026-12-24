@@ -1,6 +1,6 @@
 import {frameSize} from './voice-duplex.mjs'
 import {PlaybackEcho} from './voice-echo.mjs'
-import {voiceIntent,joinDictation,voiceQuestionLimit,voiceNoteLimit} from './live-captions.mjs'
+import {voiceIntent,joinDictation,reviewedCaption,voiceQuestionLimit,voiceNoteLimit} from './live-captions.mjs'
 import {CallMarks} from './room-evidence.mjs'
 import {LiveSpeaker} from './voice-output.mjs'
 
@@ -74,7 +74,7 @@ export class LiveConversation {
     if(!text||voiceIntent(text)!=='ask')return false
     this.forgetOption()
     this.warning=''
-    this.ask(text,[candidate.id],undefined,{key,choice})
+    this.ask(text,candidate.ids,undefined,{key,choice})
     return true
   }
   resetInput(){
@@ -195,22 +195,26 @@ export class LiveConversation {
     if(gate.silence<33||this.samplesSinceText<4)return
     const turn=this.turn
     const reference=turn?.answer||this.recentAnswer()
-    const intent=voiceIntent(text,reference)
+    // A locally detected interruption may be the very stop phrase the
+    // reply was explaining. Text overlap alone cannot overrule that cue.
+    // This can stop this player's audio only, never the desktop task.
+    const classify=value=>gate.near&&voiceIntent(value)==='quiet'?'quiet':voiceIntent(value,reference)
+    const intent=classify(text)
     const review=this.unclear||this.phrases.some(p=>p.review)||text.length>voiceQuestionLimit||intent==='review'
     const ids=this.phrases.map(p=>p.id)
-    const alternate=this.phrases.length===1?this.phrases[0].alternate:null
-    const alternative=alternate?voiceIntent(alternate,reference):null
+    const alternate=this.phrases.length===1?this.phrases[0].alternate:reviewedCaption(this.phrases,'alternate')
+    const alternative=alternate?classify(alternate):null
     // This setting only delays handing a question to the model. It does
     // not delay barge-in, explicit stop cues or the display of subtitles.
     if(this.deliberate&&gate.silence<100&&intent!=='quiet'&&alternative!=='quiet'&&
       intent!=='echo'&&intent!=='ignore')return
-    const selectable=review&&!this.unclear&&ids.length===1&&intent==='ask'&&text.length<=voiceQuestionLimit
+    const selectable=review&&!this.unclear&&intent==='ask'&&reviewedCaption(this.phrases,'original')===text
     this.resetInput()
     this.warning=''
-    if(intent==='echo'){
-      turn?.player?.hold(false)
-    }else if(intent==='quiet'||alternative==='quiet'){
+    if(intent==='quiet'||alternative==='quiet'){
       this.stopReply()
+    }else if(intent==='echo'){
+      turn?.player?.hold(false)
     }else if(intent==='ignore'||(alternative==='ignore'&&text.length<=3&&!this.unclear)){
       // A second local reading of a brief backchannel may resume playback.
       // Neither reading may become a question or change task state.
@@ -222,7 +226,7 @@ export class LiveConversation {
       if(alternate||text.length>=3)this.stopReply()
       else turn?.player?.hold(false)
       if(selectable&&!this.turn){
-        this.option={id:ids[0],key:crypto.randomUUID(),text,alternate:alternative==='ask'?alternate:null}
+        this.option={ids,key:crypto.randomUUID(),text,alternate:alternative==='ask'?alternate:null}
         this.optionTimer=setTimeout(()=>{this.forgetOption();this.publish()},55000)
         this.optionTimer.unref?.()
       }

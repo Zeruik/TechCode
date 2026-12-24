@@ -452,6 +452,7 @@ export function VoiceRoom({s,locked,close,add}){
           <label><input type="checkbox" checked={include} onChange={()=>show(rows=>rows.map((v,i)=>i===index?{...v,include:!v.include}:v))}/>
             <span>{guest&&<b>{tr(guestLabel)} · </b>}{question}</span><small>加入摘要</small></label>
           {unverified&&<small>待核对，未提问</small>}
+          {pick&&<small className="roomCheckAll">请核对整段。下划线只标出两种听法的差异。</small>}
           {pick&&<section className="roomReadings">
             <button className="roomOriginal" onClick={()=>conversation.current?.choose(option,'original')}>
               <small>确认原句并提问</small><Reading text={question} other={alternate}/></button>
