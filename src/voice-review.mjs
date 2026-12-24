@@ -52,14 +52,18 @@ export class SentenceReview {
     if(missed)for(const item of this.queue){item.invalid=true;item.row.review=true;delete item.row.alternate}
     for(const {text,review,start,count} of segments){
       const item={row:{text,review:!!review||!!missed}}
+      // An absent, busy or abstaining verifier does not endorse the
+      // recognizer's guess. A tentative alternative is for review only.
+      if((!this.disabled||this.worker.signal?.reason==='failed')&&valid(text))item.row.review=true
       if(!this.disabled&&!missed&&!this.queue.length&&valid(text)){
         const pcm=this.excerpt(start,count)
         if(pcm){
           item.wait=true
           item.pcm=pcm
-          this.worker.read(pcm).then(other=>{
+          this.worker.read(pcm).then(raw=>{
             if(this.closed||item.invalid)return
-            if(agrees(text,other))item.row.review=false
+            const other=typeof raw==='string'?raw:raw?.tentative
+            if(agrees(text,raw))item.row.review=false
             else if(valid(other)&&letters(other)!==letters(text)){
               // Even a high SAPI confidence can hide short homophones.
               // Any disagreement is for the speaker to resolve.

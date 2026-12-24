@@ -16,6 +16,18 @@ export function joinDictation(before,segments){
   return value
 }
 
+// Highlight a disagreement without guessing which recognizer is right.
+// Split by code point so a glyph outside the BMP can't be cut in half.
+export function readingDiff(text,other){
+  if(!other||text===other)return [text,'','']
+  const a=Array.from(text),b=Array.from(other)
+  const common=Math.min(a.length,b.length)
+  let i=0,j=0
+  while(i<common&&a[i]===b[i])i++
+  while(i+j<common&&a[a.length-1-j]===b[b.length-1-j])j++
+  return [a.slice(0,i).join(''),a.slice(i,a.length-j).join(''),a.slice(a.length-j).join('')]
+}
+
 const compact=value=>value.toLowerCase().replace(/[\p{P}\p{Z}\s]/gu,'')
 export function voiceIntent(text,reference=''){
   const words=compact(text)
@@ -33,7 +45,7 @@ export class FinalCaptions {
     this.rows=[]
     this.draft=false
   }
-  clear(){this.rows=[];this.draft=false}
+  clear(){this.rows=[];this.draft=false;this.option=null}
   observe(result){
     if(result.missed)this.clear()
     this.draft=!!result.draft
@@ -44,8 +56,24 @@ export class FinalCaptions {
       else this.rows.push({id:segment.id,text:row.text,at:now})
       return segment
     })
+    // Keep only the last disputed reading for an explicit correction.
+    // A draft, gap, new speech or recognition on another grant invalidates it.
+    if(this.draft||segments.length||result.verifying)this.option=null
+    if(!this.draft&&!result.missed&&!result.verifying&&segments.length===1&&segments[0].review){
+      const {id,text,alternate}=segments[0]
+      this.option={id,text,alternate,at:now}
+    }
     this.rows=this.rows.slice(-64).filter(row=>now-row.at<=60000)
     return {...result,segments}
+  }
+  claimReview(ids,choice){
+    const row=this.option
+    const text=choice==='original'?row?.text:choice==='alternate'?row?.alternate:null
+    if(!row||this.draft||this.time()-row.at>60000||!Array.isArray(ids)||ids.length!==1||
+      row.id!==ids[0]||typeof text!=='string'||!text.trim()||text.length>voiceQuestionLimit||voiceIntent(text)!=='ask')
+      throw Error('字幕已变化，请重新说一遍。')
+    this.clear()
+    return text
   }
   claim(ids){
     const rows=this.rows

@@ -2,13 +2,13 @@ import {SentenceReview} from './voice-review.mjs'
 import {FinalCaptions,validCallId} from './live-captions.mjs'
 import {startLocalStream} from './voice-stream.win.mjs'
 
-const ended='听写已停止。已转写的文字保留在草稿。'
 // The renderer must keep the same visible composer, capture grant and device.
 // Only explicit starts may open a microphone. Live audio never uses a cloud ASR.
 export async function dictation(audio,id,args,context,create=startLocalStream){
   const {kind,token,data,seq}=args
   const current=()=>audio.pending.get(id)
   let entry=current()
+  const ended=entry?.conversation||args.conversation?'通话已结束，录音不会自动恢复。':'听写已停止。已转写的文字保留在草稿。'
   const valid=()=>entry&&entry===current()&&!audio.holds.size&&!entry.ctl.signal.aborted&&entry.same()
   try{
     if(!validCallId(token))throw Error(ended)

@@ -33,7 +33,9 @@ export class VoiceKit {
   }
   get verifier(){
     const owner=this.owner
-    if(!owner)return
+    // A failed verifier remains a review requirement across a mic mute.
+    // Only an explicit off, retry or leaving this call clears it.
+    if(!owner)return this.status.phase==='failed'?{signal:AbortSignal.abort('failed')}:undefined
     return {signal:owner.signal,read:async pcm=>{
       const worker=this.worker
       if(!worker||owner!==this.owner)return ''
@@ -44,7 +46,7 @@ export class VoiceKit {
   close(phase='off'){
     const owner=this.owner
     this.owner=this.worker=null
-    owner?.abort()
+    owner?.abort(phase)
     this.status={phase}
     return this.status
   }

@@ -4,7 +4,7 @@ export {joinDictation} from './live-captions.mjs'
 
 export function streamMic({request,screen,report,commit,finished,focus,conversation,frame}){
   const token=crypto.randomUUID()
-  const rpc=(kind,a={})=>request('dictation',{kind,token,screen,...a})
+  const rpc=(kind,a={})=>request('dictation',{kind,token,screen,...(conversation?{conversation}:{}),...a})
   let release,watch,media,ctx,source,node,seq=0,batch=[],next=0,tail=Promise.resolve()
   let pending=0,closed=false,finishing=false,started=false,review=false,missed=false
   const noop=()=>{}
@@ -106,7 +106,7 @@ export function streamMic({request,screen,report,commit,finished,focus,conversat
       if(document.hidden||!document.hasFocus())return cancel()
       ctx=new AudioContext({sampleRate:16000})
       if(!ctx.audioWorklet||ctx.sampleRate!==16000)throw Error(lost)
-      await Promise.all([ctx.resume(),ctx.audioWorklet.addModule('./worker-voice.js'),rpc('start',conversation?{conversation,confirmed:true}:{})])
+      await Promise.all([ctx.resume(),ctx.audioWorklet.addModule('./worker-voice.js'),rpc('start',conversation?{confirmed:true}:{})])
       if(closed)return
       const selected=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true},video:false})
       if(closed){stopTracks(selected);return}

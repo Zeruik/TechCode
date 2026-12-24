@@ -4,7 +4,8 @@ import {randomUUID} from 'node:crypto'
 import {setImmediate as turn} from 'node:timers/promises'
 import {AudioService} from '../src/voice.mjs'
 import {TalkService,warmVoiceModel} from '../src/voice-room.mjs'
-import {FinalCaptions,voiceIntent} from '../src/live-captions.mjs'
+import {voiceAnswers,SpokenAnswer} from '../src/voice-answers.mjs'
+import {FinalCaptions,voiceIntent,readingDiff} from '../src/live-captions.mjs'
 import {LiveConversation} from '../src/voice-conversation.mjs'
 import {LiveSpeaker} from '../src/voice-output.mjs'
 import {dictation} from '../src/live-dictation.mjs'
@@ -46,11 +47,11 @@ test('pause cues stop voice only, and fillers, echo and quoted cues have differe
   for(const text of ['停止任务','等一下这个词是什么意思？','Stop button','stopwatch','换个例子'])assert.equal(voiceIntent(text),'ask')
 })
 
-async function host(t,{reply=async()=>'开头。结尾。',scratch=false,warm}={}){
+async function host(t,{reply=async()=>'开头。结尾。',scratch=false,warm,sentences,render}={}){
   const state={project:'p',chat:scratch?null:'c',provider:'local',models:{local:'demo:4b'},language:'zh-CN'}
   const audio=new AudioService(),calls=[]
-  const talk=new TalkService({audio,warm,state:()=>state,active:()=>false,stopTask:()=>assert.fail('task authority'),
-    reply:async (s,m,signal)=>{calls.push(m);return reply(s,m,signal)},render:async()=>fakePcm()})
+  const talk=new TalkService({audio,warm,stream:sentences,state:()=>state,active:()=>false,stopTask:()=>assert.fail('task authority'),
+    reply:async (s,m,signal)=>{calls.push(m);return reply(s,m,signal)},render:render|| (async()=>fakePcm())})
   t.after(()=>talk.close())
   const init={kind:'open',chat:state.chat,project:'p'}
   if(scratch)await assert.rejects(talk.handle(1,init))
@@ -63,8 +64,9 @@ async function host(t,{reply=async()=>'开头。结尾。',scratch=false,warm}={
   await assert.rejects(stream('start',{conversation}))
   await stream('start',{conversation,confirmed:true})
   await stream('capture')
-  const caption=async(text,review=false)=>{
+  const caption=async(text,review=false,alternate)=>{
     next=complete(text,review)
+    if(alternate)next.segments[0].alternate=alternate
     const res=await stream('chunk',{seq:seq++,data:new Uint8Array(640)})
     return res.segments[0].id
   }
@@ -492,4 +494,391 @@ test('revoking a microphone before model loading finishes never delivers the que
   gate.resolve()
   await question
   assert.equal(f.calls.length,0)
+})
+
+const frame=(content,done=false,rest={})=>Buffer.from(JSON.stringify({
+  message:{role:'assistant',content,thinking:'private'},done,...rest
+})+'\n')
+const response=(packets,signal=new AbortController().signal)=>voiceAnswers(
+  {kind:'ollama',model:'fixture:4b'},[],signal,async()=>({levels:['none','low']}),async(_service,op,_signal,body)=>{
+    assert.equal(op,'chat')
+    assert.equal(body.stream,true)
+    assert.equal(body.think,false)
+    assert.equal(body.options.num_predict,256)
+    return packets
+  })
+test('speech streams the first complete sentence before another token, without reasoning, decimal splits or partial UTF-8',async()=>{
+  let more=false
+  const replies=async function*(){
+    const initial=Buffer.concat([frame('<thi'),frame('nk>不要朗读。'),frame('</think>温度 3.5 度。')])
+    for(const byte of initial)yield Uint8Array.of(byte)
+    more=true
+    yield Buffer.concat([frame('请核对'),frame('地点。'),frame('',true)])
+  }
+  const stream=response(replies())
+  assert.deepEqual(await stream.next(),{value:'温度 3.5 度。',done:false})
+  assert.equal(more,false)
+  assert.equal((await stream.next()).value,'请核对地点。')
+  assert.ok((await stream.next()).done)
+})
+test('an incomplete stream, tool request, malformed record or late frame cannot be marked successful',async()=>{
+  for(const packets of [
+    [frame('hello')],[frame('unterminated',true,{done_reason:'length'})],
+    [frame('',true,{message:{role:'assistant',content:'!',tool_calls:[{name:'stop'}]}})],
+    [frame('<think>隐式推理。',true)], [frame('ok',true),frame('late',false)],
+    [frame('ok',false),Buffer.from('{"error":"timeout"}')], [Buffer.of(0xff)], [Buffer.alloc(34000)]
+  ])await assert.rejects(Array.fromAsync(response(packets)))
+})
+const unitAudio=async text=>({pcm:new Uint8Array(2000),segments:[{end:text.length,until:1000}]})
+test('a delayed receipt from the previous sentence or previous call cannot enter the resumed answer',async t=>{
+  const prompts=[]
+  const sentences=async function*(_service,msg){
+    prompts.push(msg)
+    yield '甲。'
+    yield '乙。'
+  }
+  const f=await host(t,{sentences,render:unitAudio})
+  const start=await f.caption('能详细解释吗')
+  assert.deepEqual(await f.ask(start,{streaming:true}),{streaming:true})
+  const read=part=>f.send('nextSpeech',{serial:start,part})
+  const heard=(part,serial=start)=>f.send('heard',{serial,part,end:2,through:1000})
+  assert.equal((await read(0)).text,'甲。')
+  await assert.rejects(read(1))
+  await assert.rejects(heard(1))
+  assert.equal(f.talk.room.history[0].answer,'')
+  await heard(0)
+  assert.equal((await read(1)).text,'乙。')
+  await assert.rejects(heard(0))
+  assert.equal(f.talk.room.history[0].answer,'甲。')
+  const second=await f.caption('我有新的问题')
+  await f.ask(second,{previous:start,streaming:true})
+  await assert.rejects(heard(1))
+  await f.send('nextSpeech',{serial:second,part:0})
+  assert.deepEqual(prompts[1].slice(1).map(m=>m.content),['能详细解释吗','甲。','我有新的问题'])
+  await heard(0,second)
+  await f.send('nextSpeech',{serial:second,part:1})
+  await heard(1,second)
+  assert.deepEqual(await f.send('nextSpeech',{serial:second,part:2}),{done:true})
+  assert.equal(f.talk.room.history[1].answer,'甲。乙。')
+  await assert.rejects(heard(1,second))
+})
+test('stop takes precedence over late synthesis; cancelled buffers are wiped and never acknowledged',async t=>{
+  const render=later(),began=later()
+  const f=await host(t,{sentences:async function*(){yield '响应。'},render:async()=>{began.resolve();return render.promise}})
+  const serial=await f.caption('应该停止')
+  await f.ask(serial,{streaming:true})
+  const late=assert.rejects(f.send('nextSpeech',{serial,part:0}))
+  await began.promise
+  await f.send('silence',{serial})
+  const pcm=(await unitAudio('响应。'))
+  pcm.pcm.fill(7)
+  render.resolve(pcm)
+  await late
+  assert.equal(f.talk.room.history[0].answer,'')
+  assert.ok(pcm.pcm.every(x=>!x))
+})
+test('missing narration can fall back to text without crediting any unheard suffix',async()=>{
+  const ctl=new AbortController()
+  const parts=async function*(){yield '已读。';yield '无声。';yield '只显示。'}
+  let renders=0
+  const reply=new SpokenAnswer(parts(),async v=>{
+    if(++renders>1)throw Error()
+    return unitAudio(v)
+  },ctl.signal)
+  await reply.read(0)
+  reply.acknowledge({part:0,end:3,through:1000})
+  assert.equal((await reply.read(1)).silent,true)
+  assert.equal((await reply.read(2)).silent,true)
+  assert.equal(renders,2)
+  assert.equal(reply.heard,'已读。')
+  assert.equal(reply.text,'已读。无声。只显示。')
+  assert.ok((await reply.read(3)).done)
+})
+
+test('ambient hints are local only, opt-in, bounded, and discarded when the mic closes',()=>{
+  const s=scenario()
+  s.mic[0].report({phase:'listening',draft:''})
+  assert.equal(s.events.at(-1).monitoring,false)
+  s.frames(100,true)
+  const since=s.call.frames
+  s.call.monitor(true)
+  const meter=s.call.meter
+  for(let n=0;n<45;n++){
+    // DC in a 10 ms bin is intentionally ignored. Exercise a transient
+    // with alternating levels inside the bin, never a playback source.
+    for(let i=0;i<4;i++){
+      const block=new Float32Array(320)
+      block.fill(.06,0,40);block.fill(-.06,40,80)
+      s.mic[0].frame(block)
+    }
+    s.frames(46)
+  }
+  s.mic[0].report({phase:'listening',draft:''})
+  assert.ok(meter.recent.length>0&&meter.recent.length<=10)
+  assert.ok(meter.recent.every(r=>r.atUs>=since*20000&&Object.keys(r).length===3))
+  assert.equal(s.requests.length,0)
+  s.call.mute()
+  assert.equal(meter.clock,null)
+  assert.deepEqual(meter.recent,[])
+  assert.equal(s.events.at(-1).monitoring,false)
+  s.call.start()
+  s.mic.at(-1).report({phase:'listening',draft:''})
+  assert.equal(s.events.at(-1).monitoring,false)
+  s.call.close()
+})
+test('a second reading of a brief acknowledgement cannot turn into a prompt or an action',async()=>{
+  const s=scenario()
+  s.finish('能再解释一下吗',1)
+  await s.answer()
+  s.frames(5,true)
+  s.mic[0].commit([{text:'考的',alternate:'好的',review:true,id:2}])
+  s.frames(40)
+  s.mic[0].report({phase:'listening',draft:''})
+  assert.equal(s.players[0].held,false)
+  assert.equal(s.requests.length,1)
+  assert.equal(s.edits.at(-1).review,true)
+  s.frames(5,true)
+  s.mic[0].commit([{text:'听一下',alternate:'停一下',review:true,id:3}])
+  s.frames(40)
+  s.mic[0].report({phase:'listening',draft:''})
+  assert.equal(s.players[0].closed,true)
+  assert.equal(s.requests.length,1)
+  s.call.close()
+})
+
+test('when the second reader abstains, even a confident first guess stays out of the model',async()=>{
+  for(const read of [async()=>'',async()=>{throw Error()},async()=>({tentative:'第五章'}),async()=>({tentative:'第七章'})]){
+    const r=new SentenceReview({read})
+    r.record(new Uint8Array(10400))
+    const item={text:'第五章',review:false,start:0,count:4800}
+    r.update({...empty,segments:[item]})
+    await turn()
+    const segment=r.update(empty).segments[0]
+    assert.ok(segment.review)
+    if(segment.alternate)assert.equal(segment.alternate,'第七章')
+    r.clear()
+  }
+})
+
+
+test('a verifier crash is not an opt-out, including when unmuting the same call',async()=>{
+  const work=later()
+  let fail,clip
+  const kit=new VoiceKit('qa',{load:async()=>({}),start:(_files,_signal,onError)=>{
+    fail=onError
+    return {ready:Promise.resolve(),read:pcm=>{clip=pcm;return work.promise}}
+  }})
+  kit.use()
+  await turn()
+  const active=new SentenceReview(kit.verifier)
+  active.record(new Uint8Array(9600).fill(18))
+  const input={...empty,segments:[{text:'复核短句',start:0,count:4800,review:false}]}
+  assert.equal(active.update(input).verifying,true)
+  fail()
+  assert.equal(kit.status.phase,'failed')
+  assert.ok(clip.every(n=>n===0))
+  work.resolve('复核短句')
+  await turn()
+  assert.ok(active.update(empty).segments[0].review)
+  assert.ok(active.update(input).segments[0].review)
+  active.clear()
+  const resumed=new SentenceReview(kit.verifier)
+  assert.ok(resumed.update(input).segments[0].review)
+  resumed.clear()
+  kit.close()
+  assert.equal(kit.verifier,undefined)
+})
+
+test('100 sequential interrupts during synthesis leave no credited speech or late audio',async t=>{
+  for(let i=0;i<100;i++){
+    const pending=later(),ready=later()
+    const f=await host(t,{sentences:async function*(){yield '上一句。'},render:()=>{ready.resolve();return pending.promise}})
+    const serial=await f.caption('插话测试')
+    await f.ask(serial,{streaming:true})
+    const rejected=assert.rejects(f.send('nextSpeech',{serial,part:0}))
+    await ready.promise
+    const sound=await unitAudio('上一句。')
+    sound.pcm.fill(1)
+    if(i%2)pending.resolve(sound)
+    const revoked=f.send('silence',{serial})
+    if(!(i%2))pending.resolve(sound)
+    await Promise.all([revoked,rejected])
+    assert.ok(sound.pcm.every(n=>!n))
+    assert.equal(f.talk.room.history[0].answer,'')
+    await assert.rejects(f.send('heard',{serial,part:0,end:4,through:1600}))
+    f.talk.close()
+  }
+})
+
+
+test('native focus loss revokes a live grant and a queued reply without waiting for audio or renderer blur',async t=>{
+  const started=later(),clip=later()
+  const f=await host(t,{sentences:async function*(){yield '测试。'},render:()=>{started.resolve();return clip.promise}})
+  const serial=await f.caption('长句试验')
+  const grant=f.audio.pending.get(1)
+  await f.ask(serial,{streaming:true})
+  const read=assert.rejects(f.send('nextSpeech',{part:0,serial}))
+  await started.promise
+  assert.equal(f.talk.blur(2),undefined)
+  assert.ok(!grant.ctl.signal.aborted)
+  const key=f.talk.room.key
+  const lost=f.talk.blur(1)
+  assert.deepEqual(lost,{key,type:'voiceBlur',conversation:grant.conversation})
+  assert.equal(f.audio.pending.size,0)
+  assert.ok(grant.ctl.signal.aborted)
+  assert.equal(f.talk.room.playback,null)
+  assert.equal(f.talk.blur(1),undefined)
+  const pcm=await unitAudio('测试。')
+  pcm.pcm.fill(4)
+  clip.resolve(pcm)
+  await read
+  assert.ok(pcm.pcm.every(n=>!n))
+  await assert.rejects(f.stream('chunk',{conversation:grant.conversation,seq:1,data:new Uint8Array(640)}),/录音不会自动恢复/)
+  assert.equal(f.talk.room.history[0].answer,'')
+  assert.equal(f.talk.room.key,key)
+  f.talk.close()
+})
+
+test('focus loss revokes voice after the mic is muted but leaves unrelated grants alone',async t=>{
+  const f=await host(t)
+  const serial=await f.caption('回答以后静音')
+  await f.ask(serial)
+  const {conversation}=f.audio.pending.get(1)
+  await f.stream('cancel')
+  const unrelated={token:randomUUID(),ctl:new AbortController()}
+  f.audio.pending.set(1,unrelated)
+  assert.equal(f.talk.blur(1).conversation,conversation)
+  assert.ok(!unrelated.ctl.signal.aborted)
+  await assert.rejects(f.send('renderSpeech',{serial}))
+  f.audio.cancel(1)
+})
+
+
+test('a thinking pause combines confirmed phrases once without delaying captions or barge-in',async()=>{
+  const s=scenario()
+  s.call.waitLonger(true)
+  s.frames(4,true)
+  s.finish('我们来讨论',1)
+  assert.equal(s.requests.length,0)
+  assert.equal(s.events.at(-1).text,'我们来讨论')
+  s.frames(25)
+  s.frames(4,true)
+  s.finish('第二页的插图',2)
+  assert.equal(s.requests.length,0)
+  s.frames(61)
+  s.mic[0].report({phase:'listening',draft:''})
+  assert.equal(s.requests.length,0)
+  s.frames(1)
+  s.mic[0].report({phase:'listening',draft:''})
+  assert.equal(s.requests.length,1)
+  assert.deepEqual(s.messages.find(x=>x.kind==='ask').ids,[1,2])
+  assert.equal(s.edits[0].question,'我们来讨论 第二页的插图')
+  await s.answer()
+  s.frames(3,true)
+  assert.ok(s.players[0].held)
+  s.finish('先别说',3)
+  assert.ok(s.players[0].closed)
+  assert.equal(s.requests.length,1)
+  s.call.close()
+})
+test('hanging up while waiting preserves an unconfirmed alternative with no automatic request',()=>{
+  const s=scenario()
+  s.call.waitLonger(true)
+  s.frames(3,true)
+  s.mic[0].commit([{text:'的事业',review:true,alternate:'第十页',id:1}])
+  s.frames(40)
+  s.mic[0].report({phase:'listening',draft:''})
+  s.call.close()
+  assert.equal(s.requests.length,0)
+  assert.deepEqual(s.edits,[{question:'的事业',review:true,alternate:'第十页'}])
+})
+
+
+const ambiguousSpeech={draft:'',segments:[{text:'请打开第三列',alternate:'请打开第三页',review:true}]}
+
+test('only the current, complete disputed sentence is eligible for manual in-call correction',()=>{
+  let now=0
+  const c=new FinalCaptions(()=>now)
+  for(const item of [empty,{...empty,draft:'新话'},{...empty,missed:true},{...empty,verifying:true},complete('下一句')]){
+    const {id}=c.observe(ambiguousSpeech).segments[0]
+    assert.throws(()=>c.claim([id]))
+    c.observe(item)
+    if(item===empty){
+      assert.throws(()=>c.claimReview([id],'custom'))
+      assert.throws(()=>c.claimReview([id-1,id],'original'))
+      assert.equal(c.claimReview([id],'original'),'请打开第三列')
+    }
+    assert.throws(()=>c.claimReview([id],'alternate'))
+  }
+  const aged=c.observe(ambiguousSpeech).segments[0].id
+  now+=60001
+  assert.throws(()=>c.claimReview([aged],'original'))
+  for(const bad of [{...ambiguousSpeech,missed:true},{...ambiguousSpeech,draft:'下一段'},
+    {...ambiguousSpeech,segments:[...ambiguousSpeech.segments,...ambiguousSpeech.segments]},
+    {...ambiguousSpeech,segments:[{text:'停一下',review:true}]}]){
+    const {id}=c.observe(bad).segments.at(-1)
+    assert.throws(()=>c.claimReview([id],'original'))
+  }
+})
+
+test('a confirmed choice consumes only the host-side transcript once, with no renderer text or prior question',async t=>{
+  const f=await host(t)
+  const id=await f.caption('请打开第三列',true,'请打开第三页')
+  const choice={choice:'alternate',confirmed:true}
+  for(const extra of [{confirmed:false},{choice:'anything'},{previous:8},{text:'替换原句'},{ids:[id+1]},{token:randomUUID()}])
+    await assert.rejects(f.ask(id,{...choice,...extra}))
+  assert.equal(f.calls.length,0)
+  await f.ask(id,choice)
+  assert.equal(f.calls[0].at(-1).content,'请打开第三页')
+  await f.send('silence',{serial:id})
+  await assert.rejects(f.ask(id,{serial:id+1,...choice}))
+  assert.equal(f.calls.length,1)
+  const next=await f.caption('下一段内容')
+  await f.ask(next)
+  assert.equal(f.calls.length,2)
+})
+test('picking a candidate in a live call neither duplicates the utterance nor restarts the mic',async()=>{
+  const s=scenario()
+  s.mic[0].commit([{...ambiguousSpeech.segments[0],id:1}])
+  s.frames(38)
+  s.mic[0].report({phase:'listening',draft:''})
+  assert.equal(s.requests.length,0)
+  const key=s.edits[0].option
+  assert.ok(key)
+  assert.equal(s.call.choose(key,'alternate'),true)
+  assert.equal(s.call.choose(key,'original'),false)
+  assert.equal(s.edits.at(-1).corrects,key)
+  assert.equal(s.edits.at(-1).question,'请打开第三页')
+  assert.equal(s.requests.length,1)
+  assert.equal(s.messages[0].choice,'alternate')
+  assert.equal(s.messages[0].confirmed,true)
+  assert.equal(s.messages[0].text,undefined)
+  await s.answer()
+  s.finish('补充要求',2)
+  assert.equal(s.requests.length,2)
+  assert.equal(s.mic.length,1)
+  s.call.close()
+})
+test('new speech, mute and hang-up invalidate a stale confirmation even before another final',()=>{
+  for(const transition of [s=>s.frames(3,true),s=>s.call.close(),s=>s.call.mute(),
+    s=>s.mic[0].report({phase:'listening',draft:'更正'})]){
+    const s=scenario()
+    s.finish('确认原话',1,true)
+    const {option}=s.edits[0]
+    assert.ok(option)
+    transition(s)
+    assert.equal(s.call.choose(option,'original'),false)
+    assert.equal(s.requests.length,0)
+    s.call.close()
+  }
+})
+
+
+test('choosing a reading exposes the actual differing words without normalizing numbers or splitting code points',()=>{
+  assert.deepEqual(readingDiff('请打开第三列','请打开第三页'),['请打开第三','列',''])
+  assert.deepEqual(readingDiff('不要动标题','不要总标题'),['不要','动','标题'])
+  assert.deepEqual(readingDiff('第十一页','第十页'),['第十','一','页'])
+  assert.deepEqual(readingDiff('选𠮷字','选𠮸字'),['选','𠮷','字'])
+  for(const [a,b] of [['第十页','第十二页'],['附录','附录'],['念一下',null]])
+    assert.equal(readingDiff(a,b).join(''),a)
 })

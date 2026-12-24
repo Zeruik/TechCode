@@ -30,6 +30,7 @@
 @media (forced-colors:active){.roomBar .roomPost{border:1px solid ButtonText}.roomBar button[aria-pressed=true]{outline:2px solid Highlight}}
 
 .voiceRoom .roomTrace{flex:0 1 auto;min-height:30px;max-height:min(18vh,115px);overflow:auto;padding:5px 9px;border-radius:9px;background:var(--nav);font-size:12px;color:var(--sub);line-height:1.7}
+.voiceRoom .roomTrace:not([open]){overflow:hidden;flex:none;min-height:0}
 .voiceRoom .roomTrace summary{cursor:pointer;color:inherit}
 .voiceRoom .roomTrace time{font-variant-numeric:tabular-nums}
 .voiceRoom .roomConsent{justify-content:space-between}
@@ -84,9 +85,14 @@
 .voiceRoom .roomKit button:enabled:hover{color:var(--fg)}
 
 
-.voiceRoom .roomAlternate{display:grid;gap:6px;justify-self:start;max-width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 12px;overflow-wrap:anywhere;text-align:left}
-.voiceRoom .roomAlternate small{color:var(--sub)}
-.voiceRoom .roomAlternate:not(:disabled):hover{background:var(--nav)}
+.voiceRoom :is(.roomAlternate,.roomOriginal){display:grid;gap:6px;justify-self:start;max-width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 12px;overflow-wrap:anywhere;text-align:left}
+.voiceRoom :is(.roomAlternate,.roomOriginal) small{color:var(--sub)}
+.voiceRoom :is(.roomAlternate,.roomOriginal):is(:hover,:focus-visible){background:var(--nav);border-color:var(--accent)}
+.voiceRoom .roomReadings{min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px}
+.voiceRoom .roomReadings button{width:100%;min-width:0;align-content:start;line-height:1.45}
+.voiceRoom .roomReadings mark{color:inherit;background:color-mix(in srgb,var(--accent) 12%,transparent);text-decoration:underline var(--accent);text-underline-offset:.2em;font-weight:600}
+.voiceRoom .roomReadings+.roomCorrect{justify-self:end}
+
 .voiceRoom .roomFeed{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--sub) 46%,transparent) transparent}
 
 .roomRecap{min-width:0;overflow-wrap:anywhere}
@@ -97,3 +103,7 @@
 .roomRecap article button small{color:var(--accent);flex:none}
 .roomRecap article button span{min-width:0;overflow-wrap:anywhere}
 .roomRecap article button:hover,.roomRecap article button:focus-visible{background:var(--hover)}
+
+
+.context .roomEntry{flex:none;gap:5px}
+@container (max-width:610px){.context .roomEntry{padding-inline:6px}}

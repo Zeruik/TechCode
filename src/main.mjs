@@ -387,7 +387,7 @@ async function installVerified(idle,expected){
       checked=revision
       return true
     }
-    const reasons=await inspectInstall(blocking,win,pet?.quick,idle,verify)
+    const reasons=await inspectInstall(blocking,win,pet?.quick,idle,verify,()=>pet?.quick)
     if(reasons.length)return stop(installMessage(reasons,!!updates.installedExecutable))
     if(!ready())return false
     if(!windows){
@@ -402,7 +402,7 @@ async function installVerified(idle,expected){
       }
       // A system installer can remain open while the user starts more work.
       checked=undefined
-      const restart=await inspectInstall(blocking,win,pet?.quick,false,verify)
+      const restart=await inspectInstall(blocking,win,pet?.quick,false,verify,()=>pet?.quick)
       if(checked&&!verifiedInstallDraft(companion,checked))restart.push('draft')
       if(restart.length)return stop(installMessage(restart,true))
       if(!ready())return false
@@ -1586,6 +1586,11 @@ async function start(){
   win.webContents.session.setPermissionCheckHandler((wc,type,origin,d)=>type==='media'&&d.mediaType==='audio'&&mic(wc))
   win.webContents.session.setPermissionRequestHandler((wc,type,reply,d)=>reply(!!(type==='media'&&d.mediaTypes?.length===1&&d.mediaTypes[0]==='audio'&&mic(wc))))
   win.webContents.on('render-process-gone',()=>{talk.close();audio.cancel(win.webContents.id)})
+  win.on('blur',()=>{
+    if(win.isDestroyed()||win.webContents.isDestroyed())return
+    const event=talk.blur(win.webContents.id)
+    if(event)win.webContents.send('change',event)
+  })
   win.on('hide',()=>{talk.close();audio.cancel(win.webContents.id);win.webContents.send('change',{type:'quiet'})})
   pet.cancelAudio=()=>{if(pet.quick)audio.cancel(pet.quick.webContents.id)}
   win.webContents.on('context-menu',(_e,info)=>{

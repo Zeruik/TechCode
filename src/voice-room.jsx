@@ -3,7 +3,7 @@ import {AudioLines,PhoneOff,Mic,MicOff,Send,Volume2,CircleStop,Check,Trash2} fro
 import {Dialog,call} from './widgets.jsx'
 import {tr} from './i18n.mjs'
 import {encode,quietVoice,roomDictation} from './voice-ui.jsx'
-import {joinDictation,voiceNoteLimit,voiceQuestionLimit} from './live-captions.mjs'
+import {joinDictation,voiceNoteLimit,voiceQuestionLimit,readingDiff} from './live-captions.mjs'
 import {CaptionKit} from './voice-kit.jsx'
 import {LiveConversation} from './voice-conversation.mjs'
 import {holdAudio,readAloud} from './voice-local.mjs'
@@ -16,6 +16,11 @@ import './voice-room.css'
 
 const sounds={tap:'短促敲击',key:'高频短响',tone:'稳定音调',low:'低频响动',rustle:'摩擦声',burst:'气流声',other:'其他声响'}
 const time=us=>(us/1e6).toFixed(2)+' s'
+
+function Reading({text,other}){
+  const [start,difference,end]=readingDiff(text,other)
+  return <span>{start}{difference&&<mark>{difference}</mark>}{end}</span>
+}
 
 function LivePanel({state,session,hang}){
   const caption=useRef(null)
@@ -140,7 +145,7 @@ export function VoiceRoom({s,locked,close,add}){
   }
   function startConversation(){
     if(!room?.model||conversation.current||muted||guest||input||status||active.current||document.hidden||confirm)return
-    clearCaption();allowOver(false);tell('')
+    clearCaption();allowOver(false);environment(false);tell('')
     const key=room.key
     const instance=new LiveConversation({
       mic:opts=>roomDictation(key,opts),
@@ -148,6 +153,8 @@ export function VoiceRoom({s,locked,close,add}){
       next:()=>++seq.current,
       emit:display,
       line:row=>show(rows=>{
+        if(row.corrects)return rows.map(item=>item.option===row.corrects?
+          {...row,review:false,include:false}:item)
         if(!row.serial||row.question)return [...rows,{...row,include:false}]
         return rows.map(item=>item.serial===row.serial?{...item,...row}:item)
       }),
@@ -177,7 +184,11 @@ export function VoiceRoom({s,locked,close,add}){
       setRoom(null);setStatus('');askStop(null);mute(true);auto(false)
       tell(tr('通话已结束，录音不会自动恢复。'))
     }
-    const off=window.desktop.listen(e=>{if(e.type==='quiet')quiet()})
+    const off=window.desktop.listen(e=>{
+      if(e.type==='quiet')quiet()
+      if(e.type==='voiceBlur'&&session.current?.key===e.key&&conversation.current?.id===e.conversation)
+        conversation.current?.close('通话已结束，录音不会自动恢复。')
+    })
     const visible=()=>{if(document.hidden)quiet()}
     const blur=()=>{
       conversation.current?.close('通话已结束，录音不会自动恢复。')
@@ -411,18 +422,31 @@ export function VoiceRoom({s,locked,close,add}){
           {!room?.model&&<p>可先记要点。问答需要选择本机 Ollama 模型。</p>}
           </>}
         </div>}
-        {lines.map(({question,answer,include,guest,review:unverified,alternate,stopped,joined,error},index)=><article key={index}>
+        {lines.map(({question,answer,include,guest,review:unverified,alternate,option,canPickAlt,stopped,joined,error},index)=>{
+          const pick=unverified&&option&&continuous?.option===option&&!input&&!status&&room&&!confirm
+          return <article key={index}>
           <label><input type="checkbox" checked={include} onChange={()=>show(rows=>rows.map((v,i)=>i===index?{...v,include:!v.include}:v))}/>
             <span>{guest&&<b>{tr(guestLabel)} · </b>}{question}</span><small>加入摘要</small></label>
           {unverified&&<small>待核对，未提问</small>}
-          {unverified&&alternate&&<button className="roomAlternate" disabled={!!input||!!status||!room||!!confirm}
+          {pick&&<section className="roomReadings">
+            <button className="roomOriginal" onClick={()=>conversation.current?.choose(option,'original')}>
+              <small>确认原句并提问</small><Reading text={question} other={alternate}/></button>
+            {canPickAlt&&<button className="roomAlternate" onClick={()=>conversation.current?.choose(option,'alternate')}>
+              <small>确认备选并提问</small><Reading text={alternate} other={question}/></button>}
+          </section>}
+          {unverified&&alternate&&!(pick&&canPickAlt)&&<button className="roomAlternate" disabled={!!input||!!status||!room||!!confirm}
             onClick={()=>reviewQuestion(alternate)}><small>另一种听法，点此核对</small><span>{alternate}</span></button>}
           {(unverified||error)&&!input&&!status&&room&&!confirm&&<button className="roomCorrect"
             onClick={()=>reviewQuestion(question)}>{continuous?'切回手动并修改':'修改后提问'}</button>}
           {answer&&<div>{answer}</div>}
           {stopped&&<small>{error?tr(error):tr(joined?'已合并到下一句':'已打断')}</small>}
-        </article>)}
+        </article>})}
       </div>
+      {continuous?.monitoring&&<details className="roomTrace">
+        <summary>{tr('环境声提示')} · {continuous.marks?.length||0}</summary>
+        <small>仅显示近 30 秒的声响特征，不辨认身份，不加入摘要。</small>
+        {continuous.marks?.map(m=><div key={m.atUs}><time>{time(m.atUs)} – {time(m.untilUs)}</time> · {tr(sounds[m.shape])}</div>)}
+      </details>}
       {!!track?.marks.length&&<details className="roomTrace">
           <summary>{tr('本段声迹')} · {track.marks.length}{track.more?'+':''}</summary>
           <small>仅本机估计声响，不辨认说话人。不会写入摘要。</small>
@@ -442,6 +466,10 @@ export function VoiceRoom({s,locked,close,add}){
           <CaptionKit rpc={rpc} live={!!continuous} busy={!!status||!!confirm||guest}/>}
         {s.os==='Windows'&&room&&<div className="roomBar roomSources">
           <AppSound rpc={rpc}/>
+          {continuous&&<label><input type="checkbox" checked={continuous.deliberate}
+            onChange={e=>conversation.current?.waitLonger(e.target.checked)}/>停顿两秒再接话</label>}
+          {continuous&&<label title="只在本次开麦期间本机分析，静音即清除。"><input type="checkbox" checked={continuous.monitoring}
+            disabled={continuous.mic!=='listening'} onChange={e=>conversation.current?.monitor(e.target.checked)}/>环境声提示</label>}
           {!continuous&&<label title="仅在你启动采样或按住说时分析，不记录原声。"><input type="checkbox" checked={ambient} onChange={e=>environment(e.target.checked)}/>环境声提示</label>}
           {!continuous&&ambient&&<button disabled={!active.current?.ambientOnly&&(!canHold||!!status||guest)} onClick={()=>active.current?.ambientOnly?endTurn():press(true)}>
             {active.current?.ambientOnly?'停止采样':'测 3 秒环境声'}</button>}

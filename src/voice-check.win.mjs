@@ -30,8 +30,9 @@ public static class WordCheck {
       last=id;
     }
     Array.Clear(data,0,data.Length);
-    if(ids.Count==0 || worst<Math.Log(0.55) || sum/ids.Count<Math.Log(0.85))return "-";
-    return String.Join(",",ids);
+    if(ids.Count==0)return "-";
+    string pending=(worst<Math.Log(0.55) || sum/ids.Count<Math.Log(0.85))?"?":"";
+    return pending+String.Join(",",ids);
   }
 }
 '@
@@ -107,8 +108,10 @@ export function startVerifier({model,tokens},signal,onError){
     for(const row of lines){
       if(!started&&row==='READY'){
         clearTimeout(timer);started=true;resolveStart()
-      }else if(!pending||!/^(-|\d{1,3}(,\d{1,3}){0,299})$/.test(row))return fail()
-      else pending(row==='-'?'':decode(row.split(',').map(Number)))
+      }else if(!pending||!/^(-|\??\d{1,3}(,\d{1,3}){0,299})$/.test(row))return fail()
+      else if(row==='-')pending('')
+      else if(row.startsWith('?'))pending({tentative:decode(row.slice(1).split(',').map(Number))})
+      else pending(decode(row.split(',').map(Number)))
     }
   })
   return {

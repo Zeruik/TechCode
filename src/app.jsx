@@ -712,7 +712,9 @@ function App(){
         <button className={'control '+(!connected?'warm':'')} disabled={locked} title={provider==='relay'&&s.relay||local&&s.localService?.url||providers[provider].endpoint} onClick={()=>connect(provider)}><I icon={local?Monitor:Cloud} size={15}/>{connected?(local?'本机接口':providers[provider].brand+' API'):status(s,provider)}</button>
         <span className="spacer"/>
         <IconBtn icon={GoalIcon} label="目标模式" size={16} onClick={openGoal}/>
-        <IconBtn icon={PhoneCall} label={locked?'语音对话':'通话'} size={15} disabled={!!dictating||submitting} onClick={()=>M({type:'voiceRoom',key:draftKey})}/>
+        <button className="control roomEntry" aria-label={locked?'语音对话':'通话'} title="语音对话" disabled={!!dictating||submitting} onClick={()=>M({type:'voiceRoom',key:draftKey})}>
+          <PhoneCall size={15} aria-hidden="true"/><span className="hideTiny">通话</span>
+        </button>
         <IconBtn icon={MessagesSquare} label="引用其他对话" size={15} onClick={()=>M({type:'share'})}/>
         {team.enabled&&!locked&&<button className={'control '+(/^\/(?:team|分工) /.test(draft)?'warm':'')} title="要求主 Agent 先分派子任务"
           onClick={()=>{D(v=>/^\/(?:team|分工) /.test(v)?v.slice(v.indexOf(' ')+1):(!s.language||s.language==='zh-CN'?'/分工 ':'/team ')+v);focus()}}>先分工</button>}

@@ -30,6 +30,7 @@ const surface={
   conflict:'两端草稿不同，请先在输入框上方核对并选择保留的版本。',
   error:'接力草稿未同步，请先另存并检查草稿长度和内容。',
   modal:'还有打开的菜单或对话框。',
+  changed:'检查期间有新的输入或窗口变化，请核对草稿后重新尝试。',
   timeout:'窗口没有及时响应，无法确认草稿是否已保存，请稍后重试。'
 }
 export function composerBlocks({ready,other,dirty,draft,files,chosen,attachment,loading,sending}){
@@ -62,12 +63,16 @@ const probe=idle=>`(() => {
   return issues.length?issues:true
 })()`
 export async function rendererReasons(main,quick,idle=false,verifyDraft){
-  const inspect=async(w,role)=>{
+  let proof,finished=false,changed=false
+  const inspect=async(w,role,recheck)=>{
     try{
       if(!w||w.isDestroyed()||w.webContents.isDestroyed())return role==='quick'?[]:['main']
       const result=await w.webContents.executeJavaScript(probe(idle))
-      if(result===true)return []
+      if(finished||w.isDestroyed()||w.webContents.isDestroyed())return [role]
+      if(result===true)return role==='main'&&recheck&&proof?['changed']:[]
       if(!idle&&role==='main'&&typeof result?.draftRevision==='string'){
+        if(recheck&&proof!==result.draftRevision)return ['changed']
+        proof=result.draftRevision
         return /^[a-f0-9]{64}$/.test(result.draftRevision)&&verifyDraft?.(result.draftRevision)===true?[]:['draft']
       }
       if(role==='quick'||!Array.isArray(result)||!result.length)return [role]
@@ -76,15 +81,44 @@ export async function rendererReasons(main,quick,idle=false,verifyDraft){
   }
   let timer
   const guard=new Promise(resolve=>{timer=setTimeout(()=>resolve(['timeout']),1700);timer.unref?.()})
-  try{return await Promise.race([Promise.all([inspect(main,'main'),inspect(quick,'quick')]).then(r=>r.flat()),guard])}
-  finally{clearTimeout(timer)}
+  // A quick window can answer well after the main window, or vice versa.
+  // A clean first snapshot is provisional. Ask both again under the original
+  // timeout. Observe key-down only, without capturing any text or key values.
+  const watched=[]
+  const input=(_,event)=>{if(event?.type==='keyDown')changed=true}
+  const round=async again=>(await Promise.all([inspect(main,'main',again),inspect(quick,'quick',again)])).flat()
+  const check=async()=>{
+    const reasons=await round(false)
+    if(reasons.length||finished)return reasons
+    if(changed)return ['changed']
+    return quick?round(true):[]
+  }
+  try{
+    for(const w of [main,quick]){
+      if(!w||w.isDestroyed())continue
+      const wc=w.webContents
+      if(!wc.isDestroyed()&&wc.on&&wc.off){
+        wc.on('before-input-event',input)
+        watched.push(wc)
+      }
+    }
+    const result=await Promise.race([check(),guard])
+    return changed&&!result.length?['changed']:result
+  }catch{return ['main']}
+  finally{
+    finished=true
+    clearTimeout(timer)
+    for(const wc of watched)wc.off('before-input-event',input)
+  }
 }
 export async function rendererClear(main,quick,idle=false){
   return !(await rendererReasons(main,quick,idle)).length
 }
-export async function inspectInstall(snapshot,main,quick,idle=false,verifyDraft){
+export async function inspectInstall(snapshot,main,quick,idle=false,verifyDraft,quickNow){
   const before=installReasons(snapshot(),idle)
   if(idle&&before.length)return before
   const windows=await rendererReasons(main,quick,idle,verifyDraft)
+  const next=quickNow?.()
+  if(next&&next!==quick&&!next.isDestroyed())windows.push('changed')
   return [...new Set([...before,...windows,...installReasons(snapshot(),idle)])]
 }

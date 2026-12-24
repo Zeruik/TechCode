@@ -95,3 +95,60 @@ test('only the exact saved active draft can release a deliberate install, never 
   assert.deepEqual(await inspectInstall(()=>({audio:true}),w(),null,false,verify),['audio'])
   assert.deepEqual(await rendererReasons(w()),['draft'])
 })
+
+
+test('a draft edited in one window while a second window answers prevents an upgrade',async()=>{
+  const dirty={updateClear:'1'}
+  const clean={updateClear:'1'}
+  const saved='2b'.repeat(32)
+  let sync='saved'
+  const compose={isDestroyed:()=>false,webContents:{isDestroyed:()=>false,
+    executeJavaScript:script=>windowFor(dirty,sync,false,saved).webContents.executeJavaScript(script)}}
+  const quick=windowFor(clean)
+  const answer=quick.webContents.executeJavaScript
+  quick.webContents.executeJavaScript=async script=>{
+    await Promise.resolve()
+    dirty.updateClear='0'
+    dirty.updateReasons='draft'
+    sync='pending'
+    return answer(script)
+  }
+  assert.deepEqual(await inspectInstall(()=>({}),compose,quick,false,r=>r===saved),['draft','pending'])
+})
+test('a quick draft appearing during the main check also blocks a manual and idle upgrade',async()=>{
+  for(const idle of [true,false]){
+    const state={updateClear:'1'}
+    const quick=windowFor(state)
+    const main=windowFor()
+    const answer=main.webContents.executeJavaScript
+    main.webContents.executeJavaScript=async script=>{
+      await Promise.resolve()
+      state.updateClear='0'
+      return answer(script)
+    }
+    assert.deepEqual(await rendererReasons(main,quick,idle),['quick'])
+  }
+})
+
+
+test('new keyboard input, changed mirrored revision and opening a quick editor all invalidate a clean probe',async()=>{
+  const {EventEmitter}=await import('node:events')
+  const main=windowFor(),bus=new EventEmitter()
+  main.webContents=Object.assign(bus,main.webContents)
+  const open=main.webContents.executeJavaScript
+  for(const type of ['keyDown','keyUp']){
+    main.webContents.executeJavaScript=script=>{
+      bus.emit('before-input-event',{}, {type})
+      return open(script)
+    }
+    assert.deepEqual(await rendererReasons(main),type==='keyDown'?['changed']:[])
+    assert.equal(bus.listenerCount('before-input-event'),0)
+  }
+  let revision=0,checked=0
+  const card=windowFor()
+  card.webContents.executeJavaScript=async()=>({draftRevision:(++revision===1?'ab':'cd').repeat(32)})
+  assert.deepEqual(await rendererReasons(card,windowFor(),false,()=>{checked++;return true}),['changed'])
+  assert.equal(checked,1)
+  assert.deepEqual(await inspectInstall(()=>({}),windowFor(),null,false,null,()=>windowFor()),['changed'])
+  assert.match(installMessage(['changed']),/核对草稿/)
+})

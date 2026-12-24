@@ -33,3 +33,42 @@ export function roomSummary(rows,guest=guestLabel){
   return rows.filter(row=>row.include===true).map(row=>row.guest?
     '['+guest+'] '+row.question.replace(/\s*\n\s*/gu,' '):row.question).join('\n')
 }
+
+
+// Opt-in side channel for an existing capture. A two-second accumulator
+// retains statistics only. It cannot open a source or emit captions.
+export class CallMarks {
+  constructor(firstFrame=0){
+    this.firstFrame=firstFrame
+    this.blocks=0
+    this.recent=[]
+    this.closed=false
+  }
+  push(block){
+    if(this.closed)return
+    if(!(block instanceof Float32Array)||block.length!==320)throw Error('Invalid call frame')
+    const index=this.blocks%100
+    this.clock??=soundClock(0,2000000)
+    this.clock.push({at:index*.02,rate:16000,frames:320,planes:[block]})
+    this.blocks++
+    if(index!==99)return
+    const start=(this.firstFrame+this.blocks-100)*20000
+    const result=this.clock.finish()
+    this.clock=null
+    for(const m of result.marks){
+      const last=this.recent.at(-1)
+      const atUs=m.atUs+start,untilUs=m.untilUs+start
+      if(last&&last.untilUs===atUs){
+        last.untilUs=untilUs
+        if(last.shape!==m.shape)last.shape='other'
+      }else this.recent.push({atUs,untilUs,shape:m.shape})
+    }
+    this.recent=this.recent.filter(m=>m.untilUs>=start-28000000).slice(-10)
+    return this.recent.map(m=>({...m}))
+  }
+  close(){
+    this.clock=null
+    this.recent=[]
+    this.closed=true
+  }
+}

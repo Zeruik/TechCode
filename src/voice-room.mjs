@@ -1,5 +1,6 @@
 // Conversation-only, desktop-owned, transient. No execution tools, global
 // history, cloud credentials, or file paths are arguments to the local model.
+import {voiceOptions,voiceAnswers,SpokenAnswer} from './voice-answers.mjs'
 import {voiceQuestionLimit,validCallId,voiceIntent} from './live-captions.mjs'
 import {randomUUID} from 'node:crypto'
 import {startAppMeter} from './app-sound.mjs'
@@ -33,7 +34,6 @@ export function talkMessages(history,text) {
   return [{role:'system',content:'This is a private voice discussion. Reply in the language of the question, in two short spoken sentences. You have no tools or task authority. Do not claim to have executed, approved, stopped, saved or sent anything. Ask if essential context is missing.'},
     ...visible,{role:'user',content:text}]
 }
-const voiceOptions=info=>({...info.tuning?.options,num_ctx:Math.min(info.localContext||4096,4096)})
 // Only a locally verified Ollama model can be warmed. No utterance, prompt or
 // tool is attached. A partial sentence must not restart a cold model load.
 export async function warmVoiceModel(service,signal,checkModel=inspectModel,request=localRequest){
@@ -73,8 +73,8 @@ export async function talkReply(service,messages,signal,checkModel=inspectModel,
 }
 
 export class TalkService {
-  constructor({audio,state,active,stopTask,kit,transcribe=localTranscript,reply=talkReply,render=localSpeech,warm=warmVoiceModel}){
-    Object.assign(this,{audio,state,active,stopTask,kit,transcribe,reply,render,warm})
+  constructor({audio,state,active,stopTask,kit,transcribe=localTranscript,reply=talkReply,render=localSpeech,warm=warmVoiceModel,stream=voiceAnswers}){
+    Object.assign(this,{audio,state,active,stopTask,kit,transcribe,reply,render,warm,stream})
   }
   prepare(id,grant){
     if(!grant?.conversation||grant.kind!=='stream'||this.audio.pending.get(id)!==grant||
@@ -87,7 +87,10 @@ export class TalkService {
     grant.loading=this.warm(service,signal).catch(()=>{})
   }
   silence(room){
-    room.playback?.control?.abort()
+    const p=room.playback
+    clearTimeout(p?.timer)
+    p?.control?.abort()
+    p?.speech?.stream.return?.().catch(()=>{})
     room.playback=null
   }
   interrupt(room){
@@ -97,6 +100,21 @@ export class TalkService {
     clearTimeout(turn.timer)
     this.audio.cancel(room.id,turn.key)
     turn.control.abort()
+  }
+  // Native loss of focus may precede the next PCM block, or a queued
+  // renderer blur. Revoke this conversation now, even if focus is restored
+  // before the next block. Leave manual typed notes and unrelated grants alone.
+  blur(id){
+    const room=this.room
+    if(!room||room.id!==id)return
+    const entry=this.audio.pending.get(id)
+    const grant=entry?.roomKey===room.key&&entry.conversation?entry:null
+    const conversation=grant?.conversation||room.turn?.conversation||room.playback?.conversation
+    if(!conversation)return
+    if(grant)this.audio.cancel(id,grant.token)
+    if(room.turn?.conversation===conversation)this.interrupt(room)
+    if(room.playback?.conversation===conversation)this.silence(room)
+    return {type:'voiceBlur',conversation,key:room.key}
   }
   mayDictate(id,key,conversation){
     const r=this.room
@@ -176,6 +194,23 @@ export class TalkService {
       room.meter=null
       return true
     }
+    if(a.kind==='nextSpeech'){
+      const p=room.playback
+      check(p?.speech&&p.serial===a.serial&&p.serial===room.serial&&!p.speech.pending&&
+        !p.speech.segment&&p.speech.index===a.part)
+      let sample
+      try{
+        sample=await p.speech.read(a.part)
+        check(this.room===room&&this.verify()&&room.playback===p&&!p.control.signal.aborted)
+        p.answer=p.speech.text
+        if(sample.done)this.silence(room)
+        return sample
+      }catch{
+        sample?.pcm?.fill(0)
+        if(room.playback===p)this.silence(room)
+        throw Error(offline)
+      }
+    }
     if(a.kind==='renderSpeech'){
       const p=room.playback
       check(p?.duplex&&a.serial===p.serial&&!p.control)
@@ -192,7 +227,12 @@ export class TalkService {
     }
     if(a.kind==='heard'){
       const p=room.playback
-      check(p&&p.serial===a.serial&&a.serial===room.serial&&p.ends[0]===a.end)
+      check(p&&p.serial===a.serial&&a.serial===room.serial)
+      if(p.speech){
+        p.pair.answer=p.speech.acknowledge(a)
+        return true
+      }
+      check(p.ends[0]===a.end)
       if(p.duplex){
         check(p.steps?.length&&Number.isSafeInteger(a.through)&&a.through>=p.steps[0]&&a.through<=p.total
           &&a.through>=(p.through||0))
@@ -289,7 +329,10 @@ export class TalkService {
     }else check((a.kind==='record'||a.kind==='ask') && Number.isSafeInteger(a.serial) && a.serial>room.serial)
     let caption
     if(conversation){
-      caption=textOf(grant.captions.claim(a.ids))
+      if(a.choice!==undefined){
+        check(a.confirmed===true&&a.previous===undefined&&!room.turn&&!room.playback)
+        caption=textOf(grant.captions.claimReview(a.ids,a.choice))
+      }else caption=textOf(grant.captions.claim(a.ids))
       check(voiceIntent(caption,room.playback?.answer)==='ask')
       // If the speaker continues before hearing any complete sentence, keep
       // the unfinished user request, never the model's unheard answer. An
@@ -338,6 +381,17 @@ export class TalkService {
         check(!signal.aborted&&this.room===room&&room.turn===task&&this.verify()&&
           !grant.ctl.signal.aborted&&this.audio.pending.get(id)===grant&&grant.same())
         if(this.active())throw Error('本机模型正在处理任务，请稍后再问。')
+      }
+      if(conversation&&a.streaming===true){
+        const control=new AbortController(),pair={question,answer:''}
+        const stream=this.stream(service,talkMessages(room.history,question),control.signal)
+        const render=(value,signal)=>room.narrator?room.narrator.render(value,signal):this.render(value,locale(s),signal)
+        const speech=new SpokenAnswer(stream,render,control.signal)
+        const p=room.playback={serial:a.serial,conversation,pair,answer:'',speech,control}
+        p.timer=setTimeout(()=>{if(room.playback===p)this.silence(room)},150000)
+        p.timer.unref?.()
+        room.history=[...room.history.filter(item=>item.answer),pair].slice(-3)
+        return {streaming:true}
       }
       try {answer=await this.reply(service,talkMessages(room.history,question),signal)}
       catch {throw Error(offline)}
