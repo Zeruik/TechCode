@@ -1069,3 +1069,77 @@ test('silence cannot prolong review across expiry, fresh speech, a gap, or revoc
     assert.throws(()=>c.claim(ids),transition)
   }
 })
+
+
+test('a new question over an unfinished first sentence does not replay unrelated requests',async t=>{
+  const prompts=[]
+  const f=await host(t,{sentences:async function*(_service,messages){
+    prompts.push(messages)
+    yield '未听完的回答。'
+  },render:unitAudio})
+  let previous
+  async function say(text,expected){
+    const serial=await f.caption(text)
+    const result=await f.ask(serial,{previous,streaming:true})
+    const res=await f.send('nextSpeech',{part:0,serial})
+    assert.equal(res.text,'未听完的回答。')
+    assert.deepEqual(prompts.at(-1).slice(1),[{role:'user',content:expected}])
+    if(previous)assert.equal(result.joined,expected===text?undefined:previous)
+    previous=serial
+  }
+  await say('今天的天气很好','今天的天气很好')
+  await say('请打开第三页','请打开第三页')
+  await say('我准备介绍古代建筑','我准备介绍古代建筑')
+  await say('补充一点，限时五分钟','我准备介绍古代建筑\n补充一点，限时五分钟')
+  await say('什么是光合作用','什么是光合作用')
+  await say('用更简单的说法','什么是光合作用\n用更简单的说法')
+  await say('Change the subject. What time is it?','Change the subject. What time is it?')
+  await say('Tell me about tides','Tell me about tides')
+  await say('And include an example','Tell me about tides\nAnd include an example')
+  await say('Please explain rainbows instead','Please explain rainbows instead')
+  await assert.rejects(f.send('heard',{serial:previous-1,part:0,end:7,through:1000}))
+  assert.ok(f.talk.room.history.every(pair=>!pair.answer))
+})
+
+test('an explicit new request during model loading cannot inherit a long abandoned prompt',async t=>{
+  const gate=later()
+  const f=await host(t,{warm:async()=>gate.promise})
+  const a=await f.caption('请给我解释海洋和气候的关系')
+  const one=assert.rejects(f.ask(a))
+  const b=await f.caption('换个话题，帮我解释二叉树')
+  const two=f.ask(b,{previous:a})
+  gate.resolve()
+  await one
+  await two
+  assert.deepEqual(f.calls.map(list=>list.at(-1).content),['换个话题，帮我解释二叉树'])
+})
+
+
+test('the thread shows a merge only for a matching host reply, not for a late serial',async()=>{
+  for(const id of [1,22,undefined]){
+    const s=scenario()
+    s.finish('第一句',1)
+    s.finish('补充一点',2)
+    assert.ok(!s.edits.some(e=>e.joined))
+    s.requests[1].resolve({streaming:true,joined:id})
+    await turn()
+    assert.deepEqual(s.edits.filter(e=>e.joined).map(e=>e.serial),id===1?[1]:[])
+    s.requests[0].resolve({streaming:true,joined:2})
+    await turn()
+    assert.ok(!s.edits.some(e=>e.serial===2&&e.joined))
+    s.call.close()
+  }
+})
+
+test('explicit topic changes stop sending older heard history but do not erase the visible previous lines',async t=>{
+  const f=await host(t)
+  const a=await f.caption('讨论旧材料')
+  await f.ask(a)
+  await f.send('renderSpeech',{serial:a})
+  await f.send('heard',{serial:a,end:3,through:800})
+  const b=await f.caption('换个话题，潮汐是怎么来的')
+  await f.ask(b,{previous:a})
+  assert.deepEqual(f.calls[1].slice(1),[{role:'user',content:'换个话题，潮汐是怎么来的'}])
+  assert.equal(f.talk.room.history.length,1)
+  assert.equal(f.talk.room.history[0].question,'换个话题，潮汐是怎么来的')
+})

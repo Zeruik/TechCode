@@ -256,6 +256,7 @@ export class LiveConversation {
       const answer=await response
       if(!same())return
       if(answer?.streaming){
+        if(previous&&answer.joined===previous)this.line({serial:previous,joined:true})
         await this.playSentences(turn,rpc,same)
         return
       }
@@ -362,7 +363,7 @@ export class LiveConversation {
     // Both may race with the transition from answering to playback. The
     // host checks serials on both requests and ignores a late stop.
     if(!continuing)this.cancelSerial(turn.serial)
-    this.line({serial:turn.serial,stopped:true,joined:continuing&&!turn.answer,error:reason})
+    this.line({serial:turn.serial,stopped:true,error:reason})
     this.warning=reason||''
     this.publish()
     return turn.serial

@@ -23,6 +23,25 @@ function textOf(value) {
     throw Error('请使用不含密钥的短句。')
   return value.trim()
 }
+// Silence before any reply often means a breath. A new utterance over
+// a reply is different: an unacknowledged sentence is not evidence that the
+// speaker is still dictating the old question. Keep the original lines in
+// the transcript. Only join recognized user text, never an unplayed reply.
+function changesTopic(text){
+  return /^(?:(?:请|我们|那)?(?:换(?:一?个|下)?(?:问题|话题)|另一个问题|先不谈|先不说这个|上一句作废|重新来)|(?:new (?:topic|question)|change the subject|forget (?:that|my last question)|start over|never mind)\b)/iu.test(text)
+}
+function continuesQuestion(before,text,answered){
+  const line=text.replace(/^[\s，。…,.]+/u,'')
+  if(!line||changesTopic(line))return false
+  // Explicit amendments still refer to the old question after playback
+  // starts. Otherwise a fresh request takes priority even during warm-up.
+  const amendment=/^(?:请)?(?:补充|接着|继续|另外还|只要|只需|限制在|限时|关于|再加|再说|再用|还有|还要|而且|并且|然后|其中|比如|例如|包括|加上|以及|但是|不对|我是说|我的意思是|改成|换成|换一种|用更|用中文|用英文|说得|说慢|不要|别动|刚才那|上一句)/u
+  const extra=/^(?:and|also|but|about|including|with|i mean|make it|in (?:chinese|english)|more (?:simply|specifically)|to clarify)\b/iu
+  if(amendment.test(line)||extra.test(line))return true
+  if(/[?？]$/u.test(line)||/^(?:请|帮我|麻烦|我想问|为什么|怎么|什么是|如何|谁是|能否|(?:please|how|what|who|why|where|when|can you|could you|tell me)\b)/iu.test(line))return false
+  return !answered||/(?:关于|例如|比如|包括|因为|分别是|主题是|我想说|我的问题是|\b(?:about|such as|including|because|and))[\s，,：:]*$/iu.test(before)
+}
+
 export function talkMessages(history,text) {
   let left=1700-text.length
   const visible=[]
@@ -31,7 +50,7 @@ export function talkMessages(history,text) {
     if(visible.length>=6 || (left-=pair.question.length+pair.answer.length)<0) break
     visible.unshift({role:'user',content:pair.question},{role:'assistant',content:pair.answer})
   }
-  return [{role:'system',content:'This is a private voice discussion. Reply in the language of the question, in two short spoken sentences. You have no tools or task authority. Do not claim to have executed, approved, stopped, saved or sent anything. Ask if essential context is missing.'},
+  return [{role:'system',content:'This is a private voice discussion. Answer the latest question in its language, in one or two short spoken sentences. You have no tools, live information or task authority. Never invent current facts or claim to see a screen. Do not claim to have executed, approved, stopped, saved or sent anything. Ask if essential context is missing.'},
     ...visible,{role:'user',content:text}]
 }
 // Only a locally verified Ollama model can be warmed. No utterance, prompt or
@@ -327,7 +346,7 @@ export class TalkService {
       p.listening=true
       p.limit=listeningLimit(p.total,p.wholeReply)
     }else check((a.kind==='record'||a.kind==='ask') && Number.isSafeInteger(a.serial) && a.serial>room.serial)
-    let caption
+    let caption,joined
     if(conversation){
       if(a.choice!==undefined){
         check(a.confirmed===true&&a.previous===undefined&&!room.turn&&!room.playback)
@@ -340,9 +359,10 @@ export class TalkService {
       const old=room.turn||room.playback
       if(old?.conversation===conversation&&old.serial===a.previous&&!old.pair?.answer){
         const prefix=old.question||old.pair?.question
-        if(prefix){
+        if(prefix&&continuesQuestion(prefix,caption,!!old.answer)){
           if(prefix.length+1+caption.length>1200)throw Error('长段已留在通话中，请分段提问。')
           caption=prefix+'\n'+caption
+          joined=old.serial
         }
       }
     }
@@ -368,6 +388,7 @@ export class TalkService {
       if(this.active())throw Error('本机模型正在处理任务，请稍后再问。')
       const question=caption??textOf(a.text)
       if(conversation)task.question=question
+      const context=conversation&&changesTopic(question)?[]:room.history
       const service=localProfile(s.localService,model)
       if(conversation&&this.render===localSpeech&&process.platform==='win32'){
         try{
@@ -384,23 +405,23 @@ export class TalkService {
       }
       if(conversation&&a.streaming===true){
         const control=new AbortController(),pair={question,answer:''}
-        const stream=this.stream(service,talkMessages(room.history,question),control.signal)
+        const stream=this.stream(service,talkMessages(context,question),control.signal)
         const render=(value,signal)=>room.narrator?room.narrator.render(value,signal):this.render(value,locale(s),signal)
         const speech=new SpokenAnswer(stream,render,control.signal)
         const p=room.playback={serial:a.serial,conversation,pair,answer:'',speech,control}
         p.timer=setTimeout(()=>{if(room.playback===p)this.silence(room)},150000)
         p.timer.unref?.()
-        room.history=[...room.history.filter(item=>item.answer),pair].slice(-3)
-        return {streaming:true}
+        room.history=[...context.filter(item=>item.answer),pair].slice(-3)
+        return joined?{streaming:true,joined}:{streaming:true}
       }
-      try {answer=await this.reply(service,talkMessages(room.history,question),signal)}
+      try {answer=await this.reply(service,talkMessages(context,question),signal)}
       catch {throw Error(offline)}
       check(!signal.aborted && this.room===room && room.turn===task && this.verify())
       const pair={question,answer:a.narrate===true?'':answer}
       if(a.narrate===true)room.playback={serial:a.serial,conversation,pair,answer,ends:speechEnds(answer),
         wholeReply:a.wholeReply===true&&a.duplex===true,
         duplex:a.duplex===true&&supportsCorrection(locale(s))&&process.platform==='win32'}
-      room.history=[...room.history.filter(item=>item.answer),pair].slice(-3)
+      room.history=[...context.filter(item=>item.answer),pair].slice(-3)
       return answer
     } finally {if(room.turn===task)this.interrupt(room)}
   }
