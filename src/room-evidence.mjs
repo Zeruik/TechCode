@@ -35,6 +35,38 @@ export function roomSummary(rows,guest=guestLabel){
 }
 
 
+// Keep original indices, including for identical phrases. Answers, capture
+// evidence and unselected alternatives never become a source for grouping.
+export function recapMatches(rows,needle){
+  const query=needle.trim().toLowerCase()
+  const hits=[]
+  rows.forEach(({include,question,alternate},index)=>{
+    if(!include&&(!query||[question,alternate].some(v=>v?.toLowerCase().includes(query))))hits.push(index)
+  })
+  return hits
+}
+
+// The speaker's own explicit headings are suggestions. A question cannot
+// become a decision. The user can change every category before applying it.
+export const noteKinds=['decision','todo','question','other']
+export function noteGroups(value){
+  return value.split(/\r?\n/u).filter(line=>line.trim()).map(text=>{
+    const label=text.trim()
+    const kind=/^\[/u.test(label)?'other'
+      :/[?？]\s*$/u.test(label)||/^(?:疑问|问题|待核对|待确认|待定|未解决|open question|question)[\s，,：:]/iu.test(label)?'question'
+      :/^(?:决定|已决定|已确定|决议|decision)[\s，,：:]/iu.test(label)?'decision'
+      :/^(?:待办|待办事项|下一步|todo|to-do|action item)[\s，,：:]/iu.test(label)?'todo':'other'
+    return {kind,text}
+  })
+}
+
+export function renderGroups(plan,labels){
+  return noteKinds.map(kind=>{
+    const lines=plan.filter(row=>row.kind===kind).map(row=>row.text)
+    return lines.length?[labels[kind],...lines].join('\n'):''
+  }).filter(Boolean).join('\n\n')
+}
+
 // Opt-in side channel for an existing capture. A two-second accumulator
 // retains statistics only. It cannot open a source or emit captions.
 export class CallMarks {

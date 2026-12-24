@@ -1,5 +1,5 @@
-import {useEffect,useLayoutEffect,useRef,useState} from 'react'
-import {ArrowDown,AudioLines,PhoneOff,Mic,MicOff,Send,Volume2,CircleStop,Check,Trash2} from 'lucide-react'
+import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
+import {ArrowDown,AudioLines,PhoneOff,Mic,MicOff,Send,Volume2,CircleStop} from 'lucide-react'
 import {Dialog,call} from './widgets.jsx'
 import {tr} from './i18n.mjs'
 import {encode,quietVoice,roomDictation} from './voice-ui.jsx'
@@ -11,21 +11,34 @@ import {playAnswer} from './voice-playback.mjs'
 import {supportsCorrection} from './voice-duplex.mjs'
 import {listenDuringReply} from './voice-listen.mjs'
 import {roomSounds,captionAction,roomSummary,roomLimit,guestLabel} from './room-evidence.mjs'
+import {VoiceRecap} from './voice-recap.jsx'
 import {AppSound} from './app-sound.jsx'
 import './voice-room.css'
 
 const sounds={tap:'短促敲击',key:'高频短响',tone:'稳定音调',low:'低频响动',rustle:'摩擦声',burst:'气流声',other:'其他声响'}
 const time=us=>(us/1e6).toFixed(2)+' s'
 
-function Reading({text,other}){
+// A long transcript must remain selectable. Only the separate confirmation
+// button can submit it, even when the two alternatives fill several screens.
+function Reading({text,other,variant,onConfirm}){
+  const id=useId()
   const [start,difference,end]=readingDiff(text,other)
-  return <span>{start}{difference&&<mark>{difference}</mark>}{end}</span>
+  const changed=other&&text!==other
+  const brief=changed&&text.length>48&&difference.length<=14
+  return <div className="roomReading">
+    <span id={id}>{start}{changed&&<mark>{difference}</mark>}{end}</span>
+    <button type="button" aria-describedby={id} className={variant==='original'?'roomOriginal':'roomAlternate'} onClick={onConfirm}>
+      {brief&&<mark aria-hidden="true">{difference}</mark>}
+      {variant==='original'?'确认原句并提问':'确认备选并提问'}
+    </button>
+  </div>
 }
 
 // Keep the two reading positions independent. Text arriving from either
 // stream must not pull a reader away from an earlier line.
 function useReadingPosition(empty){
-  const ref=useRef(null),locked=useRef(false)
+  const ref=useRef(null),locked=useRef(false),size=useRef('')
+  const dimensions=el=>el.clientWidth+'x'+el.clientHeight
   const [away,setAway]=useState(false)
   const pin=value=>{
     if(locked.current===value)return
@@ -34,12 +47,28 @@ function useReadingPosition(empty){
   }
   const latest=()=>{
     pin(false)
-    if(ref.current)ref.current.scrollTop=ref.current.scrollHeight
+    if(ref.current){
+      size.current=dimensions(ref.current)
+      ref.current.scrollTop=ref.current.scrollHeight
+    }
   }
+  useLayoutEffect(()=>{
+    const el=ref.current
+    if(!el)return
+    // Zoom and viewport changes may fire scroll before ResizeObserver.
+    // Keep following if the user has not moved away from the live end.
+    const observer=new ResizeObserver(()=>{
+      size.current=dimensions(el)
+      if(!locked.current)el.scrollTop=el.scrollHeight
+    })
+    observer.observe(el)
+    return ()=>observer.disconnect()
+  },[])
   useLayoutEffect(()=>{
     if(empty||!locked.current)latest()
   })
   const onScroll=({currentTarget:el})=>{
+    if(!locked.current&&size.current!==dimensions(el))return latest()
     pin(el.scrollHeight-el.clientHeight-el.scrollTop>12)
   }
   return {ref,onScroll,away,latest}
@@ -99,7 +128,7 @@ export function VoiceRoom({s,locked,close,add}){
     }
   }
   const provisional=useRef(false)
-  const [discard,discarding]=useState(false)
+  const [discard,discarding]=useState(false),[outline,group]=useState(null)
   const [confirm,askStop]=useState(null),[summary,revise]=useState(null)
   const seq=useRef(0),active=useRef(null),session=useRef(null),box=useRef(null)
   const feed=useReadingPosition(!lines.length)
@@ -246,6 +275,7 @@ export function VoiceRoom({s,locked,close,add}){
     }
   },[])
   function hang(){
+    if(outline)return group(null)
     end();askStop(null);markers(null);invite(false)
     if(summary!==null){if(!summary.trim())close();else discarding(true);return}
     if(!lines.length&&!input.trim()&&!continuous?.draft&&!continuous?.text){close();return}
@@ -408,35 +438,8 @@ export function VoiceRoom({s,locked,close,add}){
     <div className="roomIdentity"><span className="truncate">{s.current?.title||tr('新对话')}</span>
       {feed.away&&summary===null&&<button className="roomFollow" onClick={feed.latest}><ArrowDown size={14}/>最新对话</button>}
       <small className="truncate">{room?.model||'仅记要点'}</small></div>
-    {summary!==null?<div className="roomEnd">
-      <p>仅包含你勾选的原话。保存会追加到本对话草稿，并设为本轮不计入记忆。已共享的草稿可在手机查看。</p>
-      {lines.some(row=>!row.include)&&<details className="roomRecap">
-        <summary>从本次通话补充原话</summary>
-        <div>{lines.map((row,index)=>{
-          if(row.include)return null
-          const insert=question=>{
-            const fragment=roomSummary([{...row,question,include:true}],tr(guestLabel))
-            revise(value=>value?value+'\n'+fragment:fragment)
-            show(rows=>rows.map((old,i)=>i===index?{...old,include:true}:old))
-          }
-          return <article key={index}>
-            <button disabled={discard} onClick={()=>insert(row.question)}>
-              <span>{row.question}</span><small>{row.review?'核对后加入':'加入摘要'}</small>
-            </button>
-            {row.alternate&&<button disabled={discard} onClick={()=>insert(row.alternate)}>
-              <span>{row.alternate}</span><small>采用另一种听法</small>
-            </button>}
-          </article>
-        })}</div>
-      </details>}
-      <textarea autoFocus aria-label="通话摘要" placeholder="决定、待办或未解决的问题" value={summary} maxLength={roomLimit} onChange={e=>revise(e.target.value)}/>
-      {!!input&&<p>未提交的字幕或输入未加入摘要。</p>}
-        {summary.length>roomLimit&&<p role="alert">{tr('摘要过长，请缩短后保存。')} {summary.length} / {roomLimit}</p>}
-      <div className="roomBar">
-        {discard?<><strong>丢弃通话摘要？</strong><button onClick={()=>discarding(false)}>取消</button><button className="roomStop" onClick={close}>确认丢弃</button></>:<button onClick={hang}><Trash2 size={15}/>丢弃</button>}
-        <button className="roomPost" disabled={discard||!summary.trim()||summary.length>roomLimit} onClick={()=>{if(add(summary.trim()))close()}}><Check size={15}/>存入本对话草稿</button>
-      </div>
-    </div>:<>
+    {summary!==null?<VoiceRecap {...{lines,show,summary,revise,outline,group,discard,discarding,hang,close}}
+      pending={!!input} save={()=>{if(add(summary.trim()))close()}}/>:<>
       <div className="roomFeed" aria-live="polite" ref={feed.ref} onScroll={feed.onScroll}>
         {!lines.length&&<div className="roomIntro">
           <AudioLines size={34}/>
@@ -452,12 +455,12 @@ export function VoiceRoom({s,locked,close,add}){
           <label><input type="checkbox" checked={include} onChange={()=>show(rows=>rows.map((v,i)=>i===index?{...v,include:!v.include}:v))}/>
             <span>{guest&&<b>{tr(guestLabel)} · </b>}{question}</span><small>加入摘要</small></label>
           {unverified&&<small>待核对，未提问</small>}
-          {pick&&<small className="roomCheckAll">请核对整段。下划线只标出两种听法的差异。</small>}
+          {pick&&<small className="roomCheckAll">{canPickAlt?'请核对整段。下划线只标出两种听法的差异。':'请核对字幕。'}</small>}
           {pick&&<section className="roomReadings">
-            <button className="roomOriginal" onClick={()=>conversation.current?.choose(option,'original')}>
-              <small>确认原句并提问</small><Reading text={question} other={alternate}/></button>
-            {canPickAlt&&<button className="roomAlternate" onClick={()=>conversation.current?.choose(option,'alternate')}>
-              <small>确认备选并提问</small><Reading text={alternate} other={question}/></button>}
+            <Reading variant="original" text={question} other={canPickAlt?alternate:null}
+              onConfirm={()=>conversation.current?.choose(option,'original')}/>
+            {canPickAlt&&<Reading variant="alternate" text={alternate} other={question}
+              onConfirm={()=>conversation.current?.choose(option,'alternate')}/>}
           </section>}
           {unverified&&alternate&&!(pick&&canPickAlt)&&<button className="roomAlternate" disabled={!!input||!!status||!room||!!confirm}
             onClick={()=>reviewQuestion(alternate)}><small>另一种听法，点此核对</small><span>{alternate}</span></button>}
@@ -477,8 +480,9 @@ export function VoiceRoom({s,locked,close,add}){
           <small>仅本机估计声响，不辨认说话人。不会写入摘要。</small>
           {track.marks.map(m=><div key={m.atUs}><time>{time(m.atUs)} – {time(m.untilUs)}</time> · {tr(sounds[m.shape])}</div>)}
         </details>}
+      {continuous&&<LivePanel state={continuous} session={conversation.current} hang={hang}/>}
       <div className="roomInput">
-        {continuous?<LivePanel state={continuous} session={conversation.current} hang={hang}/>:<>
+        {!continuous&&<>
         {s.os==='Windows'&&room?.model&&supportsCorrection(s.language)&&!input&&!muted&&!guest&&!status&&!confirm&&<div className="roomBar roomCall">
           <div id="roomPolicy">单人近讲，建议戴耳机。说完一句自动交给本机模型回答。切出窗口即停止。</div>
           <button className="roomPost" onClick={startConversation} aria-describedby="roomPolicy"><AudioLines size={17}/>开始连续通话</button>

@@ -40,3 +40,35 @@ test('local sound marks have time intervals and coarse shapes only, without orig
   assert.equal(roomSounds(bytes.slice(0,-1)),undefined)
   assert.equal(roomSounds(null),undefined)
 })
+
+
+test('recap search matches only the two local transcript readings and keeps the original row numbers',async()=>{
+  const {recapMatches}=await import('../src/room-evidence.mjs')
+  const rows=[{question:'今天的天气',answer:'不可泄漏的答复',include:false},
+    {question:'核对清单',alternate:'核对 Qwen 清单',include:false},
+    {question:'确认清单',include:true},{question:'一览 (A+B)'}]
+  assert.deepEqual(recapMatches(rows,'清单'),[1])
+  assert.deepEqual(recapMatches(rows,' qWEN '),[1])
+  assert.deepEqual(recapMatches(rows,'不可泄漏'),[])
+  assert.deepEqual(recapMatches(rows,'(a+b)'),[3])
+  assert.deepEqual(recapMatches(rows,''),[0,1,3])
+})
+
+test('local grouping suggests only explicit labels, never drops repeated lines or edits the input',async()=>{
+  const {noteGroups,renderGroups}=await import('../src/room-evidence.mjs')
+  const source='待办，周五复核\n决定了吗？\n我还没决定\n决定：保留原件\n待办，周五复核\n[其他发言] 决定再谈\n【会议】\nTODO: measure again\n[echo]\n第二段  原样'
+  const plan=noteGroups(source)
+  assert.deepEqual(plan.map(v=>v.kind),['todo','question','other','decision','todo','other','other','todo','other','other'])
+  const labels={decision:'决定',todo:'待办',question:'待核对',other:'原话'}
+  const first=renderGroups(plan,labels)
+  assert(first.indexOf('决定：保留原件')<first.indexOf('待办，周五复核'))
+  assert.equal(first.match(/待办，周五复核/g).length,2)
+  assert(first.includes('[其他发言] 决定再谈'))
+  assert(first.includes('第二段  原样'))
+  const adjusted=plan.map((v,i)=>i===0?{...v,kind:'question'}:v)
+  assert.notEqual(first,renderGroups(adjusted,labels))
+  assert.equal(plan.map(v=>v.text).join('\n'),source)
+  assert.equal(renderGroups(plan,labels),first)
+  assert.deepEqual(noteGroups('  \r\n'),[])
+  assert(renderGroups(noteGroups('字'.repeat(roomLimit)),labels).length>roomLimit)
+})
