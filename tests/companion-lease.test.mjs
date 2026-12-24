@@ -731,8 +731,8 @@ test('multiple independently paired phones share a single inbox and only their o
   assert.equal(next.sessions.length,1)
 })
 
-test('revocation is immediate even when a phone misses the first close notice during handover',async t=>{
-  t.mock.timers.enable({apis:['setTimeout']})
+test('revocation fences commands immediately and a phone stranded for 16s gets only the final notice',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:2000000000000})
   const {host,s,peer,dispatch}=await fixture(t,{days:7})
   const packets=[]
   const socket=s.socket=Object.assign(new EventEmitter(),{
@@ -747,20 +747,28 @@ test('revocation is immediate even when a phone misses the first close notice du
   assert.equal(packets.length,1)
   assert.equal(socket.readyState,1)
   const before=s.channel.counters()
+  const late=peer.seal({op:'hello',opening:true})
   socket.bufferedAmount=500000
-  t.mock.timers.tick(1300)
-  assert.equal(packets.length,1)
+  socket.emit('message',late,true)
   socket.bufferedAmount=0
-  t.mock.timers.tick(3500)
+  socket.emit('message','text',false)
+  t.mock.timers.tick(16500)
+  assert.equal(packets.length,1,'no periodic traffic while the phone is gone')
+  for(let n=0;n<100;n++)socket.emit('message',late,true)
   assert.equal(packets.length,2)
   assert.deepEqual(peer.open(packets[1]),{revoked:true})
   assert.throws(()=>peer.open(packets[0]),/Stale message/)
   await assert.rejects(()=>dispatch('device.status'))
-  t.mock.timers.tick(6600)
-  assert.equal(socket.readyState,2)
-  assert.equal(packets.length,3)
+  for(let n=0;n<8;n++){
+    t.mock.timers.tick(1000)
+    socket.emit('message',late,true)
+  }
+  assert.equal(packets.length,5)
   assert(packets.every(p=>Buffer.from(p).equals(Buffer.from(packets[0]))))
   assert.deepEqual(s.channel.counters(),before)
-  t.mock.timers.tick(30000)
-  assert.equal(packets.length,3)
+  t.mock.timers.tick(5500)
+  assert.equal(socket.readyState,2)
+  assert.equal(socket.listenerCount('message'),0)
+  socket.emit('message',late,true)
+  assert.equal(packets.length,5)
 })

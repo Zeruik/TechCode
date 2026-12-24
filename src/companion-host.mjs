@@ -29,23 +29,27 @@ export function relayOrigin(value,testing){
 // change, handover or a brief radio gap the phone can miss the final frame.
 // After local revocation keep only a bounded delivery window. Re-use the
 // same sealed packet, never reopen the room or sign another ticket.
-function sendLastNotice(socket,packet,drain){
+function sendLastNotice(socket,packet,grace){
   socket.send(packet)
-  if(!drain)return socket.close(1000)
-  const timers=[]
-  const cancel=()=>{for(const timer of timers)clearTimeout(timer)}
-  socket.once('close',cancel)
-  for(const ms of [1250,4500,10000,11000]){
-    const timer=setTimeout(()=>{
-      if(socket.readyState!==1)return cancel()
-      try{
-        if(ms===11000)socket.close(1000)
-        else if(!socket.bufferedAmount)socket.send(packet)
-      }catch{cancel();socket.terminate()}
-    },ms)
-    timer.unref?.()
-    timers.push(timer)
+  if(!grace)return socket.close(1000)
+  // A temporarily stranded phone can be held off by the relay for 16 s.
+  // A late hello only gets the original sealed notice. Do not parse the
+  // request, access a project or extend this window on further traffic.
+  let remaining=4,next=0
+  const remind=(_frame,binary)=>{
+    const now=Date.now()
+    if(!binary||!remaining||socket.readyState!==1||socket.bufferedAmount||now<next)return
+    next=now+900
+    remaining--
+    try{socket.send(packet)}catch{socket.terminate()}
   }
+  const finish=setTimeout(()=>{
+    socket.off('message',remind)
+    if(socket.readyState===1)try{socket.close(1000)}catch{socket.terminate()}
+  },grace)
+  finish.unref?.()
+  socket.on('message',remind)
+  socket.once('close',()=>{clearTimeout(finish);socket.off('message',remind)})
 }
 export class CompanionHost{
   constructor(options){
@@ -211,7 +215,8 @@ export class CompanionHost{
     if(!upgrading&&s.channel&&s.socket?.readyState===1){
       try{
         const drain=s.confirmed&&s.leaseUntil>Date.now()&&!s.hub&&s.origin===sharedRelay&&s.notices
-        sendLastNotice(s.socket,s.channel.seal({revoked:true,reason}),drain)
+        const grace=drain?Math.max(0,Math.min(30000,s.leaseUntil-Date.now())):0
+        sendLastNotice(s.socket,s.channel.seal({revoked:true,reason}),grace)
       }
       catch{s.socket.terminate()}
     }else s.socket?.terminate()
