@@ -5,7 +5,7 @@ import path from 'node:path'
 import {speechEnds} from './voice-playback.mjs'
 
 const unavailable='本机没有可用的离线朗读参考，请关闭插话后使用按住说。'
-const maxFrames=16000*65
+export const maxFrames=16000*65
 const script=String.raw`
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Speech

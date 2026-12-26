@@ -10,7 +10,7 @@ import {hasSecret,redact} from './providers.mjs'
 import {localTranscript,prepareCorrection} from './speech-window.mjs'
 import {speechEnds} from './voice-playback.mjs'
 import {supportsCorrection,correction,listeningLimit} from './voice-duplex.mjs'
-import {localSpeech,localNarrator} from './voice-render.win.mjs'
+import {localSpeech,localNarrator,maxFrames} from './voice-render.win.mjs'
 
 const changed='对话或模型已切换，请重新进入。'
 const offline='本机模型没有返回可用文本，请保留要点或稍后重试。'
@@ -244,15 +244,25 @@ export class TalkService {
       const p=room.playback
       check(p?.duplex&&a.serial===p.serial&&!p.control)
       p.control=new AbortController()
-      const sample=await (room.narrator&&p.conversation?room.narrator.render(p.answer,p.control.signal):
-        this.render(p.answer,locale(s),p.control.signal))
+      let sample
       try{
+        sample=await (room.narrator&&p.conversation?room.narrator.render(p.answer,p.control.signal):
+          this.render(p.answer,locale(s),p.control.signal))
         check(this.room===room&&this.verify()&&room.playback===p&&!p.control.signal.aborted)
-        check(sample.segments.length===p.ends.length&&sample.segments.every((m,i)=>m.end===p.ends[i]))
+        const {pcm,segments}=sample
+        check(pcm instanceof Uint8Array&&pcm.length>0&&pcm.length<=maxFrames*2&&pcm.length%2===0)
+        check(Array.isArray(segments)&&segments.length===p.ends.length&&segments.every((m,i)=>
+          m.end===p.ends[i]&&Number.isSafeInteger(m.until)&&m.until>(i?segments[i-1].until:0))&&
+          segments.at(-1)?.until===pcm.length/2)
         p.steps=sample.segments.map(m=>m.until)
         p.total=p.steps.at(-1)
         return sample
-      }catch(e){sample.pcm?.fill(0);throw e}
+      }catch{
+        if(sample?.pcm instanceof Uint8Array)sample.pcm.fill(0)
+        if(room.playback!==p)throw Error(changed)
+        this.silence(room)
+        throw Error('本机朗读不可用，回复已显示为文字。')
+      }
     }
     if(a.kind==='heard'){
       const p=room.playback

@@ -489,3 +489,26 @@ test('a failed audio request is localised without a retry, a raw device name or 
     assert.equal(m.count(),0)
   }
 })
+
+test('a failed local reader cannot leave a playable grant or mark unplayed syllables as heard',experimental,async()=>{
+  for(const fault of ['closed','empty','odd','short','reverse','too-long','bad-index']){
+    const pcm=new Uint8Array(fault==='empty'?0:fault==='odd'?6399:fault==='short'?3198:fault==='too-long'?2080002:6400).fill(7)
+    const {audio,open,talk}=create({...duplexProbe(),render:async()=>{
+      if(fault==='closed')throw Error('private engine diagnostic')
+      return {pcm,segments:[{end:4,until:1600},{end:fault==='bad-index'?7:9,until:fault==='reverse'?400:pcm.length/2}]}
+    }})
+    const send=await open()
+    await send('ask',{serial:1,narrate:true,duplex:true,text:'第一轮'})
+    await assert.rejects(send('renderSpeech',{serial:1}),/朗读/)
+    assert.equal(talk.room.playback,null,fault)
+    assert.equal(audio.microphone(3),false)
+    if(fault!=='closed')assert.ok(pcm.every(v=>v===0))
+    await assert.rejects(send('heard',{serial:1,through:1600,end:4}))
+    await assert.rejects(send('talkOver',{serial:1,confirmed:true}))
+    assert.ok(!talk.room.history[0].answer)
+    await send('ask',{serial:2,narrate:true,text:'下一轮'})
+    await send('heard',{serial:2,end:4})
+    assert.deepEqual(talk.room.history,[{question:'下一轮',answer:'第一句。'}])
+    await send('end')
+  }
+})
