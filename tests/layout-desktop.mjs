@@ -6,7 +6,7 @@ import path from 'node:path'
 import {_electron} from 'playwright-core'
 import {Store} from '../src/store.mjs'
 import {highlightsVersion} from '../src/release-info.mjs'
-import {unpack,sha} from '../src/office-parts.mjs'
+import {unpack,repack,sha} from '../src/office-parts.mjs'
 import {deck} from './layout-deck.mjs'
 
 fs.mkdirSync('qa',{recursive:true})
@@ -19,6 +19,22 @@ store.change({autoModels:false,autoTitles:false,language:'zh-CN',seenHighlights:
 store.ledger?.close()
 const lesson='位置示例.pptx',target='新稿.pptx'
 const inputs=new Map([[lesson,deck(['square'])],[target,deck(undefined,{fourThree:true})]])
+if(process.argv.includes('--alternate')){
+  const parts=unpack(inputs.get(target))
+  function replace(page,before,after){
+    const key='ppt/slides/slide'+page+'.xml'
+    const src=parts[key].toString()
+    assert.equal(src.split(before).length,2)
+    parts[key]=Buffer.from(src.replace(before,after))
+  }
+  replace(4,'noMove="1"','noMove=" true "')
+  replace(5,'<a:srcRect l="24000"/>','')
+  replace(5,'<a:fillRect/>','<a:fillRect l="-20000"/>')
+  inputs.set(target,repack(parts))
+}
+const appIndex=process.argv.indexOf('--candidate')
+const executablePath=appIndex>0?fs.realpathSync.native(process.argv[appIndex+1]):undefined
+if(executablePath)assert.equal(path.basename(executablePath),'TechCode.exe')
 for(const [name,bytes] of inputs)fs.writeFileSync(path.join(project,name),bytes)
 const outputs=()=>fs.readdirSync(project).filter(n=>n.endsWith('.pptx')&&!inputs.has(n))
 const errors=[]
@@ -27,7 +43,7 @@ const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(System
 Object.assign(env,{HOME:base,USERPROFILE:base,APPDATA:base,LOCALAPPDATA:base,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1'})
 let result
 for(const step of ['teach','choose','approve','read']){
-  const app=await _electron.launch({args:[path.resolve('build/app'),'--start-hidden','--mute-audio'],env})
+  const app=await _electron.launch({executablePath,args:[...(executablePath?[]:[path.resolve('build/app')]),'--start-hidden','--mute-audio'],env})
   const w=await app.firstWindow()
   try{
     w.setDefaultTimeout(8500)
@@ -73,6 +89,10 @@ for(const step of ['teach','choose','approve','read']){
       assert.equal(await list.locator('.layoutSkip').count(),8)
       assert.equal(await list.locator('input:checked').count(),0)
       assert(await button(panel,'核对所选修改 · 0').isDisabled())
+      const reasons=await list.locator('label').allInnerTexts()
+      for(const [index,message] of [[2,'没有图片'],[3,'图片受保护'],[4,'复杂版式或裁剪'],[5,'标题或正文需核对']])
+        assert.ok(reasons[index].includes(message),reasons[index])
+      console.log('preview',reasons.map(t=>t.replace(/\s+/g,' ')).join(' | '))
       await snap('survey')
       const boxes=list.locator('input')
       const names=await boxes.evaluateAll(ns=>ns.map(e=>e.getAttribute('aria-label').split(' ')[0]))

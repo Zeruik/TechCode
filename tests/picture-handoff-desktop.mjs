@@ -16,7 +16,11 @@ const project=path.join(base,'隔离 样稿'),data=path.join(base,'TechCode')
 fs.mkdirSync(project)
 const profile=new Store(data,project),model='qa:1b'
 const offline=process.argv.includes('--offline')
-const separateAxis=process.argv.includes('--independent-axis')
+const races=process.argv.includes('--races')
+const separateAxis=races||process.argv.includes('--independent-axis')
+const appIndex=process.argv.indexOf('--candidate')
+const executablePath=appIndex>0?fs.realpathSync.native(process.argv[appIndex+1]):undefined
+if(executablePath)assert.equal(path.basename(executablePath),'TechCode.exe')
 const requests=[],blob=path.join(base,'sha256-'+sha('test fixture'))
 fs.writeFileSync(blob,'test fixture')
 const server=http.createServer((req,res)=>{
@@ -44,7 +48,7 @@ const decks=()=>fs.readdirSync(project).filter(n=>n.endsWith('.pptx')&&!n.starts
 const errors=[]
 let edited
 for(const step of offline?['local']:['hold','continue','receipt']){
-  const app=await _electron.launch({args:[path.resolve('build/app'),'--start-hidden','--mute-audio'],env})
+  const app=await _electron.launch({executablePath,args:[...(executablePath?[]:[path.resolve('build/app')]),'--start-hidden','--mute-audio'],env})
   const w=await app.firstWindow()
   try{
     w.setDefaultTimeout(10000)
@@ -120,6 +124,31 @@ for(const step of offline?['local']:['hold','continue','receipt']){
         assert.match(await kept.innerText(),/Y .*→ 117 mm/)
       }
       await snap('returned')
+      if(races){
+        // A different editor saves between checks. Keep the file instance and
+        // test the object identity, not just a missing path or a different inode.
+        for(const [label,from,to,why] of [
+          ['same-axis','x="1440000"','x="1260000"','图片或位置已被修改'],
+          ['renamed','id="7" name="card"','id="7" name="Other"','图片或位置已被修改'],
+          ['id-reused','id="7" name="card"','id="97" name="card"','找不到原来的图片']
+        ]){
+          const probe=unpack(edited)
+          change(probe,p2,from,to)
+          const now=repack(probe)
+          fs.writeFileSync(file,now)
+          await click(panel.locator('.rChanged'),'刷新预览')
+          await panel.locator('.rChanged').getByText(new RegExp(why)).waitFor()
+          if(label==='same-axis')assert.deepEqual(await panel.locator('.rPositions dd').allTextContents(),['40 mm','35 mm','45 mm'])
+          assert.equal(await panel.getByRole('button',{name:/确认并另存|按新底稿预览/}).count(),0)
+          assert.deepEqual(fs.readFileSync(file),now)
+          assert.deepEqual(decks(),[name])
+          await snap(label)
+          console.log(label,sha(now),'blocked')
+          fs.writeFileSync(file,edited)
+          await click(panel.locator('.rChanged'),'刷新预览')
+          await panel.getByRole('button',{name:'按新底稿预览'}).waitFor()
+        }
+      }
       const owner=path.join(project,'~$'+name)
       fs.writeFileSync(owner,'test',{flag:'wx'})
       await click(panel,'按新底稿预览')
@@ -132,6 +161,30 @@ for(const step of offline?['local']:['hold','continue','receipt']){
       await panel.getByRole('button',{name:'确认并另存'}).waitFor()
       assert.deepEqual(decks(),[name])
       await snap('fresh')
+      if(races){
+        const probe=unpack(edited)
+        change(probe,p2,'x="1440000"','x="1224000"')
+        const late=repack(probe)
+        fs.writeFileSync(file,late)
+        await click(panel,'确认并另存')
+        await panel.locator('.rChanged').getByText(/图片或位置已被修改/).waitFor()
+        assert.deepEqual(await panel.locator('.rPositions dd').allTextContents(),['40 mm','34 mm','45 mm'])
+        assert.equal(await panel.getByRole('button',{name:/确认并另存|按新底稿预览/}).count(),0)
+        assert.deepEqual(decks(),[name])
+        assert.deepEqual(fs.readFileSync(file),late)
+        await snap('late-write')
+        console.log('late-write',sha(late),'blocked')
+        // A third manual save restores X and updates the title. This is a
+        // distinct baseline. A new preview and confirmation are mandatory.
+        change(parts,p2,'Field notes','Morning light')
+        edited=repack(parts)
+        fs.writeFileSync(file,edited)
+        await click(panel.locator('.rChanged'),'刷新预览')
+        await click(panel,'按新底稿预览')
+        await panel.getByRole('button',{name:'确认并另存'}).waitFor()
+        assert.deepEqual(decks(),[name])
+        await snap('last-preview')
+      }
       await click(panel,'确认并另存')
     }
     if(step!=='hold'){
