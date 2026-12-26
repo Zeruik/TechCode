@@ -1,4 +1,4 @@
-import {Smartphone,FileSearch,FilePenLine,Check,Scan,AudioLines} from 'lucide-react'
+import {Smartphone,FileSearch,Clock3,FilePenLine,Check,Scan,AudioLines} from 'lucide-react'
 import {Dialog} from './widgets.jsx'
 import {highlightsVersion} from './release-info.mjs'
 import './whats-new.css'
@@ -13,26 +13,29 @@ export function WhatsNew({close,go,computer,startDesktop}){
   return <Dialog title="本次更新" styleName="whatsNew" close={close}>
     <div className="featureScroll" tabIndex={0}>
       <div className="featureIntro">
-        <div><span>TechCode · {highlightsVersion}</span><h3>接着说，接着做</h3></div>
+        <div><span>TechCode · {highlightsVersion}</span><h3>一条对话，接着做</h3></div>
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
       <ul>
         {computer&&<>
           <Feature icon={Scan} title="Skymouse · 跨屏定位">
-            单击左下角 Skymouse，说出应用和按钮。窗口移动后重新定位，目标不明确就停下。
+            点左下角 Skymouse，说出目标应用和按钮。跨屏自动找窗口，目标不明确就停下。
           </Feature>
-          <Feature icon={AudioLines} title="连续听写">
-            点输入框旁的麦克风，边说边看。结束听写后核对再发。已有对话里点「＋」可试用耳机插话。
+          <Feature icon={AudioLines} title="连续听写与通话">
+            麦克风可以边说边转。在输入框下方点「通话」开始连续对话，插话时会暂停播报。
           </Feature>
         </>}
         <Feature icon={Smartphone} title="手机接力">
-          同一项目的「手机端」对话收在一起。两端更新后可继续上次的对话，也能展开查看早先记录。
+          同一台电脑的已授权手机共用「手机端」对话。换模型不另开聊天，可找回早先记录。
         </Feature>
         <Feature icon={Scan} title="意图锁">
           在手机上比较两种图片位置。核对后另存副本，保留原稿。授权变化时需要重新确认。
         </Feature>
-        <Feature icon={FileSearch} title="手机纯对话自动判断">
-          日常对话直接回答。查天气没说地点时先问城市，不读取手机位置。
+        <Feature icon={FileSearch} title="需要时才用工具">
+          直接发消息，按需查公开资料或处理获准的项目文件。旧消息可以复制、取回编辑。
+        </Feature>
+        <Feature icon={Clock3} title="定时任务与通知">
+          在手机右上角点时钟管理计划。安卓可在后台接收结果通知，电脑需保持运行。
         </Feature>
       </ul>
       <details className="releaseHistory">
@@ -42,16 +45,16 @@ export function WhatsNew({close,go,computer,startDesktop}){
             请指定城市，例如「查询上海今天的天气」。
           </Feature>
           <Feature icon={FilePenLine} title="定时任务">
-            在手机工作模式说「每天早上 8 点查上海天气」，点「核对计划」确认创建。电脑运行时，天气会自动发回本对话。
+            在手机说「每天早上 8 点查上海天气」，点「核对计划」后确认。电脑运行时，结果会发回本对话。
           </Feature>
           <Feature icon={Smartphone} title="手机接力">
-            重新连接后回到上次的对话。在「工作」查看进度，核对并停止手机发起的任务。
+            在「任务」里查看进度，核对并停止手机发起的任务。
           </Feature>
-          <Feature icon={FileSearch} title="手机纯对话自动判断">
+          <Feature icon={FileSearch} title="需要时才用工具">
             问“小红能做什么”直接回答，问“上海今天几度”查询天气。手机设置里可关闭按需联网。
           </Feature>
           <Feature icon={Scan} title="意图锁">
-            在工作对话说“把示例.pptx 第 2 页第一张图片右移 5 毫米”。点预览核对目标，确认后另存副本，原稿保留。
+            说“把示例.pptx 第 2 页第一张图片右移 5 毫米”。核对预览后另存副本，原稿保留。
           </Feature>
           <Feature icon={Smartphone} title="Android 更新续传">
             手机更新到本版后，仅 Wi-Fi 下载遇到短暂切网时会重新检查网络。手动暂停或取消仍然有效。

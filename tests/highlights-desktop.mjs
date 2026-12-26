@@ -18,7 +18,7 @@ for(const [i,[language]] of languages.entries()){
   const project=path.join(base,'Project'),data=path.join(base,'TechCode')
   fs.mkdirSync(project)
   const profile=new Store(data,project)
-  profile.change({autoModels:false,autoTitles:false,language,theme:i%2?'dark':'light',seenHighlights:'3.1.6'})
+  profile.change({autoModels:false,autoTitles:false,language,theme:i%2?'dark':'light',seenHighlights:'3.1.7'})
   profile.ledger?.close()
   const app=await _electron.launch({
     executablePath:path.resolve(dev?'node_modules/electron/dist/electron.exe':'out/TechCode/TechCode.exe'),
@@ -45,8 +45,8 @@ for(const [i,[language]] of languages.entries()){
     })
     setLocale(language)
     const computer=process.platform==='win32'
-    const expected=[...(computer?['Skymouse · 跨屏定位','连续听写']:[]),'手机接力','意图锁','手机纯对话自动判断']
-    assert.equal(info.title,tr('接着说，接着做'))
+    const expected=[...(computer?['Skymouse · 跨屏定位','连续听写与通话']:[]),'手机接力','意图锁','需要时才用工具','定时任务与通知']
+    assert.equal(info.title,tr('一条对话，接着做'))
     assert.deepEqual(await dialog.locator('.featureScroll>ul>.releaseFeature b').allInnerTexts(),expected.map(key=>tr(key)))
     assert.equal(await dialog.locator('.featureIntro span').innerText(),'TechCode · '+highlightsVersion)
     assert.equal((await dialog.locator('footer .link').innerText()).trim(),computer?'Skymouse':tr('设置手机接力'))
