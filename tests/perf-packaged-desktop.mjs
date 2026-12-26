@@ -1,4 +1,6 @@
-// node tests/perf-packaged-desktop.mjs . 3.0.0 30 soak
+// node tests/perf-packaged-desktop.mjs . 3.2.0 30 soak
+// The optional window mode shows the test app without taking focus. Run on
+// a dedicated Windows test desktop for visible-frame timing.
 // Pass only a trusted, prepared TechCode checkout. Starts an isolated packaged
 // Windows app. The loopback server produces fixed responses for UI measurements.
 import {_electron} from 'playwright-core'
@@ -11,8 +13,9 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 const [outTree,version,opt,phase='trial']=process.argv.slice(2)
-assert(['2.11.2','3.0.0','3.0.1','3.1.0'].includes(version))
-assert(['trial','series','idle','soak'].includes(phase))
+assert(['2.11.2','3.0.0','3.0.1','3.1.0','3.1.7','3.2.0'].includes(version))
+assert(['trial','series','idle','soak','window'].includes(phase))
+const visible=phase==='window'
 const optN=Number(opt)
 assert(Number.isInteger(optN)&&optN>=1&&optN<=180)
 const hash=raw=>createHash('sha256').update(raw).digest('hex')
@@ -26,7 +29,7 @@ fs.mkdirSync('qa',{recursive:true})
 const base=fs.realpathSync(fs.mkdtempSync('qa/perf-'))
 const root=path.basename(base)
 console.log('QA',root,version,phase,optN)
-const proof={root,version,phase,optN,asar,at:new Date().toISOString(),cpus:os.cpus().length,arch:os.arch(),windows:os.release(),screen:'Electron packaged app, hidden, 1120x780; OS storage caches not flushed; API is a loopback fixture',events:[],metrics:[],errors:[]}
+const proof={root,version,phase,optN,asar,at:new Date().toISOString(),cpus:os.cpus().length,arch:os.arch(),windows:os.release(),screen:'Electron packaged app, '+(visible?'shown':'hidden')+', 1120x780; OS storage caches not flushed; API is a loopback fixture',events:[],metrics:[],errors:[]}
 const save=()=>fs.writeFileSync(path.join(base,'report.json'),JSON.stringify(proof,null,1))
 const blob=path.join(base,'sha256-'+'b'.repeat(64)),details={format:'gguf'},model='testbench:demo'
 fs.writeFileSync(blob,'GGUF')
@@ -96,12 +99,25 @@ const launch=async()=>{
  w.setDefaultTimeout(13000)
  await (await app.browserWindow(w)).evaluate(x=>{x.webContents.setBackgroundThrottling(false);x.setSize(1120,780)})
  input=w.locator('.composer textarea').first()
+ if(visible){
+   const instance=await app.browserWindow(w)
+   await instance.evaluate(win=>win.showInactive())
+   assert(await instance.evaluate(win=>win.isVisible()&&!win.isMinimized()))
+   await w.waitForFunction(()=>document.visibilityState==='visible')
+ }
  await input.waitFor()
  await w.getByText('样本 8',{exact:true}).first().waitFor()
  event('ready',t0)
  await met('ready')
  await delay(1600)
  await met('settled')
+ if(visible){
+   const dormant=await w.evaluate(()=>performance.getEntriesByType('resource')
+     .map(({name})=>new URL(name).pathname)
+     .filter(p=>/^\/(monaco|pdf|worker-(voice|office|pdf|ts|css|editor|html|json))\.js$/.test(p)))
+   assert.deepEqual(dormant,[],'optional engines fetched before first input')
+   event('idle-resources',t0,'no optional renderer scripts')
+ }
 }
 const close=async()=>{
  if(!app)return
@@ -170,7 +186,7 @@ const note=async()=>{
  save()
 }
 try{
- const series=phase==='series'
+ const series=phase==='series'||visible
  const soak=phase==='soak'
  for(run=1;run<=(series?optN:1);run++){
   await launch()
