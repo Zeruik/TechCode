@@ -706,6 +706,50 @@ function heldQueue(t){
   return {...fixtureData,started,s,port,read,send,act,begin,draft,stop,complete,request,entry:()=>jobs.get(thread)}
 }
 
+for(const outcome of ['stop','finish','waiting','switched'])test('desktop sees idle phone inserts returned ahead of existing rows on '+outcome,async t=>{
+  const {store,jobs,c,begin,read,act,send,stop,complete,started,entry}=heldQueue(t)
+  const block=outcome==='waiting'
+  let other
+  if(block){
+    store.prefs.parallel=1
+    other=store.begin('blocker',[],{effort:'none',localService:store.prefs.localService},
+      {project:c.project,provider:'local',models:store.prefs.models,mode:'read'})
+    jobs.enqueue(other)
+  }
+  try{
+    await begin()
+    assert.equal(!!entry().job,!block)
+    await act(send('turn.queue',{text:'first'}))
+    await act(send('turn.queue',{text:'second'}))
+    const ids=read().queueItems.map(r=>r.id)
+    await act(send('turn.steer',{text:'unconsumed'}))
+    if(outcome==='switched')store.prefs.chat=null
+    else assert.equal(store.prefs.chat,c.id)
+    // Capture exactly what the main window can read on each refresh. The
+    // transport's first stop response can precede the final job checkpoint.
+    const rendered=[]
+    jobs.send=event=>{
+      if(event.type!=='reload')return
+      const selected=store.prefs.chat
+      if(selected!==c.id){rendered.push('unrelated');return}
+      const current=jobs.get(selected)?.chat||store.get(selected)
+      rendered.push({paused:current.paused,rows:current.followups.map(row=>row.text)})
+    }
+    if(outcome==='finish')await complete()
+    else if(block)await act(send('turn.interrupt'))
+    else await stop()
+    const rows=['unconsumed','first','second']
+    const saved=store.get(c.id)
+    assert(saved.paused)
+    assert.deepEqual(saved.followups.map(row=>row.text),rows)
+    assert.deepEqual(saved.followups.slice(1).map(row=>row.id),ids)
+    assert.deepEqual(started,[block?'blocker':'first'])
+    assert.deepEqual(rendered,outcome==='switched'?[]:[{paused:true,rows}])
+  }finally{
+    if(block)await jobs.stopAll()
+  }
+})
+
 for(const count of [0,1,2])test('phone stop permits a fresh same-thread turn, keeps '+count+' queued messages paused and fences late stops',async t=>{
   const {started,read,send,act,begin,stop,complete,entry}=heldQueue(t)
   await begin()

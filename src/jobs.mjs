@@ -419,6 +419,12 @@ export class Scheduler{
     }))
   }
   announce(){this.send({type:'pool',pool:this.summary()})}
+  refreshPausedQueue(chat){
+    // A stop response may precede holdInserts(). The last turn delta alone
+    // cannot replace the queue. Reload once after saving the selected chat.
+    if(!this.closing&&chat.id===this.store.prefs.chat&&chat.paused&&chat.followups?.length)
+      this.send({type:'reload'})
+  }
   clearPhoneGrants(device,chatId){
     for(const [id,grant] of this.phoneFiles)if((!device||grant.device===device)&&(!chatId||chatId===id))this.phoneFiles.delete(id)
   }
@@ -510,6 +516,7 @@ export class Scheduler{
           chat.paused=true
           try{this.store.save(chat)}catch{this.send({type:'queue-error'})}
         }
+        this.refreshPausedQueue(chat)
         if(!this.closing&&t.status==='done'&&chat.followups?.length&&!chat.paused){
           try{
             const {palette,model,effort,modelName,lead,team,policy,window,compact,mode}=t
@@ -637,6 +644,7 @@ export class Scheduler{
     try{this.store.save(e.chat)}catch{saveFailed(this.store,e.chat)}
     this.send({type:'turn',chatId:id,turn:t,pending:[]})
     this.send({type:'finished',id,title:e.chat.title,status:t.status})
+    this.refreshPausedQueue(e.chat)
     if(!draining)this.drain()
   }
   async stopAll(){
