@@ -15,7 +15,7 @@ import {VoiceRecap} from './voice-recap.jsx'
 import {AppSound} from './app-sound.jsx'
 import './voice-room.css'
 
-const sounds={tap:'短促敲击',key:'高频短响',tone:'稳定音调',low:'低频响动',rustle:'摩擦声',burst:'气流声',other:'其他声响'}
+const sounds={series:'连续短响',tap:'短促敲击',key:'高频短响',tone:'稳定音调',low:'低频响动',rustle:'摩擦声',burst:'气流声',other:'其他声响'}
 const time=us=>(us/1e6).toFixed(2)+' s'
 
 // A long transcript must remain selectable. Only the separate confirmation

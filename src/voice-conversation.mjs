@@ -120,7 +120,9 @@ export class LiveConversation {
         if(this.meter){
           try{
             const marks=this.meter.push(block)
-            if(marks)this.marks=marks
+            // A quiet call may never emit an ASR report. Update and age
+            // the local list on its own two-second boundary.
+            if(marks){this.marks=marks;this.publish()}
           }catch{this.monitor(false)}
         }
         if(near){

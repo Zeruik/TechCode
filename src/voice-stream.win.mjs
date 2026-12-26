@@ -2,6 +2,8 @@
 // sound device, files, profile adaptation, shell arguments or network client.
 import {spawn} from 'node:child_process'
 import path from 'node:path'
+import {voiceIntent} from './live-captions.mjs'
+import {CallEnvelope} from './voice-bursts.mjs'
 const script=String.raw`$ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Speech
 Add-Type -ReferencedAssemblies System.Speech -TypeDefinition @'
@@ -141,18 +143,27 @@ public sealed class DictateLocal {
 const unavailable='无法启动本机连续听写，请在 Windows 检查语音语言包。'
 const ended='听写已中断，已确认的文字仍在草稿中。'
 const locales=new Map([['zh-CN','zh-CN'],['zh','zh-CN'],['en','en-US'],['en-US','en-US'],['de','de-DE'],['fr','fr-FR'],['ja','ja-JP'],['es','es-ES']])
-export function speechEvents(timed=false){
+export function speechEvents(timed=false,conversation=false){
+  const envelope=conversation?new CallEnvelope():null
   let draft='',segments=[],missed=false
   return {
+    record(pcm){envelope?.record(pcm)},
     push(line){
       if(!/^[HFURTC][A-Za-z0-9+/]{1,16384}={0,2}$/.test(line)||segments.length>=48)throw Error(ended)
       const text=Buffer.from(line.slice(1),'base64').toString('utf8').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu,' ').trim()
       if(!text||text.length>4096||text.includes('\ufffd'))throw Error(ended)
       draft=line[0]==='H'?text:''
       if(line[0]==='T'||line[0]==='C'){
-        const fields=timed&&/^(\d{1,15}) (\d{1,8}) (.+)$/.exec(text)
+        const fields=(timed||conversation)&&/^(\d{1,15}) (\d{1,8}) (.+)$/.exec(text)
         if(!fields)throw Error(ended)
-        segments.push({text:fields[3],review:line[0]==='T',start:Number(fields[1]),count:Number(fields[2])})
+        const start=Number(fields[1]),count=Number(fields[2]),review=line[0]==='T'
+        if(review&&envelope?.burst(start,count)&&voiceIntent(fields[3])!=='quiet'){
+          // A gap invalidates the pending sentence, including earlier
+          // selections. Never join speech on either side into an action.
+          missed=true
+          return
+        }
+        segments.push({text:fields[3],review,...(timed?{start,count}:{})})
       }
       if(line[0]==='R')missed=true
       if(line[0]==='F'||line[0]==='U')segments.push({text,review:line[0]==='U'})
@@ -162,7 +173,7 @@ export function speechEvents(timed=false){
       segments=[];missed=false
       return result
     },
-    clear(){draft='';segments=[];missed=false}
+    clear(){draft='';segments=[];missed=false;envelope?.clear()}
   }
 }
 export function startLocalStream(language,signal,timed=false,conversation=false){
@@ -171,13 +182,13 @@ export function startLocalStream(language,signal,timed=false,conversation=false)
   signal.throwIfAborted()
   const root=process.env.SystemRoot,cwd=path.join(root,'System32'),ps=path.join(cwd,'WindowsPowerShell','v1.0')
   const child=spawn(path.join(ps,'powershell.exe'),['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
-    {windowsHide:true,cwd,env:{TC_LOCALE:locale,TC_CALL:conversation?'1':'0',TC_TIMED:timed?'1':'0',SystemRoot:root,windir:root,Path:cwd,PSModulePath:path.join(ps,'Modules')}})
-  const events=speechEvents(timed)
+    {windowsHide:true,cwd,env:{TC_LOCALE:locale,TC_CALL:conversation?'1':'0',TC_TIMED:timed||conversation?'1':'0',SystemRoot:root,windir:root,Path:cwd,PSModulePath:path.join(ps,'Modules')}})
+  const events=speechEvents(timed,conversation)
   let data='',seen=false,closing=false,stopped=false,gotEnd=false,resolveStart,rejectStart,resolveEnd,rejectEnd,timer
   const ready=new Promise((ok,no)=>{resolveStart=ok;rejectStart=no})
   const done=new Promise((ok,no)=>{resolveEnd=ok;rejectEnd=no})
   done.catch(()=>{})
-  function fail(){
+  function fail(reason){
     if(stopped)return
     stopped=true
     clearTimeout(timer)
@@ -185,9 +196,9 @@ export function startLocalStream(language,signal,timed=false,conversation=false)
     signal.removeEventListener('abort',fail)
     child.stdin.destroy()
     if(child.exitCode==null)child.kill()
-    rejectStart(Error(unavailable));rejectEnd(Error(ended))
+    rejectStart(Error(reason==='startup-timeout'?'本机连续听写启动超时，请稍后重试。':unavailable));rejectEnd(Error(ended))
   }
-  timer=setTimeout(fail,12000)
+  timer=setTimeout(fail,12000,'startup-timeout')
   signal.addEventListener('abort',fail,{once:true})
   child.on('error',fail)
   child.stderr.resume()
@@ -215,12 +226,14 @@ export function startLocalStream(language,signal,timed=false,conversation=false)
     signal.removeEventListener('abort',fail)
     resolveEnd(events.take())
     events.clear()
+    events.clear()
   })
   return {
     ready,
     push(pcm){
       if(stopped||!seen||closing||child.stdin.writableLength>64000)throw Error(ended)
       // IPC wipes its own array after return. Keep only the pipe write alive.
+      events.record(pcm)
       const copy=Buffer.from(pcm)
       child.stdin.write(copy,()=>copy.fill(0))
       return events.take()

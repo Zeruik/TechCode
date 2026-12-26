@@ -1,5 +1,24 @@
 import {soundClock} from './sound-marks.mjs'
 
+// Short runs of clicks should not push every other event off the call panel.
+// Group by timing, never by guessed origin (e.g. a person or their keyboard).
+export function soundGroups(rows){
+  const short=m=>['tap','key','other'].includes(m.shape)&&m.untilUs-m.atUs<=110000
+  const out=[]
+  for(let i=0;i<rows.length;){
+    const first=rows[i]
+    if(!short(first)&&first.shape!=='series'){out.push(first);i++;continue}
+    let j=i+1
+    while(j<rows.length&&short(rows[j])&&rows[j].atUs-rows[j-1].untilUs<=180000&&
+      rows[j].untilUs-first.atUs<=2000000)j++
+    if(j-i>=3||first.shape==='series'){
+      out.push({atUs:first.atUs,untilUs:rows[j-1].untilUs,shape:'series'})
+      i=j
+    }else{out.push(first);i++}
+  }
+  return out
+}
+
 // Input is the same short mono 16 kHz clip that will be transcribed locally.
 // Keep times and signal shapes for the review only, never samples/identity.
 export function roomSounds(bytes){
@@ -17,7 +36,7 @@ export function roomSounds(bytes){
       clock.push({at:start/16000,rate:16000,frames:part.length,planes:[part]})
     }finally{part.fill(0)}
   }
-  const {marks,more}=clock.finish()
+  const result=clock.finish(),marks=soundGroups(result.marks),more=result.more
   return {marks:marks.slice(0,10),more:more||marks.length>10}
 }
 
@@ -95,7 +114,7 @@ export class CallMarks {
         if(last.shape!==m.shape)last.shape='other'
       }else this.recent.push({atUs,untilUs,shape:m.shape})
     }
-    this.recent=this.recent.filter(m=>m.untilUs>=start-28000000).slice(-10)
+    this.recent=soundGroups(this.recent.filter(m=>m.untilUs>=start-28000000)).slice(-10)
     return this.recent.map(m=>({...m}))
   }
   close(){

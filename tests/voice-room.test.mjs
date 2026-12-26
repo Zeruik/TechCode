@@ -473,3 +473,19 @@ test('speech boundaries keep punctuation and closing quotes with pronounceable w
   assert.deepEqual(speechEnds('第一句。\n\n第二句。'),[6,10])
   assert.deepEqual(speechEnds('🙂'.repeat(28)+'。'),[57])
 })
+
+test('a failed audio request is localised without a retry, a raw device name or a false permissions diagnosis',async()=>{
+  for(const [name,message] of [['NotAllowedError',/权限/],['NotFoundError',/找不到麦克风/],
+    ['NotReadableError',/占用/],['Other',/无法录音/]]){
+    const m=mic()
+    let opened=0
+    const request=holdAudio(m.turn,()=>assert.fail(),async constraints=>{
+      ++opened
+      assert.equal(constraints.video,false)
+      throw Object.assign(Error('Personal device 58'),{name})
+    },()=>assert.fail())
+    await assert.rejects(request,e=>message.test(e.message)&&!e.message.includes('Personal'))
+    assert.equal(opened,1)
+    assert.equal(m.count(),0)
+  }
+})

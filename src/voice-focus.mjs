@@ -32,6 +32,20 @@ export class VoiceFocus {
     }
   }
 }
+// The OS may include a hardware label or a path in its error. Classify the
+// actual device request only, without retrying it or exposing that detail.
+export async function openMicrophone(options,request=value=>navigator.mediaDevices.getUserMedia(value)){
+  try{return await request(options)}catch(error){
+    if(error?.name==='NotAllowedError'||error?.name==='SecurityError')
+      throw Error('没有麦克风权限。请检查系统隐私设置，再试一次。')
+    if(error?.name==='NotFoundError'||error?.name==='DevicesNotFoundError')
+      throw Error('找不到麦克风。请连接设备或选择可用的输入。')
+    if(error?.name==='NotReadableError'||error?.name==='TrackStartError')
+      throw Error('麦克风暂时不可用。请检查连接或是否被其他应用占用。')
+    throw Error('无法录音，请检查麦克风。')
+  }
+}
+
 export function stopTracks(stream) {
   for (const track of stream?.getTracks()||[]) {
     try { track.stop() } catch {}

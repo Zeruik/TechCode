@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {wave} from '../src/audio.mjs'
-import {captionAction,roomSounds,roomSummary,roomLimit} from '../src/room-evidence.mjs'
+import {captionAction,roomSounds,soundGroups,roomSummary,roomLimit} from '../src/room-evidence.mjs'
 
 test('speaker provenance is per clip and cannot grant a command, task stop or remote call',()=>{
   for(const origin of ['self','guest','unknown']){
@@ -71,4 +71,23 @@ test('local grouping suggests only explicit labels, never drops repeated lines o
   assert.equal(renderGroups(plan,labels),first)
   assert.deepEqual(noteGroups('  \r\n'),[])
   assert(renderGroups(noteGroups('字'.repeat(roomLimit)),labels).length>roomLimit)
+})
+
+test('rapid incidental clicks occupy one row without labelling their source or joining across silence',()=>{
+  const at=(start,shape='other',length=40)=>({atUs:start*1000,untilUs:(start+length)*1000,shape})
+  const rows=[at(0),at(140,'key'),at(310,'tap'),at(600,'tone',500),at(1300),at(1510)]
+  const input=structuredClone(rows)
+  const before=soundGroups(rows)
+  assert.deepEqual(before,[at(0,'series',350),...rows.slice(3)])
+  assert.deepEqual(rows,input)
+  assert.deepEqual(soundGroups(before),before)
+  assert.deepEqual(soundGroups([...before.slice(0,1),at(402,'key')]),[at(0,'series',442)])
+  const crowded=soundGroups(Array.from({length:79},(_,i)=>at(i*95)))
+  assert(crowded.length>=4&&crowded.every(r=>r.untilUs-r.atUs<=2000000))
+  const apart=[at(0),at(230),at(460)]
+  assert.deepEqual(soundGroups(apart),apart)
+  for(const shape of ['tone','low','rustle','burst']){
+    const group=[at(0),at(75,shape),at(150)]
+    assert.deepEqual(soundGroups(group),group)
+  }
 })

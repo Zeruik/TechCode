@@ -1,4 +1,4 @@
-import {watchTracks,stopTracks} from './voice-focus.mjs'
+import {watchTracks,stopTracks,openMicrophone} from './voice-focus.mjs'
 
 export {joinDictation} from './live-captions.mjs'
 
@@ -115,7 +115,7 @@ export function streamMic({request,screen,report,commit,finished,focus,conversat
       if(!ctx.audioWorklet||ctx.sampleRate!==16000)throw Error(lost)
       await Promise.all([ctx.resume(),ctx.audioWorklet.addModule('./worker-voice.js'),rpc('start',conversation?{confirmed:true}:{})])
       if(closed)return
-      const selected=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true},video:false})
+      const selected=await openMicrophone({audio:{channelCount:1,echoCancellation:true},video:false})
       if(closed){stopTracks(selected);return}
       media=selected
       watch=watchTracks(media,failure)

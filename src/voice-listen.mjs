@@ -1,7 +1,7 @@
 // Optional one-reply headphone test. No background recording, cloud
 // adapter, automatic submission, command dispatch or replay on recovery.
 import {NearSpeech,PlaybackLedger,correction,rate,listeningLimit} from './voice-duplex.mjs'
-import {watchTracks,stopTracks} from './voice-focus.mjs'
+import {watchTracks,stopTracks,openMicrophone} from './voice-focus.mjs'
 
 const missing=()=>Error('当前音频设备不支持插话，请用按住说。')
 const lost=()=>Error('声音设备或音频时钟已变化，请重新提问。')
@@ -171,7 +171,7 @@ export async function listenDuringReply(turn,text,send,onStatus){
     check()
     if(turn.noMic||!document.hasFocus())throw lost()
     cap=setTimeout(()=>abort(missing()),16000)
-    const open=navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false})
+    const open=openMicrophone({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false})
     device=await Promise.race([open.then(stream=>{
       if(done||turn.noMic||mic.signal.aborted||signal.aborted){stopTracks(stream);throw lost()}
       return stream

@@ -1,11 +1,11 @@
-import {watchTracks,stopTracks} from './voice-focus.mjs'
+import {watchTracks,stopTracks,openMicrophone} from './voice-focus.mjs'
 
 // Only this press owns the stream. Letting go during the operating system's
 // permission prompt must not start a new recording after the prompt closes.
-export async function holdAudio(turn,ready,open=opts=>navigator.mediaDevices.getUserMedia(opts),make=stream=>new MediaRecorder(stream)){
+export async function holdAudio(turn,ready,open,make=stream=>new MediaRecorder(stream)){
   const {signal}=turn.controller
   signal.throwIfAborted()
-  const stream=await open({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false})
+  const stream=await openMicrophone({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false},open)
   let release
   try {
     signal.throwIfAborted()

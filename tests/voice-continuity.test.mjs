@@ -1255,3 +1255,22 @@ test('spoken time units require a complete independent match, not just an equiva
     r.clear()
   }
 })
+
+
+test('an isolated ambient mark can appear and expire without waiting for a speech result',()=>{
+  const s=scenario()
+  const mic=s.mic[0]
+  mic.report({phase:'listening',draft:''})
+  s.call.monitor(true)
+  const emit=n=>{while(n-->0)mic.frame(new Float32Array(320))}
+  const transient=new Float32Array(320)
+  transient.fill(.06,0,40)
+  transient.fill(-.06,40,80)
+  mic.frame(transient)
+  emit(99)
+  assert.equal(s.events.at(-1).marks.length,1)
+  emit(1600)
+  assert.equal(s.events.at(-1).marks.length,0)
+  assert(!s.requests.length)
+  s.call.close()
+})

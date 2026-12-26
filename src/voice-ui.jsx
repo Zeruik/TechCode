@@ -5,7 +5,7 @@ import {voices,dynamicVoices,wave,voiceOptions,readable} from './audio.mjs'
 import {providers} from './providers.mjs'
 const rpc=(kind,a={})=>call('audio',{kind,...a})
 import {streamMic,joinDictation} from './live-mic.mjs'
-import {VoiceFocus,watchTracks,stopTracks} from './voice-focus.mjs'
+import {VoiceFocus,watchTracks,stopTracks,openMicrophone} from './voice-focus.mjs'
 const focus=new VoiceFocus()
 focus.watch(window.desktop,document,window)
 export const quietVoice=()=>focus.quiet()
@@ -132,7 +132,7 @@ export function MicButton({s,append,configure,notify,trigger,localScreen=false})
     try{
       await request('start',{provider,token:t.token})
       if(!valid())return
-      t.stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false})
+      t.stream=await openMicrophone({audio:true,video:false})
       if(!valid()){stopTracks(t.stream);return}
       const lost=()=>{if(ref.current===t){stop();notify('无法录音，请检查麦克风。')}}
       t.unwatch=watchTracks(t.stream,lost)
@@ -165,7 +165,7 @@ export function MicButton({s,append,configure,notify,trigger,localScreen=false})
       rec.start();S('on')
       t.timeout=setTimeout(t.finish,localScreen?14000:120000)
     }catch(e){
-      if(valid()){notify(/[\u4e00-\u9fff]/.test(e.message)?e.message:'无法访问麦克风，请在 Windows 中启用录音权限。');stop()}
+      if(valid()){notify(/[\u4e00-\u9fff]/.test(e.message)?e.message:'无法录音，请检查麦克风。');stop()}
     }
   }
   useEffect(()=>{if(trigger)record()},[trigger])
