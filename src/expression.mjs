@@ -22,9 +22,22 @@ export function expressionChange(prefs,a){
 }
 export const reservedExpression=value=>typeof value==='string'&&
   value.normalize('NFKC').trim().toLowerCase().replace(/[\s_]+/g,'-')===expressionName
+const pendingReadback={
+  test(ask){
+    const action=/写入|写完|写了|副本|另存|提交|发出|点击|\b(?:write|wrote|save[ds]?|copy|submit\w*|sen[td]|click\w*)\b/i
+    if(!action.test(ask))return false
+    return /断线|断开|掉线|回读.{0,5}(?:在路上|未到|没到|等待|失败|中断|超时|待确认)|(?:未收到|没收到|等待)(?:回执|回读)|没读到/.test(ask)
+      || /(?:no|missing|pending|waiting for) readback|readback (?:is )?(?:pending|missing|failed|timed out)/i.test(ask)
+      || /disconnect|connection (?:was )?(?:lost|dropped)|before verification|unconfirmed/i.test(ask)
+  }
+}
 const channels=[
   [/纠正|说错|不对吧|incorrect|you were wrong|correction/i,'指出错处和依据，别顺着错误假设说。','Name the error and the evidence, even if you disagree.'],
   [/发给|给客户|给老师|公告|公开信|草拟|邮件|client|e-?mail|public statement|letter to/i,'只写给收件人的成稿。保留原有称谓，别把第三人改成收件人。','Return the edited text alone. Add no commitments.'],
+  // Only add this reminder when the user describes both an effect and a
+  // missing observation. It cannot grant a tool or change the run status.
+  [pendingReadback,
+    '回读中断时结果未确认。恢复连接后先只读核对目标，核实前别重复操作。','Missing readback leaves the result unknown. Reconnect for a read-only check before any retry.'],
   [/进度|现在怎样|好[了没]|做完没|怎么样了|到哪|status update|progress|done yet/i,'说清还有哪一步没确认。','Describe what needs checking.'],
   [/故障|异常|报错|报警|怎么失败|error|failed|incident/i,'先说错误和影响，给一步排查建议，不猜原因。','Give one diagnostic step without guessing.'],
   [/一步一步|新手|教我|入门|tutorial|step by step|beginner/i,'操作步骤用界面原词，不扩写按钮名。','Use the exact labels for each step.']

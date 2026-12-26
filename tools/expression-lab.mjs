@@ -49,6 +49,12 @@ if(mode==='--inspect'){
   process.exit(0)
 }
 assert.equal(process.argv[3],digest,'Review the current cases first.')
+// Optional group list for a *new*, isolated, explicitly requested test.
+// No automatic retries or inference from a partial run's files.
+const selected=process.argv[4]
+const ids=selected?.split(',').map(Number)
+assert(!ids||(new Set(ids).size===ids.length&&ids.every(i=>matrix.some(m=>m.id===i))&&selected===ids.join(',')),'Choose existing case numbers once.')
+const casesToRun=ids?matrix.filter(x=>ids.includes(x.id)):matrix
 const endpoint='http://127.0.0.1:11434/api/'
 const catalog=await fetch(endpoint+'tags',{redirect:'error',signal:AbortSignal.timeout(5000)})
 assert(catalog.ok)
@@ -66,16 +72,16 @@ const permute=a=>{
   }
   return a
 }
-out('contract.json',{...contract,digest,modelSha256:installed.digest})
+out('contract.json',{...contract,digest,modelSha256:installed.digest,selected:casesToRun.map(c=>c.id)})
 console.log('Run',basename(base),installed.digest)
-for(const {id,prompt,prompts,fixed,exact} of matrix){
+for(const {id,prompt,prompts,fixed,exact} of casesToRun){
   const set=[]
   for(const n of [(id+1)%3,id%3,(id+2)%3]){
     const messages=[{role:'system',content:prompts[n]},{role:'user',content:prompt}]
     const body=JSON.stringify({model,messages,options,stream:false,think:false,keep_alive:'60s'})
     const at=performance.now()
     const response=await fetch(endpoint+'chat',{method:'POST',body,signal:AbortSignal.timeout(120000),redirect:'error'})
-    assert(response.ok)
+    assert(response.ok,'Group '+id+' local HTTP '+response.status+'. Completed groups remain in '+basename(base)+'. No automatic retry.')
     const r=await response.json()
     assert(r.done&&typeof r.message?.content==='string')
     const answer=r.message.content.trim()
@@ -85,6 +91,10 @@ for(const {id,prompt,prompts,fixed,exact} of matrix){
   permute(set)
   key.push({id,variants:set.map(({answer,...row})=>({...row,answerSha256:hash(answer)}))})
   sheet.push({id,prompt,answers:set.map(s=>s.answer)})
+  // Retain each completed group even on cancellation, model exit or
+  // memory pressure. The answer sheet never contains the arm labels.
+  out('sheet-'+id+'.json',sheet.at(-1))
+  out('key-'+id+'.json',key.at(-1))
   console.log('completed group',id)
 }
 out('sheet.json',permute(sheet))

@@ -121,3 +121,20 @@ test('the optional language comparison is offline by default with a fixed biling
   }
   assert.match(s,/No model contacted\. Manifest [a-f0-9]{64}/)
 })
+
+test('pending readbacks are differentiated from failed requests without prompting for another write',()=>{
+  const check=prompt=>responseGuidance({deliveryStyle:'brief',prompt},rules)
+  const cn=check('副本写完后连接断开，没读到文件，还要再写一次吗？')
+  const en=check('The copy operation returned but the connection was lost before verification. What now?')
+  assert.match(cn,/只读核对/)
+  assert.match(en,/read-only/i)
+  assert.ok(cn.length<240&&en.length<275)
+  assert.doesNotMatch(check('I am disconnected on the train.'),/read-only/i)
+  assert.doesNotMatch(check('修改邮件，副本已写完，回读失败。'),/只读核对/)
+  assert.doesNotMatch(check('写入明确失败，排查原因。'),/只读核对/)
+  assert.doesNotMatch(check('副本写入后回读成功，内容一致。'),/只读核对/)
+  assert.doesNotMatch(check('The copy was verified by readback. Summarize it.'),/read-only/i)
+  assert.match(check('已发出点击，回读还在路上。'),/只读核对/)
+  assert.match(check('I clicked Save and have no readback yet.'),/read-only/i)
+  assert.equal(check('回读失败，点击是否已送达？只回复 JSON'),'')
+})
