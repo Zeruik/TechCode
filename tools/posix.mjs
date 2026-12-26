@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import {setTimeout as delay} from 'node:timers/promises'
+import {diskImage} from './disk-image.mjs'
 import {execFileSync} from 'node:child_process'
 import {createPackage} from '@electron/asar'
 import {reviewPayload} from './review-payload.mjs'
@@ -59,18 +59,7 @@ export async function pack(root,version,entries){
     run('plutil','-replace','0.BundleIsRelocatable','-bool','NO',components)
     run('pkgbuild','--root',pkgRoot,'--component-plist',components,'--install-location','/',
       '--identifier','app.techcode.desktop.pkg','--version',version,media+'/TechCode.pkg')
-    run('hdiutil','create','-volname','TechCode','-srcfolder',media,'-format','UDZO',out)
-    // DiskImages may briefly hold the device after create, particularly on hosted runners.
-    for(let attempt=0;;attempt++){
-      try{
-        const output=execFileSync('hdiutil',['verify',out],{encoding:'utf8',env:{...process.env,LC_ALL:'C'},stdio:['ignore','pipe','pipe']})
-        process.stdout.write(output)
-        break
-      }catch(error){
-        if(attempt>=4||!/Resource temporarily unavailable|Resource busy/i.test(String(error.stderr)))throw error
-        await delay(1000*2**attempt)
-      }
-    }
+    await diskImage(media,out)
   }else{
     fs.renameSync(app+'/electron',app+'/techcode')
     fs.chmodSync(app+'/chrome-sandbox',0o4755)
