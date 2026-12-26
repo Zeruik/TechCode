@@ -1,6 +1,6 @@
 # TechCode
 
-[English](README.en.md) · [官网](https://zeruik.top/) · [下载桌面稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [版本记录](CHANGELOG.md) · [手机接力指南](docs/companion-2.9.md)
+[English](README.en.md) · [官网](https://zeruik.top/) · [3.x 施工书](docs/construction-3.x.md) · [下载桌面稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [版本记录](CHANGELOG.md) · [手机接力指南](docs/companion-2.9.md)
 
 TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 Monaco 编辑项目文件，在对话里让主 Agent 分派任务并核对产物，或通过内置浏览器查资料。支持接入本机 Ollama、云端模型和兼容中转接口；工具调用和视觉能力取决于所选模型。复用技能不等于放开权限，实际文件和浏览器操作仍按应用设置确认。[配置模型与语音](docs/models.md) · [浏览器与隐私](docs/browser.md)
 
@@ -17,6 +17,24 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [官网浏览 3.x 全部更新](https://zeruik.top/releases-3.html)
 
+### 3.2.0 · 一条对话，接着做
+
+“每天早上 8 点，在本对话发当天上海天气。” 在手机上直接说。电脑上的本地 Qwen 先生成计划，你核对一次。以后到点，电脑查天气，手机收到结果。
+
+| ① 确认城市和时间 | ② 暂停、修改、试跑 | ③ 收到有来源的天气 |
+| --- | --- | --- |
+| [![手机上的计划确认卡](docs/releases/3.2.0/approval.png)](docs/releases/3.2.0/approval.png) | [![可编辑的定时计划](docs/releases/3.2.0/plan.png)](docs/releases/3.2.0/plan.png) | [![原对话里的天气报告](docs/releases/3.2.0/weather.png)](docs/releases/3.2.0/weather.png) |
+
+上图来自 Android 模拟器和 Windows 上的本地 Qwen 3.5 4B。验收时把早上 8 点临时改到当天 17:28，验证暂停、编辑、恢复和到点送达。电脑需要开着 TechCode 并保持联网。[定时任务怎么用](docs/scheduled-weather.md)
+
+- **换手机，换模型，接着聊。** 连接同一台电脑且授权范围相同的手机会进入同一条主对话。普通消息直接发，旧消息可复制、带回编辑或重试。日常问答、公开查询和项目操作共用一个输入框。
+- **离开对话也能看到进度。** 在 Android 允许通知后，可收到新回复、计划结果、待确认事项和版本提醒。锁屏提示不显示正文。省电策略和网络状态可能影响时效。
+- **在电脑上边说边写。** 可以看见转写、打断正在播报的内容，通话记录由你决定是否加入记忆。用 Skymouse 跨屏找窗口时，点之前会再次核对目标。
+
+[复测这三条路径](docs/construction-3.x.md) · [手机接力](docs/phone-queue.md) · [语音通话](docs/voice-call.md)
+
+**你改标题和上下位置，AI 只负责右移。** 在同一张幻灯片上接着做，另存后重开核对。[看三步实测截图](docs/construction-3.x.md#改了标题和上下位置只让-ai-继续右移)
+
 **3.1.7** · 边说边写，手机接着聊。Windows 上的窗口移了位置，点击前再核对一次。
 
 | 试一试 | 看结果 |
@@ -31,7 +49,7 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 ### 体验双端接力
 
-[桌面版下载与校验](https://github.com/Zeruik/TechCode/releases/tag/v3.1.7) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.7) · [双端操作指南](docs/handoff-3.1.md) · [官网在线体验](https://zeruik.top/#demo) · [45 秒双语实录](https://zeruik.top/media/handoff-2b618e62ef.mp4)
+[桌面版下载与校验](https://github.com/Zeruik/TechCode/releases/tag/v3.2.0) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.2.0) · [双端操作指南](docs/handoff-3.1.md) · [官网在线体验](https://zeruik.top/#demo) · [45 秒双语实录](https://zeruik.top/media/handoff-2b618e62ef.mp4)
 
 在电脑上选中第 2 页的一张图，在手机上对比左右两个位置，再确认要留下的版本。TechCode 把结果另存，供你重新打开检查。电脑撤销分享或更换底稿时，手机会说明审阅为何结束，并关闭此前的确认入口。
 
@@ -50,7 +68,7 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 [桌面版更新说明](https://github.com/Zeruik/TechCode/releases/tag/v3.0.1) · [Android 预览版](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.1) · [按设备下载](https://zeruik.top/#download)
 
-电脑和 Android 都升级后，保持「纯对话」就可以连续问三句。
+在手机对话里可以试着连续问三句。3.2.0 从同一个输入框发送。
 
 | 你发的消息 | 小红怎样处理 |
 | --- | --- |
@@ -58,7 +76,7 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 | 今天上海什么温度 | 查公开天气，显示城市、当地更新时间和来源 |
 | 你是谁呀 | 直接回答，这一句不沿用前一条搜索 |
 
-只想这次不查，发消息时加上“不要联网”。也可以在手机「更多 → 设置 → 纯对话 · 按需联网」关闭自动查询。关闭后，使用云模型的消息仍会发给你选的模型服务。[查看查询范围和排队规则](docs/phone-queue.md)
+只想这次不查，发消息时加上“不要联网”。也可以在手机「更多 → 设置 → 对话 · 按需联网」关闭自动查询。关闭后，使用云模型的消息仍会发给你选的模型服务。[查看查询范围和排队规则](docs/phone-queue.md)
 
 在电脑工作对话里说“把示例.pptx 第 2 页第一张图片右移 5 毫米”，先看图片与移动距离，确认后另存。Android 仅 Wi-Fi 更新在短暂切换网络后会重新检查连接，保留手动暂停或取消的选择。
 
@@ -88,7 +106,7 @@ Windows 已从 3.0.0 同目录升级验证。Android 15 模拟器核验了覆盖
 
 在手机上停止任务后，可以直接在同一对话发送新消息。原队列会暂停。点「队列」可取回或继续，点「更多」可把新草稿插入当前任务。
 
-用本地模型打开手机工作对话，发送「每天早上 8 点，在本对话发当天上海天气」。计划需要在电脑确认。电脑退出、休眠或目标对话忙时会跳过。
+在手机对话选本地模型，发送「每天早上 8 点，在本对话发当天上海天气」。核对计划后，可直接在获授权的手机上确认。电脑退出、休眠或目标对话忙时会跳过。
 
 [手机队列与权限](docs/phone-queue.md) · [每日天气](docs/scheduled-weather.md)
 
@@ -109,7 +127,7 @@ Windows 已从 3.0.0 同目录升级验证。Android 15 模拟器核验了覆盖
 
 1. 在电脑左下角点手机图标，保留「自动连接」。先核对共享范围。默认包括配对时已有的项目、独立对话和归档，可缩小到单个项目。以后新建的项目不会自动加入。默认只读，勾选模型连接后才可发任务。
 2. 选「本次连接」、3 天或 7 天，点「生成配对码」。两分钟内在手机点「扫码连接电脑」，按提示允许相机并扫描。也可点「用配对名连接」，输入电脑显示的名称，点「向电脑请求连接」。电脑收到申请后才出现「显示配对码」。确认请求来自自己，点开并把 8 位码填回手机。两种方式都要核对两端 6 位数字，一致后才在电脑确认。此时手机还不能读取内容。请在 5 分钟内把电脑新显示的 **4 位确认码** 输入手机，输错 5 次后需重新申请。无需登录官网。iPhone 版暂未开放下载。
-3. 点「手机端」接着聊。直接问「今天上海多少度」，纯对话会按需查询。只聊能力或改写文字时不必切换模式。想跳过本次查询，写「不要联网」。「工作」可处理已授权项目。点按「跟随电脑」使用电脑刚选好的模型，跨服务商可选交接近期文字或另开对话。附件支持 DOC、DOCX、XLS、XLSX、PPTX、PDF、照片和文本，每次一份。PDF 最大 64 MiB，可选最多 50 页。Office 文档最大 16 MiB，照片和文本最大 1 MiB。API 密钥留在电脑，所选云模型会收到本次所需内容，可能收费。
+3. 连接成功后直接接着聊。问「今天上海多少度」会按需查询。只聊能力或改写文字时不必切换模式。想跳过本次查询，写「不要联网」。在同一个输入框说明要处理哪个项目文件。电脑决定可用范围。点「跟随电脑」使用电脑刚选好的模型。换服务商前请核对模型与近期文字的交接范围。附件支持 DOC、DOCX、XLS、XLSX、PPTX、PDF、照片和文本，每次一份。PDF 最大 64 MiB，可选最多 50 页。Office 文档最大 16 MiB，照片和文本最大 1 MiB。API 密钥留在电脑，所选云模型会收到本次所需内容，可能收费。
 
 **未点发送，文字也会同步。** 授权手机发任务后，共享对话的文字草稿默认双向同步，电脑侧栏「草稿」可找回已同步的内容。附件只在发送时传输。请勿在输入框中放入密钥或私人资料。
 

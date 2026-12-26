@@ -1,5 +1,9 @@
 # TechCode 手机接力 · 原生 App 预览版
 
+**电脑端和 Android 3.2.0** 直接进入「对话」。从这里看[怎么接着聊、取回队列或停止](phone-queue.md)、[手机定时任务](scheduled-weather.md)与[通知和权限范围](construction-3.x.md)。下文保留旧版本安装及配对步骤。
+
+**Desktop and Android 3.2.0** open in the conversation. Read the [current guide to messages, schedules and notifications](construction-3.x.en.md). Earlier installation and pairing instructions remain below.
+
 [官网](https://zeruik.top/) · [桌面稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [Android 下载](https://zeruik.top/#download) · [English quick start](#english-quick-start)
 
 本页介绍 2.x 配对和更新。3.0 候选用户还可以查看[两端版本和连接权限](connection-3.0.md)与[意图锁示例](review-3.0.md)。
@@ -11,7 +15,7 @@
 ## 安装与首次使用
 
 - **首次安装或升级旧手机版**　用手机点 [从官网下载 Android APK](https://zeruik.top/#download)，核对[对应版本发布页](https://github.com/Zeruik/TechCode/releases)的 SHA-256 后打开。支持 arm64-v8a 和 x86_64。已有官方版本时按系统提示覆盖安装，**不要先卸载**。如果系统提示签名冲突或摘要不符，请停止并检查来源。
-- **为什么需要手动安装一次？** [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) 的更新入口只能跳转到发布页，安装包也缺少相机权限声明（`android.permission.CAMERA`）。重装同一版本或修改系统设置都无法开启扫码。已在用 2.10.2 时可直接在 App 内更新。装好后，打开手机「设置」，顶部应显示「TechCode · 2.11.1」。
+- **为什么需要手动安装一次？** [Android 2.10.1](https://github.com/Zeruik/TechCode/releases/tag/mobile-v2.10.1) 的更新入口只能跳转到发布页，安装包也缺少相机权限声明（`android.permission.CAMERA`）。重装同一版本或修改系统设置都无法开启扫码。已在用 2.10.2 时可直接在 App 内更新。装好后，在「更多」核对实际版本。
 - **iPhone**　目前没有公开安装包。官网提供介绍和下载指引，不提供网页登录或远程控制。
 - **电脑单独更新**　在「帮助与版权 → 检查更新」升级。新配对至少需要 2.11.0，发送大文件请把两端都更新到 2.11.1 或以上版本。已连接手机不会阻止安装。若有草稿、正在运行的任务或终端，先按界面提示保存或处理。
 - **新用户**　先在电脑「模型连接」配置服务。若只想查看进度，可以不勾选任何模型。首次试用可建一个空的「接力项目」，配对时只共享该项目。
@@ -47,17 +51,15 @@
 | 4 位确认码 | 填入电脑刚显示的数字，点「确认配对」。 | 等待手机输入，陌生请求点「断开并撤销」。 |
 | 6 位确认数字 | 对照电脑上的数字，不必再输入。 | 两端完全一致才点「数字一致，允许连接」。 |
 
-配对名只用于当前邀请。若名称暂不可用，请换名或留空自动生成。其他人使用相同中继地址也需要自己的配对授权。每台电脑同时保留一次有效接力。换手机时先在电脑「断开并撤销」。
+配对名只用于当前邀请。若名称暂不可用，请换名或留空自动生成。其他人使用相同中继地址也需要自己的配对授权。同一台电脑可以再连一部手机。每部手机单独确认范围和期限。丢失设备时，在电脑上选中那部手机断开并撤销。
 
 ## 从手机接手任务
-- 打开「手机端」，第一次发送后在电脑保存专用对话。在全部对话中创建时使用独立工作区。切到具体项目只会在该项目里寻找专用对话。归档原对话后可以新建。手机纯对话同设备一次执行一个，回复时点「发送」会排队，「更多」可停止或插入。
-- 纯对话可讨论选定资料，历史保存在电脑。电脑启用自动记忆时，同一对话保留至多 4,000 字的本地滚动摘要。手机纯对话摘要不加入其他对话的项目共享记忆。
-- 「工作」按电脑授权操作。配对时允许手机管理普通文档权限后，可在工作模式选择只读、逐次请求、帮我批准或允许修改。受信任的「手机端」首次工作默认允许修改可预览的普通文本。帮我批准只自动批准新建。可对符合要求的文件选择拒绝、允许一次或本对话始终允许此文件。切换模型或撤销授权会清除记住的文件许可。终端、屏幕和未授权项目不向手机开放。
-- 在模型选择中点「跟随电脑」可用电脑刚选好的已授权模型。空闲时更换服务商可交接最近最多 8 轮完成的文字摘录到新对话，旧对话单独保留。也可另开空白对话。附件、工具和授权不自动转交。
-- 在「当前范围」切到全部对话、独立对话或具体项目。可搜标题、筛选归档和待确认任务。归档只读，每次加载最多四轮摘录。手机切换对话不会改变电脑当前窗口。每轮显示原模型、思考档位、模式及已记录的附件名。
-- 选「纯对话」可讨论材料，模型不能调用电脑工具。选「工作」才可在电脑已授权范围内处理任务。输入区可选允许的服务商、模型和思考档位。切换服务商会在同项目新开对话，不转交原对话历史。运行中不能换模型。
-- **第一次试做**　进入空项目，点「＋ 新建对话」，选择工作模式，发送“请在项目中创建 hello.txt，内容为你好”。核对目标路径和文本，满意后点「允许一次」。查看文件回执并打开预览。只读授权下请改为查看已有任务。
-- 手机仅能为本次连接发起的任务补充文字、排队、停止或审批。执行中插入和排队只收文字。审批只针对当前展示的普通文本修改。手机不继承电脑的完全访问，不能控制终端、屏幕或浏览器，也不能安装插件、发布软件或操作未授权项目。
+- 两端升级到 3.2 后，连接会回到「手机端」。同一台电脑、同一共享范围里的手机共用这条主对话。新消息、切换模型或重新配对会接着已有内容。旧对话仍可查看，归档保持只读。选择其他项目会切到它自己的对话范围。
+- 直接发送，助手会区分问答、按需查询和处理文件。不想查询时可写“不要联网”，或在「更多 → 设置 → 对话 · 按需联网」关闭。受信手机可在盾牌图标下查看、收紧电脑给的权限。只读请求即便在可写的项目里也会限制本轮工具。终端和系统设置不随手机连接开放。
+- 配对时电脑决定能否管理普通文件权限。允许修改时，符合范围的普通项目文本可以不再逐次询问。可逐项处理的审批仍能拒绝或允许一次。撤销或切模型后，旧批准不再生效。
+- 在模型选择中点「跟随电脑」可用电脑刚选好的已授权模型。切换服务商仍在同一对话，模型可能收到最近最多 8 轮可交接的文字摘录。附件、工具、许可不自动转交。若不希望旧上下文发给新服务商，请先核对使用范围。正在执行的消息不会被悄悄改派。
+- 从左上角历史入口查看当前范围内的项目、独立对话和归档。手机切换不会改变电脑正在查看的窗口。每轮保留原模型和执行凭证，旧消息可以复制、编辑后重发或重试。
+- **第一次试做** 在测试项目里发送“请在项目中创建 hello.txt，内容为你好”。核对文件和文本，再发送“只读 hello.txt，告诉我第一行”。只读授权下请从第二步开始。历史和可选的滚动摘要留在电脑。
 - 成果预览支持已核验且未变化的 TXT、MD、CSV、TSV 和 RST 文件。文件不超过 128 KiB，最多显示 12,000 个字符。其余成果请在电脑打开。手机可对符合条件的已暂停本地目标做一次「继续核对」。这一步只读，不发送草稿，不增加继续计数。实际续做仍由电脑端确认。
 - 手机设置可选 7 张壁纸或纯色、5 种主题色、明暗模式、三档字号和四档壁纸浓度。外观保留在手机，不改电脑设置。
 
@@ -116,7 +118,7 @@
 
 - 自动连接使用 Cloudflare 入口，每次配对有独立的临时身份与通道。专属中继沿用已登记的电脑身份。中继验证签名票据，设备通过 WSS 连接，使用 TweetNaCl box 对消息端到端认证加密，并检查方向和递增序号。配对协议尚未经过独立安全审计。
 - 中继不持久化聊天、文件、修改差异或模型密钥。服务商仍可能处理配对名、房间标识、IP、连接时间及流量大小。海外节点可能在境外处理这些信息。检查手机更新会单独访问官网。电脑以本机 SQLite 记录设备编号、事件序列与操作回执。
-- API 密钥只在电脑读取。选择云模型并确认后，电脑会将消息、所需历史、附件内容和必要项目资料发送给指定服务商，可能收费。兼容接口可能继续转发。纯对话同样可以使用云模型。
+- API 密钥只在电脑读取。使用云模型时，电脑会将消息、所需历史、附件内容和必要项目资料发送给指定服务商，可能收费。兼容接口可能继续转发。普通聊天也可能使用云模型。
 - 手机配对与应用内可选账号分开。邮箱验证由 Cloudflare Access 处理。另行同意后，账号服务才会加密保存邮箱、昵称、可选称呼与同意记录，并保留账号索引和更新时间。服务在提交时短暂处理明文。管理员查看需通过邮箱验证并持有独立的本地解密密钥。账号资料库不收集对话、项目文件、模型密钥或浏览器 Cookie。可在账号页删除资料，本机项目与既有导出副本不随之删除。访问和备份记录按服务配置保留。
 
 ## English quick start
@@ -153,8 +155,8 @@ Starting with Android 2.10.2, get future updates directly in the phone app. It c
 
 ### Send and review
 
-- Use 手机端 to return to the dedicated thread. Its history and optional rolling notes live on your computer. Send another message during a reply to queue it. With both clients at 3.0.1 or later, Chat decides when to check public information. A separate 联网 button may appear with an older desktop. Add “don’t search” to a message or disable automatic lookup in phone settings. [Open-Meteo](https://open-meteo.com/en/terms) receives the city and city coordinates for weather (non-commercial use). Other public search terms go to Bing. Files and history stay out of searches. Switching providers lets you explicitly pass up to eight recent completed text exchanges to the new conversation.
-- To try it in an empty test project, ask for a new `hello.txt` containing one line. Check the target and the exact text before approving once. Check the receipt and open the preview. Phone previews support verified, unchanged TXT, MD, CSV, TSV and RST files of up to 128 KiB. Up to 12,000 characters are shown.
+- Use 手机端 to return to the dedicated thread. Its history and optional rolling notes live on your computer. Send another message during a reply to queue it. With both clients at 3.0.1 or later, Chat decides when to check public information. A separate 联网 button may appear with an older desktop. Add “don’t search” to a message or disable automatic lookup in phone settings. [Open-Meteo](https://open-meteo.com/en/terms) receives the city and city coordinates for weather (non-commercial use). Other public search terms go to Bing. Files and history stay out of searches. With both ends at 3.2 or later the phone opens the conversation directly. Another authorized phone in the same scope can use it too. Changing providers keeps the thread. Check the destination before sending, since up to eight recent eligible text exchanges can follow the handoff.
+- To try it in an empty test project, ask for a new `hello.txt` containing one line. If approval is needed, check the target and text before approving. A trusted scope may allow the change directly. Check the receipt and open the preview. Phone previews support verified, unchanged TXT, MD, CSV, TSV and RST files of up to 128 KiB. Up to 12,000 characters are shown.
 - You may add instructions, queue text, stop or approve ordinary text changes only for tasks this link started. Desktop full access does not transfer. Terminal commands, screen control, browser actions, plugin installation, publishing and unrelated projects remain outside phone control.
 - Eligible paused local goals offer a read-only check. It leaves unsent text and continuation counts intact. Resume execution on the computer. Check the original receipt and files before resending after a network interruption.
 - The phone keeps its own appearance preferences. Choose seven wallpapers or a solid background, five accent colors, light or dark mode, three text sizes and four wallpaper strengths.

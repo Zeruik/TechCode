@@ -2,6 +2,18 @@
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [English archive](docs/releases/3.x.en.md)
 
+## 3.2.0 · 一条对话，接着做 / Pick up the conversation
+
+- 电脑和 Android 升级后，打开手机默认回到对话。多部获准手机在同一共享范围沿用一条主对话。换模型保留对话，原有记录仍可查。普通消息按当前授权直接发，自动判断日常问答、公开查询或项目工作。旧消息支持复制、编辑后重发和重试。
+- 可取回、插队或暂停手机队列，停止后能在原对话发新消息。关闭软件或撤权会结束连接。设置了期限的授权在前后台按相同截止时间失效。
+- Android 可在通知中查看新回复、定时结果、待确认事项及更新提醒。系统允许时可保持后台接力，随时能关。更新时本次使用移动网络的选项跟随应用主题。通知实时性受系统、网络和电脑在线状态影响。
+- Windows 语音对话改进连续转写、插话停播与摘要选择。Skymouse 优先寻找目标，操作前再次检查，停止后不派发后续输入。Office 支持回看素材变化、复用已批准的版式和继续交接。
+- [图文实测](docs/construction-3.x.md) · [手机与队列](docs/phone-queue.md) · [定时天气](docs/scheduled-weather.md) · [语音对话](docs/voice-call.md)
+
+Update the desktop and Android app together. Authorized phones with the same shared scope continue one primary thread across model changes. Send directly, copy or revise old messages, bring a queued item back to the composer, or stop and send something new. Tool choice follows the request and the current computer grant. You can still inspect older threads.
+
+Android can notify you about replies, scheduled results, pending decisions and releases. Delivery depends on notification permission, device power policy, network access and host availability. The mobile data option now follows your theme. Windows improves live transcription, interruptions, memory choices and target checks across displays. [Illustrated roadmap and test scope](docs/construction-3.x.en.md)
+
 ## 3.1.7 · 窗口变动复核、连续听写与手机记录 / Moving windows, live dictation and mobile history
 
 - Windows 上的 Skymouse 在支持的普通控件移动后重新定位，遇重名、遮挡或目标更换会停止。复选框已经是指定状态时不再反向点击。连接全部显示器后，询问各屏打开的应用可在本机直接列出清单。

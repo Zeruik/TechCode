@@ -1,6 +1,6 @@
 # TechCode
 
-[简体中文](README.md) · [Website](https://zeruik.top/) · [Stable desktop release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md) · [Phone link guide](docs/companion-2.9.md#english-quick-start)
+[简体中文](README.md) · [Website](https://zeruik.top/) · [3.x roadmap and verification](docs/construction-3.x.en.md) · [Stable desktop release](https://github.com/Zeruik/TechCode/releases/latest) · [Changelog](CHANGELOG.md) · [Phone link guide](docs/companion-2.9.md#english-quick-start)
 
 TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit project files in Monaco, let a lead agent delegate work and check its outputs, and browse reference material inside the app. Connect local Ollama, cloud models or a compatible relay. Tool use and vision depend on the model you choose, and skills do not grant extra permissions over files or browser actions. See the [model and speech guide](docs/models.md) and [browser privacy guide](docs/browser.md#english).
 
@@ -17,6 +17,22 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 [3.x](docs/releases/3.x.en.md) · [2.x](docs/releases/2.x.en.md) · [1.x](docs/releases/1.x.en.md) · [All 3.x changes online](https://zeruik.top/releases-3.en.html)
 
+### 3.2.0 · Pick up the conversation
+
+“每天早上 8 点，在本对话发当天上海天气” asks for a daily Shanghai forecast at 8 am. Send it from your phone. The local Qwen model on your computer proposes the schedule. Review it once, then get each report in the same conversation.
+
+| ① Check the city and time | ② Pause, edit and run | ③ Read the report and source |
+| --- | --- | --- |
+| [![Schedule approval on Android](docs/releases/3.2.0/approval.png)](docs/releases/3.2.0/approval.png) | [![Editable schedule](docs/releases/3.2.0/plan.png)](docs/releases/3.2.0/plan.png) | [![Weather report in the original conversation](docs/releases/3.2.0/weather.png)](docs/releases/3.2.0/weather.png) |
+
+Recorded on an Android emulator with Qwen 3.5 4B running on Windows. We moved the test to 17:28 that day to check pause, edit, resume and delivery. Keep TechCode open on a connected computer. [Scheduling guide](docs/scheduled-weather.md)
+
+- **Keep one conversation across phones and models.** Phones sharing the same computer and access scope return to the same thread. Send without an extra prompt, copy a reply, edit a past message or try again. Ask a question, look up a public fact or work on an authorized file in the same composer.
+- **Stay up to date.** Allow Android notifications for replies, schedules, approvals and new versions. Lock screen alerts omit message text. Power management and connectivity can delay delivery.
+- **Talk while you work.** See the transcript, interrupt spoken answers and choose what goes into memory. Skymouse can find a window across displays and checks the target again before clicking.
+
+[Reproduce the walkthroughs](docs/construction-3.x.en.md) · [Mobile queue](docs/phone-queue.md) · [Voice](docs/voice-call.md)
+
 **3.1.7** · Dictate a draft as you speak, continue your mobile conversation and keep a Windows click on its intended target.
 
 | Try this | What to check |
@@ -29,9 +45,11 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 **3.1.5** · On Windows, name apps and buttons across displays. **3.1.4** · Confirm scheduled forecasts on Android. **3.1.3** · Edit and pause schedules from the phone.
 
+**Keep a change you made by hand.** Edit the title and vertical position on slide two. Ask TechCode to keep both edits and move one picture to the right. [Follow the three actual previews](docs/construction-3.x.en.md#keep-a-manual-edit-while-moving-one-picture).
+
 ### Try a cross-device review
 
-[Desktop builds and checksums](https://github.com/Zeruik/TechCode/releases/tag/v3.1.7) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.1.7) · [Try it on two devices](docs/handoff-3.1.md#english) · [Interactive demo](https://zeruik.top/en.html#demo) · [Watch the 45-second walkthrough](https://zeruik.top/media/handoff-2b618e62ef.mp4)
+[Desktop builds and checksums](https://github.com/Zeruik/TechCode/releases/tag/v3.2.0) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.2.0) · [Try it on two devices](docs/handoff-3.1.md#english) · [Interactive demo](https://zeruik.top/en.html#demo) · [Watch the 45-second walkthrough](https://zeruik.top/media/handoff-2b618e62ef.mp4)
 
 Pick one picture on slide 2 from your computer. Compare two positions on your phone, confirm one and open the new copy. Keep the original for comparison. If the computer stops sharing or the source changes, the phone explains why the review ended and removes the old approval controls.
 
@@ -50,7 +68,7 @@ On desktop, review placement rules across slides, recheck linked spreadsheet cel
 
 [Desktop release notes](https://github.com/Zeruik/TechCode/releases/tag/v3.0.1) · [Android preview](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.0.1) · [Download by platform](https://zeruik.top/en.html#download)
 
-Update both devices, stay in Chat and try three messages in a row. Ask what the assistant can do, ask for today's temperature in Shanghai, then ask who the assistant is. Only the weather request needs a live lookup. The answer includes the location, local update time and source.
+Send three messages in a row from the same phone conversation. Ask what the assistant can do, ask for today's temperature in Shanghai, then ask who the assistant is. Only the weather request needs a live lookup. The answer includes the location, local update time and source.
 
 Ask the assistant not to search for one turn, or disable automatic lookup in More → Settings. Messages still go to the configured model provider when you use a cloud model. [Phone scope and queue rules](docs/phone-queue.md)
 
@@ -81,7 +99,7 @@ The screenshots use synthetic data. We verified an in-place upgrade from 2.11.2 
 
 Stop a run and send another message in the same conversation. Previous queued messages stay paused. Retrieve a message into your draft, promote it into the current run, or explicitly resume the queue.
 
-In Work mode with a local model, try “每天早上 8 点，在本对话发当天上海天气”. Confirm on the computer to schedule a daily Shanghai forecast for 08:00 computer time. Runs are skipped while the computer is asleep, TechCode is closed or the conversation is busy.
+With a local model, try “每天早上 8 点，在本对话发当天上海天气”. Confirm the plan on your paired phone or computer to schedule a daily Shanghai forecast for 08:00 computer time. Runs are skipped while the computer is asleep, TechCode is closed or the conversation is busy.
 
 ## Send large PDFs from Android
 
@@ -95,7 +113,7 @@ Update **both apps to 2.11.1 or later** to send large files. Android 2.10.2 or l
 
 1. Click the phone icon in the desktop sidebar and keep **Automatic**. Review the scope before pairing. It includes existing projects, independent chats and archives by default. You can narrow it to one project. New projects stay out of scope. Access starts read-only. Select a model connection to allow tasks.
 2. Choose this connection only, three days or seven days and generate an invitation. Within two minutes, tap **扫码连接电脑** on the phone, allow camera access when prompted and scan the code. Alternatively, tap **用配对名连接**, enter the pairing name and request a connection. **Show pairing code** appears on your computer once it receives the request. Verify that you sent it, then enter the eight-digit code on the phone. With either method, compare the six digits on both screens before confirming on the computer. The phone still has no access. Enter the new **four digits** shown on the computer within five minutes. Five incorrect entries cancel the request. No website login is required. There is no public iPhone download yet.
-3. Open **手机端** to continue a conversation. Send again while a reply is in progress to queue the next message. Chat decides whether a question needs a public lookup. Include “don’t search” to skip it for one message. Follow the desktop’s current model, or explicitly hand off up to eight recent text exchanges when changing providers. Attach one photo, text file, DOC, DOCX, XLS, XLSX, PPTX or PDF. PDFs can be up to 64 MiB with up to 50 selected pages, Office files up to 16 MiB and photos or plain text up to 1 MiB. Only eligible project text changes can be approved remotely. Credentials stay on the computer. Cloud providers receive necessary context and may charge for use.
+3. Pair to open **手机端**, the shared phone conversation. Send again while a reply is in progress to queue the next message. Chat decides whether a question needs a public lookup. Include “don’t search” to skip it for one message. Follow the desktop’s current model, or check which recent text will be shared when you change providers. Attach one photo, text file, DOC, DOCX, XLS, XLSX, PPTX or PDF. PDFs can be up to 64 MiB with up to 50 selected pages, Office files up to 16 MiB and photos or plain text up to 1 MiB. Only eligible project text changes can be approved remotely. Credentials stay on the computer. Cloud providers receive necessary context and may charge for use.
 
 **Unsent text can appear on the other device.** When you grant permission to send tasks, shared text drafts sync both ways by default. Open **Drafts** in the desktop sidebar to find them. Attachments transfer only on send. Keep credentials and personal details out of drafts.
 
