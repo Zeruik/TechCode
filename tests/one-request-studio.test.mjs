@@ -498,3 +498,30 @@ test('a paste can deliver both files in source order without dispatching quoted 
   assert.deepEqual(q.events.filter(e=>e.type==='tool').map(e=>e.tool),['CreateOffice','CreateVideo'])
   assert.equal(q.renders[0].slides[1].bullets[0],'打开浏览器，点提交。')
 })
+
+test('spoken captions break on complete phrases and preserve mixed text and punctuation',()=>{
+  for(const line of ['放学后，跟我们一起去看晚霞。','一粒小种子，怎样长成一片森林？','周五放学后，跟我们一起去看晚霞。']){
+    const i=line.indexOf('，')+1
+    assert.deepEqual(wrap(line,13.5),[line.slice(0,i),line.slice(i)])
+  }
+  for(const [text,together] of [['周四 07:30 去车站，见面再出发。','07:30'],['The goal is 25.75% today.','25.75%'],['拍摄《夜晚的长街》，带上小相机。','长街'],['嘉宾发言 👨‍👩‍👧 接下来的故事','👨‍👩‍👧']]){
+    const lines=wrap(text,10)
+    assert.equal(lines.join(''),text)
+    assert.ok(lines.some(s=>s.includes(together)))
+    assert.ok(lines.every(s=>!/[《“]$/u.test(s)&&!/^[。》，”]/u.test(s.trimStart())))
+  }
+})
+test('illustrations remain editable and animated scenes follow the dominant subject only',async()=>{
+  const {imageFor}=await import('../src/studio-art.mjs')
+  const {movieLandscape}=await import('../src/studio-landscape.mjs')
+  for(const [title,key] of [['周五看晚霞','sunset'],['计时','clock'],['在哪集合','place'],['写生','sketch']]){
+    const name=imageFor({title,bullets:[]},0,3,'ink')
+    assert.equal(name,key)
+    assert.ok(illustration(name,'ink',0,0,440).length>5)
+  }
+  for(const [topic,expected] of [['观看落日','dusk'],['森林怎样生长','woods'],['凌晨的星空','stars'],['雨水去哪儿了','rain'],['A high capacity driver',undefined],['Train the model',undefined],['家庭读书会',undefined]]){
+    assert.equal(movieLandscape([{title:topic,bullets:[]}]),expected)
+  }
+  assert.equal(movieLandscape(['工作安排','城市观察','打样'].map(title=>({title,bullets:[]}))),undefined)
+  assert.equal(movieLandscape(['工作安排','城市观察','建筑模型'].map(title=>({title,bullets:[]}))),'city')
+})

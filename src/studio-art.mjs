@@ -8,6 +8,7 @@ const palettes={
   ink:   ['202334','F8F6F0','D6E780','7276B5','F49E78','E8E5F2','4A4C69']
 }
 const themes=[
+  ['ember',/日[落出]|夕阳|傍晚|晚霞|落日|朝霞|黄昏|霞光|暮色|sunrise|sunset|dusk/iu],
   ['field',/种子|森林|树|园艺|农田|环保|生物|绿[色调]|生态|植物|自然|地球|气候|forest|seed|nature|plant|garden/iu],
   ['orbit',/天空|天文|星|宇宙|月球|月亮|月相|光污染|太空|行星|科技|人工智能|蓝[色调]|芯片|数据|网络|编程|算法|space|moon|star|robot|science/iu],
   ['tide',/水|海洋|海岸|河流|航海|降雨|ocean|river|water/iu],
@@ -22,6 +23,10 @@ export function colors(key){
 // Match the subject of this scene first. Theme sets color, never an
 // implied object (a space palette doesn't imply that a slide is about Saturn).
 const illustrations=[
+  ['sunset',/日[落出]|夕阳|傍晚|晚霞|落日|朝霞|黄昏|霞光|暮色|sunrise|sunset|dusk/iu],
+  ['place',/在哪[里儿]?|集合点|集合地|会合|地点|地址|路线|目的地|出发地|坐标|怎么走|location|meeting point/iu],
+  ['clock',/钟表|时间|准时|时刻|计时|分[钟秒]|几点|时段|计时器|开场|\btime\b|clock|minutes?/iu],
+  ['sketch',/画画|画笔|画图|水彩|绘画|画布|画下|写生|涂鸦|画板|速写|sketch|drawing|paint(?:ing)?/iu],
   ['phases',/月相|朔望|盈亏|圆缺|新月|满月|上弦|下弦|lunar phases?|moon phases?/iu],
   ['moon',/月球|月亮|月光|月面|月牙|嫦娥|\b(?:moon|lunar)\b/iu],
   ['prism',/光谱|折射|色散|彩虹|棱镜|波长|光学|prism|spectrum|rainbow/iu],
@@ -38,7 +43,7 @@ const illustrations=[
   ['fruit',/种子传播|传播种子|繁衍|果实|结果子|结籽|浆果|松果|果核|果树|果肉|fruit[s ]|dispersal/iu],
   ['roots',/根系|扎根|树根|根部|生根|根毛|吸收养分|根须|root[s ]/iu],
   ['grove',/树林|森林|绿洲|林地|forest|woods/iu],
-  ['tree',/大树|树冠|树木|树干|枝叶|绿荫|成树|树梢|trees?/iu],
+  ['tree',/大树|棵树|树苗|树冠|树木|树干|枝叶|绿荫|成树|树梢|落叶|trees?/iu],
   ['sprout',/幼树|发芽|幼苗|嫩芽|作物|植物|花园|光合|生长|绿叶|叶片|sprout|seedling|plant|garden/iu],
   ['seed',/种子|\bseeds?\b/iu],
   ['city',/建筑|城市|市场|经济|行业|街|都市|人口|企业|产业|商业|city|urban|business/iu],
@@ -51,7 +56,7 @@ const illustrations=[
   ['process',/流程|步骤|循环|演变|路径|过程|进程|阶段|进度|路线|迭代|阶段|时间线|发展|process|steps?|timeline|workflow/iu],
   ['focus',/检查|分辨|定位|搜寻|探索|问题|分析|比较|对比|证据|调查|研究|inspect|search|check|review|study/iu],
   ['compass',/前行|出发|旅行|方向|旅程|行动|启程|目标|规划|未来|航海|指南|计划|guide|travel|journey|goal|action/iu],
-  ['sunrise',/日出|日落|朝阳|夕阳|山峦|山脉|sunrise|sunset|mountain/iu]
+  ['sunrise',/朝阳|山峦|山脉|mountain/iu]
 ]
 export function imageFor(slide,i,total,key){
   const match=text=>illustrations.filter(([,re])=>re.test(text)).map(([name])=>name)
@@ -91,7 +96,57 @@ export function illustration(kind,key,x,y,size,p=0){
       glint(200+r*Math.cos(theta),200+r*Math.sin(theta),5+3*Math.sin(t+j),j%3?light:sun)
     }
   }
-  if(kind==='moon'||kind==='phases'){
+  if(kind==='sunset'){
+    disk(200,193,164,muted)
+    disk(218,160+36*p,84,sun)
+    rect(68+20*p,130,100,6,light)
+    rect(235-12*p,106,86,3,paper)
+    poly([[35,231],[108,169],[202,232],[278,191],[371,233]],medium)
+    poly([[32,231],[111,206],[175,230],[315,175],[370,231]],ink)
+    rect(22,231,356,8,light)
+    for(let i=0;i<7;i++){
+      const h=114-i*13
+      rect(216-h/2+16*Math.sin(t+2*i),252+i*13,h,4,i%2?light:sun)
+    }
+    for(let i=0;i<3;i++){
+      const x=115+i*41,y=83-i*14+6*Math.cos(t+i)
+      poly([[x-15,y-6],[x,y],[x+16,y-8],[x,y+6]],paper)
+    }
+  }else if(kind==='place'){
+    const lift=6*Math.sin(t)
+    poly([[78,202],[153,228],[248,203],[324,226],[361,321],[250,298],[151,331],[42,299]],paper)
+    poly([[153,228],[248,203],[250,298],[151,331]],light)
+    line(96,243,297,295,9,medium)
+    line(112,319,300,222,9,medium)
+    oval(200,265,34,9,ink)
+    poly([[141,147+lift],[259,147+lift],[200,247+lift]],sun)
+    disk(200,119+lift,66,sun)
+    disk(200,119+lift,31,ink)
+    disk(200,119+lift,19,paper)
+  }else if(kind==='clock'){
+    disk(200,202,159,medium)
+    disk(200,202,143,paper)
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6
+      line(200+112*Math.cos(a),202+112*Math.sin(a),200+128*Math.cos(a),202+128*Math.sin(a),i%3?4:8,ink)
+    }
+    line(200,202,151,159,15,ink)
+    line(200,202,200+99*Math.sin(t*.2),202-99*Math.cos(t*.2),10,ink)
+    line(200,202,200+107*Math.sin(t),202-107*Math.cos(t),4,medium)
+    disk(200,202,15,sun)
+  }else if(kind==='sketch'){
+    rect(80,72,265,256,medium)
+    rect(67,60,265,256,paper)
+    rect(90,93,217,194,soft)
+    disk(236,155,39,sun)
+    poly([[90,226],[161,155],[239,246],[307,203],[307,287],[90,287]],medium)
+    poly([[90,255],[227,216],[307,246],[307,287],[90,287]],muted)
+    for(let i=0;i<6;i++)rect(110+i*36,44,11,39,light)
+    const dx=14*Math.sin(t)
+    poly([[194+dx,310],[321+dx,132],[354+dx,156],[227+dx,334]],sun)
+    poly([[194+dx,310],[227+dx,334],[183+dx,358]],light)
+    poly([[186+dx,345],[198+dx,350],[183+dx,358]],ink)
+  }else if(kind==='moon'||kind==='phases'){
     disk(200,187,162,muted)
     stars()
     function phase(cx,cy,r,f){

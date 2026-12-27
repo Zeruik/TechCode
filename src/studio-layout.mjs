@@ -4,38 +4,69 @@ import {colors,imageFor,illustration} from './studio-art.mjs'
 // PowerPoint's native widescreen size. Reserve space for font substitution.
 const width=ch=>/[MW@%]/u.test(ch)?1:/[ .,:;!iIl'|]/u.test(ch)?.36:/[\x20-\x7e]/u.test(ch)?.67:1.04
 const units=s=>Array.from(s).reduce((n,c)=>n+width(c),0)
-export function wrap(text,max){
+// Split once per text, not per candidate font size. Line endings add no
+// characters to the editable object. Keep times, precision and units together.
+let words,glyphs
+const opener=/[(（《【「『“‘〔]$/u,closer=/^[，。！？、；：）】》”’，」』〕…%,.;!?)％]/u
+const sentence=/[，。！？、；：,.;!?][）】》”’」』]*$/u
+function tokenize(text){
+  words??=new Intl.Segmenter('zh',{granularity:'word'})
+  const tokens=[]
+  for(const chunk of text.match(/\d+(?:[.:/-]\d+)*(?:[%％℃°]|[a-zA-Z]+)?|[a-zA-Z][a-zA-Z0-9_-]*|[^\da-zA-Z]+/gu)||[]){
+    if(/^[\da-zA-Z]/u.test(chunk))tokens.push(chunk)
+    else for(const {segment} of words.segment(chunk))tokens.push(segment)
+  }
+  return tokens
+}
+export function wrap(text,max,tokens=tokenize(text)){
+  if(!text||units(text)<=max)return text?[text]:[]
+  const chunks=[]
+  for(const token of tokens){
+    if(units(token)<=max)chunks.push(token)
+    else{
+      glyphs??=new Intl.Segmenter('zh',{granularity:'grapheme'})
+      for(const {segment} of glyphs.segment(token))chunks.push(segment)
+    }
+  }
+  // Find a small, balanced set of lines. Prefer a complete clause, then
+  // a word boundary. Closing marks must travel with the preceding word.
+  // A quoted title can contain words the dictionary splits differently.
+  // If the phrase fits, prefer a fresh line to a split inside its quotes.
+  const quoted=new Set()
+  let start=-1
+  for(let i=0;i<chunks.length;i++){
+    if(/^[《“「『【]$/u.test(chunks[i]))start=i
+    else if(start!==-1&&/^[》”」』】]$/u.test(chunks[i])){
+      if(units(chunks.slice(start,i+1).join(''))<=max)
+        for(let j=start;j<i;j++)quoted.add(j)
+      start=-1
+    }
+  }
+  const n=chunks.length,dp=new Array(n+1),ends=new Array(n),sizes=chunks.map(units)
+  dp[n]=0
+  for(let i=n-1;i>=0;i--){
+    let length=0,best=Infinity
+    for(let j=i;j<n;j++){
+      length+=sizes[j]
+      const next=chunks[j+1],tail=chunks[j]
+      if(j>i&&length>max)break
+      const illegal=opener.test(tail)||closer.test(next)||/^\s/u.test(next)
+      const pause=sentence.test(tail.trimEnd())
+      const penalty=!next?0:illegal?200:quoted.has(j)?9:pause?0:1.25
+      const cost=dp[j+1]+penalty+4+Math.pow((max-length)/Math.max(1,max),2)*5
+      if(cost<best){best=cost;ends[i]=j+1}
+    }
+    dp[i]=best
+  }
   const lines=[]
-  let line='',n=0
-  for(const word of text.match(/[a-zA-Z0-9_-]+|./gu)||[]){
-    const part=units(word)>max?[...word]:[word]
-    for(const c of part){
-      const u=units(c)
-      if(line&&n+u>max&&!/^[，。！、？；：）】,.;!?]$/u.test(c)){lines.push(line);line='';n=0}
-      line+=c;n+=u
-    }
-  }
-  if(line)lines.push(line)
-  // Keep a short final phrase together. Never break English words, numbers,
-  // opening quotes or a punctuation pair just to balance the display.
-  const last=lines.length-1
-  if(last>0&&units(lines[last].trim())<.4*units(lines[last-1])){
-    const tokens=lines[last-1].match(/[a-zA-Z0-9_-]+|./gu)||[]
-    const tail=lines[last]
-    let best=Infinity
-    for(let i=1;i<tokens.length;i++){
-      const a=tokens.slice(0,i).join(''),b=tokens.slice(i).join('')+tail
-      if(/[(（《【“‘]$/u.test(a)||/^[，。！？、；：）】》”’,.;!?)]/u.test(b.trimStart())||units(b)>max)continue
-      const score=Math.abs(units(a)-units(b))+(/[，。！？、；：,.;!?\s]$/u.test(a)?0:1.7)
-      if(score<best){best=score;lines[last-1]=a;lines[last]=b}
-    }
-  }
+  for(let i=0;i<n;i=ends[i])lines.push(chunks.slice(i,ends[i]).join(''))
   return lines
 }
 function fit(text,w,h,font,bold,min){
   let best
+  const tokens=tokenize(text)
   for(let size=font;size>=min;size--){
-    const lines=wrap(text,(w-4)/(size*(bold?1.07:1.03))-.55)
+    const lines=wrap(text,(w-4)/(size*(bold?1.07:1.03))-.55,tokens)
     if(lines.length*size*1.36>h||lines.some(line=>units(line)*size>w))continue
     const candidate={size,lines}
     if(!best)best=candidate
