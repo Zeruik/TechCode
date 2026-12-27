@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" width="900" height="470" role="img" aria-labelledby="t d">
+<title id="t">Windows · 30 分钟内存 / Private memory in MiB</title>
+<desc id="d">每 5 分钟取各轮中位数。线段连接三轮的中位数，色带显示范围。Median of three runs by 5-minute interval, with the min–max range. Data in the adjacent table.</desc>
+<rect width="900" height="470" rx="24" fill="#faf9f6"/>
+<g font-family="Segoe UI,Microsoft YaHei,sans-serif" fill="#282523">
+<text x="42" y="51" font-size="27" font-weight="600">Windows · 30 min</text>
+<text x="42" y="88" font-size="20" fill="#57544f">进程组私有内存 / Private memory (MiB)</text>
+<path d="M101 365.0H850" stroke="#d6d3cd"/><text x="84" y="371.0" fill="#504e49" font-size="19" text-anchor="end">240</text>
+<path d="M101 317.4H850" stroke="#d6d3cd"/><text x="84" y="323.4" fill="#504e49" font-size="19" text-anchor="end">260</text>
+<path d="M101 269.8H850" stroke="#d6d3cd"/><text x="84" y="275.8" fill="#504e49" font-size="19" text-anchor="end">280</text>
+<path d="M101 222.2H850" stroke="#d6d3cd"/><text x="84" y="228.2" fill="#504e49" font-size="19" text-anchor="end">300</text>
+<path d="M101 174.6H850" stroke="#d6d3cd"/><text x="84" y="180.6" fill="#504e49" font-size="19" text-anchor="end">320</text>
+<path d="M101 127.0H850" stroke="#d6d3cd"/><text x="84" y="133.0" fill="#504e49" font-size="19" text-anchor="end">340</text>
+<text x="132" y="403" font-size="20" text-anchor="middle">0–5</text>
+<text x="268" y="403" font-size="20" text-anchor="middle">5–10</text>
+<text x="404" y="403" font-size="20" text-anchor="middle">10–15</text>
+<text x="540" y="403" font-size="20" text-anchor="middle">15–20</text>
+<text x="676" y="403" font-size="20" text-anchor="middle">20–25</text>
+<text x="812" y="403" font-size="20" text-anchor="middle">25–30</text>
+<path d="M540 56h43" stroke="#155c61" stroke-width="4" stroke-dasharray="10 6"/>
+<text font-size="22" x="592" y="64" fill="#155c61" font-weight="600">3.1.7</text>
+<polygon fill="#155c61" opacity=".12" points="132,319.71 268,295.01 404,281.23 540,267.21 676,259.51 812,250.84 812,221.1 676,230.74 540,242.65 404,256.68 268,277.93 132,300.69"/><polyline points="132,319.51 268,287.72 404,273.02 540,262.25 676,254.85 812,241.74" fill="none" stroke="#155c61" stroke-width="4" stroke-linejoin="round" stroke-dasharray="10 6"/>
+<rect x="127" y="314.51" width="10" height="10" fill="#155c61"/>
+<rect x="263" y="282.72" width="10" height="10" fill="#155c61"/>
+<rect x="399" y="268.02" width="10" height="10" fill="#155c61"/>
+<rect x="535" y="257.25" width="10" height="10" fill="#155c61"/>
+<rect x="671" y="249.85" width="10" height="10" fill="#155c61"/>
+<rect x="807" y="236.74" width="10" height="10" fill="#155c61"/>
+<path d="M700 56h43" stroke="#b22d21" stroke-width="4"/>
+<text font-size="22" x="752" y="64" fill="#b22d21" font-weight="600">3.2.0</text>
+<polygon fill="#b22d21" opacity=".12" points="132,272.89 268,248.71 404,231.36 540,221.33 676,216.47 812,209.32 812,160.58 676,173.49 540,187.82 404,195.9 268,224.97 132,245.01"/><polyline points="132,258.98 268,239.73 404,214.67 540,201.68 676,189.34 812,184.27" fill="none" stroke="#b22d21" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="132" cy="258.98" r="6" fill="#b22d21"/>
+<circle cx="268" cy="239.73" r="6" fill="#b22d21"/>
+<circle cx="404" cy="214.67" r="6" fill="#b22d21"/>
+<circle cx="540" cy="201.68" r="6" fill="#b22d21"/>
+<circle cx="676" cy="189.34" r="6" fill="#b22d21"/>
+<circle cx="812" cy="184.27" r="6" fill="#b22d21"/>
+<text x="447" y="444" font-size="19" fill="#514e49" text-anchor="middle">自启动起 / Minutes from launch</text>
+</g></svg>

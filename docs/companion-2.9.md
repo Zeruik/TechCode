@@ -24,7 +24,7 @@
 
 从 Android 2.10.2 起，后续手机版更新在 App 内完成，无需连接电脑或自己查找 APK。手机单独查询[官网版本索引](https://zeruik.top/mobile.json)，安装包来自 TechCode 的 GitHub 手机发行页。
 
-1. **检查版本。** 在手机首页右上角或「设置」顶部点「检查更新」。已有更新时入口可能显示「有新版本」或当前进度。进入「手机端更新」后，若显示「已是最新版本」，无需操作。
+1. **检查版本。** 已配对时，打开「更多」，在「更新与帮助」里点版本旁的「检查更新」。也可在应用的「设置」顶部检查。已有更新时入口可能显示「有新版本」或当前进度。进入「手机端更新」后，若显示「已是最新版本」，无需操作。
 2. **下载到手机。** 点「下载更新 · 仅 Wi-Fi」。默认使用非计费 Wi-Fi。显示「等待 Wi-Fi」时，接入合适的网络后会继续。若愿承担流量费用，点「本次允许使用移动网络」，再点「允许本次下载」。这只适用于本次下载。
 3. **管理进度。** 点「暂停下载」保留进度，之后点「继续下载 · 仅 Wi-Fi」。下载失败时先检查网络，点「重试下载 · 仅 Wi-Fi」。想清除进度可点「取消下载」并确认「删除更新」。默认开启「自动检查更新」，关闭「Wi-Fi 下自动下载」。如需自动下载，在此页保持自动检查开启，再打开自动下载。
 4. **检查安装包。** App 会核对 SHA-256、应用标识、版本和签名。校验失败会停止安装，保留当前版本。不要改用文件管理器强行安装。可删除有问题的下载，再检查更新。
@@ -138,7 +138,7 @@
 
 Starting with Android 2.10.2, get future updates directly in the phone app. It checks [the website index](https://zeruik.top/mobile.json) and downloads the APK from TechCode’s GitHub mobile releases. You can leave your computer offline.
 
-1. Tap **检查更新** (Check for updates) at the top right of the phone home screen or at the top of Settings. You may see **有新版本** (New version) or the current progress instead. **已是最新版本** means you are up to date.
+1. On a paired phone, open **更多** (More) and scroll to **更新与帮助** (Updates and help). Tap **检查更新** (Check for updates) beside the version. The same button appears at the top of the app settings. You may see **有新版本** (New version) or the current progress instead. **已是最新版本** means you are up to date.
 2. Tap **下载更新 · 仅 Wi-Fi** to download over unmetered Wi-Fi. **等待 Wi-Fi** means the download will continue when a suitable network is available. To use mobile data for this download only, tap **本次允许使用移动网络** and confirm **允许本次下载**. Data charges may apply.
 3. **暂停下载** pauses and keeps progress. Choose **继续下载** to resume or **重试下载** to retry after a failure. To discard the download, select **取消下载** and confirm **删除更新**. Automatic checks are on by default. To opt into automatic downloads, keep **自动检查更新** on and enable **Wi-Fi 下自动下载**.
 4. The app verifies the SHA-256, application ID, version and signature. A failed check stops installation and leaves the current version in place. Discard the failed download and check again.

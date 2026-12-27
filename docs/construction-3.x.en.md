@@ -21,9 +21,32 @@ Pair your phone and open the app to send a message. Authorized phones sharing th
 | Use a file | List the text files in this shared project | Only files within the existing scope |
 | Return to a message | Copy, edit or retry from the message | Current draft preserved when editing and no reused tool approvals |
 | Switch phones or models | Use another authorized phone or configured model | Same conversation with permissions checked for the current device |
-| Stop and continue | Run A, queue B and C, take B back, stop A and send D | The draft includes B, C remains paused and D starts in the same conversation |
+| Stop and continue | While A is running, queue B and C. Stop A and send D. | D starts in the same conversation. B and C stay paused. |
+| Recover a queued message | Type a sentence, open the paused queue and take back its second message. | The draft includes both texts. The other message stays in the queue. |
+
+Use the insert action to add a new instruction to the task in progress. To add a message you already queued, choose it in the queue. If the task stops before picking it up, look for it at the front of the paused queue. Taking a message back places it in your draft so you can edit it before sending.
 
 TechCode chooses tools within the approved scope. All phones with access can see that conversation. Only share it with your own devices. Keep other projects separate or revoke access. Model usage charges from a selected provider may apply.
+
+### Watch a clip without sharing the original with a model
+
+Attach a video in the mobile conversation on the computer. Open its name in the side pane, check the frame, then choose **发给当前手机** (Share with this phone). Your phone first shows the filename and size. Tap **看缩略图** for a still before you spend data on the video.
+
+| Goal | What to tap | Check |
+|---|---|---|
+| Watch on your phone | 接收并播放 → 全屏 | Scrub the timeline and use Back to leave full screen. |
+| Keep a copy | 保存到文件 → choose a folder | Wait for confirmation that the file was saved and verified. Check the file in that folder. |
+| Free temporary space | 收起视频 → 清除视频缓存 | The copy you exported stays in its folder. |
+| Revoke access | 停止共享 in the desktop preview | The phone cannot fetch the video again. Copies already exported stay with their owner. |
+| Send a file back | ＋ → 文件 → choose a clip → 发送 | Open the attachment on the computer in the same conversation. Check its duration and picture. |
+
+Send one file at a time. The limits are 24 MB for video, 64 MB for PDFs, 16 MB for Office documents, and 1 MB for text or photos. For a larger video, export a shorter clip locally. Playback depends on the device's codecs. Watching the video does not send it to a model. To ask about a frame, choose **将当前画面加入草稿** on the computer and review the draft before sending.
+
+**Did the original arrive?** The test clip has a timecode in the upper left. At 18 seconds it matches the player. We saved the clip on an Android 15 emulator, cleared the cache and sent the saved file back to the computer. The source, export and returned file had the same size and SHA-256 digest.
+
+If the computer revokes sharing while you choose a destination, Android may still show the system save dialog. On the Android 15 emulator, tapping Save at that point left an empty file (0 bytes). Copies exported before revocation remain on your device.
+
+<img src="releases/3.2.0/video-seek.png" width="224" alt="Android playback at 18 seconds of a 30-second test clip">
 
 ### Get a scheduled reply
 
@@ -39,7 +62,7 @@ TechCode chooses tools within the approved scope. All phones with access can see
 
 ### Keep a manual edit while moving one picture
 
-On slide 2, move picture 7 from 40 to 45 mm on the X axis. Pause with “I'll take over” and change its vertical position and the title in the original. Save, close the editor, then refresh the comparison. Review the new preview before saving a separate copy.
+On slide 2, move picture 7 from 40 to 45 mm on the X axis. Pause with “I'll take over” and change its vertical position and the title in the original. Save, close the editor, then refresh the comparison. Check the position and destination in the preview. The copy stays beside the original and gets a short task ID in its filename. You can rename it in the folder after verification.
 
 | Keep Y at 117 mm | Preview X at 45 mm | Reopen the saved copy |
 | --- | --- | --- |
@@ -59,7 +82,7 @@ In this Windows test we set both cells to 91 and approved only slide 2. The save
 
 ## What your phone can notify you about
 
-After pairing, allow system notifications on Android if you want alerts. Use More to control replies, scheduled tasks, decisions, progress, updates and the background connection individually. The alert includes a short status. When you open it, the app checks the connection, computer and conversation again before showing any content.
+Android waits until you close the release notes before asking for notification permission. An existing grant lets the paired phone reconnect in the background. If you decline, you can still read and send messages in the app. Go to **More → Notifications** to control replies, scheduled tasks, decisions, progress, updates and the background connection individually. The alert includes a short status. When you open it, the app checks the connection, computer and conversation again before showing any content.
 
 | Situation | What to expect | What you can do |
 |---|---|---|
@@ -71,9 +94,26 @@ After pairing, allow system notifications on Android if you want alerts. Use Mor
 | Xiaomi displays | Device eligibility and rear screen presentation are unverified | Use the Android notification shade |
 | Dynamic Island | Local Live Activity code is present. Signing and testing on an iPhone are pending | No public iOS build is available |
 
-Allow system notifications when prompted. Background relay and alerts start enabled. You can switch off individual categories. There is no cloud inbox to take over when the host quits, a pairing expires or the phone app is force-stopped.
+### Get a morning forecast without alerts for every reply
+
+Go to **More → Notifications**. Allow notifications if the system asks. Keep background relay and scheduled results on, then turn off conversation replies and errors. A failed scheduled run still uses the scheduled results channel. You can stop background relay from the notification shade.
+
+- Keep TechCode running on an online, awake computer. To change the schedule, open the clock in the original conversation.
+- The system chooses whether to promote a running task to the status bar. If you see no chip, check the notification shade or the task in TechCode.
+- To hear about new releases, enable both version alerts and automatic checks. Android chooses the check window. Your download settings still apply, and installation requires system confirmation.
+- A disconnected phone cannot confirm new results. When you return, TechCode checks the device, authorization and latest state. Pair again if the lease has expired or been revoked. Reopen the app manually after a force stop.
+
+See the platform notes on [Android Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update), [Xiaomi service eligibility](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2132) and [rear displays](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2144). TechCode 3.2.0 for Android uses system notifications. Vendor-specific services and [Apple Live Activities](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities) require separate verification.
+
+| After updating | Choose your alerts | Task in progress |
+|:---:|:---:|:---:|
+| ![Version highlights](releases/3.2.0/welcome.png) | ![Individual notification switches](releases/3.2.0/notifications.png) | ![Task progress in the Android status bar](releases/3.2.0/progress.png) |
+
+Signed Android app in a 16.1 emulator. Only the second switch was turned off. It stayed off after a cold start. The third screenshot shows the progress chip next to the clock.
 
 ## Evidence and limits
+
+[Windows timing and memory](releases/3.2.0/performance.md) · [Measurements (CSV)](releases/3.2.0/performance.csv)
 
 | Area | Checked | Verify separately |
 |---|---|---|
