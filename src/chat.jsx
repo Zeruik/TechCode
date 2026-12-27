@@ -18,6 +18,7 @@ import {wordReviewPages} from './word-review.mjs'
 import {ProgressMap} from './work-map.jsx'
 
 function localRoute(t){
+  if(t.localControl&&!t.requests)return tr('本机操作')
   if(t.studioLocal&&!t.requests)return tr('本机制作')
   return t.intentDraft?tr('意图锁'):directLookup(t)
 }

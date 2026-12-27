@@ -95,3 +95,29 @@ test('direct launch is limited to a user-named built-in app and ordinary control
   for(const t of ['打开计算器','打开计算器点删除','打开记事本点保存','打开记事本点弹窗里的允许','打开浏览器并点7','打开计算器点7，再切到别的程序点8','打开计算器，点运行','写个脚本打开计算器点7','你能打开计算器点7吗','请不要打开计算器点7'])
     assert.equal(quickScreenRequest(t),undefined,t)
 })
+
+test('spoken lookup order, nested politeness and calculator keys bind to exact controls',()=>{
+  for(const prompt of ['你自己找一下主屏的计算器，帮我点一下七，然后再按八','麻烦在左边那块屏幕上找到计算器，点一下数字 7，然后按数字 8。','你帮我切到计算器按七，再按八','帮我找到计算器窗口，点一下7，再帮我点8。']){
+    const intent=quickScreenRequest(prompt)
+    assert.deepEqual(namedButtons(intent),['7','8'],prompt)
+    assert.deepEqual(intent.names,['计算器','计算器'])
+    assert.deepEqual(intent.same,[false,true])
+  }
+  assert.deepEqual(namedButtons(quickScreenRequest('在计算器点击数字一再按一下加号再点击数字二最后按等于')),['1','+','2','='])
+  assert.deepEqual(namedButtons(quickScreenRequest('请点一下记事本「查看」')),['查看'])
+  assert.deepEqual(namedButtons(quickScreenRequest('在甲面板按一下加号')),['加号'])
+})
+test('switch back is a reference to an identified earlier target only',()=>{
+  for(const prompt of ['你自己找一下主屏的兰花计数器，帮我取消勾选「Include」，再去另一个屏幕的雪松面板取消勾选「Include」，最后切回来取消勾选「Flag」。',
+    '麻烦在右边那块屏幕上找到兰花计数器，取消勾选「Include」，再切换到左边的雪松面板取消勾选「Include」，然后切回上一个窗口取消勾选Flag。']){
+    const request=quickScreenRequest(prompt)
+    assert.deepEqual(namedButtons(request),['Include','Include','Flag'])
+    assert.deepEqual(request.back,[false,false,true])
+    assert.deepEqual(resolveScreenIntent(rows,request,displays).hits,[a,b,a])
+    assert.equal(resolveScreenIntent([a],request,displays).unique,false)
+  }
+  for(const s of ['切回来点一下七','先在兰花计数器点击增加，然后切回来点减少','请勿帮我找到兰花计数器并点击增加',
+    '没让你帮我切到计算器按七','你自己找一下计算器按七，然后打开记事本','在记事本点一下查看，再按一下保存','请点一下记事本「同意」']){
+    assert.equal(quickScreenRequest(s),undefined,s)
+  }
+})

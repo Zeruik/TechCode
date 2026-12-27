@@ -360,3 +360,31 @@ test('duplicate targets cannot forge an extra click, swap the app or drop a miss
     await assert.rejects(fixture(t,{auto:true,named:bindPrompt(prompt),sequence}))
   }
 })
+
+test('named local controls need neither a configured model nor a free inference slot',async t=>{
+  const named=bindPrompt('在甲面板点继续，再去乙面板点继续')
+  const f=await fixture(t,{named,auto:true,sequence:['a','b']})
+  await f.run(named.prompt,{localControl:true,liveAccess:x=>x==='full',localService:null,
+    slots:{acquire(){assert.fail('must not reserve a model')}},request(){assert.fail('must not call the model')}})
+  assert.deepEqual(f.ops.map(o=>o.op),['inspect','activate','inspect','activate'])
+  assert.equal(named.receipts.length,2)
+  assert.deepEqual(f.approvals,[])
+  assert.deepEqual(f.requests,[])
+})
+test('a local shortcut cannot become model-assisted, change targets or continue after revocation',async t=>{
+  const named=bindPrompt('在甲面板点继续，再去乙面板点继续')
+  let permitted=true
+  const f=await fixture(t,{named,auto:true,sequence:['a','b'],snapshot(cmd){
+    if(cmd.op==='inspect')permitted=false
+  }})
+  const scope={localControl:true,liveAccess:()=>permitted}
+  for(const change of [{liveAccess:()=>false},{access:'ask'},{editor:{name:'other'}},{timer:'t'},{companion:true},{files:['x']},{computer:null},{chatOnly:true}]){
+    await assert.rejects(f.run(named.prompt,{...scope,...change}),/窗口步骤/)
+  }
+  await assert.rejects(f.run('在甲面板点继续，再去乙面板点退出',scope),/窗口步骤/)
+  assert.equal(f.ops.length,0)
+  await assert.rejects(f.run(named.prompt,scope))
+  assert.deepEqual(f.ops.map(o=>o.op),['inspect'])
+  assert.equal(f.requests.length,0)
+  assert.equal(f.approvals.length,0)
+})

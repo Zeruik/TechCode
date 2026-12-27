@@ -1449,10 +1449,14 @@ async function action(op,a={}){
         }
         const {value:effort,meta}=effortFor({...p,...catalog.view()})
         if(a.effort!==effort)throw Error('思考档位已刷新，请核对后重发。')
-        const studioLocal=a.studioLocal===true
-        if(!studioLocal&&p.provider==='local'&&!catalog.view().local.includes(p.models.local))throw Error('没有可用的本机模型。')
-        const key=studioLocal?undefined:await vault.key(p.provider,p.relay)
-        if(!studioLocal&&!p.standalone&&p.autoTitles!==false&&!p.projectTitles?.[p.project]&&![...store.history.values()].some(c=>c.project===p.project))
+        const studioLocal=a.studioLocal===true,localControl=a.localControl===true
+        if(localControl&&(studioLocal||!a.computer||retryId||a.goal||a.editor||a.media?.length||
+          a.files.length||a.extensions?.length||p.mode!=='review'||!['auto','full'].includes(p.access)||
+          !quickScreenRequest(a.prompt)))throw Error('窗口指令已变化，请重新发送。')
+        const localOnly=studioLocal||localControl
+        if(!localOnly&&p.provider==='local'&&!catalog.view().local.includes(p.models.local))throw Error('没有可用的本机模型。')
+        const key=localOnly?undefined:await vault.key(p.provider,p.relay)
+        if(!localOnly&&!p.standalone&&p.autoTitles!==false&&!p.projectTitles?.[p.project]&&![...store.history.values()].some(c=>c.project===p.project))
           projectTitle(store,p.project,{title:path.basename(p.project),source:'pending'})
         const goal=a.goal?startGoal(a.goal,store.get(p.chat)):undefined
         const editor=editorContext(p.project,a.editor)
@@ -1463,6 +1467,8 @@ async function action(op,a={}){
             visionFor(p.provider,p.models[p.provider],meta),win.getNativeWindowHandle().readUInt32LE(0).toString())
           if(computer.verify(a.computer,scope(view()),false)!==link)throw Error()
         }
+        if(localControl&&(!link?.named||!link.auto||link.guide||!link.windows?.length))
+          throw Error('窗口步骤已变化。请重新发送本轮操作。')
         if(link?.named&&(link.named.prompt!==a.prompt||retryId||a.goal||a.media?.length||a.files.length||a.extensions?.length))throw Error('窗口指令已变化，请重新发送。')
         const mediaInput=scopePdfs(checkMedia(a.media||[],a.files.length),a.prompt)
         const pictures=mediaInput.some(m=>m.image)
@@ -1475,8 +1481,8 @@ async function action(op,a={}){
         if(pictures&&!localArtwork&&!visionFor(p.provider,p.models[p.provider],meta))throw Error(noVision)
         attachments.mediaInput=mediaInput
         const draftRoot=p.project,draftChat=p.chat
-        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,...(studioLocal?{studioLocal:true}:{}),...(localArtwork?{localArtwork:true}:{}),...(a.omitMemory===true?{omitMemory:true}:{}),access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput},null,retryId)
-        if(!studioLocal&&p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
+        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,...(studioLocal?{studioLocal:true}:{}),...(localControl?{localControl:true}:{}),...(localArtwork?{localArtwork:true}:{}),...(a.omitMemory===true?{omitMemory:true}:{}),access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput},null,retryId)
+        if(!localOnly&&p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
         if(link){computer.attach(link,chat);attachments.computer=computer}
         jobs.enqueue(chat,key,{...attachments,workerKey:workerKey(chat)})
         if(!retryId&&!a.goal?.previous)companion.clearSent(draftRoot,draftChat,a.prompt)

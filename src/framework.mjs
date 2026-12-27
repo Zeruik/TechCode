@@ -879,6 +879,20 @@ export async function runAgent(opts){
   const session=opts.session||randomUUID()
   const c={...opts,lead:leadFor(opts),imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
   if(c.localArtwork&&!studioBrief(c)?.photos)throw Error('无法继续原本的本机配图任务。没有将图片改发给模型。')
+  if(c.localControl){
+    // No connector, task discovery, inference queue, or model fallback. Use
+    // the same host checks, one-use receipts and live lease as a normal turn.
+    const plan=c.computer?.link?.named&&parseControl(c)
+    if(!plan?.bound||!['auto','full'].includes(c.access)||!c.liveAccess?.(c.access)||c.editor||
+       c.studioLocal||c.chatOnly||c.services?.length||c.extensions?.length)
+      throw Error('窗口步骤已变化。请重新发送本轮操作。')
+    c.emit({type:'session',session})
+    c.onRun?.()
+    const sharing=c.computer.link.sharing?.signal
+    if(sharing)c.signal=AbortSignal.any([c.signal,sharing])
+    await directControl(c,execute,plan)
+    return {session}
+  }
   if(c.studioLocal){
     const task=typeof c.liveAccess==='function'&&studioBrief(c)
     if(!localStudioTask(task)||c.computer?.link)throw Error('本机制作条件已改变，请核对后重发。未调用模型。')

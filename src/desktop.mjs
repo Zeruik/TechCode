@@ -390,6 +390,7 @@ export class Computer {
     const check=()=>{
       c.signal.throwIfAborted()
       if(this.link!==d||!this.matches(c))throw Error(denied)
+      if(c.localControl&&!c.liveAccess?.(c.access))throw Error(denied)
       if(d.windowPeer&&this.phoneOffer&&this.phoneOffer(d)!==d.windowPeer){
         this.stop(true,'受信手机已断开或授权已变化，本轮协作已停止。')
         throw Error(denied)

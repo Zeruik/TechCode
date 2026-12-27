@@ -1,6 +1,7 @@
 import {sensitiveControl} from './operation-policy.mjs'
 // Resolve explicit local instructions. Only the host can create an expiring grant.
 const calculators=['calculatorapp','calculator','calc']
+const keypad=new Map([['加号','+'],['减号','-'],['乘号','×'],['除号','÷'],['等号','='],['等于','='],['小数点','.'],['百分号','%']])
 const aliases={
   '记事本':['notepad'],'字符映射表':['charmap'],'计算器':calculators,'小算盤':calculators,'計算機':calculators,calculator:calculators,'画图':['mspaint'],
   'word':['winword'],'powerpoint':['powerpnt'],'wps':['wps','wpp','et'],
@@ -65,9 +66,11 @@ export function namedButtons(request){
   for(const [index,app] of names.entries()){
     if(!app||aliases[normalize(app)]!==calculators||!clean[index])continue
     const digit=/^(?:数字(?:键)?)?\s*([零一二三四五六七八九0-9])\s*(?:键|按钮)?$/u.exec(clean[index])?.[1]
+    const symbol=keypad.get(clean[index].replace(/(?:键|按钮)$/u,''))
+    if(symbol)clean[index]=symbol
     if(digit)clean[index]=String('零一二三四五六七八九'.indexOf(digit)>=0?'零一二三四五六七八九'.indexOf(digit):digit)
   }
-  if(clean.every(b=>b&&b.length<=64&&!/[，,。；;？?\p{C}]/u.test(b)&&!sensitiveControl(b))) return clean
+  if(clean.every(b=>b&&b.length<=64&&!/[，,。；;？?\p{C}]|然后|再点|再去|再按|接着|最后再|并且|并打|并关|顺便/u.test(b)&&!sensitiveControl(b))) return clean
 }
 
 // Only the original host instruction sets the desired state. Tool arguments

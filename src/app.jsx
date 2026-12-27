@@ -507,7 +507,7 @@ function App(){
     if(uploads.busy||media.length||files.length||chosen.length){notify('排队和插入仅支持文字，请先移除附件。');return}
     return deliver('follow',{id:s.chat,turn:s.current.turns.at(-1).id,text:draft.trim(),kind,omitMemory,editor:code?activeTab.current:undefined})
   }
-  async function send(goal,connected){
+  async function send(goal,connected,named=false){
     if(opening.current&&!connected){
       const state=await opening.current
       if(!state?.computerActive?.token||composeRef.current.entry!==entry||composeRef.current.draftKey!==draftKey)return
@@ -531,10 +531,16 @@ function App(){
     }
     const studioLocal=!code&&!goal?.text&&!connected&&!s.computerActive&&!chosen.length&&!files.length&&
       localStudioTask(studioBrief({mode:s.mode,prompt,mediaInput:media,turns:[s.current?.turns.at(-1),{prompt}]}))
-    if(!studioLocal&&(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider])){connect(s.provider);return}
+    // A fully specified, host-checked button sequence needs no model.
+    // Never skip connection for an unbound instruction or for model-assisted clicks.
+    const single=!studioLocal&&!goal?.text&&!s.computerActive?.guide&&s.computerEnabled&&
+      s.mode==='review'&&!files.length&&!chosen.length&&!media.length
+    const quick=single&&quickScreenRequest(prompt)
+    const localIntent=!!(!code&&quick&&['auto','full'].includes(s.access))
+    const localControl=localIntent&&!!(named||s.computerActive?.displays&&s.computerActive?.token)
+    if(!studioLocal&&!localControl&&!(localIntent&&!connected&&!s.computerActive)&&(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider])){connect(s.provider);return}
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
-    if(!studioLocal&&!connected&&!goal?.text&&!s.computerActive&&s.computerEnabled&&s.mode==='review'&&!files.length&&!chosen.length&&!uploads.hasDraft){
-      const quick=quickScreenRequest(prompt)
+    if(single&&!connected&&!s.computerActive){
       if(quick||windowRequest(prompt)){
         if(finding.current)return
         if(['auto','full'].includes(s.access)&&quick){
@@ -545,7 +551,7 @@ function App(){
             const result=await act('computer',{kind:'named',scope:scope(s),prompt})
             token=result?.token
             if(finding.current!==ticket||chatRef.current!==s.chat||!result)return
-            if(token){sent=await send(undefined,token);return sent}
+            if(token){sent=await send(undefined,token,true);return sent}
             if(result.pick){
               notify(tr(result.reason||'请补充目标窗口的名称或所在屏幕后再发送。'))
               return
@@ -562,7 +568,7 @@ function App(){
     }
     const selected=resume?[]:uploads.payload()
     if(!selected)return
-    return deliver('send',{...scope(s),omitMemory:!resume&&omitMemory,computer:resume?undefined:connected||s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,studioLocal,localArtwork:!!localArtwork&&!goal?.text,extensions:resume?[]:chosen.map(x=>x.id)},resume)
+    return deliver('send',{...scope(s),omitMemory:!resume&&omitMemory,computer:resume?undefined:connected||s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,studioLocal,localControl,localArtwork:!!localArtwork&&!goal?.text,extensions:resume?[]:chosen.map(x=>x.id)},resume)
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{
