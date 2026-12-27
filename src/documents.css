@@ -5,7 +5,9 @@
 .documents>header,.docTabs,.docTabs>div,.sheetTabs,.pageNav{display:flex;align-items:center}
 .documents>header{flex:none;padding:6px 10px;gap:4px;border-bottom:1px solid var(--line);background:var(--card);font-size:13px}
 .docTabs,.sheetTabs{min-width:0;overflow:auto}
-.docTabs{flex:1}.docTabs>div{padding:1px 2px 1px 10px;border-radius:9px}
+.docTabs{flex:1;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.docTabs>div{max-width:100%;flex:none;padding:1px 2px 1px 10px;border-radius:9px;box-sizing:border-box}
+.docTabs button.inline{min-width:0}.docTabs button.inline svg{flex-shrink:0}
 .docTabs button span{max-width:186px}
 .docTabs .sel{background:var(--sel)}.documents select{background:var(--bg);border-radius:15px;padding:4px 8px;border:1px solid var(--line2)}
 .paperWell,.sheetBody{flex:1;min-height:0;overflow:auto;user-select:text;background:var(--nav)}

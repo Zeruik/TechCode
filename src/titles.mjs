@@ -36,7 +36,7 @@ export class Titles{
     const current=()=>jobs.get(id)?.chat||store.get(id)
     if(store.prefs.autoTitles===false||(this.pending.has(id)&&!this.pending.get(id).signal.aborted)||!store.history.has(id))return
     const chat=current(),t=chat?.turns[0]
-    if(!t||omitNotes(t)||t.timer||t.status!=='done')return
+    if(!t||omitNotes(t)||t.timer||t.studioLocal||t.status!=='done')return
     const {project,provider}=chat,model=t.model
     function projectEligible(){
       const r=store.prefs.projectTitles?.[project]

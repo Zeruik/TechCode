@@ -5,12 +5,16 @@ import {jpegFrame} from './preview-image.mjs'
 
 // Only for decks this application created. Never follow relationships in an
 // arbitrary user attachment, or silently switch to a different/revised deck.
-export function readStudioSlides(root,name,receipt,photos=[]){
+export function studioBytes(root,name,receipt){
   const file=inside(root,name)
   const stat=fs.statSync(file)
   ensure(stat.isFile()&&stat.size===receipt?.bytes&&stat.size<=maxDocSize)
   const bytes=fs.readFileSync(file)
   ensure(sha(bytes)===receipt.sha256)
+  return bytes
+}
+export function readStudioSlides(root,name,receipt,photos=[]){
+  const bytes=studioBytes(root,name,receipt)
   const parts=unpack(bytes),fileName='ppt/presentation.xml'
   const deck=xml(parts[fileName],'presentation',ns.slide)
   const ids=children(one(deck,'sldIdLst',ns.slide),'sldId',ns.slide)

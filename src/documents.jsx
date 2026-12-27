@@ -168,7 +168,8 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
   const canReview=/\.(?:pptx|docx|xlsx)$/i.test(name)
   const presentation=/\.pptx$/i.test(name)
   const scope=JSON.stringify([s.chat,project,name,seq])
-  const active=slide?.scope===scope?slide:null
+  const entry=intentRequest?.project===project&&intentRequest?.thread===s.chat&&intentRequest?.name===name&&intentRequest.readPage
+  const active=slide?.scope===scope?slide:entry&&!seq?{scope,page:entry,source:intentRequest.source}:null
   const reading=presentation&&!active?.textOnly
   // Invalidate the previous file synchronously, even when a tab changes
   // while a read is still in flight. Do not combine two document revisions.
@@ -187,7 +188,7 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
     else notify('请先在预览区选中文字')
   }
   useEffect(()=>{
-    const requested=intentRequest?.project===project&&intentRequest?.thread===s.chat&&intentRequest?.name===name&&(!seq||intentRequest.localMove)
+    const requested=!entry&&intentRequest?.project===project&&intentRequest?.thread===s.chat&&intentRequest?.name===name&&(!seq||intentRequest.localMove)
     R(requested?{scope,page:intentRequest.page,localMove:intentRequest.localMove}:null)
     P(null)
     setWordScope('')
@@ -209,6 +210,15 @@ export function Documents({s,name,files,select,remove,hide,back,add,act,append,n
     return ()=>{live=false;reads.abort()}
   },[ticket])
   const position=view?.layout?.view
+  // Reveal the active tab horizontally without scrolling the conversation
+  // or stealing focus from the next instruction.
+  useLayoutEffect(()=>{
+    const tab=node.current?.querySelector('.docTabs .sel'),strip=tab?.parentElement
+    if(!strip)return
+    const box=tab.getBoundingClientRect(),frame=strip.getBoundingClientRect()
+    if(box.left<frame.left||box.width>frame.width)strip.scrollLeft+=box.left-frame.left
+    else if(box.right>frame.right)strip.scrollLeft+=box.right-frame.right
+  },[name,width,files.length,big])
   const showPage=page=>P({scope,page,source:position.source})
   const textOnly=()=>P({scope,textOnly:true})
   useEffect(()=>{

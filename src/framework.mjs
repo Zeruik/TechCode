@@ -14,7 +14,7 @@ import {omitNotes,canLearn} from './turn-privacy.mjs'
 import {basics,execute,plugins,gitBash} from './actions.mjs'
 import {directControl,parseControl,controlReceipt} from './direct-control.mjs'
 import {modelStep} from './gateway.mjs'
-import {studioBrief} from './studio-brief.mjs'
+import {studioBrief,localStudioTask} from './studio-brief.mjs'
 import {runStudio} from './studio.mjs'
 import {inside,fileKey,externalRoot,preview} from './paths.mjs'
 import {agentName,workerName,pickFace,leadFor,avatars,version} from './team.mjs'
@@ -879,6 +879,14 @@ export async function runAgent(opts){
   const session=opts.session||randomUUID()
   const c={...opts,lead:leadFor(opts),imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
   if(c.localArtwork&&!studioBrief(c)?.photos)throw Error('无法继续原本的本机配图任务。没有将图片改发给模型。')
+  if(c.studioLocal){
+    const task=typeof c.liveAccess==='function'&&studioBrief(c)
+    if(!localStudioTask(task)||c.computer?.link)throw Error('本机制作条件已改变，请核对后重发。未调用模型。')
+    c.emit({type:'session',session})
+    c.onRun?.()
+    await runStudio(c,task)
+    return {session}
+  }
   if(c.computer?.link?.inventory){
     const delta=c.computer.inventory(c)
     c.emit({type:'session',session})

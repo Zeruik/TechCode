@@ -15,6 +15,18 @@
 .mediaChip{display:inline-flex;align-items:center;max-width:min(246px,100%);min-width:0;background:var(--card);border:1px solid var(--line);border-radius:11px}
 .mediaChip button:first-child{display:flex;align-items:center;gap:8px;padding:4px 9px;min-width:0;min-height:34px;font-size:12px}
 .mediaChip svg{color:var(--sub);flex-shrink:0}
+.mediaTags.outcomeFiles{max-height:none;overflow:visible;margin:8px 0 6px;gap:8px}
+.mediaChip.resultFile{flex:1 1 222px;max-width:min(100%,320px);background:var(--card);overflow:hidden}
+.mediaChip.resultFile button{width:100%;padding:9px 10px;gap:10px;text-align:left;border-radius:inherit}
+.mediaChip.resultFile:hover{border-color:var(--accent)}
+.mediaChip.resultFile button:focus-visible{outline-offset:-2px}
+.resultIcon{display:grid;place-items:center;width:34px;height:36px;flex-shrink:0;border-radius:8px;background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.resultIcon svg{color:var(--accent)}
+.resultIcon.film{background:color-mix(in srgb,#19897c 14%,transparent)}
+.resultIcon.film svg{color:color-mix(in srgb,#19897c 78%,currentColor)}
+.resultLabel{min-width:0;display:flex;flex-direction:column;gap:3px;flex:1}
+.resultLabel b{font-size:13px;font-weight:600}
+.resultLabel small{font-size:11px;color:var(--sub);line-height:1.35}
 .mediaChip .pageChip{flex-shrink:0;max-width:106px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px 8px;font-size:12px;margin-right:3px;border-radius:8px;background:var(--nav);color:var(--sub)}
 .mediaChip button.pageChip.pending,.mediaChip button.pageChip:hover,.pdfPages button[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .pdfPages{display:flex;flex-direction:column;gap:9px;border:1px solid var(--line);border-radius:14px;padding:13px;background:var(--nav)}

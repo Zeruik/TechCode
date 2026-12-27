@@ -55,7 +55,7 @@ import './sidebar.css'
 import {Web,Split} from './browser.jsx'
 import {windowRequest} from './window-request.mjs'
 import {quickScreenRequest} from './screen-intent.mjs'
-import {studioBrief} from './studio-brief.mjs'
+import {studioBrief,localStudioTask} from './studio-brief.mjs'
 import {ComputerPanel,WindowSession} from './desktop.jsx'
 import {Editor} from './ide.jsx'
 import './style.css'
@@ -370,7 +370,7 @@ function App(){
   function peek(name,review){
     if(!previewable(name))return false
     autoPreview.current=null
-    invite(review?.task||review?.localMove?review:null)
+    invite(review?.readPage?{...review,name,thread:s.chat,project:s.project}:review?.task||review?.localMove?review:null)
     setClip(null)
     DOC(old=>old.includes(name)?old:[...old.slice(-11),name]);Doc(name)
     showPane('docs');return true
@@ -390,7 +390,8 @@ function App(){
     const made=last.items.filter(i=>i.done&&!i.failed&&i.patch&&
       (i.tool==='CreateOffice'&&i.verifiedSlides&&i.office||i.tool==='CreateVideo'&&i.video))
     const output=made.length===1||made.length===2&&made[0].office&&made[1].video?made.at(-1):null
-    if(output&&peek(output.summary))autoPreview.current=JSON.stringify([s.project,s.chat,output.summary])
+    const revision=last.studioProgress.stage==='revision'&&output?.office&&{readPage:last.studioProgress.index,source:output.office.sha256}
+    if(output&&peek(output.summary,revision))autoPreview.current=JSON.stringify([s.project,s.chat,output.summary])
   })
   function showCode(v){codeMode(v);showPane(v?'agent':'');P(null)}
   function toggleTerminal(){
@@ -528,9 +529,11 @@ function App(){
       peek(name,{name,page,thread:s.chat,project:s.project,localMove:offlineSlide})
       return
     }
-    if(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider]){connect(s.provider);return}
+    const studioLocal=!code&&!goal?.text&&!connected&&!s.computerActive&&!chosen.length&&!files.length&&
+      localStudioTask(studioBrief({mode:s.mode,prompt,mediaInput:media,turns:[s.current?.turns.at(-1),{prompt}]}))
+    if(!studioLocal&&(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider])){connect(s.provider);return}
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
-    if(!connected&&!goal?.text&&!s.computerActive&&s.computerEnabled&&s.mode==='review'&&!files.length&&!chosen.length&&!uploads.hasDraft){
+    if(!studioLocal&&!connected&&!goal?.text&&!s.computerActive&&s.computerEnabled&&s.mode==='review'&&!files.length&&!chosen.length&&!uploads.hasDraft){
       const quick=quickScreenRequest(prompt)
       if(quick||windowRequest(prompt)){
         if(finding.current)return
@@ -559,7 +562,7 @@ function App(){
     }
     const selected=resume?[]:uploads.payload()
     if(!selected)return
-    return deliver('send',{...scope(s),omitMemory:!resume&&omitMemory,computer:resume?undefined:connected||s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,localArtwork:!!localArtwork&&!goal?.text,extensions:resume?[]:chosen.map(x=>x.id)},resume)
+    return deliver('send',{...scope(s),omitMemory:!resume&&omitMemory,computer:resume?undefined:connected||s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,studioLocal,localArtwork:!!localArtwork&&!goal?.text,extensions:resume?[]:chosen.map(x=>x.id)},resume)
   }
   useEffect(()=>{
     const stop=window.desktop.listen(e=>{

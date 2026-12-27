@@ -17,6 +17,10 @@ import {activeAgent,agentKey} from './agent-history.mjs'
 import {wordReviewPages} from './word-review.mjs'
 import {ProgressMap} from './work-map.jsx'
 
+function localRoute(t){
+  if(t.studioLocal&&!t.requests)return tr('本机制作')
+  return t.intentDraft?tr('意图锁'):directLookup(t)
+}
 function WriteCheck({turn,s,locked,notify}){
   const [proof,result]=useState(null),[busy,setBusy]=useState(false)
   const check=async()=>{
@@ -46,8 +50,8 @@ function ExecutionReceipt({turn:t}){
   return <details className="executionReceipt">
     <summary aria-label={t.companion?'手机发起 · 执行凭证':'执行凭证'}><ChevronRight size={12}/><span>展开详情</span><span>收起详情</span></summary>
     <div>
-      {(t.intentDraft||directLookup(t))?<span>{t.intentDraft?tr('意图锁'):directLookup(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
-      <span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>
+      {localRoute(t)?<span>{localRoute(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
+      {!localRoute(t)&&<span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>}
       {t.tokens&&<span>输入 {t.tokens.input.toLocaleString()} · 输出 {t.tokens.output.toLocaleString()} Token</span>}
       {count.length>0&&<span>工具成功 {count.filter(returnedTool).length} / {count.length}{failed?' · 失败或拒绝 '+failed:''}{unknown?' · '+tr('结果待核对')+' '+unknown:''}</span>}
       {signed.map(f=><span key={f.file}>写后核验 · {f.file} · {f.bytes} B<br/>SHA-256 <code>{f.sha256}</code></span>)}
@@ -279,10 +283,10 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
   const studio=t.studioProgress
   const label=studio&&({outline:'正在撰写演示稿',storyboard:'正在编排视频分镜',repair:'正在核对并修正内容',layout:'正在排版并回读演示稿',
     localWait:'正在等待本机模型输出，可随时停止',modelWait:'正在等待模型输出，可随时停止',
-    explain:'正在梳理讲解思路',narrate:'正在合成本地旁白',encode:'正在生成视频',verify:'正在逐帧核对视频'})[studio.stage]
+    revision:'正在核对修订页与原件',explain:'正在梳理讲解思路',narrate:'正在合成本地旁白',encode:'正在生成视频',verify:'正在逐帧核对视频'})[studio.stage]
   const work=queued?tr('已排队')+' · '+tr(job?.reason||'等待执行')
     :job?.status==='stopping'?tr('正在停止'):pending?tr('等待确认')
-    :label?tr(label)+(studio.stage==='encode'?' · '+studio.index+' / '+studio.total:'')
+    :label?tr(label)+(studio.index?' · '+studio.index+' / '+studio.total:'')
     :last?.kind==='tool'&&!last.done?tr(toolName(last.tool)):tr(last?'正在回复':provider==='local'?'等待本机模型响应':'等待模型响应')
   const schedule=t.timer&&s.timers?.find(row=>row.id===t.timer)
   const files=new Set(t.items.filter(i=>i.patch&&i.done&&!i.failed).map(i=>i.summary))
@@ -304,18 +308,21 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
         <IconBtn size={15} icon={SquarePen} label="放回输入框" disabled={locked} onClick={()=>edit(t)}/>
       </div>
     </div>
-    <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小红'}</b>{(t.intentDraft||directLookup(t))?<><b>{t.intentDraft?tr('意图锁'):directLookup(t)}</b><span>未调用模型</span></>:<><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}</>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
+    <div className="byline"><img className="leadAvatar" src={portrait(t.lead?.avatar)}/><b>{t.lead?.name||'小红'}</b>{localRoute(t)?<><b>{localRoute(t)}</b><span>未调用模型</span></>:<><Logo id={provider}/><b title={t.model}>{displayModel(t.model,{name:t.modelName})}</b>{t.effort&&<span>思考 · {effortLabels[t.effort]||t.effort}</span>}</>}{!running&&t.end&&<span>用时 {clock(t.end-(t.start||t.at))}</span>}</div>
     {!!t.context?.count&&<small>已压缩 {t.context.count} 轮历史 · 可在上下文中查看</small>}
     {t.inserts?.map(item=><div className="steer" key={item.id}><small>{item.used?'已插入':running?'等待插入':'未执行'}</small> {item.editor?.name&&<small title={item.editor.name}>{basename(item.editor.name)}</small>} {item.text}</div>)}
     {t.attempts?.length>0&&<details className="runLog"><summary>{tr('之前的尝试')} · {t.attempts.length}</summary>
       {t.attempts.map(a=><section key={a.id}><b>{a.prompt}</b><Activity t={{...a,workers:[]}} running={false}/>{a.workers?.map(w=><details key={w.round||w.name}><summary>{w.name} · {w.task}</summary><p>{w.result}</p></details>)}{a.error&&<p>{a.error}</p>}</section>)}</details>}
-    <ProgressMap turn={t}/>
+    {!t.studioProgress&&<ProgressMap turn={t}/>}
     <Activity t={t} running={running} showAgents={showAgents} peek={!t.originProject||t.originProject===s.project?peek:null}/>
     {t.intentDraft&&!t.intentSourceMissing&&t.status==='done'&&!t.originProject&&!t.borrowed&&<button className="inline pill intentFromTurn" onClick={openIntent}>
       <I icon={FileDiff} size={15}/>{tr('查看意图锁预览')}
     </button>}
-    {(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name)}
-      media={t.items.filter(i=>['CreateOffice','CreateVideo'].includes(i.tool)&&i.done&&!i.failed&&i.patch).map(i=>({id:i.id,name:i.summary,verifiedParagraphs:i.verifiedParagraphs}))}/>}
+    {(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name,m.revision)}
+      media={t.items.filter(i=>['CreateOffice','CreateVideo'].includes(i.tool)&&i.done&&!i.failed&&i.patch).map(i=>({
+        id:i.id,name:i.summary,verifiedParagraphs:i.verifiedParagraphs,verifiedSlides:i.verifiedSlides,video:i.video,
+        revision:studio?.stage==='revision'&&i.office&&{readPage:studio.index,source:i.office.sha256}
+      }))}/>}
     {t.wordProgress&&t.status!=='done'&&<p className="muted inline wordProgress" role="status">
       <I icon={FileText} size={15}/>{tr('已核对草稿')} · {t.wordProgress.saved} / {t.wordProgress.total} {tr('段')}
     </p>}

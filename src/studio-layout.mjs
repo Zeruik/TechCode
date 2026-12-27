@@ -45,6 +45,11 @@ function fit(text,w,h,font,bold,min){
   if(best)return best
   throw Object.assign(Error('单页文字过多，无法在可读字号下排完。请分成更多页或精简要点。'),{code:'STUDIO_OVERFLOW'})
 }
+// After a targeted revision the illustration, font and positions must remain
+// identical. Never infer a new layout from the replacement's subject.
+export function fixedText(text,w,h,font,bold){
+  return fit(text,w,h,font,bold,font).lines
+}
 export function fitInside(photo,x,y,w,h){
   const scale=Math.min(w/photo.width,h/photo.height)
   const width=photo.width*scale,height=photo.height*scale

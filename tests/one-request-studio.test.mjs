@@ -9,7 +9,9 @@ import {studioBrief} from '../src/studio-brief.mjs'
 import {storyTopic,storyIssue,storyParts,localWritingSpec,formatLocalSlide} from '../src/studio-copy.mjs'
 import {readStudioSlides} from '../src/studio-verify.mjs'
 import {slideBoard,wrap} from '../src/studio-layout.mjs'
-import {sha} from '../src/office-parts.mjs'
+import {sha,unpack} from '../src/office-parts.mjs'
+import {inspectOffice} from '../src/office-intent.mjs'
+import {designedPage} from '../src/create-office.mjs'
 import {prepareStudioPhoto} from '../src/studio-photos.mjs'
 import {narrateStory,chooseNarration} from '../src/studio-audio.mjs'
 import {illustration} from '../src/studio-art.mjs'
@@ -387,4 +389,80 @@ test('small local model batching keeps the goal in scope without schema-induced 
   assert.equal(ending.bullets.length,2)
   assert.equal(storyIssue([ending],{...topic,total:6,start:5}),'')
   assert.match(storyIssue([{title:'章节',bullets:['这是一片茂密的']}],{total:1,start:0}),/未写完/)
+})
+
+test('a targeted follow-up changes exactly one XML text run and keeps the old layout and original file',async t=>{
+  const q=studio(t)
+  await q.run()
+  const prev=q.deck(),original=path.join(q.project,prev.items[0].summary)
+  const before=fs.readFileSync(original),parts=unpack(before)
+  const change='把刚才PPT第3页的标题改成「春天的颜色」，另存一份。'
+  await q.run(change,{turns:[prev,{prompt:change}]})
+  assert.equal(q.requests.length,1)
+  assert.equal(q.approvals.length,0)
+  assert.equal(q.names().length,2)
+  const name=q.names().find(s=>s!==prev.items[0].summary)
+  const copy=fs.readFileSync(path.join(q.project,name)),edited=unpack(copy)
+  assert.deepEqual(fs.readFileSync(original),before)
+  assert.deepEqual(Object.keys(edited).sort(),Object.keys(parts).sort())
+  const target='ppt/slides/slide3.xml'
+  for(const key of Object.keys(parts)){
+    if(key!==target)assert.deepEqual(parts[key],edited[key],key)
+    else assert.equal(Buffer.from(edited[key]).toString(),Buffer.from(parts[key]).toString().replace('根先出发','春天的颜色'))
+  }
+  const board=designedPage(inspectOffice(copy,'pptx',3))
+  assert.equal(board?.ops.find(s=>s.id===2)?.text,'春天的颜色')
+  const item=q.events.filter(e=>e.type==='toolResult').at(-1)
+  assert.equal(item.verifiedSlides,slides.length)
+  const actual=readStudioSlides(q.project,name,item.office)
+  assert.equal(actual[2].title,'春天的颜色')
+  const turn={...prev,items:[{...prev.items[0],...item,summary:name}]}
+  const editPoint='把第三页第二条要点改为“观察叶脉 & 记录颜色？”'
+  await q.run(editPoint,{turns:[turn,{prompt:editPoint}]})
+  const second=q.events.filter(e=>e.type==='toolResult').at(-1)
+  const next=q.events.filter(e=>e.type==='tool').at(-1).summary
+  actual[2].bullets[1]='观察叶脉 & 记录颜色？'
+  assert.deepEqual(readStudioSlides(q.project,next,second.office),actual)
+  assert.equal(q.requests.length,1)
+  assert.equal(q.approvals.length,0)
+})
+test('revision is never an overwrite or an implicit retry against changed content or permissions',async t=>{
+  const q=studio(t)
+  await q.run()
+  const prev=q.deck(),name=prev.items[0].summary,file=path.join(q.project,name)
+  const edit='把第3页标题改为“幼苗”',turns=[prev,{prompt:edit}]
+  for(const bad of ['第0页标题改为“空”','第8页标题改为“无”','第3页第4条改成“无”',
+    '第3页标题改成“根先出发”','第3页标题改成“'+('多'.repeat(54))+'”']){
+    await assert.rejects(q.run(bad,{turns:[prev,{prompt:bad}]}),/页码|序号|已经相同|超过原有/)
+  }
+  for(const prompt of ['别把第3页标题改成“确定”','第三页标题改成什么好？','第3页标题改为“夏天”，再删除底稿','第3页标题改为“夏天”，覆盖原件']){
+    assert.equal(studioBrief({prompt,turns,mode:'review'}),undefined)
+  }
+  for(const opts of [{queued:true},{model:'else'},{turns:[{...prev,sourceProvider:'local'},turns[1]]},
+    {turns:[{...prev,transferred:true},turns[1]]},{turns:[{...prev,items:[...prev.items,...prev.items]},turns[1]]}]){
+    await assert.rejects(q.run(edit,{turns,...opts}),/没有可核验/)
+  }
+  await assert.rejects(q.run(edit,{turns,access:'ask'}),/已取消/)
+  assert.match(q.approvals.at(-1).patch.before,/根先出发/)
+  await assert.rejects(q.run(edit,{turns,isDirty:p=>p===file}),/未保存的编辑/)
+  await assert.rejects(q.run(edit,{turns,access:'ask',ask:async()=>{fs.appendFileSync(file,'external');return true}}),/底稿已变化/)
+  await assert.rejects(q.run(edit,{turns}),/演示稿已变更/)
+  assert.deepEqual(q.names(),[name])
+  assert.equal(q.requests.length,1)
+})
+
+
+test('an explicitly offline production never falls back to model dispatch or a tool call after a change',async t=>{
+  const offline={studioLocal:true,key:undefined,slots:{acquire(){throw Error('model slot')}}}
+  const q=studio(t,offline)
+  await q.run(supplied)
+  const prev=q.deck()
+  const edit='第2页标题改为「留点时间」'
+  await q.run(edit,{turns:[prev,{prompt:edit}]})
+  await assert.rejects(q.run(prompt),/本机制作条件已改变/)
+  await assert.rejects(q.run(supplied,{readOnly:()=>true}),/本机制作条件已改变/)
+  await assert.rejects(q.run(supplied,{hasInserts:()=>true}),/本机制作条件已改变/)
+  assert.equal(q.requests.length,0)
+  assert.equal(q.approvals.length,0)
+  assert.equal(q.names().filter(z=>z.endsWith('.pptx')).length,2)
 })

@@ -21,7 +21,7 @@ import {readPdf} from './pdf-reader.mjs'
 import {renderMovie} from './studio-renderer.mjs'
 import {narrateStory} from './studio-audio.mjs'
 import {prepareStudioPhoto} from './studio-photos.mjs'
-import {studioBrief} from './studio-brief.mjs'
+import {studioBrief,localStudioTask} from './studio-brief.mjs'
 import {MobileModels} from './mobile-models.mjs'
 import {CompanionPool} from './companion-pool.mjs'
 import {confirmedRelay} from './mobile-preference.mjs'
@@ -1449,9 +1449,10 @@ async function action(op,a={}){
         }
         const {value:effort,meta}=effortFor({...p,...catalog.view()})
         if(a.effort!==effort)throw Error('思考档位已刷新，请核对后重发。')
-        if(p.provider==='local'&&!catalog.view().local.includes(p.models.local))throw Error('没有可用的本机模型。')
-        const key=await vault.key(p.provider,p.relay)
-        if(!p.standalone&&p.autoTitles!==false&&!p.projectTitles?.[p.project]&&![...store.history.values()].some(c=>c.project===p.project))
+        const studioLocal=a.studioLocal===true
+        if(!studioLocal&&p.provider==='local'&&!catalog.view().local.includes(p.models.local))throw Error('没有可用的本机模型。')
+        const key=studioLocal?undefined:await vault.key(p.provider,p.relay)
+        if(!studioLocal&&!p.standalone&&p.autoTitles!==false&&!p.projectTitles?.[p.project]&&![...store.history.values()].some(c=>c.project===p.project))
           projectTitle(store,p.project,{title:path.basename(p.project),source:'pending'})
         const goal=a.goal?startGoal(a.goal,store.get(p.chat)):undefined
         const editor=editorContext(p.project,a.editor)
@@ -1465,14 +1466,17 @@ async function action(op,a={}){
         if(link?.named&&(link.named.prompt!==a.prompt||retryId||a.goal||a.media?.length||a.files.length||a.extensions?.length))throw Error('窗口指令已变化，请重新发送。')
         const mediaInput=scopePdfs(checkMedia(a.media||[],a.files.length),a.prompt)
         const pictures=mediaInput.some(m=>m.image)
+        if(studioLocal&&(link||goal||editor||attachments.extensions.length||!localStudioTask(studioBrief({
+          mode:p.mode,prompt:a.prompt,files:a.files,mediaInput,turns:[store.get(p.chat)?.turns.at(-1),{prompt:a.prompt}]
+        }))))throw Error('本机制作条件已改变，请核对后重发。未调用模型。')
         const localArtwork=!!(pictures&&!link&&!goal&&studioBrief({mode:p.mode,prompt:a.prompt,files:a.files,mediaInput,
           skills:attachments.extensions,editor})?.photos)
         if(a.localArtwork&&!localArtwork)throw Error('配图任务已变化，图片未发送。请重新选择本机排版。')
         if(pictures&&!localArtwork&&!visionFor(p.provider,p.models[p.provider],meta))throw Error(noVision)
         attachments.mediaInput=mediaInput
         const draftRoot=p.project,draftChat=p.chat
-        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,...(localArtwork?{localArtwork:true}:{}),...(a.omitMemory===true?{omitMemory:true}:{}),access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput},null,retryId)
-        if(p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
+        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,...(studioLocal?{studioLocal:true}:{}),...(localArtwork?{localArtwork:true}:{}),...(a.omitMemory===true?{omitMemory:true}:{}),access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput},null,retryId)
+        if(!studioLocal&&p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
         if(link){computer.attach(link,chat);attachments.computer=computer}
         jobs.enqueue(chat,key,{...attachments,workerKey:workerKey(chat)})
         if(!retryId&&!a.goal?.previous)companion.clearSent(draftRoot,draftChat,a.prompt)

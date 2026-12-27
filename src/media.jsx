@@ -6,7 +6,7 @@ import {tr} from './i18n.mjs'
 import {estimate} from './context.mjs'
 import {Video} from './video.jsx'
 import {clipName,clipBytes} from './attachments.mjs'
-import {Film,PhoneCall,Smartphone,ShieldCheck} from 'lucide-react'
+import {Film,PhoneCall,Smartphone,ShieldCheck,Presentation} from 'lucide-react'
 import {decode} from './doc-formats.jsx'
 import {call,Dialog,IconBtn,basename} from './widgets.jsx'
 import './media.css'
@@ -213,10 +213,29 @@ function HistoryImage({m,history}){
   },[history.chat,history.turn,m.id])
   return <span ref={ref} className="historyImage">{src?<img src={src} alt={m.name} loading="lazy" decoding="async"/>:<Image size={24}/>}</span>
 }
+function ResultFile({file,preview}){
+  const movie=file.video
+  const Icon=movie?Film:Presentation
+  const action=movie?'打开视频':'打开演示稿'
+  const seconds=movie?.duration
+  const measure=movie?Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):
+    tr('{n} 页').replace('{n}',String(file.verifiedSlides))
+  return <span className="mediaChip resultFile">
+    <button title={tr(action)+' · '+file.name} aria-label={file.name} onClick={()=>preview(file)}>
+      <span className={'resultIcon '+(movie?'film':'deck')}><Icon size={18}/></span>
+      <span className="resultLabel">
+        <b className="truncate">{file.name.replace(/\.(?:pptx|mp4|webm)$/iu,'')}</b>
+        <small>{tr(action)} · {file.name.split('.').at(-1).toUpperCase()} · {measure}</small>
+      </span>
+      <ChevronRight size={15}/>
+    </button>
+  </span>
+}
 export function MediaTags({media=[],preview,remove,busy,vision=true,history,localArtwork}){
   if(!media.length&&!busy)return null
   return <>
-    <div className="mediaTags">{media.map((m,i)=><span className={'mediaChip '+(history&&m.kind==='image'?'historyPhoto':'')} key={m.id||i}>
+    <div className={'mediaTags'+(!remove&&media.some(m=>m.video||m.verifiedSlides)?' outcomeFiles':'')}>{media.map((m,i)=>!remove&&(m.video||m.verifiedSlides)?
+      <ResultFile key={m.id||i} file={m} preview={preview}/>:<span className={'mediaChip '+(history&&m.kind==='image'?'historyPhoto':'')} key={m.id||i}>
       <button title={m.name} aria-label={m.name} onClick={()=>preview(m)}>
         {m.image?<img src={url(m)} alt=""/>:m.kind==='image'&&history?<HistoryImage m={m} history={history}/>:m.kind==='image'?<Image size={18}/>:clipName.test(m.name)?<Film size={18}/>:<FileText size={18}/>}
         <span className="truncate">{m.name}{(m.raw!=null||m.kind==='binary')&&' · '+fileSize(m)}</span>

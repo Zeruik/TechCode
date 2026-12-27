@@ -71,7 +71,8 @@ export function newStudioGrant(c,name,issued=false){
   if(c.allowFull?.())return 'full'
   // A slide may contain a question or a quote. It cannot change the first
   // line's request to create the file or the desktop user's write policy.
-  const instruction=task.notes?task.header.replace(/原文不改|不改原文|文字不变|不要改动原文|不要改字/gu,''):c.prompt
+  const instruction=task.notes?task.header.replace(/原文不改|不改原文|文字不变|不要改动原文|不要改字/gu,''):
+    task.revision?.quoted?c.prompt.replace(task.revision.text,''):c.prompt
   if(/先问|不|别|暂缓|批准|确认|只看|先看|审核|预览|草稿|等一下|[?？]|before|ask me|preview|confirm|wait/iu.test(instruction))return
   if(c.liveAccess?.('auto')&&c.allowWrite?.())return 'auto'
   if(c.liveAccess?.('assist')&&(issued||c.allowAssist?.()))return 'assist'

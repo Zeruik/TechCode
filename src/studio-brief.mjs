@@ -22,7 +22,24 @@ export const validStudioName=s=>fileName.test(s)&&!hasSecret(s)
 export function sameSource(c,last){
   return !!last&&last.status==='done'&&!last.originProject&&!last.borrowed&&!last.transferred&&
     !last.omitMemory&&!last.timer&&!last.companion&&!last.worker&&!last.phonePlan&&!last.inserts?.length&&
-    !c.queued&&!c.borrowed&&!c.originProject&&!c.transferred&&!c.omitMemory&&last.model===c.model
+    !c.queued&&!c.borrowed&&!c.originProject&&!c.transferred&&!c.omitMemory&&last.model===c.model&&
+    (!last.sourceProvider||last.sourceProvider===c.provider)&&(!last.provider||last.provider===c.provider)
+}
+// One page, one text object, one new file. Quoted text is data. Never
+// resolve a relative reference by searching the project for a similar name.
+function revision(c){
+  const last=c.turns?.at(-2)
+  if(!last?.items?.some(i=>i.verifiedSlides)||c.media?.length||c.mediaInput?.length)return
+  const m=/^(?:请你?|麻烦你?)?(?:帮我|给我|直接)?(?:把|将)?\s*(?:(?:(?:刚才|刚刚|上面|之前|上轮)(?:生成|做)?的?|这|那)?(?:份|套|个)?\s*(?:pptx?|演示稿|幻灯片|演示文稿)\s*的?\s*)?第\s*([\d一二三四五六七八九十两]{1,3})\s*[页张]\s*的?\s*(标题|第\s*([\d一二三四五六七八九十两]{1,3})\s*(?:条|个|点)(?:要点|正文|内容)?)\s*(?:替换|修改|改|换|写)(?:成|为)\s*(.+?)\s*(?:[，,]\s*另存(?:一份|副本|为副本)?)?[。！!]?$/iu.exec(c.prompt.trim())
+  if(!m)return
+  const quoted=/^(?:「([^「」]+)」|“([^“”]+)”|"([^"]+)"|《([^《》]+)》)$/u.exec(m[4])
+  if(!quoted&&(!/^[\p{L}\p{N}·（）() -]{1,88}$/u.test(m[4])||/并|顺便|然后|接着|另存|覆盖|再|是否|是不是|可以吗|好么|吗$|行不行|不要|别动/u.test(m[4])))return
+  const text=quoted?quoted.slice(1).find(Boolean):m[4]
+  const page=number(m[1]),bullet=m[3]?number(m[3]):0
+  if(!Number.isInteger(page)||page<1||!Number.isInteger(bullet)||m[3]&&bullet<1||text.length>(bullet?88:54))
+    return {error:'请给出准确的页码和要点序号。标题最多 54 字，单条要点最多 88 字。'}
+  if(hasSecret(text))return {error:'新内容可能含敏感信息，请先移除。'}
+  return {format:'pptx',brief:c.prompt,revision:{page,bullet,text,quoted:!!quoted},reuse:true}
 }
 function waitingForTopic(c,last,reply){
   if(!last?.studioQuestion||!sameSource(c,last)||last.queued||last.mode!=='review'||last.access!==c.access||
@@ -110,11 +127,20 @@ function suppliedPages(input){
     ...(deck&&isMovie?{companionFormat:movieType}:{}),portrait:/竖屏/u.test(head),
     voice:!isMovie||/无声|静音/u.test(head)?'off':/旁白|配音/u.test(head)?'required':'auto'}
 }
+// These outcomes require neither a model key nor an inference slot. Both
+// processes derive this from the input. A renderer flag is never a permit.
+export function localStudioTask(brief){
+  return !!brief&&!brief.error&&!!(brief.notes||brief.album||brief.reuse||brief.missing)
+}
 export function studioBrief(c){
   if(c.mode!=='review'||c.readOnly?.()||c.companion||c.phonePlan||c.chatOnly||c.timer||c.plan||c.worker||c.goal||
     c.files?.length||c.editor||c.skills?.length||c.retryNotes||
     c.computer?.matches?.(c)||c.hasInserts?.())return
   if(typeof c.prompt!=='string')return
+  if(c.prompt.length<=300&&!/[\r\n\u202a-\u202e\u2066-\u2069]/u.test(c.prompt)){
+    const edit=revision(c)
+    if(edit)return edit
+  }
   if(!c.mediaInput?.length&&!c.media?.length&&/[\r\n]/u.test(c.prompt))return suppliedPages(c.prompt)
   if(c.prompt.length>1000)return
   const media=c.mediaInput||[]

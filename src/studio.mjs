@@ -10,6 +10,7 @@ import {photoNote,placePhotos} from './studio-photos.mjs'
 import {paletteFor} from './studio-art.mjs'
 import {slideBoard} from './studio-layout.mjs'
 import {readStudioSlides} from './studio-verify.mjs'
+import {revisePresentation} from './studio-revision.mjs'
 import {sameSource,validStudioName} from './studio-brief.mjs'
 import {newStudioGrant} from './operation-policy.mjs'
 import {storyTopic,storyParts,localWritingSpec,formatLocalSlide,storyIssue} from './studio-copy.mjs'
@@ -84,7 +85,7 @@ function parseStoryboard(json,count,video,source,prior=[],cover='',total=count,l
   })
 }
 async function compose(c,stage,total,request,settings){
-  const emit=stage=>c.emit({type:'studioProgress',stage,total})
+  const emit=stage=>c.emit({type:'studioProgress',stage,total,index:settings.writingPage})
   emit(stage)
   let waiting=false,started=false
   const slow=setTimeout(()=>{
@@ -162,7 +163,7 @@ async function writeStoryboard(c,brief){
       const text=brief.brief+explanation+'\n'+(spec?.intro||'')+'本次写 '+length+' 项。'+prior
       const result=await compose(c,n?'repair':video?'storyboard':'outline',count,
         {system:(spec?.system||system)+attachmentRule,messages:[{role:'user',content:[{type:'text',text},...blocks]}]},
-        {storySchema:spec?.schema||schema})
+        {storySchema:spec?.schema||schema,writingPage:length<count?slides.length+1:undefined})
       check(c)
       if(result.some(r=>r.type!=='text'))throw Error('本轮只生成画面内容，未执行其他操作。')
       try{
@@ -198,12 +199,12 @@ function recordedPresentation(c,brief,name,receipt){
   const photos=[]
   const read=collect=>{
     try{return readStudioSlides(c.project,name,receipt,collect)}
-    catch{throw Error('演示稿已变更或不可用，未按旧内容生成视频。')}
+    catch{throw Error('演示稿已变更或不可用，'+(brief.revision?'未按旧内容创建副本。':'未按旧内容生成视频。'))}
   }
   const slides=read(photos)
-  if(slides.length>16||slides.length*2>brief.duration)
+  if(!brief.revision&&(slides.length>16||slides.length*2>brief.duration))
     throw Error('每页至少需要 2 秒，请增加视频时长或减少页数。')
-  return {slides,read,photos}
+  return {slides,read,photos,name,receipt}
 }
 
 async function createMovie(c,brief,input,slides,palette,source,actions,photos){
@@ -296,6 +297,10 @@ export async function runStudio(c,brief){
   const product=await createProduct(c,brief,slides,palette,source,photos)
   let video=product.video
   if(product.office){
+    if(brief.revision){
+      const {page,bullet,text}=brief.revision
+      return say('已另存副本。第 '+page+' 页'+(bullet?'第 '+bullet+' 条要点':'标题')+'已改为「'+text+'」。已核对原文件、其他页面和同页其余对象均未改动。')
+    }
     say('已生成 **'+slides.length+' 页**可编辑演示稿。已按放映顺序核对每页标题和正文。')
     if(!brief.companionFormat)return
     // Never re-ask the model to reconstruct a just-written deck. A failed
@@ -310,7 +315,7 @@ export async function runStudio(c,brief){
 }
 async function createProduct(c,brief,slides,palette,source,photos){
   const isDeck=brief.format==='pptx',tool=isDeck?'CreateOffice':'CreateVideo'
-  const name=destination(c,brief,brief.album?'影像相册':slides[0].title)
+  const name=destination(c,brief,brief.revision?source.name.replace(/(?:-修订(?:-\d+)?)?\.pptx$/iu,'').slice(0,40)+'-修订':brief.album?'影像相册':slides[0].title)
   const callId=randomUUID()
   let started=false,office,verifiedSlides,video
   const actions={
@@ -321,7 +326,13 @@ async function createProduct(c,brief,slides,palette,source,photos){
   check(c)
   try{
     let text
-    if(isDeck){
+    if(brief.revision){
+      c.emit({type:'studioProgress',stage:'revision',index:brief.revision.page,total:slides.length})
+      const result=await revisePresentation(c,brief,source,name,actions,()=>check(c))
+      office=result.office
+      verifiedSlides=slides.length
+      text=result.description
+    }else if(isDeck){
       c.emit({type:'studioProgress',stage:'layout',total:slides.length})
       text=await execute({...c,...actions,firstOfficeOutput:true,slideDesign:palette,slidePhotos:photos,
         officeWritten:r=>{office=r},slidesVerified:n=>{verifiedSlides=n}},

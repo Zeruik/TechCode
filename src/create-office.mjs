@@ -9,7 +9,7 @@ import {inside} from './paths.mjs'
 import {checkSecrets,checkPageSerial} from './attachments.mjs'
 import {readWordDrafts} from './word-drafts.mjs'
 import {wordFigures} from './word-figures.mjs'
-import {slideBoard,slideArtwork} from './studio-layout.mjs'
+import {slideBoard,slideArtwork,fixedText} from './studio-layout.mjs'
 import {readStudioSlides} from './studio-verify.mjs'
 import {photoNote} from './studio-photos.mjs'
 import {jpegFrame} from './preview-image.mjs'
@@ -81,12 +81,13 @@ function textBox(id,name,x,y,cx,cy,body){
 function runText(value,size,bold=false){
   return '<a:r><a:rPr lang="zh-CN" sz="'+size+'"'+(bold?' b="1"':'')+' dirty="0"/><a:t>'+esc(value)+'</a:t></a:r>'
 }
+function boardXml(board){
+  const {background,shapes}=slideArtwork(board,esc)
+  return '<p:sld xmlns:a="'+a+'" xmlns:r="'+office+'" xmlns:p="'+p+'"><p:cSld>'+background+'<p:spTree>'+spTree+
+    shapes+'</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>'
+}
 function slideXml({title,bullets=[],index},design,total,photo){
-  if(design){
-    const {background,shapes}=slideArtwork(slideBoard({title,bullets},index-1,total,design,photo),esc)
-    return '<p:sld xmlns:a="'+a+'" xmlns:r="'+office+'" xmlns:p="'+p+'"><p:cSld>'+background+'<p:spTree>'+spTree+
-      shapes+'</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>'
-  }
+  if(design)return boardXml(slideBoard({title,bullets},index-1,total,design,photo))
   const titlePara='<a:p><a:pPr algn="l"><a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr>'+runText(title,4000,true)+'</a:p>'
   const body=bullets.length?bullets.map(b=>'<a:p><a:pPr marL="342900" indent="-342900"><a:spcAft><a:spcPts val="600"/></a:spcAft><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>'+runText(b,2000)+'</a:p>').join(''):
     '<a:p>'+runText('',2000)+'</a:p>'
@@ -95,8 +96,40 @@ function slideXml({title,bullets=[],index},design,total,photo){
     textBox(3,'Body',838200,1984375,10515600,3972238,body)+
     '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>'
 }
-// Desktop-only preview. Reconstruct only a page whose complete DrawingML
-// matches our renderer. Foreign shapes, edits or effects use the normal viewer.
+// Re-read the actual objects for a local text change. Only use this small
+// set of primitives if round-tripping reproduces the entire page, verbatim.
+function fixedBoard(xml,view,photo){
+  const color=part=>/<a:srgbClr val="([a-f0-9]{6})"/iu.exec(part)?.[1]
+  const bg=color(xml)
+  const shapes=xml.match(/<p:(sp|pic)>[\s\S]*?<\/p:\1>/gu)
+  if(!bg||!shapes||shapes.length!==view.items.length)return
+  const ops=[]
+  for(const [k,part] of shapes.entries()){
+    const item=view.items[k],box=item.rect
+    if(!box||box.w<1||box.h<1)return
+    const x=box.x/9525,y=box.y/9525,w=box.w/9525,h=box.h/9525
+    if(item.kind==='picture'){
+      if(!photo?.thumb)return
+      ops.push({x,y,w,h,type:'photo',thumb:photo.thumb})
+      continue
+    }
+    const op={x,y,w,h,color:color(part)}
+    if(!op.color)return
+    if(item.text){
+      const run=/<a:rPr lang="zh-CN" sz="(\d{3,5})" b="([01])">/u.exec(part)
+      const id=Number(item.key.split('/')[1]),size=Number(run?.[1])/75,bold=run?.[2]==='1'
+      if(!Number.isInteger(size)||size<12||size>128||!Number.isInteger(id)||id<2||id>12)return
+      ops.push({...op,type:'text',id,size,bold,text:item.text,lines:fixedText(item.text,w,h,size,bold)})
+    }else if(part.includes('<a:custGeom>')){
+      const points=[...part.matchAll(/<a:pt x="(-?\d{1,5})" y="(-?\d{1,5})"\/>/gu)].map(m=>[+m[1]/10000,+m[2]/10000])
+      if(!points.length||points.length>250||points.some(pt=>pt.some(v=>v<0||v>1)))return
+      ops.push({...op,type:'poly',points})
+    }else ops.push({...op,type:part.includes('prst="ellipse"')?'ellipse':'rect'})
+  }
+  const board={bg,ops,layout:'fixed'}
+  if('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+boardXml(board)===xml)return board
+}
+// Desktop-only preview. Foreign shapes and effects use the normal viewer.
 export function designedPage({parts,view}){
   if(view.width!==12192000||view.height!==6858000||view.total>50)return
   const bytes=parts['ppt/slides/slide'+view.page+'.xml']
@@ -115,6 +148,8 @@ export function designedPage({parts,view}){
       if(!frame)return
       photo={...frame,thumb:item.thumb}
     }
+    const fixed=fixedBoard(xml,view,photo)
+    if(fixed)return fixed
     for(const design of ['field','orbit','tide','ember','ink']){
       const input={title,bullets,index:view.page}
       const exact='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+slideXml(input,design,view.total,photo)

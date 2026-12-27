@@ -438,7 +438,7 @@ export class Store{
   }
   retryInput(chat,id,prompt){
     const turn=this.failedTurn(this.get(chat),id)
-    return {prompt:prompt===undefined?turn.prompt:prompt,files:turn.files||[],editor:turn.editor,...(turn.localArtwork?{localArtwork:true}:{}),
+    return {prompt:prompt===undefined?turn.prompt:prompt,files:turn.files||[],editor:turn.editor,...(turn.localArtwork?{localArtwork:true}:{}),...(turn.studioLocal?{studioLocal:true}:{}),
       extensions:(turn.extensions||[]).map(x=>x.id),media:(turn.media||[]).map(m=>this.mediaPreview(chat,id,m.id))}
   }
   begin(prompt,files,extras={},background=null,retryId){
@@ -450,7 +450,7 @@ export class Store{
     if(hasSecret(prompt))throw Error('消息中可能含有 API 密钥，未发送。请在「模型连接」中单独填写。')
     if(!Array.isArray(files)||files.length>16)throw Error('每次最多引用 16 个文件。')
     for(const f of files)if(!fs.statSync(inside(project,f)).isFile())throw Error('引用的文件已不可用。')
-    const c=this.get(chat)||{id:randomUUID(),titleSource:extras.timer?'schedule':this.prefs.autoTitles===false?'original':'pending',title:prompt.trim().split('\n')[0].slice(0,64),project,provider,turns:[]}
+    const c=this.get(chat)||{id:randomUUID(),titleSource:extras.timer?'schedule':this.prefs.autoTitles===false||extras.studioLocal?'original':'pending',title:prompt.trim().split('\n')[0].slice(0,64),project,provider,turns:[]}
     if(!chat&&background?.transfer&&extras.companion){
       const {turns,from,title}=background.transfer
       c.turns=turns
