@@ -1,32 +1,12 @@
 // This renderer receives bytes from the already authorized Read operation.
 // Its session has no cookies, network, file URLs, project paths or app bridge.
-import {app,session,WebContentsView} from 'electron'
-import fs from 'node:fs'
+import {app,WebContentsView} from 'electron'
+import {isolatedAssets} from './isolated-assets.mjs'
 import path from 'node:path'
 
 const origin='techcode://pdf/'
 const entry=origin+'pdf-task.html'
-let isolated
-function readerSession(){
-  if(isolated)return isolated
-  const ses=session.fromPartition('isolated-pdf-reader',{cache:false})
-  const resources=new Set(['pdf-task.html','pdf-task.js','pdf.js','worker-pdf.js'])
-  ses.setPermissionCheckHandler(()=>false)
-  ses.setPermissionRequestHandler((wc,perm,cb)=>cb(false))
-  ses.on('will-download',event=>event.preventDefault())
-  ses.webRequest.onBeforeRequest(({url},cb)=>cb({cancel:!url.startsWith(origin)||!resources.has(url.slice(origin.length))}))
-  ses.protocol.handle('techcode',req=>{
-    const name=req.url.slice(origin.length)
-    if(req.method!=='GET'||!req.url.startsWith(origin)||!resources.has(name))return new Response(null,{status:404})
-    return new Response(fs.readFileSync(path.join(app.getAppPath(),name)),{headers:{
-      'content-type':name.endsWith('.html')?'text/html':'text/javascript',
-      'x-content-type-options':'nosniff',
-      'content-security-policy':"default-src 'none'; script-src 'self'; worker-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    }})
-  })
-  isolated=ses
-  return ses
-}
+const readerSession=isolatedAssets('isolated-pdf-reader',origin,['pdf-task.html','pdf-task.js','pdf.js','worker-pdf.js'])
 const errors={
   invalid:'无法解析 PDF。请检查文件是否损坏。',
   encrypted:'PDF 已加密。请在本地打开并提供允许读取的副本。',

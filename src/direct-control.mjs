@@ -1,11 +1,27 @@
 import {randomUUID} from 'node:crypto'
 import {hasSecret,redact} from './providers.mjs'
+import {namedButtons} from './window-request.mjs'
+import {screenIntent} from './screen-intent.mjs'
+import {unverified} from './control-lease.mjs'
 
-// Only an explicit, single action in the user's message can take this path.
+// Only explicit, already bound user actions can take this path.
 // Never parse the screen, a tool result, a transcript or an agent reply as a command.
 export function parseControl(c){
-  if(!c.computer?.matches(c)||c.computer.link?.windows?.length!==1||c.goal||c.skills?.length||
+  if(!c.computer?.matches(c)||c.goal||c.skills?.length||c.companion||c.phonePlan||
     c.worker||c.timer||c.plan||c.mode!=='review'||c.mediaInput?.length||c.files?.length||c.retryNotes)return
+  const d=c.computer.link
+  if(d?.named){
+    const {prompt,request,buttons}=d.named
+    if(!d.auto||d.guide||d.unknown||d.consumed?.size||d.named.receipts?.length||!request||
+      prompt!==c.prompt||d.windows?.length!==buttons.length||!buttons.length)return
+    // Verify both the verb and target against the host resolver. In particular
+    // a state request must never turn into a toggle after a handoff.
+    const intent=screenIntent(prompt),labels=namedButtons(intent)
+    if(JSON.stringify(intent)!==JSON.stringify(request)||labels?.length!==buttons.length||
+      buttons.some((b,i)=>b!==labels[i]||hasSecret(b)))return
+    return {bound:d.named}
+  }
+  if(d?.windows?.length!==1)return
   const match=/^(?:请)?(指一下|标出|点击|勾选|取消勾选|show|click|check|uncheck) *(?:「([^「」]{1,64})」|"([^"]{1,64})"|“([^“”]{1,64})”)[。.!！]?$/iu.exec(c.prompt.trim())
   if(!match)return
   const name=match[2]||match[3]||match[4]
@@ -16,8 +32,13 @@ export function parseControl(c){
   return {name,checked:/^(点击|click)$/.test(verb)?null:/^(勾选|check)$/.test(verb)}
 }
 
-export async function directControl(c,execute){
-  const {name,checked,guide}=parseControl(c)
+export function controlReceipt(bound){
+  return bound.receipts.map(({target,app,button,verified,checked,unchanged})=>
+    '窗口 '+target+' · '+redact(app)+'「'+redact(button)+'」'+(checked!==undefined?(checked?'已勾选':'未勾选')+(unchanged?'，原状态符合，无需点击。':'，已核对。'):verified?'已核对显示结果。':'已发送点击并重新读取控件。')).join('\n\n')
+}
+
+export async function directControl(c,execute,plan=parseControl(c)){
+  const {name,checked,guide,bound}=plan
   const {emit,signal,computer}=c
   const tool='Computer'
   const invoke=async input=>{
@@ -30,18 +51,54 @@ export async function directControl(c,execute){
       await execute({...c,desktopCallId:callId,announce,confirm:q=>c.ask({tool,callId,...q},signal),
         auto:(patch,assisted)=>emit({type:'automatic',callId,patch,assisted})},{name:tool,input})
       signal.throwIfAborted()
-      emit({type:'toolResult',callId,failed:false,text:input.op==='inspect'?'已在本机查找控件。':input.op==='indicate'?'仅标出控件，未点击。':'已发送点击并重新读取窗口。'})
+      emit({type:'toolResult',callId,failed:false,text:input.op==='inspect'?'已在本机查找控件。':input.op==='focus'?'已请求切换窗口，需重新定位。':input.op==='indicate'?'仅标出控件，未点击。':'已发送点击并重新读取窗口。'})
     }catch(e){
       if(started&&!signal.aborted)emit({type:'toolResult',callId,failed:true,text:redact(e.message)})
       throw e
     }
   }
   const finish=delta=>emit({type:'text',part:1,delta})
-  const find=()=>{
+  const find=(label=name)=>{
     const d=computer.link
     if(!d?.controls||d.partial)return
-    const matches=[...d.controls.values()].filter(r=>r.name===name)
+    const matches=[...d.controls.values()].filter(r=>r.name===label)
     return matches.length===1?matches[0]:undefined
+  }
+  if(bound){
+    const link=computer.link
+    const proof=index=>{
+      signal.throwIfAborted()
+      if(link!==computer.link||link.named!==bound||!computer.matches(c))throw Error('窗口授权已结束。')
+      if(link.unknown||link.consumed.size!==(bound.receipts?.length||0))throw Error(unverified)
+      const record=bound.receipts?.[index]
+      if(record&&(record.target!==index+1||record.button!==bound.buttons[index]||bound.receipts.length!==index+1))
+        throw Error(unverified)
+      return record
+    }
+    try{
+      for(const [index,label] of bound.buttons.entries()){
+        const window=index+1
+        if(proof(index))throw Error(unverified)
+        await invoke({op:'inspect',window})
+        if(proof(index))continue // Already checked, verified on the host.
+        let row=find(label)
+        if(row?.enabled&&row.actionable===false){
+          await invoke({op:'focus',window})
+          await invoke({op:'inspect',window})
+          if(proof(index))continue
+          row=find(label)
+        }
+        if(!row||!row.enabled||row.actionable===false||link.window!==window)
+          throw Error('窗口 '+window+' 没有唯一可用的「'+redact(label)+'」，请让控件可见并核对名称。')
+        await invoke({op:'activate',window,ref:row.ref})
+        if(!proof(index))throw Error(unverified)
+      }
+    }catch(e){
+      signal.throwIfAborted()
+      if(bound.receipts?.length)finish(controlReceipt(bound))
+      throw Error('已收到 '+(bound.receipts?.length||0)+' / '+bound.buttons.length+' 个窗口操作回执。'+e.message)
+    }
+    return finish(controlReceipt(bound))
   }
   await invoke({op:'inspect'})
   const target=find()

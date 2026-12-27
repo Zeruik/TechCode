@@ -12,8 +12,10 @@ import path from 'node:path'
 import {marker,suggestionStream,cleanBlocks} from './suggestions.mjs'
 import {omitNotes,canLearn} from './turn-privacy.mjs'
 import {basics,execute,plugins,gitBash} from './actions.mjs'
-import {directControl,parseControl} from './direct-control.mjs'
+import {directControl,parseControl,controlReceipt} from './direct-control.mjs'
 import {modelStep} from './gateway.mjs'
+import {studioBrief} from './studio-brief.mjs'
+import {runStudio} from './studio.mjs'
 import {inside,fileKey,externalRoot,preview} from './paths.mjs'
 import {agentName,workerName,pickFace,leadFor,avatars,version} from './team.mjs'
 import {providers,hasSecret,redact,validateModel} from './providers.mjs'
@@ -391,8 +393,9 @@ async function loop(c,messages){
   let release
   try{
     release=await slots.acquire(signal);signal.throwIfAborted();c.onRun?.()
-    if(tools.has('Computer')&&parseControl(c)){
-      await directControl(c,execute)
+    const direct=tools.has('Computer')&&parseControl(c)
+    if(direct){
+      await directControl(c,execute,direct)
       return
     }
     const research=!c.chatOnly&&!c.worker&&!c.timer&&/^\/(?:联网|research)(?:\s|$)/i.test(c.prompt)
@@ -769,8 +772,7 @@ async function loop(c,messages){
           if(failed&&c.computer.link?.consumed?.size>(bound.receipts?.length||0))
             throw Error('已收到 '+(bound.receipts?.length||0)+' / '+bound.buttons.length+' 个点击回执。'+redact(text))
           if(!failed&&bound.receipts?.length===bound.buttons.length){
-            const receipt=bound.receipts.map(({target,app,button,verified,checked,unchanged})=>
-              '窗口 '+target+' · '+redact(app)+'「'+redact(button)+'」'+(checked!==undefined?(checked?'已勾选':'未勾选')+(unchanged?'，原状态符合，无需点击。':'，已核对。'):verified?'已核对显示结果。':'已发送点击并重新读取控件。')).join('\n\n')
+            const receipt=controlReceipt(bound)
             emit({type:'text',part,delta:receipt})
             return receipt
           }
@@ -964,6 +966,18 @@ export async function runAgent(opts){
   c.pageReads=new Map()
   c.wordRequest=wordCriteria(c)
   c.window=opts.window||windowFor(c.provider,c.model)
+  const brief=studioBrief(c)
+  if(brief){
+    c.emit({type:'session',session})
+    const release=await c.slots.acquire(c.signal)
+    try{
+      c.signal.throwIfAborted()
+      c.onRun?.()
+      await runStudio(c,brief)
+      return {session}
+    }catch(e){c.signal.throwIfAborted();throw Error(safeError(e))}
+    finally{release()}
+  }
   if(authorCommand.test(c.prompt)){
     c.emit({type:'session',session})
     try{await authorWord(c);return {session}}
@@ -1016,7 +1030,7 @@ export async function runAgent(opts){
   if(prior&&prior.model&&c.model&&prior.model!==c.model){
     const g=c.turns.findLast(t=>t.goal&&!omitNotes(t))?.goal||prior.goal
     const steps=(g?.steps||[]).slice(-3).map(s=>'- ['+s.state+'] '+String(s.evidence||'').slice(0,200)).join('\n')
-    const files=[...new Set(prior.items.filter(i=>i.kind==='tool'&&i.done&&!i.failed&&['Write','Edit','CreateOffice'].includes(i.tool)).map(i=>i.summary))].slice(-20)
+    const files=[...new Set(prior.items.filter(i=>i.kind==='tool'&&i.done&&!i.failed&&['Write','Edit','CreateOffice','CreateVideo'].includes(i.tool)).map(i=>i.summary))].slice(-20)
     const ruleNames=RULE_FILES.filter(f=>{try{return fs.statSync(path.join(c.project,f)).isFile()}catch{return false}})
     refs.unshift('本轮在同一对话内切换了模型（'+prior.model+' → '+c.model+'）。交接摘要：\n'+
       (g?'目标：'+g.text+'（状态 '+g.state+'）\n':'')+

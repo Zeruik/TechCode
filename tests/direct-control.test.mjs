@@ -6,6 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import {Computer,stopKey} from '../src/desktop.mjs'
 import {runAgent} from '../src/framework.mjs'
+import {screenIntent} from '../src/screen-intent.mjs'
+import {namedButtons} from '../src/window-request.mjs'
 
 // Only the native window boundary and local inference endpoint are fixtures.
 // Exercise the actual framework, tool checks, approval path and lease lifecycle.
@@ -196,6 +198,41 @@ test('multiple connected windows, complex instructions and contextual commands t
 const twoWindows='帮我找到甲窗口，点一下继续，再切到乙窗口，点一下继续。'
 const buttonCalls=()=>[{op:'inspect',window:1},{op:'activate',ref:1},{op:'inspect',window:2},{op:'activate',ref:5}]
 const namedPair=()=>({buttons:['继续','继续'],prompt:twoWindows})
+function bindPrompt(prompt='先去主屏的甲面板点击继续，然后去副屏的乙面板点继续'){
+  const request=screenIntent(prompt)
+  return {prompt,request,buttons:namedButtons(request)}
+}
+test('complete host bindings use fresh references, no inference, and both readbacks in order',async t=>{
+  const named=bindPrompt()
+  const f=await fixture(t,{multi:true,auto:true,named})
+  await f.run(named.prompt)
+  assert.deepEqual(f.ops.map(o=>[o.op,o.window??o.ref]),[['inspect',1],['activate',1],['inspect',2],['activate',5]])
+  assert.deepEqual(named.receipts.map(r=>r.target),[1,2])
+  assert.deepEqual(f.requests,[])
+  assert.deepEqual(f.approvals,[])
+  assert.match(f.text(),/窗口 1[\s\S]+窗口 2/u)
+})
+test('a changed target in the second window stops without losing or replaying the first receipt',async t=>{
+  const named=bindPrompt()
+  const f=await fixture(t,{multi:true,auto:true,named,snapshot(cmd,rows){
+    if(cmd.window===2)rows.push({...rows[0],ref:50})
+  }})
+  await assert.rejects(f.run(named.prompt),/1 \/ 2.*唯一/)
+  assert.deepEqual(f.ops.map(o=>o.op),['inspect','activate','inspect'])
+  assert.equal(named.receipts.length,1)
+  assert.equal(f.requests.length,0)
+  assert.match(f.text(),/窗口 1/)
+})
+test('an uncertain first action is never followed by another dispatch or inference',async t=>{
+  const named=bindPrompt()
+  const f=await fixture(t,{multi:true,auto:true,named,snapshot(cmd){
+    if(cmd.op==='activate')return {blocked:'没有可读回执',uncertain:true}
+  }})
+  await assert.rejects(f.run(named.prompt))
+  assert.deepEqual(f.ops.map(o=>o.op),['inspect','activate'])
+  assert.equal(f.requests.length,0)
+  assert.equal(named.receipts?.length||0,0)
+})
 test('no claimed success before both named clicks, and an unconfirmed activation cannot advance to window two',async t=>{
   for(const step of ['none','blocked','missing']){
     const steps=step==='none'?[]:buttonCalls()

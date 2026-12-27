@@ -47,7 +47,7 @@ export function updateNotes(chat,t,prefs){
   const prompt=excerpt(t.prompt,120).replace(/(?:^|[，,。；;\n])\s*(?:请)?(?:这次|本次|本轮)?(?:只需?|仅需?)?(?:回复|回答|输出|返回|reply only|respond only).*/iu,'').trim()
   if(!prompt||/^(?:谢谢|好的?|继续|你好|ok|thanks)[!！。]*$/i.test(prompt))return
   const reply=excerpt(t.items.findLast(i=>i.kind==='text')?.content,180)
-  const files=t.items.filter(i=>i.kind==='tool'&&i.done&&!i.failed&&['Write','Edit','CreateOffice'].includes(i.tool))
+  const files=t.items.filter(i=>i.kind==='tool'&&i.done&&!i.failed&&['Write','Edit','CreateOffice','CreateVideo'].includes(i.tool))
     .map(i=>excerpt(i.summary,100)).filter(Boolean).slice(-3)
   const topic='任务：'+prompt+(files.length?' · 写入记录：'+files.join('、'):'')
   const share=files.length||!/[?？]$/.test(prompt)

@@ -19,7 +19,7 @@ if(version!==highlightsVersion)throw Error('Update the in-app release highlights
 const root='build/app'
 fs.mkdirSync(root,{recursive:true})
 fs.writeFileSync(root+'/package.json',JSON.stringify({name,productName,version,main:'main.mjs',type:'module'}))
-const localTools=['local-tools.html','local-tools.css','local-tools.js','local-tools-preload.cjs']
+const localTools=['studio-task.html','studio-task-preload.cjs','local-tools.html','local-tools.css','local-tools.js','local-tools-preload.cjs']
 for(const f of [...localTools,'index.html','preload.cjs','pdf-task.html','pdf-task-preload.cjs','pdf-task.js'])fs.copyFileSync('src/'+f,root+'/'+f)
 await (await import('sharp')).default('assets/xiaohong.webp').resize(512,512,{fit:'contain',background:'#00000000'}).png().toFile(root+'/techcode.png')
 for(const [id] of illustrated){
@@ -41,7 +41,7 @@ const pt=JSON.parse(fs.readFileSync('assets/monaco-pt-br.json','utf8'))
 if(JSON.parse(fs.readFileSync('node_modules/monaco-editor/package.json')).version!==pt.version)throw Error('Review Monaco pt-BR message IDs before upgrading')
 fs.appendFileSync(root+'/'+editorPacks.get('pt-br'),'\nglobalThis._VSCODE_NLS_MESSAGES='+JSON.stringify(pt.messages)+';\n')
 for(const [k,v] of [['pdf','pdf'],['worker-pdf','pdf.worker']])fs.copyFileSync('node_modules/pdfjs-dist/build/'+v+'.min.mjs',root+'/'+k+'.js')
-const workers={'worker-voice':'src/voice-input.mjs','worker-clip':'src/video-worker.mjs','worker-office':'src/office-worker.mjs','worker-editor':vs+'editor/editor.worker.js',...Object.fromEntries(['ts','json','css','html'].map(k=>['worker-'+k,vs+'languages/features/'+(k==='ts'?'typescript':k)+'/'+k+'.worker.js']))}
+const workers={'studio-task':'src/studio-task.mjs','worker-voice':'src/voice-input.mjs','worker-clip':'src/video-worker.mjs','worker-office':'src/office-worker.mjs','worker-editor':vs+'editor/editor.worker.js',...Object.fromEntries(['ts','json','css','html'].map(k=>['worker-'+k,vs+'languages/features/'+(k==='ts'?'typescript':k)+'/'+k+'.worker.js']))}
 const skillDocs=["techcode-environment","techcode-research","techcode-github","techcode-documents","techcode-extensions","techcode-xiumi-article","techcode-text-stats","techcode-json-check","techcode-web-verify","techcode-file-compare"].map(id=>fs.readFileSync('assets/builtin/'+id+'/SKILL.md','utf8'))
 const guide=fs.readFileSync('assets/builtin/techcode-plain-language/SKILL.md','utf8')
 const expression=['ZH','EN'].map(tag=>{

@@ -135,7 +135,9 @@ export const monitorSource=String.raw`
     require(!displayChanged&&target!=null);
     var area=listedDisplays.Find(a=>a.id==target.monitor);
     if(area==null||!area.box.Contains(client)){
-      area=listedDisplays.Find(a=>a.box.Contains(client)&&indicators.ContainsKey(a.id));
+      // A request for a particular monitor must never follow a drifting
+      // target onto a different one, even if both have an indicator.
+      area=target.pinned?null:listedDisplays.Find(a=>a.box.Contains(client)&&indicators.ContainsKey(a.id));
       if(area==null){
         foreach(var edge in indicators.Values)edge.Target(false);
         return false;

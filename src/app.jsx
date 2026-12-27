@@ -53,7 +53,8 @@ import {homeRows} from './phone-home.mjs'
 import {sidebarLists,pathGroup} from './sidebar-state.mjs'
 import './sidebar.css'
 import {Web,Split} from './browser.jsx'
-import {windowRequest,namedButtons} from './window-request.mjs'
+import {windowRequest} from './window-request.mjs'
+import {quickScreenRequest} from './screen-intent.mjs'
 import {ComputerPanel,WindowSession} from './desktop.jsx'
 import {Editor} from './ide.jsx'
 import './style.css'
@@ -364,14 +365,32 @@ function App(){
     M(old=>old?.type==='voiceRoom'?null:old)
   },[s?.project,s?.chat])
   useLayoutEffect(()=>{DOC([]);Doc('');AUX(old=>old==='docs'||old==='terminal'?'':old)},[s?.project])
+  const activeCreation=useRef(null),autoPreview=useRef(null)
   function peek(name,review){
     if(!previewable(name))return false
+    autoPreview.current=null
     invite(review?.task||review?.localMove?review:null)
     setClip(null)
     DOC(old=>old.includes(name)?old:[...old.slice(-11),name]);Doc(name)
     showPane('docs');return true
   }
   function showPane(id){R(false);AUX(id)}
+  // Show the actual artifact without reopening old results on startup, taking
+  // over a manually opened panel, or moving focus out of the composer.
+  useLayoutEffect(()=>{
+    const last=s?.current?.turns.at(-1)
+    const key=last?.id&&JSON.stringify([s.project,s.chat,last.id])
+    const running=activeCreation.current
+    activeCreation.current=last?.status==='running'?key:null
+    if(!key||running!==key||last.status!=='done'||!last.studioProgress||
+      last.timer||last.companion||last.originProject||last.borrowed||
+      modal||pop||code||overlay||panel||clip||window.innerWidth<1010||document.hidden)return
+    if(pane&&!(pane==='docs'&&autoPreview.current===JSON.stringify([s.project,s.chat,doc])))return
+    const made=last.items.filter(i=>i.done&&!i.failed&&i.patch&&
+      (i.tool==='CreateOffice'&&i.verifiedSlides&&i.office||i.tool==='CreateVideo'&&i.video))
+    const output=made.length===1||made.length===2&&made[0].office&&made[1].video?made.at(-1):null
+    if(output&&peek(output.summary))autoPreview.current=JSON.stringify([s.project,s.chat,output.summary])
+  })
   function showCode(v){codeMode(v);showPane(v?'agent':'');P(null)}
   function toggleTerminal(){
     if(pane==='terminal'){AUX('');focus();return}
@@ -511,10 +530,10 @@ function App(){
     if(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider]){connect(s.provider);return}
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
     if(!connected&&!goal?.text&&!s.computerActive&&s.computerEnabled&&s.mode==='review'&&!files.length&&!chosen.length&&!uploads.hasDraft){
-      const request=windowRequest(prompt)
-      if(request){
+      const quick=quickScreenRequest(prompt)
+      if(quick||windowRequest(prompt)){
         if(finding.current)return
-        if(['auto','full'].includes(s.access)&&namedButtons(request)){
+        if(['auto','full'].includes(s.access)&&quick){
           const ticket={};finding.current=ticket
           setOutbox(prev=>[...prev,draftKey])
           let token,sent
@@ -523,6 +542,10 @@ function App(){
             token=result?.token
             if(finding.current!==ticket||chatRef.current!==s.chat||!result)return
             if(token){sent=await send(undefined,token);return sent}
+            if(result.pick){
+              notify(tr(result.reason||'请补充目标窗口的名称或所在屏幕后再发送。'))
+              return
+            }
           }finally{
             if(token&&!sent)await act('computer',{kind:'abandon',token})
             if(finding.current===ticket)finding.current=null

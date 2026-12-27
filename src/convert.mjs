@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {failure,toolLabels,cloudBase,cloudHeaders} from './providers.mjs'
-import {ollamaFailure,localRequest,inspectModel} from './local-transport.mjs'
+import {ollamaFailure,localRequest,inspectModel,residentStoryContext} from './local-transport.mjs'
 import {localProfile} from './local-profile.mjs'
 
 const blocks=v=>Array.isArray(v)?v:typeof v==='string'?[{type:'text',text:v}]:[]
@@ -201,9 +201,22 @@ export async function localStep(req,res,opts){
   if(profile.kind==='compatible')return compatible(req,res,{...opts,profile,info,effort})
   const body=localBody(req,model,effort)
   if(opts.wordParagraphSchema&&!body.tools?.length)body.format=opts.wordParagraphSchema
+  if(opts.storySchema&&!body.tools?.length)body.format=opts.storySchema
   Object.assign(body.options,info.tuning?.options)
   body.options.num_ctx=info.localContext
-  body.options.num_predict=Math.min(body.options.num_predict,Math.floor(info.localContext/2))
+  if(opts.storySchema||opts.storyDraft){
+    const resident=await residentStoryContext(profile,body,signal,opts.storyDraft)
+    if(resident<body.options.num_ctx){
+      // Auto-tuned batch and thread counts are also runner settings. Sending
+      // them unconditionally may force a reload even when the context fits.
+      delete body.options.num_batch
+      delete body.options.num_thread
+      body.options.num_ctx=resident
+    }
+  }
+  body.options.num_predict=Math.min(body.options.num_predict,Math.floor(body.options.num_ctx/2))
+  signal?.throwIfAborted()
+  if(opts.phoneLive&&!opts.phoneLive())throw Error('手机授权已结束。')
   const upstream=await localRequest(profile,'chat',signal,body)
   const sink=new MessageSink(res,req)
   const calls=[]

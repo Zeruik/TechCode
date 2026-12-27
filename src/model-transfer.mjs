@@ -41,13 +41,13 @@ function facts(turns){
     // Keep only observations with a concrete digest and byte count. An
     // older successful write is not proof of the current contents.
     for(const i of t.items||[]){
-      if(i.kind!=='tool'||!['Write','Edit','CreateOffice'].includes(i.tool))continue
+      if(i.kind!=='tool'||!['Write','Edit','CreateOffice','CreateVideo'].includes(i.tool))continue
       if(!i.done&&!i.denied)unknown=true
       if(!recorded(i.summary))continue
       const key=path.normalize(i.summary).toLowerCase()
       seen.delete(key)
       if(i.denied||i.failed||!i.done)continue
-      const proof=i.tool==='CreateOffice'?i.office:
+      const proof=i.tool==='CreateVideo'?i.video:i.tool==='CreateOffice'?i.office:
         t.artifacts?.find(a=>a.callId===i.id&&a.verified&&a.file===i.summary)
       if(proof&&digest.test(proof.sha256)&&integer(proof.bytes))
         seen.set(key,{file:i.summary,bytes:proof.bytes,sha256:proof.sha256})

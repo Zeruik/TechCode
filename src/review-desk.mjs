@@ -1,3 +1,4 @@
+import {designedPage} from './create-office.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {presentationTarget} from './presentation-check.mjs'
@@ -392,9 +393,11 @@ export class ReviewDesk{
       const changed=recorded&&changedCopy(r,{source,identity})
       const matching=recorded&&!changed
       const page=a.page??(matching?r.page:1)
-      const {view}=inspectOffice(raw,'pptx',page,this.thumbnail&&((bytes)=>this.thumbnail(bytes,true)))
+      const doc=inspectOffice(raw,'pptx',page,this.thumbnail&&((bytes)=>this.thumbnail(bytes,true)))
+      const {view}=doc
+      const board=designedPage(doc)
       const checked=matching&&r.page===page&&view.items.some(item=>item.key===r.key)?r.key:null
-      return {view,checked,changed}
+      return {view,checked,changed,...(board?{board}:{})}
     }
     if(op==='open'){
       const page=a.page??1

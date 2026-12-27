@@ -2,7 +2,7 @@
 // by one Delegate, never a dependency inferred from proximity or model prose.
 import {runSummary,mayAffect,unconfirmedTool} from './run-projection.mjs'
 
-const actionKinds=new Set(['Read','Glob','Grep','Write','Edit','Search','WebSearch','CreateOffice','UseSkill','Bash',
+const actionKinds=new Set(['Read','Glob','Grep','Write','Edit','Search','WebSearch','CreateOffice','CreateVideo','UseSkill','Bash',
   'Schedule','AskUser','GoalStatus','Browser','Computer','Environment','TextStats','JsonCheck','Delegate'])
 const write=k=>k==='Write'||k==='Edit'
 const receipt=/^[0-9a-f]{64}$/
@@ -42,7 +42,8 @@ function actionState(i,run,proof){
   if(write(i.tool)&&proof?.file===i.summary){
     return proof.verified===true&&typeof proof.sha256==='string'&&receipt.test(proof.sha256)?'verified':'changed'
   }
-  if(i.tool==='CreateOffice'&&i.verifiedParagraphs>0&&i.office&&receipt.test(i.office.sha256))return 'verified'
+  if(i.tool==='CreateVideo'&&i.video?.frames>0&&receipt.test(i.video.sha256))return 'verified'
+  if(i.tool==='CreateOffice'&&(i.verifiedParagraphs>0||i.verifiedSlides>0)&&i.office&&receipt.test(i.office.sha256))return 'verified'
   return 'received'
 }
 const incomplete=s=>['waiting','stopping','queued','running'].includes(s)

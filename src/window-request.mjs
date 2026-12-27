@@ -64,7 +64,7 @@ export function namedButtons(request){
   const names=request.names||[request.name]
   for(const [index,app] of names.entries()){
     if(!app||aliases[normalize(app)]!==calculators||!clean[index])continue
-    const digit=/^(?:数字(?:键)?)?([零一二三四五六七八九0-9])(?:键)?$/u.exec(clean[index])?.[1]
+    const digit=/^(?:数字(?:键)?)?\s*([零一二三四五六七八九0-9])\s*(?:键|按钮)?$/u.exec(clean[index])?.[1]
     if(digit)clean[index]=String('零一二三四五六七八九'.indexOf(digit)>=0?'零一二三四五六七八九'.indexOf(digit):digit)
   }
   if(clean.every(b=>b&&b.length<=64&&!/[，,。；;？?\p{C}]/u.test(b)&&!sensitiveControl(b))) return clean

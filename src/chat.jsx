@@ -276,8 +276,13 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
   const running=t.status==='running'||queued
   const reply=t.items.filter(i=>i.kind==='text').map(i=>i.content).join('\n\n')
   const last=t.items.at(-1)
+  const studio=t.studioProgress
+  const label=studio&&({outline:'正在撰写演示稿',storyboard:'正在编排视频分镜',repair:'正在核对并修正内容',layout:'正在排版并回读演示稿',
+    localWait:'正在等待本机模型输出，可随时停止',modelWait:'正在等待模型输出，可随时停止',
+    explain:'正在梳理讲解思路',narrate:'正在合成本地旁白',encode:'正在生成视频',verify:'正在逐帧核对视频'})[studio.stage]
   const work=queued?tr('已排队')+' · '+tr(job?.reason||'等待执行')
     :job?.status==='stopping'?tr('正在停止'):pending?tr('等待确认')
+    :label?tr(label)+(studio.stage==='encode'?' · '+studio.index+' / '+studio.total:'')
     :last?.kind==='tool'&&!last.done?tr(toolName(last.tool)):tr(last?'正在回复':provider==='local'?'等待本机模型响应':'等待模型响应')
   const schedule=t.timer&&s.timers?.find(row=>row.id===t.timer)
   const files=new Set(t.items.filter(i=>i.patch&&i.done&&!i.failed).map(i=>i.summary))
@@ -310,7 +315,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
       <I icon={FileDiff} size={15}/>{tr('查看意图锁预览')}
     </button>}
     {(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name)}
-      media={t.items.filter(i=>i.tool==='CreateOffice'&&i.done&&!i.failed&&i.patch).map(i=>({id:i.id,name:i.summary,verifiedParagraphs:i.verifiedParagraphs}))}/>}
+      media={t.items.filter(i=>['CreateOffice','CreateVideo'].includes(i.tool)&&i.done&&!i.failed&&i.patch).map(i=>({id:i.id,name:i.summary,verifiedParagraphs:i.verifiedParagraphs}))}/>}
     {t.wordProgress&&t.status!=='done'&&<p className="muted inline wordProgress" role="status">
       <I icon={FileText} size={15}/>{tr('已核对草稿')} · {t.wordProgress.saved} / {t.wordProgress.total} {tr('段')}
     </p>}

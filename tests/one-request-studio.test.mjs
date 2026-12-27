@@ -1,0 +1,285 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {createServer} from 'node:http'
+import {runAgent} from '../src/framework.mjs'
+import {studioBrief} from '../src/studio-brief.mjs'
+import {readStudioSlides} from '../src/studio-verify.mjs'
+import {slideBoard} from '../src/studio-layout.mjs'
+import {narrateStory,chooseNarration} from '../src/studio-audio.mjs'
+import {illustration} from '../src/studio-art.mjs'
+import {residentStoryContext} from '../src/local-transport.mjs'
+
+const prompt='帮我做个6页的PPT，给小学生讲种子怎样发芽。'
+const titles=['一粒种子的旅行','遇见水','根先出发','向着太阳','长出真叶','画一画种子日记']
+const slides=titles.map((title,i)=>({title,bullets:i&&i<5?['观察第'+i+'天的形状','画出一处变化']:['每天看一眼，记录新发现。']}))
+const film='把刚才这份PPT做成一个18秒的竖屏视频。'
+const video='帮我做一个15秒的竖屏短视频，讲树苗成长。'
+const fakeMovie=()=>{const b=Buffer.alloc(512);b.write('ftyp',4);return b} // Host I/O tests only, no codec here.
+function studio(t,options={}){
+  const project=fs.mkdtempSync(path.join(os.tmpdir(),'tc-studio-'))
+  t.after(()=>fs.rmSync(project,{recursive:true,force:true}))
+  const requests=[],events=[],approvals=[],renders=[]
+  let respond=()=>({slides})
+  const run=async(what=prompt,opts={})=>{
+    const access=opts.access??'auto'
+    return runAgent({project,controller:new AbortController(),prompt:what,mode:'review',
+      provider:'openai',model:'gpt-6.2-astra',effort:'high',key:'sk-'+'G'.repeat(36),
+      emit:e=>events.push(e),ask:async q=>{approvals.push(q);return false},
+      liveAccess:v=>v===access,allowWrite:()=>access==='auto',allowAssist:()=>access==='assist',
+      allowFull:()=>access==='full',access,readOnly:()=>false,
+      request:async(url,{body})=>{
+        requests.push(JSON.parse(body))
+        const content=[{type:'output_text',text:JSON.stringify(respond(requests.length))}]
+        return new Response('data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'message',content}]}})+'\n\n')
+      },
+      renderMovie:async(plan,signal,notify)=>{renders.push(plan);notify(0);return fakeMovie()},
+      ...options,...opts})
+  }
+  const names=()=>fs.readdirSync(project)
+  const deck=()=>{
+    const item=events.find(e=>e.type==='tool'&&e.tool==='CreateOffice')
+    const receipt=events.find(e=>e.type==='toolResult'&&e.callId===item.callId)
+    return {status:'done',model:'gpt-6.2-astra',prompt,items:[{...item,...receipt,kind:'tool',done:true}]}
+  }
+  return {run,names,project,events,requests,renders,approvals,reply:f=>{respond=f},deck}
+}
+
+test('only fresh user requests with desktop write capability enter the one-request path',()=>{
+  const accepts=(p,opts={})=>studioBrief({prompt:p,mode:'review',...opts})
+  for(const x of [{mode:'read'},{readOnly:()=>true},{timer:{}},{chatOnly:true},{plan:true},{worker:{}},
+    {goal:{}},{companion:true},{phonePlan:true},{editor:{}},{files:['clip.txt']},{retryNotes:'again'},
+    {mediaInput:[{name:'x.png',image:true}]},{skills:['skill']},{computer:{matches:()=>true}},{hasInserts:()=>true}]){
+    assert.equal(accepts(prompt,x),undefined)
+  }
+  for(const p of ['请做一份PPT大纲','不要做视频','教我做PPT','帮我制作PPT之前先问我','写代码生成 PPT',
+    '做一段视频，发给李明','帮我做一份PPT，先给我看方案','做一个PPT和一个视频','请制作 PPT，保存为 ../坏.pptx',
+    '帮我做一个视频，照着原文件覆盖','帮我做PPT，读取项目里的文件','做一个视频脚本','make a video outline only']){
+    assert.equal(accepts(p),undefined,p)
+  }
+  assert.equal(accepts('帮我做一份八页的垃圾分类PPT').count,8)
+  assert.equal(accepts('请做一个一分钟横屏短片，讲述晚霞的来历').duration,60)
+  assert.equal(accepts('帮我做一个90秒短视频普及交通安全').error?.includes('60'),true)
+  assert.equal(accepts('做个PPT').missing,true)
+  assert.equal(accepts(video).portrait,true)
+})
+
+test('one short model request becomes editable verified pages and a local movie without another call',async t=>{
+  const q=studio(t)
+  await q.run()
+  assert.equal(q.requests.length,1)
+  assert.equal(q.requests[0].tools?.length??0,0)
+  assert.equal(q.approvals.length,0)
+  assert.deepEqual(q.names(),[titles[0]+'.pptx'])
+  const prev=q.deck(),receipt=prev.items[0]
+  assert.equal(receipt.verifiedSlides,slides.length)
+  assert.deepEqual(readStudioSlides(q.project,receipt.summary,receipt.office),slides)
+  assert.ok(new Set(slides.map((s,i)=>slideBoard(s,i,6,'field').layout)).size>=3)
+  await q.run(film,{turns:[prev,{prompt:film}]})
+  assert.equal(q.requests.length,1)
+  assert.equal(q.approvals.length,0)
+  assert.equal(q.names().length,2)
+  assert.equal(q.renders[0].width,720)
+  assert.equal(q.renders[0].frames,432)
+  assert.deepEqual(q.renders[0].slides,slides)
+  assert.equal(q.events.find(e=>e.video)?.video.frames,432)
+})
+
+test('only a valid model answer may produce one new local file, never a model-chosen path',async t=>{
+  const q=studio(t)
+  q.reply(n=>n===1?{slides:slides.slice(0,-1)}:{file_path:'../elsewhere.pptx',slides})
+  await q.run()
+  assert.equal(q.requests.length,2)
+  assert.deepEqual(q.names(),[titles[0]+'.pptx'])
+  const before=fs.readFileSync(path.join(q.project,q.names()[0]))
+  await q.run()
+  assert.deepEqual(q.names().sort(),[titles[0]+'-2.pptx',titles[0]+'.pptx'].sort())
+  assert.deepEqual(fs.readFileSync(path.join(q.project,titles[0]+'.pptx')),before)
+  const count=q.requests.length
+  await assert.rejects(q.run(prompt+'保存为《'+titles[0]+'.pptx》。'),/已经存在/)
+  assert.equal(q.requests.length,count)
+  q.reply(()=>({slides:slides.map(()=>slides[0])}))
+  await assert.rejects(q.run(),/重复/)
+  assert.equal(q.requests.length,count+2)
+  assert.equal(q.names().length,2)
+})
+
+test('denial, interruption, revocation or late drafts do not get movie bytes written',async t=>{
+  const q=studio(t)
+  q.reply(()=>({slides:slides.slice(0,4)}))
+  await assert.rejects(q.run(video,{access:'ask'}),/取消/)
+  assert.equal(q.approvals[0].tool,'CreateVideo')
+  assert.equal(q.renders.length,0)
+  const controller=new AbortController()
+  await assert.rejects(q.run(video,{controller,renderMovie:async()=>{controller.abort();return fakeMovie()}}),{name:'AbortError'})
+  let granted=true
+  await assert.rejects(q.run(video,{allowWrite:()=>granted,renderMovie:async()=>{granted=false;return fakeMovie()}}),/权限/)
+  let added=false
+  await assert.rejects(q.run(video,{hasInserts:()=>added,renderMovie:async()=>{added=true;return fakeMovie()}}),/补充/)
+  await assert.rejects(q.run(video,{renderMovie:async()=>Buffer.alloc(88)}),/格式/)
+  assert.deepEqual(q.names(),[])
+  assert.ok(!q.events.some(e=>e.video))
+})
+
+test('movie conversion only uses a matching receipt from the same active conversation, even after rendering',async t=>{
+  const q=studio(t)
+  await q.run()
+  const prev=q.deck(),opts={turns:[prev,{prompt:film}]}
+  for(const blocked of [{status:'stopped'},{omitMemory:true},{borrowed:true},{originProject:'legacy'},{companion:true},
+    {model:'other'},{queued:true},{inserts:['follow']},{transferred:true},{worker:true},{timer:true}]){
+    await assert.rejects(q.run(film,{turns:[{...prev,...blocked},{prompt:film}]}),/演示稿/)
+  }
+  const file=path.join(q.project,q.names()[0])
+  const change=()=>{const bytes=fs.readFileSync(file);bytes[50]^=1;fs.writeFileSync(file,bytes)}
+  await assert.rejects(q.run(film,{...opts,renderMovie:async()=>{change();return fakeMovie()}}),/变更/)
+  await assert.rejects(q.run(film,opts),/变更/)
+  assert.equal(q.requests.length,1)
+  assert.deepEqual(q.names(),[titles[0]+'.pptx'])
+})
+
+test('the presentation writer receives exactly the selected pages and no unrestricted tools',async t=>{
+  const q=studio(t)
+  const p='根据这份PDF做6页PPT，讲种子的生长。'
+  const pdf={name:'观察.pdf',pdfScope:'2',pdfHash:'a'.repeat(64),
+    text:'[PDF 1 / 3]\nHIDDEN-61\n[PDF 2 / 3]\nFIELD-64 种子的旅行\n[PDF 3 / 3]\nHIDDEN-73'}
+  await q.run(p,{mediaInput:[pdf]})
+  const body=JSON.stringify(q.requests[0])
+  assert.match(body,/FIELD-64/)
+  assert.doesNotMatch(body,/HIDDEN/)
+  assert.equal(q.requests[0].tools?.length||0,0)
+  await assert.rejects(q.run(p,{mediaInput:[{...pdf,pdfScope:''}]}),/选择/)
+  assert.equal(q.requests.length,1)
+})
+
+test('resident model reuse is limited to small isolated turns with auto tuning',async t=>{
+  let probes=0
+  const app=createServer((req,res)=>{
+    probes++
+    assert.equal(req.url,'/api/ps')
+    assert.equal(req.method,'GET')
+    res.end(JSON.stringify({models:[{model:'story:1b',size:2200000,details:{format:'gguf'},context_length:2048}]}))
+  })
+  await new Promise(ok=>app.listen(0,'127.0.0.1',ok))
+  t.after(()=>app.close())
+  const profile={kind:'ollama',model:'story:1b',tune:true,url:'http://127.0.0.1:'+app.address().port}
+  const body={options:{num_ctx:8192},messages:[{role:'user',content:prompt}],model:profile.model,think:false,
+    format:{properties:{slides:{maxItems:6}}}}
+  const probe=(o={},p={})=>residentStoryContext({...profile,...p},{...body,...o},new AbortController().signal)
+  assert.equal(await probe(),2048)
+  assert.equal(await probe({format:{properties:{slides:{maxItems:8}}},messages:[{role:'user',content:'讲稿示例'.repeat(90)}]}),2048)
+  assert.equal(await probe({messages:[{content:'大的报告'.repeat(500)}]}),8192)
+  assert.equal(await probe({think:true}),8192)
+  assert.equal(await probe({tools:[{}]}),8192)
+  assert.equal(await probe({},{layers:0}),8192)
+  assert.equal(await probe({},{tune:false}),8192)
+  assert.equal(probes,3)
+  assert.equal(body.options.num_ctx,8192)
+})
+
+test('a missing subject binds at most one immediate reply, with no stale write permission',async t=>{
+  const q=studio(t),model='gpt-6.2-astra'
+  const first={id:'a',prompt:'帮我做个PPT',status:'done',mode:'review',access:'auto',at:1000,model}
+  await q.run(first.prompt)
+  assert.equal(q.requests.length,0)
+  assert.equal(q.events.filter(e=>e.type==='studioQuestion').length,1)
+  const prev={...first,studioQuestion:true},reply={prompt:'主题是种子发芽，给小学生讲。',at:2000,id:'b',model,mode:'review',access:'auto'}
+  const ctx={...reply,turns:[prev,reply]}
+  for(const p of ['你好','先不做了','算了','你是谁','谢谢','先问我','换个问题','可以吗','打开应用','明天天气怎么样','你能做啥呀']){
+    assert.equal(studioBrief({...ctx,prompt:p}),undefined,p)
+  }
+  for(const opts of [{queued:true},{access:'ask'},{at:9000000},{model:'other'},{turns:[first,reply]},
+    ...['timer','borrowed','transferred','originProject','omitMemory','companion'].map(k=>({turns:[{...prev,[k]:true},reply]}))]){
+    assert.equal(studioBrief({...ctx,...opts}),undefined,JSON.stringify(opts))
+  }
+  assert.equal(studioBrief({...ctx,prompt:'种子发芽'}).format,'pptx')
+  await q.run(reply.prompt,ctx)
+  assert.equal(q.requests.length,1)
+  assert.match(JSON.stringify(q.requests),/种子发芽/)
+  assert.equal(q.approvals.length,0)
+  assert.deepEqual(q.names(),[titles[0]+'.pptx'])
+})
+
+test('an explicit previous-answer conversion gets only the last visible reply, not execution details',async t=>{
+  const q=studio(t)
+  const prior={status:'done',model:'gpt-6.2-astra',prompt:'INTERNAL-OLD',items:[
+    {kind:'tool',text:'INTERNAL-EVIDENCE'},{kind:'text',content:'种子的生长过程 FIELD-7311'}]}
+  const ask='把你刚才的回复做成6页PPT'
+  await q.run(ask,{turns:[prior,{prompt:ask}]})
+  assert.equal(q.requests.length,1)
+  assert.match(JSON.stringify(q.requests),/FIELD-7311/)
+  assert.doesNotMatch(JSON.stringify(q.requests),/INTERNAL-/)
+  await assert.rejects(q.run(ask,{turns:[{...prior,omitMemory:true},{prompt:ask}]}),/可用范围/)
+  assert.equal(q.requests.length,1)
+})
+
+const duo='帮我做个6页的PPT，再配一个24秒带旁白的竖屏视频，给小学生讲种子怎样发芽。'
+const simpleVoice=async plan=>({pcm:new Uint8Array(32000*plan.frames/plan.fps),cuts:[0,96,192,288,384,480,576]})
+test('a second deliverable must be explicit and comes from the independently reopened first output',async t=>{
+  const q=studio(t)
+  for(const s of ['做一个讲解PPT和视频区别的短片','做6页的月相PPT或者一个30秒视频','做一个PPT和一个视频二选一，讲植物','做一份关于视频色彩的PPT'])
+    assert.equal(studioBrief({mode:'review',prompt:s})?.companionFormat,undefined,s)
+  const p='帮我做一个6页种子萌发PPT和一个20秒的科普短视频'
+  assert.equal(studioBrief({mode:'review',prompt:p})?.companionFormat,'mp4')
+  assert.match(studioBrief({mode:'review',prompt:p.replace('20秒','5秒')}).error,/每页/)
+  q.reply(()=>({slides:slides.map(s=>({...s,bullets:s.bullets.slice(0,1)}))}))
+  await q.run(duo,{narrateStory:simpleVoice})
+  assert.equal(q.requests.length,1)
+  assert.equal(q.approvals.length,0)
+  assert.equal(q.renders.length,1)
+  assert.equal(q.renders[0].width,720)
+  assert.deepEqual(q.names().sort(),[titles[0]+'.mp4',titles[0]+'.pptx'])
+  const receipt=q.deck().items[0]
+  assert.deepEqual(q.renders[0].slides,readStudioSlides(q.project,receipt.summary,receipt.office))
+  assert.equal(q.events.filter(e=>e.type==='toolResult'&&!e.failed).length,2)
+  assert.equal(q.events.find(e=>e.video)?.video?.narration,true)
+})
+test('a failed second output does not erase the first or claim a joint success',async t=>{
+  const q=studio(t)
+  q.reply(()=>({slides:slides.map(s=>({...s,bullets:s.bullets.slice(0,1)}))}))
+  await assert.rejects(q.run(duo),/旁白/)
+  assert.deepEqual(q.names(),[titles[0]+'.pptx'])
+  assert.equal(q.events.filter(e=>e.type==='toolResult'&&!e.failed).length,1)
+  assert.equal(q.events.filter(e=>e.type==='toolResult'&&e.failed).length,1)
+  assert.equal(q.renders.length,0)
+  assert(!q.events.some(e=>e.video))
+})
+test('per-shot local narration keeps all spoken words, erases temporary buffers and can be stopped',async()=>{
+  const signals=[],calls=[]
+  let closed=0
+  const voice=()=>({
+    async render(line){
+      calls.push(line)
+      const pcm=new Uint8Array(new Int16Array(2000+calls.length*2000).fill(1000).buffer)
+      signals.push(pcm)
+      return {pcm}
+    },
+    close(){closed++}
+  })
+  const plan={slides,frames:24*18,fps:24}
+  const abort=new AbortController()
+  const {pcm,cuts}=await narrateStory(plan,abort.signal,voice)
+  assert.equal(pcm.length,32000*18)
+  assert.equal(cuts.at(-1),plan.frames)
+  assert.equal(cuts.length,slides.length+1)
+  assert.equal(closed,1)
+  assert.deepEqual(calls,chooseNarration(slides,18).lines)
+  assert(signals.every(a=>!a.some(Boolean)))
+  for(let i=1;i<cuts.length;i++)assert(pcm.subarray(Math.round(32000*cuts[i-1]/24),Math.round(32000*cuts[i]/24)).some(Boolean))
+  await assert.rejects(narrateStory({...plan,frames:24},abort.signal,voice),/时长/)
+  await assert.rejects(narrateStory(plan,abort.signal,()=>({async render(){return {pcm:new Uint8Array(6400)}},close(){closed++}})),/旁白/)
+  abort.abort()
+  await assert.rejects(narrateStory(plan,abort.signal,voice),{name:'AbortError'})
+  assert.equal(closed,3)
+  assert(signals.every(a=>!a.some(Boolean)))
+})
+test('motion, deck and preview artwork stay within their reserved boxes',()=>{
+  for(const kind of ['phases','moon','lamp','stargaze','planet','insect','seed','rain','roots','grove','tree','sprout','city','sea','book','network','ribbons','process','focus','compass']){
+    for(let i=0;i<=20;i++){
+      const ops=illustration(kind,'ink',0,0,400,i/20)
+      assert.ok(ops.length>1,kind)
+      for(const {x,y,w,h} of ops)assert.ok(w>0&&h>0&&x>=0&&y>=0&&x+w<=400&&y+h<=400,[kind,i,x,y,w,h].join(' '))
+    }
+  }
+})

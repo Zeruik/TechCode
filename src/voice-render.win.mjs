@@ -16,6 +16,7 @@ try{
   $v=$voice.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -eq $env:TC_LOCALE -and $_.VoiceInfo.Name.StartsWith('Microsoft') } | Select-Object -First 1
   if(!$v){throw 'voice unavailable'}
   $voice.SelectVoice($v.VoiceInfo.Name)
+  $voice.Rate=[int]$env:TC_SPEECH_RATE
   $out=[IO.BinaryWriter]::new([Console]::OpenStandardOutput())
   while($null -ne ($line=$inputLines.ReadLine())){
     $chunks=$line | ConvertFrom-Json
@@ -57,7 +58,8 @@ function decode(data,ends){
 // Reuse a serial, in-memory renderer only within one explicit call.
 // Discard the worker with a cancelled job, so partial PCM can never be
 // mistaken for the next answer.
-export function localNarrator(language){
+export function localNarrator(language,rate=0){
+  if(!Number.isInteger(rate)||rate<0||rate>3)throw Error(unavailable)
   const locale=({'zh-CN':'zh-CN',zh:'zh-CN',en:'en-US','en-US':'en-US',de:'de-DE',fr:'fr-FR',ja:'ja-JP',es:'es-ES'})[language]
   if(process.platform!=='win32'||typeof locale!=='string')throw Error(unavailable)
   const root=process.env.SystemRoot,cwd=path.join(root,'System32')
@@ -81,7 +83,7 @@ export function localNarrator(language){
     if(closed)throw Error(unavailable)
     if(worker)return worker
     const child=spawn(path.join(home,'powershell.exe'),['-NoProfile','-NoLogo','-NonInteractive','-Command',script],
-      {cwd,windowsHide:true,env:{SystemRoot:root,windir:root,Path:cwd,PSModulePath:path.join(home,'Modules'),TC_LOCALE:locale}})
+      {cwd,windowsHide:true,env:{SystemRoot:root,windir:root,Path:cwd,PSModulePath:path.join(home,'Modules'),TC_LOCALE:locale,TC_SPEECH_RATE:String(rate)}})
     const handle=worker={child}
     const fail=()=>discard(handle)
     child.on('error',fail);child.stdin.on('error',fail);child.stdout.on('error',fail)

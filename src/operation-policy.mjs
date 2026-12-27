@@ -1,3 +1,5 @@
+import {studioBrief,validStudioName} from './studio-brief.mjs'
+
 // Host decisions for short-lived desktop tasks. The model chooses the next
 // tool and target, never the scope of the grant. Re-evaluate at dispatch.
 const sensitive=/同意|签署|允许|授权|批准|启用权限|确定|确认|继续安装|保存|写入|另存|覆盖|替换|关闭|退出|注销|登录|注册|信任|同步|分享|发送|转发|提交|发布|下单|上传|下载|付款|支付|扣款|绑定|连接账户|验证码|密码|密钥|购买|转账|复制|剪切|粘贴|拷贝|重置|恢复出厂|删除|移除|丢弃|清空|格式化|清除历史|销毁|安装|卸载|更新软件|运行|执行|重启|关机|禁用|订阅|打开链接|验证|发帖|调用|copy|paste|pay|send|delete|install|confirm|allow|submit|password|purchase|sign[ -]?in|\b(?:ok|yes|accept|agree|grant|run|execute|reset|enable|trust|approve|open link|remove|install|uninstall|upload|download|share|save|bind|sync|publish|order|transfer|logout|login|wipe|subscribe|overwrite|update|restart|discard|exit|close|cut|erase|clear|replace|signature|log in)\b/iu
@@ -61,8 +63,19 @@ const formats=[
 ]
 // The permit belongs to the host request. Do not infer a request to create
 // another output from a tool call, a prior reply, or a filename in a document.
+export function newStudioGrant(c,name,issued=false){
+  if(!valid(c)||!validStudioName(name))return
+  const task=studioBrief(c)
+  if(!task||task.missing||task.error||task.name&&task.name!==name||
+    ![task.format,task.companionFormat].some(ext=>ext&&name.toLowerCase().endsWith('.'+ext)))return
+  if(c.allowFull?.())return 'full'
+  if(/先问|不|别|暂缓|批准|确认|只看|先看|审核|预览|草稿|等一下|[?？]|before|ask me|preview|confirm|wait/iu.test(c.prompt))return
+  if(c.liveAccess?.('auto')&&c.allowWrite?.())return 'auto'
+  if(c.liveAccess?.('assist')&&(issued||c.allowAssist?.()))return 'assist'
+}
 export function newOfficeGrant(c,name,issued=false){
   if(!valid(c)||!c.firstOfficeOutput||c.goal||c.hasInserts?.())return
+  if(c.slideDesign)return newStudioGrant(c,name,issued)
   if(!/^[\p{L}\p{N}][\p{L}\p{N} _()（）-]{0,95}\.(?:docx|xlsx|pptx)$/iu.test(name)||
     /^(?:con|prn|aux|nul|com\d|lpt\d)\./iu.test(name))return
   const prompt=String(c.prompt||'').trim()

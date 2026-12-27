@@ -126,6 +126,8 @@ export class Jobs{
         }
       }
       else if(e.type==='wordProgress'&&!e.worker)t.wordProgress=e.wordProgress
+      else if(e.type==='studioProgress'&&!e.worker)t.studioProgress={stage:e.stage,total:e.total,index:e.index}
+      else if(e.type==='studioQuestion'&&!e.worker&&!t.companion&&!t.timer)t.studioQuestion=true
       else if(e.type==='intentDraft'&&!e.worker){
         t.intentDraft=true
         if(e.needsSource)t.intentSourceMissing=true
@@ -209,7 +211,9 @@ export class Jobs{
       else if(e.type==='toolResult'){
         const item=find(e.callId)
         if(item){
-          if(e.office&&(t.goal||(!e.failed&&e.verifiedParagraphs)))item.office=e.office
+          if(e.office&&(t.goal||(!e.failed&&(e.verifiedParagraphs||e.verifiedSlides))))item.office=e.office
+          if(!e.failed&&e.verifiedSlides)item.verifiedSlides=e.verifiedSlides
+          if(!e.failed&&e.video)item.video=e.video
           if(!e.failed&&e.verifiedParagraphs)item.verifiedParagraphs=e.verifiedParagraphs
           if(!e.failed&&e.wordProgress&&!item.worker)t.wordProgress=e.wordProgress
           item.failed=e.failed;item.done=true;item.end=Date.now()

@@ -115,6 +115,21 @@ function Pdf({bytes,width,zoom,words,write,notify}){
     <div className="pageNav"><IconBtn label="上一页" icon={ChevronLeft} disabled={page===1} onClick={()=>P(page-1)}/>
       {page} / {pdf?.numPages||'…'}<IconBtn label="下一页" icon={ChevronRight} disabled={!pdf||page>=pdf.numPages} onClick={()=>P(page+1)}/></div></>
 }
+function StudioSlide({board}){
+  return <svg className="studioSlide" viewBox="0 0 1280 720" width="100%" role="img"
+    aria-label={board.ops.find(s=>s.id===2)?.text} style={{display:'block',background:'#'+board.bg}}>
+    {board.ops.map((s,n)=>{
+      const {x,y,w,h}=s,fill='#'+s.color
+      if(s.type==='text')return <text key={n} fill={fill} fontWeight={s.bold?700:400} fontSize={s.size}
+        fontFamily={'Aptos, "Microsoft YaHei", system-ui, sans-serif'}>
+        {s.lines.map((line,j)=><tspan key={j} x={x} y={y+h/2+(j-(s.lines.length-1)/2)*1.32*s.size+.35*s.size}>{line}</tspan>)}
+      </text>
+      if(s.type==='ellipse')return <ellipse key={n} fill={fill} cx={x+w/2} cy={y+h/2} rx={w/2} ry={h/2}/>
+      if(s.type==='poly')return <polygon key={n} fill={fill} points={s.points.map(([a,b])=>(x+a*w)+','+(y+b*h)).join(' ')}/>
+      return <rect key={n} fill={fill} x={x} y={y} width={w} height={h}/>
+    })}
+  </svg>
+}
 function SlideReader({data,zoom,onPage,onText}){
   const {view,checked,changed}=data
   const marked=checked&&view.items.find(row=>row.key===checked)
@@ -133,9 +148,9 @@ function SlideReader({data,zoom,onPage,onText}){
         {marked.rect&&<code>{coordinate(marked)}</code>}
       </div>}
       <div style={zoom?{width:zoom*100+'%'}:undefined}>
-        <MapSlide view={view} focused={checked}/>
+        {data.board?<StudioSlide board={data.board}/>:<MapSlide view={view} focused={checked}/>}
       </div>
-      <small>位置示意 · 仅限本页</small>
+      <small>{data.board?'版式预览 · 字体以办公软件为准':'位置示意 · 仅限本页'}</small>
       {view.items.some(row=>row.kind==='picture'&&!row.thumb)&&<small>部分图片仅显示位置，请按对象编号核对。</small>}
       <ul>{view.items.filter(row=>row.text||row.kind==='picture').map(row=>
         <li key={row.key} className={checked===row.key?'marked':''}>

@@ -72,6 +72,7 @@ public class WindowLink : Form {
     public int process;
     internal IntPtr handle,keypad;
     internal int keypadOwner;
+    internal bool pinned;
   }
   IntPtr h, focus, nonce;
   int process;
@@ -394,6 +395,11 @@ public class WindowLink : Form {
       h=w.handle;process=w.process;focus=h;entries.Clear();
       if(a.ContainsKey("monitor"))armDisplay((string)a["monitor"]);
       buttonsOnly=a.ContainsKey("named");
+      if(a.ContainsKey("pinned"))foreach(string key in (System.Collections.IEnumerable)a["pinned"]){
+        var target=granted.Find(item=>item.id==key);
+        require(buttonsOnly&&target!=null);
+        target.pinned=true;
+      }
       if(buttonsOnly||indicators.Count>0)armIndicators();
       check();Show();ShowWindow(Handle,4);require(IsWindowVisible(Handle));Refresh();
       if(a.ContainsKey("hostPid")&&a.ContainsKey("hostWindow"))watchHost((int)a["hostPid"],(string)a["hostWindow"]);

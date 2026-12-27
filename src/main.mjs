@@ -18,6 +18,8 @@ import fs from 'node:fs'
 import {Store,Vault} from './store.mjs'
 import {profileDirectory,defaultProject,prepareProject,installData} from './profile.mjs'
 import {readPdf} from './pdf-reader.mjs'
+import {renderMovie} from './studio-renderer.mjs'
+import {narrateStory} from './studio-audio.mjs'
 import {MobileModels} from './mobile-models.mjs'
 import {CompanionPool} from './companion-pool.mjs'
 import {confirmedRelay} from './mobile-preference.mjs'
@@ -65,7 +67,8 @@ import {Updates} from './update.mjs'
 import {installedTarget,installNative} from './native-update.mjs'
 import {WebPanel} from './browser.mjs'
 import {Computer} from './desktop.mjs'
-import {windowRequest,resolveWindows,namedButtons} from './window-request.mjs'
+import {namedButtons} from './window-request.mjs'
+import {quickScreenRequest,resolveScreenIntent} from './screen-intent.mjs'
 import {ordinaryWrite} from './ordinary-write.mjs'
 import {verifyPresentation} from './presentation-check.mjs'
 import {desktopLaunchApps,launchDesktopApp} from './desktop-launch.mjs'
@@ -639,15 +642,17 @@ async function action(op,a={}){
             return state()
           }
           if(a.kind==='named'){
-            const request=windowRequest(a.prompt),buttons=namedButtons(request)
+            const request=quickScreenRequest(a.prompt),buttons=namedButtons(request)
             if(!buttons||!matches(context,a.scope)||context.mode!=='review'||!['auto','full'].includes(context.access))throw Error()
-            const {unique,hits}=resolveWindows(await listWindows(),request)
+            const rows=await listWindows(),screens=await computer.monitors()
             check()
-            if(!unique||hits.some(w=>!w.fitsScreen)){computer.stop();return {pick:true}}
-            await computer.monitors()
-            check()
+            const {unique,hits,missing}=resolveScreenIntent(rows,request,screens)
+            if(!unique||hits.some(w=>!w.fitsScreen||!screens.some(m=>m.id===w.monitor)||/^NVIDIA Overlay$/i.test(w.app))){
+              computer.stop()
+              return {pick:true,reason:!unique?(missing?'没找到指定窗口。请先打开应用，或补充准确的窗口名和屏幕。':'窗口有重名或指向同一窗口，请补充不同的窗口名或屏幕。'):'窗口不在可操作范围内，请将它完整放在一块屏幕内。'}
+            }
             const ids=hits.map(w=>w.id)
-            await computer.select({id:ids[0],ids,guide:false,auto:true,named:{buttons,prompt:a.prompt}},context,()=>{check();return true},false,win.getNativeWindowHandle().readUInt32LE(0).toString())
+            await computer.select({id:ids[0],ids,guide:false,auto:true,named:{buttons,prompt:a.prompt,request}},context,()=>{check();return true},false,win.getNativeWindowHandle().readUInt32LE(0).toString())
             return {token:computer.link.token}
           }
           const result=a.kind==='picker'?{rows:await listWindows(),ids:[]}:await launchDesktopApp(a.id,{listWindows,signal:controller.signal})
@@ -1514,7 +1519,7 @@ async function start(){
   titles=new Titles(store,jobs,request,metrics,emit)
   jobs.nameChat=(id,key)=>titles.run(id,key).catch(()=>{})
 
-  jobs.runtime={discover:scan,readPdf,
+  jobs.runtime={discover:scan,readPdf,renderMovie,narrateStory,
     accountMCP:{tools:()=>accounts.tools(),run:(...args)=>accounts.run(...args)},
     skillOptions:(c,row)=>({permitted:reviews.permitted(extensionScope(c),row),enabled:onDemand(store.prefs,row)}),
     skillCatalog:c=>store.prefs.enabledSkills?.length?scan(c.project):bundledSkills(),

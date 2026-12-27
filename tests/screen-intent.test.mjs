@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {screenIntent,resolveScreenIntent} from '../src/screen-intent.mjs'
+import {screenIntent,quickScreenRequest,resolveScreenIntent} from '../src/screen-intent.mjs'
 import {namedButtons,matchingWindows} from '../src/window-request.mjs'
 
 const displays=[
@@ -24,7 +24,32 @@ test('after enablement, plain spoken directions bind only named controls in the 
     assert.equal(result?.unique,true,s)
     assert.deepEqual(result.hits,[a,b],s)
     assert.deepEqual(namedButtons(screenIntent(s)),['增加','签到'],s)
+    assert.deepEqual(quickScreenRequest(s),screenIntent(s),s)
   }
+})
+test('direct send uses the same labels and monitor order for verb-first or verb-last speech',()=>{
+  for(const prompt of [
+    '先点击右屏上的兰花计数器里的「增加」按钮，再点一下左屏的雪松面板中的签到。',
+    '请把主屏的兰花计数器里的增加点一下，然后把另一块屏幕的雪松面板的签到按一下。',
+    '请你帮我先在右屏的兰花计数器点击一下增加，再去左屏的雪松面板按下签到。'
+  ]){
+    const request=quickScreenRequest(prompt)
+    assert.deepEqual(namedButtons(request),['增加','签到'],prompt)
+    assert.deepEqual(resolveScreenIntent(rows,request,displays)?.hits,[a,b],prompt)
+  }
+  assert.deepEqual(namedButtons(quickScreenRequest('请点击计算器中的数字 7')),['7'])
+  assert.deepEqual(namedButtons(quickScreenRequest('在记事本里点击「查看」')),['查看'])
+})
+test('auto discovery never grants controls to questions, examples, negations or multi-match guesses',()=>{
+  for(const prompt of [
+    '你能在计算器点击七吗','不要点一下计算器里的数字七','在计算器点一下七？','把例子翻译一下：在计算器点击七',
+    '如果方便，点击计算器中的七','请在计算器点击七，示例而已','去主屏找一个窗口','请自己决定按哪个','点击提交',
+    '在兰花计数器点击增加，然后去雪松面板点击同意','请帮我在计算器点一下七\n再点八','指一下计算器里的七',
+    '只想看看记事本','找到记事本并关闭','在雪松面板点一下保存','点击记事本里面的粘贴'
+  ])assert.equal(quickScreenRequest(prompt),undefined,prompt)
+  const request=quickScreenRequest('点击左屏的雪松面板里的签到')
+  assert.deepEqual(resolveScreenIntent([...rows,win('Cedar2','aux','雪松面板')],request,displays).hits,[])
+  assert.deepEqual(resolveScreenIntent([...rows,win('Cedar2','main','雪松面板')],request,displays).hits,[b])
 })
 test('physical sides are independent from numbering, DPI, and the primary monitor',()=>{
   const same=[a,{...a,monitor:'aux'}]

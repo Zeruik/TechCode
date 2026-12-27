@@ -5,6 +5,7 @@ import {statSync} from 'node:fs'
 import path from 'node:path'
 import {localEndpoint,localProfile,localPresets,endpointKey} from './local-profile.mjs'
 import {validateModel} from './providers.mjs'
+import {estimate} from './context.mjs'
 
 const unreachable='本机服务不可用，请检查地址、端口和服务状态。'
 const invalid='本机模型列表无效。'
@@ -21,7 +22,7 @@ export function ollamaFailure(reason){
 }
 export function localRequest(service,op,signal,body){
   const {kind,url}=localEndpoint(service)
-  const routes=kind==='ollama'?{list:'/api/tags',show:'/api/show',chat:'/api/chat'}:
+  const routes=kind==='ollama'?{list:'/api/tags',show:'/api/show',chat:'/api/chat',resident:'/api/ps'}:
     {list:'/models',chat:'/chat/completions'}
   if(!Object.hasOwn(routes,op))throw Error(unreachable)
   const target=new URL(url+routes[op]),client=target.protocol==='https:'?https:http
@@ -70,6 +71,32 @@ function idOf(x,ollama){
     if(ollama&&(x.details?.format!=='gguf'||!(x.size>1000000)||x.capabilities&&!x.capabilities.includes('tools')))return null
     return id
   }catch{return null}
+}
+// A small, independent writing job can fit in the selected model's already
+// loaded context. Asking for a larger allocation can block behind other clients.
+// Never change the profile, wake another model or shorten a conversation.
+export async function residentStoryContext(profile,body,signal,draft=false){
+  const cap=body.options.num_ctx
+  const pages=draft&&!body.format?3:body.format?.properties?.slides?.maxItems
+  if(!profile.tune&&profile.context!==0||profile.kind!=='ollama'||profile.layers!=null||body.think!==false||
+    !Number.isSafeInteger(pages)||pages<1||pages>16||body.tools?.length||
+    body.messages.some(m=>m.images||m.tool_calls)||body.model!==profile.model)return cap
+  // Count mixed Chinese/Latin text with the same conservative estimator as
+  // chat, plus headroom for the chat template. UTF-8 byte count alone often
+  // forces a new runner for a few hundred Chinese characters.
+  const serialized=JSON.stringify(body.messages)
+  const input=Math.min(Buffer.byteLength(serialized),Math.ceil(estimate(serialized)*1.6))+144
+  // A tightly bounded three-point slide needs room for text and JSON.
+  // Do not reduce the context if either half (input or output) would be tight.
+  const reserve=96+104*pages
+  if(input+reserve>=cap)return cap
+  try{
+    const list=await json(profile,'resident',AbortSignal.any([signal,AbortSignal.timeout(650)]))
+    const loaded=list.models.filter(m=>idOf(m,true)===body.model)
+    const ctx=loaded[0]?.context_length
+    if(loaded.length===1&&Number.isSafeInteger(ctx)&&ctx>=Math.max(2048,input+reserve,reserve*2)&&ctx<cap)return ctx
+  }catch{signal.throwIfAborted()}
+  return cap
 }
 const strengths=['none','enabled','low','medium','high','xhigh','max']
 function knownLevels(options){

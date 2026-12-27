@@ -312,7 +312,8 @@ export class Computer {
     if(!d.registered){this.stop();throw Error('请先释放快捷键 Ctrl+Alt+F8。')}
     try{
       if(!armed)try{d.escape=!guide&&!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
-      const armedResult=await d.helper.run({op:'arm',id,guide,...(catalogue?{catalogue:true}:{}),...(named?{named:true}:{}),escape:!guide&&d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge},{lease:lease.id,sequence:0,remaining:Math.ceil(lease.left())})
+      const pinned=named?selected.filter((key,i)=>named.request?.qualifiers?.[i]):[]
+      const armedResult=await d.helper.run({op:'arm',id,guide,...(catalogue?{catalogue:true}:{}),...(named?{named:true}:{}),...(pinned.length?{pinned}:{}),escape:!guide&&d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge},{lease:lease.id,sequence:0,remaining:Math.ceil(lease.left())})
       if(armedResult?.blocked==='foreground')throw Error('请先点击 TechCode 窗口回到前台，再刷新列表并重新选择窗口。')
       if(armedResult!==true||this.link!==d||!check())throw Error(lost)
       lease.valid()

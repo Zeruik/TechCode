@@ -9,6 +9,8 @@ import {inside} from './paths.mjs'
 import {checkSecrets,checkPageSerial} from './attachments.mjs'
 import {readWordDrafts} from './word-drafts.mjs'
 import {wordFigures} from './word-figures.mjs'
+import {slideBoard,slideArtwork} from './studio-layout.mjs'
+import {readStudioSlides} from './studio-verify.mjs'
 
 const office='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -77,7 +79,12 @@ function textBox(id,name,x,y,cx,cy,body){
 function runText(value,size,bold=false){
   return '<a:r><a:rPr lang="zh-CN" sz="'+size+'"'+(bold?' b="1"':'')+' dirty="0"/><a:t>'+esc(value)+'</a:t></a:r>'
 }
-function slideXml({title,bullets=[],index}){
+function slideXml({title,bullets=[],index},design,total){
+  if(design){
+    const {background,shapes}=slideArtwork(slideBoard({title,bullets},index-1,total,design),esc)
+    return '<p:sld xmlns:a="'+a+'" xmlns:r="'+office+'" xmlns:p="'+p+'"><p:cSld>'+background+'<p:spTree>'+spTree+
+      shapes+'</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>'
+  }
   const titlePara='<a:p><a:pPr algn="l"><a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr>'+runText(title,4000,true)+'</a:p>'
   const body=bullets.length?bullets.map(b=>'<a:p><a:pPr marL="342900" indent="-342900"><a:spcAft><a:spcPts val="600"/></a:spcAft><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>'+runText(b,2000)+'</a:p>').join(''):
     '<a:p>'+runText('',2000)+'</a:p>'
@@ -85,6 +92,23 @@ function slideXml({title,bullets=[],index}){
     textBox(2,'Title',838200,457200,10515600,1325563,titlePara)+
     textBox(3,'Body',838200,1984375,10515600,3972238,body)+
     '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>'
+}
+// Desktop-only preview. Reconstruct only a page whose complete DrawingML
+// matches our renderer. Foreign shapes, edits or effects use the normal viewer.
+export function designedPage({parts,view}){
+  if(view.width!==12192000||view.height!==6858000||view.total>50)return
+  const bytes=parts['ppt/slides/slide'+view.page+'.xml']
+  if(!bytes||bytes.length>200000)return
+  const xml=new TextDecoder().decode(bytes)
+  const [title,...bullets]=view.items.map(s=>s.text).filter(Boolean)
+  if(!title||title.length>54||bullets.length>5||!xml.includes('name="Art '))return
+  try{
+    for(const design of ['field','orbit','tide','ember','ink']){
+      const input={title,bullets,index:view.page}
+      const exact='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+slideXml(input,design,view.total)
+      if(exact===xml)return slideBoard(input,view.page-1,view.total,design)
+    }
+  }catch{/* Edited or unsupported pages retain the position/reading view. */}
 }
 function themeXml(){
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
@@ -108,7 +132,7 @@ function themeXml(){
     '<a:solidFill><a:schemeClr val="phClr"><a:shade val="90000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst></a:fmtScheme>'+
     '</a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>'
 }
-function pptx(slides){
+function pptx(slides,design){
   if(!Array.isArray(slides)||!slides.length||slides.length>50)throw invalid()
   const list=slides.map((s,i)=>{
     if(!s||typeof s!=='object'||typeof s.title!=='string'||!s.title.trim()||s.title.length>200)throw invalid()
@@ -147,19 +171,19 @@ function pptx(slides){
   parts['ppt/slideLayouts/_rels/slideLayout1.xml.rels'][1]='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
     rel('rId1','slideMaster','../slideMasters/slideMaster1.xml')+'</Relationships>'
   list.forEach((s,i)=>{
-    parts['ppt/slides/slide'+(i+1)+'.xml']=['presentationml.slide',slideXml(s)]
+    parts['ppt/slides/slide'+(i+1)+'.xml']=['presentationml.slide',slideXml(s,design,list.length)]
     parts['ppt/slides/_rels/slide'+(i+1)+'.xml.rels']=['','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
       rel('rId1','slideLayout','../slideLayouts/slideLayout1.xml')+'</Relationships>']
   })
   return {after:list.map((s,i)=>(i+1)+'. '+s.title+(s.bullets.length?'\n'+s.bullets.map(b=>'   - '+b).join('\n'):'')).join('\n'),parts}
 }
-export function makeOffice(args,{verbatim=false,fromCsv=false}={}){
+export function makeOffice(args,{verbatim=false,fromCsv=false,design}={}){
   const {file_path:name,paragraphs,rows,slides}=args,raw=JSON.stringify(args)
   if(raw.length>150000||Object.keys(args).length!==2)throw invalid()
   checkSecrets(raw)
   const docx=/\.docx$/i.test(name),pptxFile=/\.pptx$/i.test(name)
   if(!docx&&!pptxFile&&!/\.xlsx$/i.test(name))throw invalid()
-  return packOffice(docx?word(paragraphs,1000,verbatim):pptxFile?pptx(slides):sheet(rows,fromCsv),docx,pptxFile)
+  return packOffice(docx?word(paragraphs,1000,verbatim):pptxFile?pptx(slides,design):sheet(rows,fromCsv),docx,pptxFile)
 }
 function packOffice({after,parts},docx,pptxFile){
   if(!after.trim())throw invalid()
@@ -191,7 +215,7 @@ export async function createOffice(c,args,ask){
   let document
   try{
     const verbatim=verbatimWordBody.test(c.prompt||'')||/(?:逐字(?:保留|照抄|写入)|原样(?:保留|复制)|保留\s*Markdown\s*(?:标记|符号))/iu.test(c.prompt||'')
-    document=merge?packOffice(word(staged.paragraphs,2400,false,staged.figures),true,false):makeOffice(args,{verbatim})
+    document=merge?packOffice(word(staged.paragraphs,2400,false,staged.figures),true,false):makeOffice(args,{verbatim,design:c.slideDesign})
   }catch(error){
     if(!merge&&name.toLowerCase().endsWith('.pptx')&&error.message===invalid().message)
       error.code='INVALID_PPT_CONTENT'
@@ -201,6 +225,7 @@ export async function createOffice(c,args,ask){
   if(!merge&&/\.docx$/iu.test(name))c.wordRequest?.check(args.paragraphs)
   if(!merge&&/\.docx$/iu.test(name))checkPageSerial([...(c.mediaInput||[]),...(c.pageReads?.values()||[])],c.prompt,after)
   const hash=createHash('sha256').update(JSON.stringify(merge?[name,staged.parts]:args))
+  if(c.slideDesign)hash.update(bytes)
   if(/\.docx$/iu.test(name))hash.update(after)
   const digest=hash.digest('hex')
   const permit=issued=>merge||c.timer?undefined:c.allowFull?.()?'full':newOfficeGrant(c,name,issued)
@@ -210,6 +235,7 @@ export async function createOffice(c,args,ask){
   await ask(name,{before:null,after:preview,digest,...(merge?{wordSections:{chapters:staged.parts.length,paragraphs:staged.paragraphs.length}}:{})},auto)
   if(auto&&grant!==permit(true))throw Error('此模式不允许该操作。')
   if(merge&&c.hasInserts?.())throw Error('收到新指令，本次分章合并已停止。')
+  if(c.slideDesign&&c.hasInserts?.())throw Error('收到补充要求，演示稿尚未保存。')
   check()
   if(merge&&JSON.stringify(readWordDrafts(c,args.sections).parts)!==JSON.stringify(staged.parts))throw Error('分章草稿在确认期间有变动，请重新预览并确认。')
   fs.mkdirSync(path.dirname(file),{recursive:true})
@@ -219,7 +245,17 @@ export async function createOffice(c,args,ask){
     if(fs.statSync(written).size!==bytes.length||!fs.readFileSync(written).equals(bytes))
       throw Error('Word 已写入，但磁盘内容与确认版本不一致。请核对文件，避免重复创建。')
   }
-  c.officeWritten?.({bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')})
+  const sha256=createHash('sha256').update(bytes).digest('hex')
+  c.officeWritten?.({bytes:bytes.length,sha256})
+  if(/\.pptx$/iu.test(name)){
+    try{
+      const slides=readStudioSlides(c.project,name,{bytes:bytes.length,sha256})
+      const expected=args.slides.map(s=>({title:s.title.trim(),bullets:(s.bullets||[]).map(v=>v.trim())}))
+      if(JSON.stringify(slides)!==JSON.stringify(expected))throw invalid()
+      c.slidesVerified?.(slides.length)
+      return '已创建 '+name+'。已从磁盘按放映顺序读回 '+slides.length+' 页，核对了每页标题和正文。视觉效果和事实需另行核对。'
+    }catch{throw Error('演示稿已写入，但逐页回读未通过。请核对文件，避免重复创建。')}
+  }
   if(/\.docx$/iu.test(name)){
     try{
       const lines=wordParagraphs(inside(c.project,name))

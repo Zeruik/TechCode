@@ -418,8 +418,23 @@ export const controlSource=String.raw`
       }
       check();
       if(op=="focus"){
-        if(GetForegroundWindow()!=h){beforeInput();SetForegroundWindow(h);settle(120);}
-        if(GetForegroundWindow()!=h)return new {blocked="目标窗口未取得前台，请手动切换后重新检查控件。"};
+        var origin=GetForegroundWindow();
+        if(origin!=h){
+          if(buttonsOnly&&(v==null||!matchesView(v,Bounds)||origin!=v.initial||(!isHost(origin)&&!namedAnchor(origin))))
+            return new {blocked="前台已变化或无法确认，已停止。请返回 TechCode 后重新发出指令。"};
+          beforeInput();
+          bool requested=SetForegroundWindow(h);
+          // Single foreground request. Observe a slow transition, without
+          // stealing focus back or sleeping through cancellation.
+          var clock=Stopwatch.StartNew();
+          while(requested&&clock.ElapsedMilliseconds<450){
+            var front=GetForegroundWindow();
+            if(front==h||front!=origin&&front!=IntPtr.Zero)break;
+            settle(12);beforeInput();
+          }
+          check();
+        }
+        if(GetForegroundWindow()!=h)return new {blocked="目标窗口未取得前台，已停止。请检查目标应用是否有弹窗或正处于锁屏。"};
         return true;
       }
       bool follow=buttonsOnly&&op=="activate";
