@@ -19,7 +19,7 @@ if(version!==highlightsVersion)throw Error('Update the in-app release highlights
 const root='build/app'
 fs.mkdirSync(root,{recursive:true})
 fs.writeFileSync(root+'/package.json',JSON.stringify({name,productName,version,main:'main.mjs',type:'module'}))
-const localTools=['studio-task.html','studio-task-preload.cjs','local-tools.html','local-tools.css','local-tools.js','local-tools-preload.cjs']
+const localTools=['pdf-assets.js','studio-task.html','studio-task-preload.cjs','local-tools.html','local-tools.css','local-tools.js','local-tools-preload.cjs']
 for(const f of [...localTools,'index.html','preload.cjs','pdf-task.html','pdf-task-preload.cjs','pdf-task.js'])fs.copyFileSync('src/'+f,root+'/'+f)
 await (await import('sharp')).default('assets/xiaohong.webp').resize(512,512,{fit:'contain',background:'#00000000'}).png().toFile(root+'/techcode.png')
 for(const [id] of illustrated){
@@ -41,6 +41,20 @@ const pt=JSON.parse(fs.readFileSync('assets/monaco-pt-br.json','utf8'))
 if(JSON.parse(fs.readFileSync('node_modules/monaco-editor/package.json')).version!==pt.version)throw Error('Review Monaco pt-BR message IDs before upgrading')
 fs.appendFileSync(root+'/'+editorPacks.get('pt-br'),'\nglobalThis._VSCODE_NLS_MESSAGES='+JSON.stringify(pt.messages)+';\n')
 for(const [k,v] of [['pdf','pdf'],['worker-pdf','pdf.worker']])fs.copyFileSync('node_modules/pdfjs-dist/build/'+v+'.min.mjs',root+'/'+k+'.js')
+// Preserve the offline PDF reader's network policy. Neither file names
+// from a document nor arbitrary node_modules paths are served by Electron.
+const pdfData=['pdf-cmaps.js','pdf-basefonts.js']
+for(const [dir,pattern,file] of [
+  ['cmaps',/^[A-Za-z0-9_-]+\.bcmap$/,pdfData[0]],
+  ['standard_fonts',/^[A-Za-z0-9_-]+\.(?:ttf|pfb)$/,pdfData[1]]
+]){
+  const source=path.join('node_modules/pdfjs-dist',dir)
+  const names=fs.readdirSync(source).filter(name=>pattern.test(name)).sort()
+  if(!names.length)throw Error('Missing local PDF resources: '+dir)
+  const entries=names.map(name=>[name,fs.readFileSync(path.join(source,name)).toString('base64')])
+  fs.writeFileSync(path.join(root,file),'export default '+JSON.stringify(Object.fromEntries(entries))+'\n')
+}
+
 const workers={'studio-task':'src/studio-task.mjs','worker-voice':'src/voice-input.mjs','worker-clip':'src/video-worker.mjs','worker-office':'src/office-worker.mjs','worker-editor':vs+'editor/editor.worker.js',...Object.fromEntries(['ts','json','css','html'].map(k=>['worker-'+k,vs+'languages/features/'+(k==='ts'?'typescript':k)+'/'+k+'.worker.js']))}
 const skillDocs=["techcode-environment","techcode-research","techcode-github","techcode-documents","techcode-extensions","techcode-xiumi-article","techcode-text-stats","techcode-json-check","techcode-web-verify","techcode-file-compare"].map(id=>fs.readFileSync('assets/builtin/'+id+'/SKILL.md','utf8'))
 const guide=fs.readFileSync('assets/builtin/techcode-plain-language/SKILL.md','utf8')
@@ -70,6 +84,9 @@ let legal='TechCode © 2026 TechABJ (@Zeruik). Third-party components retain the
 legal+='\nTechCode desktop core: MPL-2.0. Corresponding source and license scope:\nhttps://github.com/Zeruik/TechCode/tree/v'+version+'\n'
 legal+='\nMediabunny '+meta.devDependencies.mediabunny+' (MPL-2.0), unmodified source including src/ is available at:\nhttps://registry.npmjs.org/mediabunny/-/mediabunny-'+meta.devDependencies.mediabunny+'.tgz\n'
 legal+=fs.readFileSync('LICENSE.scope.md','utf8')+'\n'+fs.readFileSync('LICENSE','utf8')+'\n'
+for(const name of ['cmaps/LICENSE','standard_fonts/LICENSE_FOXIT','standard_fonts/LICENSE_LIBERATION']){
+  legal+='\npdfjs-dist/'+name+'\n'+fs.readFileSync('node_modules/pdfjs-dist/'+name,'utf8')+'\n'
+}
 for(const dir of used){
   if(!fs.existsSync(dir))continue
   const files=fs.readdirSync(dir).filter(k=>/^(LICENSE|LICENSE-CODE|LICENCE|COPYING|NOTICE|ThirdPartyNotices)(\..*)?$/i.test(k))
@@ -80,7 +97,7 @@ if(fs.existsSync('assets/lobehub-license.txt'))legal+=fs.readFileSync('assets/lo
 legal+='\nBrazilian Portuguese editor strings adapted from https://github.com/microsoft/vscode-loc\n'+fs.readFileSync('assets/vscode-loc-license.txt','utf8')
 fs.writeFileSync(root+'/NOTICE.txt',legal)
 if(process.argv.includes('--package')){
-  const allowed=[...localTools,...wallAssets,'techcode.png','NOTICE.txt','index.html','main.mjs','phone-office-worker.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
+  const allowed=[...localTools,...pdfData,...wallAssets,'techcode.png','NOTICE.txt','index.html','main.mjs','phone-office-worker.mjs',...art,'package.json','preload.cjs','ui.js','ui.css','openai.svg','deepseek.svg','local.svg',
     'pet.html','quick.html','pet.js','quick.js','pet.css','quick.css','pdf.js','worker-pdf.js','pdf-task.html','pdf-task-preload.cjs','pdf-task.js','monaco.js','monaco.css',...editorAssets,...Object.keys(workers).map(x=>x+'.js')]
   const entries=fs.readdirSync(root)
   for(const f of entries){

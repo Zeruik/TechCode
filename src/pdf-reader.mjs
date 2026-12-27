@@ -6,7 +6,7 @@ import path from 'node:path'
 
 const origin='techcode://pdf/'
 const entry=origin+'pdf-task.html'
-const readerSession=isolatedAssets('isolated-pdf-reader',origin,['pdf-task.html','pdf-task.js','pdf.js','worker-pdf.js'])
+const readerSession=isolatedAssets('isolated-pdf-reader',origin,['pdf-task.html','pdf-task.js','pdf-assets.js','pdf-cmaps.js','pdf-basefonts.js','pdf.js','worker-pdf.js'])
 const errors={
   invalid:'无法解析 PDF。请检查文件是否损坏。',
   encrypted:'PDF 已加密。请在本地打开并提供允许读取的副本。',

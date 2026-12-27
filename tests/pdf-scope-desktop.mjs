@@ -8,12 +8,15 @@ import http from 'node:http'
 import path from 'node:path'
 import {Store} from '../src/store.mjs'
 
-function makePdf(tokens){
+function makePdf(tokens,{chinese=false}={}){
+  const cid='<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /DW 1000 >>'
   const objects=['<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Count '+tokens.length+' /Kids ['+tokens.map((_,n)=>4+2*n+' 0 R').join(' ')+'] >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+    chinese?'<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts ['+cid+'] >>':
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
   for(const token of tokens){
-    const page=objects.length+1,body='BT /F 16 Tf 20 180 Td ('+token+') Tj ET\n'
+    const literal=chinese?'<'+Buffer.from(token,'utf16le').swap16().toString('hex')+'>':'('+token+')'
+    const page=objects.length+1,body='BT /F 16 Tf 20 180 Td '+literal+' Tj ET\n'
     objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 260] /Resources << /Font << /F 3 0 R >> >> /Contents '+(page+1)+' 0 R >>',
       '<< /Length '+body.length+' >>\nstream\n'+body+'endstream')
   }
@@ -53,7 +56,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r))
 let app,w
 try{
   app=await _electron.launch({executablePath:createRequire(import.meta.url)('electron'),args:[appDir,'--start-hidden'],
-    env:{...process.env,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1',LOCALAPPDATA:base}})
+    env:{...process.env,TECHCODE_TEST:'1',TECHCODE_TEST_PROJECTS:'1',HOME:base,USERPROFILE:base,APPDATA:base,LOCALAPPDATA:base}})
   w=await app.firstWindow()
   const win=await app.browserWindow(w)
   async function capture(name){
@@ -160,6 +163,20 @@ try{
     await click('发送')
     await w.getByText('REPLY-'+all,{exact:true}).waitFor()
     check('明确整份',[1,2,3])
+    // A non-embedded CJK font requires the bundled CMap even without a network.
+    const chinese=path.join(base,'测量表.pdf'),lines=['首张仅限本机','水位刻度十二厘米','尾页仅限本机']
+    fs.writeFileSync(chinese,makePdf(lines,{chinese:true}))
+    await composer.fill('请概括选中页。')
+    await w.locator('.composer input[type=file]').setInputFiles(chinese)
+    await click('设置页码 测量表.pdf')
+    await w.getByLabel('仅这些页').fill('2')
+    const text=await w.locator('.mediaDialog pre').innerText()
+    assert(text.includes(lines[1])&&!text.includes(lines[0])&&!text.includes(lines[2]))
+    await click('应用页码')
+    const reading=bodies.length+1
+    await click('发送')
+    await w.getByText('REPLY-'+reading,{exact:true}).waitFor()
+    check('离线中文字符映射',[2],lines)
   }
   await capture('after-submit')
   console.log(path.basename(base),report.version,'OK')

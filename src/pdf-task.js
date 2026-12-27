@@ -1,8 +1,8 @@
+import {pdfOptions} from './pdf-assets.js'
 import {GlobalWorkerOptions,getDocument} from './pdf.js'
 GlobalWorkerOptions.workerSrc='techcode://pdf/worker-pdf.js'
 window.documentReader.once(async(data,number)=>{
-  const task=getDocument({data:new Uint8Array(data),isEvalSupported:false,useSystemFonts:true,
-    disableAutoFetch:true,useWasm:false,maxImageSize:25000000})
+  const task=getDocument(pdfOptions(new Uint8Array(data)))
   try{
     const doc=await task.promise
     if(!number&&doc.numPages>50)return {error:'size'}

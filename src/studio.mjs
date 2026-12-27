@@ -287,6 +287,8 @@ export async function runStudio(c,brief){
   check(c)
   if(brief.name)destination(c,brief,'')
   const source=brief.reuse?reusePresentation(c,brief):null
+  const origin=brief.material==='pdf'?'按 PDF '+(brief.pages==='all'?'整份':'第 '+brief.pages+' 页')+'提取到的文字排版。':
+    brief.material==='docx'?'按 Word 中提取到的文字排版，未复制原稿版式与插图。':''
   const photos=source?.photos||placePhotos(c,brief)
   const slides=brief.notes||source?.slides||(brief.album?photos.map(p=>({title:'照片 '+p.page,bullets:[]})):await writeStoryboard(c,brief))
   if(brief.notes){
@@ -301,7 +303,7 @@ export async function runStudio(c,brief){
       const {page,bullet,text}=brief.revision
       return say('已另存副本。第 '+page+' 页'+(bullet?'第 '+bullet+' 条要点':'标题')+'已改为「'+text+'」。已核对原文件、其他页面和同页其余对象均未改动。')
     }
-    say((brief.fromNotes?'已将你提供的内容排成':'已生成')+' **'+slides.length+' 页**可编辑演示稿。已按放映顺序核对每页标题和正文。')
+    say(origin+(brief.fromNotes?'已将你提供的内容排成':'已生成')+' **'+slides.length+' 页**可编辑演示稿。已按放映顺序核对每页标题和正文。')
     if(!brief.companionFormat)return
     // Never re-ask the model to reconstruct a just-written deck. A failed
     // second output keeps the first receipt, without claiming joint success.
@@ -310,7 +312,7 @@ export async function runStudio(c,brief){
     video=(await createProduct(c,{...brief,format:brief.companionFormat},saved.slides,palette,saved,saved.photos)).video
   }
   if(brief.album)return say('已按选择顺序把 '+photos.length+' 张照片做成 **'+video.duration+' 秒无声相册**。保留完整画面，已核对 '+video.frames+' 帧。')
-  say('已生成 **'+video.duration+' 秒'+(brief.portrait?'竖屏':'横屏')+'动态图解**，共 '+slides.length+' 个画面，配有字幕'+
+  say((product.office?'':origin)+'已生成 **'+video.duration+' 秒'+(brief.portrait?'竖屏':'横屏')+'动态图解**，共 '+slides.length+' 个画面，配有字幕'+
     (video.narration?'和本地合成的旁白。':'，无音轨。')+'已核对 '+video.frames+' 帧。'+(video.reason||''))
 }
 async function createProduct(c,brief,slides,palette,source,photos){

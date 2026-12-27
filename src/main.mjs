@@ -1734,7 +1734,7 @@ async function start(){
   protocol.handle('techcode',req=>{
     const u=new URL(req.url),f=u.pathname.slice(1)
     if(req.method==='GET'&&u.host==='desktop'&&f.startsWith('local-wall-'))return privatePicture(dir,store.prefs.privateWall,f)
-    if(req.method!=='GET'||u.host!=='desktop'||!(wallAssets.has(f)||editorAssets.has(f)||/^(index\.html|(ui|monaco|pdf|worker-(ts|css|html|json|editor|office|clip|pdf|voice))\.(js|css)|(openai|deepseek|local)\.svg|(xiaohong|xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
+    if(req.method!=='GET'||u.host!=='desktop'||!(wallAssets.has(f)||editorAssets.has(f)||/^(index\.html|pdf-(?:cmaps|basefonts)\.js|(ui|monaco|pdf|worker-(ts|css|html|json|editor|office|clip|pdf|voice))\.(js|css)|(openai|deepseek|local)\.svg|(xiaohong|xiaoju(-work|-sleep)?|agent-\d{1,2})\.webp|techcode\.ico)$/.test(f)))return new Response(null,{status:404})
     const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp',ico:'image/x-icon'}[path.extname(f).slice(1)]
     return new Response(fs.readFileSync(path.join(app.getAppPath(),f)),{headers:{'content-type':type,'x-content-type-options':'nosniff',...(f.startsWith('worker')?{'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'none'"}:{})}})
   })

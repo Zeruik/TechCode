@@ -1,3 +1,4 @@
+import {pdfOptions} from './pdf-assets.js'
 import {pageWords,selectedExcerpt} from './page-words.mjs'
 import {tr} from './i18n.mjs'
 import {paintPage} from './page-frame.mjs'
@@ -104,7 +105,7 @@ function Pdf({bytes,width,zoom,words,write,notify}){
       const address='techcode://desktop/pdf.js',lib=await import(address)
       lib.GlobalWorkerOptions.workerSrc='techcode://desktop/worker-pdf.js'
       if(!alive)return
-      task=lib.getDocument({data:bytes.slice(),isEvalSupported:false,useSystemFonts:true,disableAutoFetch:true,useWasm:false,maxImageSize:25000000})
+      task=lib.getDocument(pdfOptions(bytes.slice()))
       const doc=await task.promise
       if(alive)D(doc)
     })().catch(()=>{if(alive){stop();E('PDF 已加密或无法预览。')}}).finally(()=>clearTimeout(timer))

@@ -1,3 +1,4 @@
+import {pdfOptions} from './pdf-assets.js'
 import {useRef,useState,useMemo,useEffect} from 'react'
 import {consumeList} from './composer-slot.mjs'
 import {ShieldHalf,Paperclip,Folder,MessagesSquare,Monitor,Puzzle,Globe,ArrowUpRight,ChevronRight,X,FileText,Image,LoaderCircle} from 'lucide-react'
@@ -27,7 +28,7 @@ async function extract(ext,bytes){
   if(ext==='pdf'){
     const address='techcode://desktop/pdf.js',lib=await import(address)
     lib.GlobalWorkerOptions.workerSrc='techcode://desktop/worker-pdf.js'
-    const task=lib.getDocument({data:bytes,isEvalSupported:false,useSystemFonts:true,disableAutoFetch:true,useWasm:false,maxImageSize:25000000})
+    const task=lib.getDocument(pdfOptions(bytes))
     const timer=setTimeout(()=>task.destroy(),20000)
     try{
       const pdf=await task.promise
@@ -231,7 +232,7 @@ function ResultFile({file,preview}){
     </button>
   </span>
 }
-export function MediaTags({media=[],preview,remove,busy,vision=true,history,localArtwork}){
+export function MediaTags({media=[],preview,remove,busy,vision=true,history,localArtwork,localMaterial}){
   if(!media.length&&!busy)return null
   return <>
     <div className={'mediaTags'+(!remove&&media.some(m=>m.video||m.verifiedSlides)?' outcomeFiles':'')}>{media.map((m,i)=>!remove&&(m.video||m.verifiedSlides)?
@@ -249,7 +250,7 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history,loca
     {remove&&!!media.length&&<small className="mediaNote" role="status">
       {media.some(m=>clipName.test(m.name))&&tr('视频最大 24 MB。原片不会发给模型。能播放时可选取单帧。分享到手机会使用流量。')}
       {media.some(m=>m.raw!=null)&&<>{tr('原件只向模型提供文件名。另附的文字和摘要会随消息发送。')}{' '}</>}
-      {localArtwork?tr('按顺序在本机排版。图片不会发给模型。'):media.some(m=>m.raw==null)&&(!vision&&media.some(m=>m.image)?tr('当前模型不能解读图片。要做配图，可说“用这些照片做个短视频”。'):!media.some(m=>m.raw!=null)||media.some(m=>m.image)?tr('点击预览。发送后，本轮模型可见附件内容。'):null)}
+      {localMaterial?tr('本轮在电脑上排版，附件不会发给模型。'):localArtwork?tr('按顺序在本机排版。图片不会发给模型。'):media.some(m=>m.raw==null)&&(!vision&&media.some(m=>m.image)?tr('当前模型不能解读图片。要做配图，可说“用这些照片做个短视频”。'):!media.some(m=>m.raw!=null)||media.some(m=>m.image)?tr('点击预览。发送后，本轮模型可见附件内容。'):null)}
       {media.some(m=>office.test(m.name))&&tr('仅提取预览文字，可能不完整。')}
     </small>}
   </>

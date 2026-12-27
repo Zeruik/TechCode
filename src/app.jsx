@@ -529,8 +529,13 @@ function App(){
       peek(name,{name,page,thread:s.chat,project:s.project,localMove:offlineSlide})
       return
     }
+    // Resolve the PDF choice before asking for a model. A scoped attachment
+    // may be sufficient for a local export even with no provider configured.
+    const selected=resume?[]:uploads.payload()
+    if(!selected)return
     const studioLocal=!code&&!goal?.text&&!connected&&!s.computerActive&&!chosen.length&&!files.length&&
-      localStudioTask(studioBrief({mode:s.mode,prompt,mediaInput:media,turns:[s.current?.turns.at(-1),{prompt}]}))
+      localStudioTask(studioBrief({mode:s.mode,prompt,mediaInput:selected,turns:[s.current?.turns.at(-1),{prompt}]}))
+    if(localMaterial&&!goal?.text&&!studioLocal){notify('本机排版条件已变化，请核对附件后重新发送。');return}
     // A fully specified, host-checked button sequence needs no model.
     // Never skip connection for an unbound instruction or for model-assisted clicks.
     const single=!studioLocal&&!goal?.text&&!s.computerActive?.guide&&s.computerEnabled&&
@@ -566,8 +571,6 @@ function App(){
         return
       }
     }
-    const selected=resume?[]:uploads.payload()
-    if(!selected)return
     return deliver('send',{...scope(s),omitMemory:!resume&&omitMemory,computer:resume?undefined:connected||s.computerActive?.token,editor:code&&!resume?activeTab.current:undefined,goal:goal?.text?goal:undefined,prompt,files:resume?[]:files,media:selected,studioLocal,localControl,localArtwork:!!localArtwork&&!goal?.text,extensions:resume?[]:chosen.map(x=>x.id)},resume)
   }
   useEffect(()=>{
@@ -683,8 +686,10 @@ function App(){
   const {provider,project,mode,models}=s
   const local=provider==='local',current=s.current,model=models[provider]
   const connected=local?s.local.includes(model):s.saved[provider]
-  const localArtwork=!locked&&!s.computerActive&&!code&&media.length>0&&media.every(m=>m.image)&&
-    studioBrief({mode:s.mode,prompt:draft,mediaInput:media,files,skills:chosen})?.photos
+  const localPlan=!locked&&!s.computerActive&&!code&&media.length>0&&
+    studioBrief({mode:s.mode,prompt:draft.trim(),mediaInput:media,files,skills:chosen})
+  const localArtwork=localPlan?.photos
+  const localMaterial=localPlan?.material
   // An offline shortcut only opens the existing desktop editor and prefills
   // the move. It never dispatches a turn, transfers a draft or grants access.
   const offlineSlide=!connected&&!locked&&!code&&!dictating&&!s.standalone&&mode==='review'&&
@@ -764,7 +769,7 @@ function App(){
     <>
       <div className="composer" onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()}} onDrop={uploads.drop}>
         <input type="file" hidden multiple ref={uploads.picker} onChange={e=>{uploads.apply(Array.from(e.target.files));e.target.value=''}}/>
-        <MediaTags media={media} localArtwork={localArtwork} preview={uploads.preview} remove={uploads.remove} busy={uploads.busy} vision={visionFor(provider,model,effort.meta)}/>
+        <MediaTags media={media} localArtwork={localArtwork} localMaterial={localMaterial} preview={uploads.preview} remove={uploads.remove} busy={uploads.busy} vision={visionFor(provider,model,effort.meta)}/>
         {!!tips.length&&<div className="fileTags"><small>可复用技能</small>{tips.map(r=><button className="fileTag" key={r.id} title={r.description} onClick={()=>M({type:'ext',name:r.name})}><I icon={Puzzle} size={14}/><span className="truncate">{r.name}</span></button>)}</div>}
         {!!files.length&&<div className="fileTags">{files.map(f=><span className="fileTag" key={f} title={f}><I icon={FileText} size={14}/><span className={previewable(f)?"truncate docRef":"truncate"} onClick={()=>peek(f)}>{basename(f)}</span><IconBtn icon={X} size={13} disabled={uploads.busy} label={'取消引用 '+f} onClick={()=>F(files.filter(v=>v!==f))}/></span>)}</div>}
         {!!chosen.length&&<div className="fileTags">{chosen.map(x=><span className="fileTag warm" key={x.id}><I icon={Puzzle} size={14}/><span className="truncate">{x.name}</span><IconBtn icon={X} size={13} label={'移除 '+x.name} onClick={()=>C(chosen.filter(v=>v.id!==x.id))}/></span>)}</div>}

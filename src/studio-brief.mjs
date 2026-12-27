@@ -1,4 +1,5 @@
 import {hasSecret} from './providers.mjs'
+import {scopePdfs} from './attachments.mjs'
 import {arrangeMaterial} from './studio-material.mjs'
 
 const presentation=/(?:\b(?:pptx?|powerpoint)(?![a-z_])|幻灯片|演示文稿|演示稿|演示文档)/iu
@@ -133,6 +134,34 @@ function suppliedPages(input){
     ...(deck&&isMovie?{companionFormat:movieType}:{}),portrait:/竖屏/u.test(head),
     voice:!isMovie||/无声|静音/u.test(head)?'off':/旁白|配音/u.test(head)?'required':'auto'}
 }
+// The first line is constructed only from what the user typed. A title,
+// format, file path or instruction found in the attachment has no authority.
+function attachedPages(prompt,media){
+  if(media?.length!==1||prompt.length>155||/[\r\n]/u.test(prompt))return
+  const item=media[0]
+  if(item.raw!=null||item.image||typeof item.text!=='string'||!item.text.trim())return
+  const ext=/\.(txt|md|docx|pdf)$/iu.exec(item.name)?.[1].toLowerCase()
+  if(!ext)return
+  const request=prompt.trim().replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|直接)\s*){0,3}/u,'')
+  const ref=/^(?:(?:把|将|用|按|按照|基于|根据)\s*)?(?:这(?:份|个|篇)|所附的?|上传的)?\s*(Word|DOCX|PDF|文本文件|附件|材料|文档|稿件|文件)(?:\s*文档)?(?:的?内容)?[，,\s]*(?:帮我|给我)?/iu.exec(request)
+  const tag=ref?.[1].toLowerCase()
+  if(((tag==='docx'||tag==='word')&&ext!=='docx')||tag==='pdf'&&ext!=='pdf'||tag==='文本文件'&&ext!=='txt')return
+  const action=request.slice(ref?.[0].length||0)
+  if(!/^(?:做|制作|生成|排成|导出|输出|整理成|转成)/u.test(action)||!presentation.test(action)&&!movie.test(action))return
+  if(/第\s*[一二三四五六七八九十两\d]+\s*页/u.test(action))return
+  let content=item.text
+  if(ext==='pdf'){
+    // Run the same file-specific scope check in both processes, including
+    // when the draft still carries the local, unfiltered PDF preview.
+    try{content=scopePdfs(media)[0].text.replace(/^\[PDF \d+ \/ \d+\]\n/gmu,'')}
+    catch{return}
+  }
+  if(content.length>8700||!content.trim()||hasSecret(content))return
+  const result=suppliedPages('把下面的材料'+action+'：\n'+content)
+  if(!result?.notes)return
+  return {...result,header:prompt,brief:prompt,material:ext,pages:ext==='pdf'?item.pdfScope:undefined}
+}
+
 // These outcomes require neither a model key nor an inference slot. Both
 // processes derive this from the input. A renderer flag is never a permit.
 export function localStudioTask(brief){
@@ -150,6 +179,8 @@ export function studioBrief(c){
   if(!c.mediaInput?.length&&!c.media?.length&&/[\r\n]/u.test(c.prompt))return suppliedPages(c.prompt)
   if(c.prompt.length>1000)return
   const media=c.mediaInput||[]
+  const ready=attachedPages(c.prompt,media)
+  if(ready)return ready
   const photos=media.filter(m=>typeof m.image==='string'&&m.image).length
   if(photos&&(photos!==media.length||media.some(m=>m.raw!=null||m.text!=null)))return
   const raw=photos?withPhotos(c.prompt?.trim()||''):c.prompt?.trim()
