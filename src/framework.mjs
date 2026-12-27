@@ -468,7 +468,7 @@ async function loop(c,messages){
     // An explicit creation request must produce a scheduler receipt. Future
     // work described in the plan must not be performed in this turn.
     const scheduling=tools.has('Schedule')&&!c.goal&&isPlanRequest(c.prompt)
-    let scheduleNudge=false
+    let scheduleNudge=false,windowReminder=false
     let webReceipt=false,webAttempt=false,webReminded=false
     let madeOffice=false,correctedPpt=false,correctedWord=false,requestedWord=false,wordCreated=false,updated=false
     let expected=scheduling||research||c.textTeam?null:staged?'CreateOffice':expectedFileTool(c),retry=false,fileNudge=false,failedSteps=0,invalidWindowArgs=0,previousShot
@@ -586,6 +586,19 @@ async function loop(c,messages){
       if(c.chatOnly&&calls.length)throw Error(c.phoneAuto?'本条未执行工具。请说明要处理的文件或任务。':'纯聊天不执行工具。如需操作项目，请切换到工作模式。')
       if(!calls.length){
         if(pendingSkills.size)throw Error('存在同名技能，未确认已读取指定正文。请在技能列表中选中需要的版本后重试。')
+        // A local model may end its answer after only the first confirmed target.
+        // A reminder is not an action. Never retry an uncertain or revoked input.
+        if(bound&&c.provider==='local'&&!windowReminder&&!c.hasInserts?.()&&!c.controller.signal.aborted){
+          const link=c.computer.link, done=bound.receipts?.length||0
+          const last=messages.at(-2)?.content
+          if(link?.named===bound&&done>0&&done<bound.buttons.length&&link.consumed.size===done&&
+              Array.isArray(last)&&last.length&&last.every(r=>r.type==='tool_result'&&!r.is_error)){
+            windowReminder=true
+            messages.pop()
+            messages.push(user('只收到前 '+done+' 个窗口的回执，不要重复操作。请调用 Computer inspect 检查窗口 '+(done+1)+'，按原要求继续。无法确认目标时停止。'))
+            continue
+          }
+        }
         if(bound)throw Error('尚未收到全部窗口操作回执。已收到 '+(bound.receipts?.length||0)+' / '+bound.buttons.length+'，请核对执行记录。')
         if(needsPathHandoff&&!pathHandoffRetried&&!c.hasInserts?.()){
           pathHandoffRetried=true;messages.pop()

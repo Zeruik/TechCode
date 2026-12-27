@@ -219,6 +219,34 @@ test('named task finishes on the second actual readback and never forwards an un
 })
 
 
+test('a premature local completion after a readback can continue without replaying the first click',async t=>{
+  const steps=buttonCalls()
+  steps.splice(2,0,null)
+  const f=await fixture(t,{multi:true,auto:true,named:namedPair(),steps})
+  await f.run(twoWindows)
+  assert.deepEqual(f.ops.map(c=>c.op),['inspect','activate','inspect','activate'])
+  assert.doesNotMatch(f.text(),/两边都完成/)
+  assert.match(f.text(),/窗口 2.*已发送点击/s)
+})
+
+test('a second premature completion stops with the real count and no more clicks',async t=>{
+  const steps=buttonCalls()
+  steps.splice(2,0,null,null)
+  const f=await fixture(t,{multi:true,auto:true,named:namedPair(),steps})
+  await assert.rejects(f.run(twoWindows),/已收到 1 \/ 2/)
+  assert.deepEqual(f.ops.map(c=>c.op),['inspect','activate'])
+  assert.equal(steps.length,2)
+  assert.equal(f.text(),'')
+})
+
+test('a failed second inspection never prompts another attempt after a good first click',async t=>{
+  const steps=[...buttonCalls().slice(0,2),{op:'inspect',window:99},null,...buttonCalls().slice(2)]
+  const f=await fixture(t,{multi:true,auto:true,named:namedPair(),steps})
+  await assert.rejects(f.run(twoWindows),/回执|窗口/)
+  assert.equal(f.ops.filter(c=>c.op==='activate').length,1)
+  assert.ok(steps.length>=2)
+})
+
 test('named checkbox requests are state-specific across both windows, even if the first state already matches',async t=>{
   const prompt='帮我找到示例甲，勾选同步，再切到示例乙，取消勾选同步。'
   for(const initial of [false,true]){
