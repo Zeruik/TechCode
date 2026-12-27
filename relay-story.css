@@ -1,0 +1,74 @@
+.relay-demo {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0,1.32fr) minmax(0,1fr);
+  align-items: start;
+  column-gap: clamp(2rem,7vw,7rem)
+}
+.relay-intro,.relay-demo>label,.relay-notes {grid-column:1;min-width:0}
+.relay-intro h2 {max-width:16ch}
+.relay-intro p {color:var(--muted);line-height:1.65;margin-bottom:2.15rem}
+.relay-demo>input {
+  position:absolute;
+  width:1px;height:1px;clip-path:inset(50%);overflow:hidden;
+  opacity:0;margin:0;pointer-events:none
+}
+.relay-demo>label {
+  align-self:stretch;display:grid;
+  grid-template-columns:2.85rem 1fr;grid-template-rows:auto 1fr;
+  padding:1.3rem .25rem 1.4rem;cursor:pointer;
+  border-top:1px solid var(--rule);
+  touch-action:manipulation
+}
+.relay-demo>label>span {font: .8125rem/1.6 var(--mono);padding-top:.18rem;color:var(--muted)}
+.relay-demo>label>b {font-size:clamp(1.2rem,1.65vw,1.6rem);line-height:1.3;letter-spacing:-.03em}
+.relay-demo>label>small {grid-column:2;color:var(--muted);font-size:1rem;line-height:1.55;margin-top:.35rem}
+.relay-demo>input:checked+label {color:var(--accent);border-top-color:currentColor;box-shadow:inset 0 1px currentColor}
+.relay-demo>input:checked+label>span,.relay-demo>label:hover b {color:var(--accent)}
+.relay-demo>input:focus-visible+label,.relay-shot>a:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+.relay-panel {grid-column:2;grid-row:1/6;align-self:center;min-width:0;isolation:isolate}
+.relay-shot {display:none;position:relative;text-align:center}
+#tc-propose:checked~.relay-panel .step-propose,
+#tc-adjust:checked~.relay-panel .step-adjust,
+#tc-reply:checked~.relay-panel .step-reply {display:grid;justify-items:center}
+.relay-shot::before {
+  content:"";position:absolute;inset:6.5% 0 14%;z-index:-1;
+  border-radius:clamp(2rem,5vw,4rem);border:1px solid var(--rule);
+  background:radial-gradient(ellipse at 50% 52%,#bf573d26,transparent 72%),var(--panel)
+}
+.relay-shot>a {
+  display:block;box-sizing:border-box;
+  width:min(100%,clamp(15rem,21.3vw,20rem));
+  padding:6px;background:#201f1f;
+  border:2px solid #aa9f94;border-radius:2.2rem;
+  box-shadow:var(--lift)
+}
+.relay-shot img {display:block;width:100%;height:auto;aspect-ratio:8/17;border-radius:1.68rem}
+.relay-shot figcaption {color:var(--muted);line-height:1.6;font-size:.9375rem;margin-top:3rem;min-height:3em;text-wrap:balance}
+.relay-notes {display:flex;align-items:center;column-gap:1.65rem;flex-wrap:wrap;border-top:1px solid var(--rule);padding-top:1.35rem}
+.relay-notes a {color:var(--accent);font-weight:600;display:inline-flex;align-items:center;min-height:3rem}
+.relay-notes a:hover {text-decoration:underline;text-underline-offset:.24em}
+.relay-notes small {flex-basis:100%;color:var(--muted);font-size:.875rem;line-height:1.65;margin-top:.3rem}
+@media (prefers-reduced-motion:no-preference) {
+  .relay-demo>label,.relay-demo>label>b,.relay-demo>label>span {transition:color .22s,border-color .22s,box-shadow .22s}
+  .relay-shot>a,.relay-shot figcaption {animation:tc-screen .4s cubic-bezier(.2,.72,.19,1) both}
+  @keyframes tc-screen {from{opacity:.4;transform:translateY(7px)}to{opacity:1;transform:none}}
+}
+@media(max-width:54rem) {
+  .relay-demo {grid-template-columns:repeat(3,minmax(0,1fr));column-gap:.5rem}
+  .relay-intro,.relay-notes,.relay-panel {grid-column:1/-1}
+  .relay-intro h2 {max-width:19ch}
+  .relay-intro p {margin-bottom:1.5rem}
+  .relay-demo>label {grid-column:auto;grid-row:2;display:flex;flex-direction:column;padding:.75rem .05rem;gap:.25rem;min-height:3rem;overflow-wrap:anywhere}
+  .relay-demo>label>small {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .relay-demo>label>span {font-size:.75rem;padding:0}
+  .relay-demo>label>b {font-size:1.025rem}
+  .relay-panel {grid-row:3;margin:1rem 0 .6rem}
+  .relay-shot>a {width:min(94%,clamp(15rem,69vw,18rem))}
+  .relay-shot figcaption {min-height:3.2em;margin-top:2.75rem}
+  .relay-notes {padding-top:1.35rem;column-gap:1.35rem}
+}
+@media (forced-colors:active) {
+  .relay-demo>input:checked+label {border-top:3px solid Highlight;color:Highlight}
+  .relay-demo>input:focus-visible+label,.relay-shot>a:focus-visible {outline-color:Highlight}
+}
