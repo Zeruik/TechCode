@@ -11,6 +11,8 @@ import {readWordDrafts} from './word-drafts.mjs'
 import {wordFigures} from './word-figures.mjs'
 import {slideBoard,slideArtwork} from './studio-layout.mjs'
 import {readStudioSlides} from './studio-verify.mjs'
+import {photoNote} from './studio-photos.mjs'
+import {jpegFrame} from './preview-image.mjs'
 
 const office='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -79,9 +81,9 @@ function textBox(id,name,x,y,cx,cy,body){
 function runText(value,size,bold=false){
   return '<a:r><a:rPr lang="zh-CN" sz="'+size+'"'+(bold?' b="1"':'')+' dirty="0"/><a:t>'+esc(value)+'</a:t></a:r>'
 }
-function slideXml({title,bullets=[],index},design,total){
+function slideXml({title,bullets=[],index},design,total,photo){
   if(design){
-    const {background,shapes}=slideArtwork(slideBoard({title,bullets},index-1,total,design),esc)
+    const {background,shapes}=slideArtwork(slideBoard({title,bullets},index-1,total,design,photo),esc)
     return '<p:sld xmlns:a="'+a+'" xmlns:r="'+office+'" xmlns:p="'+p+'"><p:cSld>'+background+'<p:spTree>'+spTree+
       shapes+'</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>'
   }
@@ -103,10 +105,20 @@ export function designedPage({parts,view}){
   const [title,...bullets]=view.items.map(s=>s.text).filter(Boolean)
   if(!title||title.length>54||bullets.length>5||!xml.includes('name="Art '))return
   try{
+    let photo
+    const pictures=view.items.filter(item=>item.kind==='picture')
+    if(pictures.length){
+      const source=parts['ppt/media/photo'+view.page+'.jpeg']
+      const [item]=pictures
+      if(pictures.length!==1||!item.thumb||!source||createHash('sha256').update(source).digest('hex')!==item.imageHash)return
+      const frame=jpegFrame(Buffer.from(source))
+      if(!frame)return
+      photo={...frame,thumb:item.thumb}
+    }
     for(const design of ['field','orbit','tide','ember','ink']){
       const input={title,bullets,index:view.page}
-      const exact='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+slideXml(input,design,view.total)
-      if(exact===xml)return slideBoard(input,view.page-1,view.total,design)
+      const exact='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+slideXml(input,design,view.total,photo)
+      if(exact===xml)return slideBoard(input,view.page-1,view.total,design,photo)
     }
   }catch{/* Edited or unsupported pages retain the position/reading view. */}
 }
@@ -132,7 +144,7 @@ function themeXml(){
     '<a:solidFill><a:schemeClr val="phClr"><a:shade val="90000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst></a:fmtScheme>'+
     '</a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>'
 }
-function pptx(slides,design){
+function pptx(slides,design,photos=[]){
   if(!Array.isArray(slides)||!slides.length||slides.length>50)throw invalid()
   const list=slides.map((s,i)=>{
     if(!s||typeof s!=='object'||typeof s.title!=='string'||!s.title.trim()||s.title.length>200)throw invalid()
@@ -171,25 +183,28 @@ function pptx(slides,design){
   parts['ppt/slideLayouts/_rels/slideLayout1.xml.rels'][1]='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
     rel('rId1','slideMaster','../slideMasters/slideMaster1.xml')+'</Relationships>'
   list.forEach((s,i)=>{
-    parts['ppt/slides/slide'+(i+1)+'.xml']=['presentationml.slide',slideXml(s,design,list.length)]
+    const photo=photos.find(p=>p.page===s.index),name='photo'+s.index+'.jpeg'
+    if(photo)parts['ppt/media/'+name]=['',photo.data]
+    parts['ppt/slides/slide'+(i+1)+'.xml']=['presentationml.slide',slideXml(s,design,list.length,photo)]
     parts['ppt/slides/_rels/slide'+(i+1)+'.xml.rels']=['','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
-      rel('rId1','slideLayout','../slideLayouts/slideLayout1.xml')+'</Relationships>']
+      rel('rId1','slideLayout','../slideLayouts/slideLayout1.xml')+(photo?rel('rId2','image','../media/'+name):'')+'</Relationships>']
   })
-  return {after:list.map((s,i)=>(i+1)+'. '+s.title+(s.bullets.length?'\n'+s.bullets.map(b=>'   - '+b).join('\n'):'')).join('\n'),parts}
+  return {after:list.map((s,i)=>(i+1)+'. '+s.title+(s.bullets.length?'\n'+s.bullets.map(b=>'   - '+b).join('\n'):'')).join('\n')+photoNote(photos),parts}
 }
-export function makeOffice(args,{verbatim=false,fromCsv=false,design}={}){
+export function makeOffice(args,{verbatim=false,fromCsv=false,design,photos}={}){
   const {file_path:name,paragraphs,rows,slides}=args,raw=JSON.stringify(args)
   if(raw.length>150000||Object.keys(args).length!==2)throw invalid()
   checkSecrets(raw)
   const docx=/\.docx$/i.test(name),pptxFile=/\.pptx$/i.test(name)
   if(!docx&&!pptxFile&&!/\.xlsx$/i.test(name))throw invalid()
-  return packOffice(docx?word(paragraphs,1000,verbatim):pptxFile?pptx(slides,design):sheet(rows,fromCsv),docx,pptxFile)
+  return packOffice(docx?word(paragraphs,1000,verbatim):pptxFile?pptx(slides,design,design?photos:undefined):sheet(rows,fromCsv),docx,pptxFile)
 }
 function packOffice({after,parts},docx,pptxFile){
   if(!after.trim())throw invalid()
   const main=docx?'word/document.xml':pptxFile?'ppt/presentation.xml':'xl/workbook.xml'
   const png=Object.keys(parts).some(name=>name.endsWith('.png'))?'<Default Extension="png" ContentType="image/png"/>':''
-  const types=png+Object.entries(parts).filter(([,entry])=>entry[0]).map(([part,[kind]])=>
+  const jpeg=Object.keys(parts).some(name=>name.endsWith('.jpeg'))?'<Default Extension="jpeg" ContentType="image/jpeg"/>':''
+  const types=png+jpeg+Object.entries(parts).filter(([,entry])=>entry[0]).map(([part,[kind]])=>
     '<Override PartName="/'+part+'" ContentType="application/vnd.openxmlformats-officedocument.'+kind+'+xml"/>').join('')
   parts['_rels/.rels']=['',rel(main,'officeDocument')]
   parts['[Content_Types].xml']=['','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+types+'</Types>']
@@ -215,7 +230,7 @@ export async function createOffice(c,args,ask){
   let document
   try{
     const verbatim=verbatimWordBody.test(c.prompt||'')||/(?:逐字(?:保留|照抄|写入)|原样(?:保留|复制)|保留\s*Markdown\s*(?:标记|符号))/iu.test(c.prompt||'')
-    document=merge?packOffice(word(staged.paragraphs,2400,false,staged.figures),true,false):makeOffice(args,{verbatim,design:c.slideDesign})
+    document=merge?packOffice(word(staged.paragraphs,2400,false,staged.figures),true,false):makeOffice(args,{verbatim,design:c.slideDesign,photos:c.slidePhotos})
   }catch(error){
     if(!merge&&name.toLowerCase().endsWith('.pptx')&&error.message===invalid().message)
       error.code='INVALID_PPT_CONTENT'
@@ -249,7 +264,10 @@ export async function createOffice(c,args,ask){
   c.officeWritten?.({bytes:bytes.length,sha256})
   if(/\.pptx$/iu.test(name)){
     try{
-      const slides=readStudioSlides(c.project,name,{bytes:bytes.length,sha256})
+      const photos=[]
+      const slides=readStudioSlides(c.project,name,{bytes:bytes.length,sha256},photos)
+      if(photos.length!==(c.slidePhotos?.length||0)||photos.some((p,i)=>
+        p.page!==c.slidePhotos[i].page||p.digest!==c.slidePhotos[i].digest))throw invalid()
       const expected=args.slides.map(s=>({title:s.title.trim(),bullets:(s.bullets||[]).map(v=>v.trim())}))
       if(JSON.stringify(slides)!==JSON.stringify(expected))throw invalid()
       c.slidesVerified?.(slides.length)

@@ -11,8 +11,8 @@ import {namedButtons} from '../src/window-request.mjs'
 
 // Only the native window boundary and local inference endpoint are fixtures.
 // Exercise the actual framework, tool checks, approval path and lease lifecycle.
-async function fixture(t,{guide=false,multi=false,auto=false,initial=false,snapshot,named,steps}={}){
-  const requests=[],ops=[],events=[],approvals=[],keys=new Map()
+async function fixture(t,{guide=false,multi=false,auto=false,initial=false,snapshot,named,steps,sequence}={}){
+  const requests=[],ops=[],events=[],approvals=[],keys=new Map(),arms=[]
   const project=fs.mkdtempSync(path.join(os.tmpdir(),'tc-direct-'))
   t.after(()=>fs.rmdirSync(project))
   const model='local/fixture'
@@ -35,8 +35,9 @@ async function fixture(t,{guide=false,multi=false,auto=false,initial=false,snaps
   t.after(()=>{server.close();server.closeAllConnections()})
   let ref=0,checked=initial
   const helper={stop(){},async run(cmd){
+    if(cmd.op==='list'&&sequence)return [{id:'a',label:'甲面板',app:'DemoA'},{id:'b',label:'乙面板',app:'DemoB'}]
     if(cmd.op==='list')return ['a','b'].map(id=>({id,app:'Demo',label:'Sample'}))
-    if(cmd.op==='arm')return true
+    if(cmd.op==='arm'){arms.push(cmd);return true}
     ops.push(cmd)
     if(cmd.op==='indicate')return {indicated:true}
     if(cmd.op==='activate')checked=!checked
@@ -51,7 +52,7 @@ async function fixture(t,{guide=false,multi=false,auto=false,initial=false,snaps
   t.after(()=>computer.stop())
   const scope={project,chat:null,provider:'local',model,mode:'review',access:'full'}
   await computer.list()
-  await computer.select({id:'a',guide,ids:multi?['a','b']:['a'],auto,named},scope,()=>true,false)
+  await computer.select({id:'a',guide,ids:sequence||(multi?['a','b']:['a']),auto,named},scope,()=>true,false)
   computer.attach(computer.verify(computer.state().computerActive.token,scope),{id:'chat',turns:[{id:'turn'}]})
   const run=(prompt,options={})=>runAgent({
     ...scope,prompt,computer,controller:new AbortController(),chatId:'chat',id:'turn',
@@ -59,7 +60,7 @@ async function fixture(t,{guide=false,multi=false,auto=false,initial=false,snaps
     window:{size:64000},emit:e=>events.push(e),allowFull:()=>true,
     ask:async q=>{approvals.push(q);return true},...options
   })
-  return {run,requests,ops,events,approvals,keys,computer,stop:()=>keys.get(stopKey)(),
+  return {run,requests,ops,events,approvals,keys,computer,arms,stop:()=>keys.get(stopKey)(),
     text:()=>events.filter(e=>e.type==='text').map(e=>e.delta).join('')}
 }
 
@@ -326,4 +327,36 @@ test('ordinary desktop steps report the final answer once after both windows ret
   assert.equal(f.text(),'两边都完成了。')
   const lastCall=f.events.findLastIndex(e=>e.type==='toolResult')
   assert.ok(lastCall>=0&&f.events.findIndex(e=>e.type==='text')>lastCall)
+})
+
+test('return to a previous window gets a fresh control, exactly one native grant per app, and separate receipts',async t=>{
+  const named=bindPrompt('在甲面板点展开，再去乙面板点展开，最后回到甲面板点收起')
+  const sequence=['a','b','a']
+  const f=await fixture(t,{auto:true,named,sequence,snapshot(cmd,rows){
+    return {controls:rows.map((row,i)=>({...row,role:'button',name:i?'收起':'展开'}))}
+  }})
+  assert.deepEqual(f.arms[0].others,['b'])
+  assert.equal(f.computer.state().computerActive.count,2)
+  await f.run(named.prompt)
+  assert.deepEqual(f.ops.map(o=>[o.op,o.window??o.ref]),[['inspect',1],['activate',1],['inspect',2],['activate',5],['inspect',1],['activate',10]])
+  assert.deepEqual(named.receipts.map(r=>[r.target,r.slot,r.app]),[[1,1,'DemoA'],[2,2,'DemoB'],[3,1,'DemoA']])
+  assert.deepEqual(f.requests,[])
+  assert.deepEqual(f.approvals,[])
+})
+test('implicit second control re-inspects the same window and refuses a changed or missing button',async t=>{
+  const named=bindPrompt('在甲面板点展开，然后点收起')
+  let first=true
+  const f=await fixture(t,{auto:true,named,sequence:['a','a'],snapshot(cmd,rows){
+    if(cmd.op==='activate')first=false
+    return {controls:rows.map((row,i)=>({...row,role:'button',name:i?first?'收起':'已隐藏':'展开'}))}
+  }})
+  await assert.rejects(f.run(named.prompt),/1 \/ 2.*唯一/)
+  assert.deepEqual(f.ops.map(o=>[o.op,o.window??o.ref]),[['inspect',1],['activate',1],['inspect',1]])
+  assert.equal(named.receipts.length,1)
+  assert.equal(f.requests.length,0)
+})
+test('duplicate targets cannot forge an extra click, swap the app or drop a missing action',async t=>{
+  for(const [prompt,sequence] of [['在甲面板点展开，再点展开',['a','a']],['在甲面板点展开，再去乙面板点收起',['a','a']]]){
+    await assert.rejects(fixture(t,{auto:true,named:bindPrompt(prompt),sequence}))
+  }
 })

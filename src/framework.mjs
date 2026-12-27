@@ -394,6 +394,7 @@ async function loop(c,messages){
   try{
     release=await slots.acquire(signal);signal.throwIfAborted();c.onRun?.()
     const direct=tools.has('Computer')&&parseControl(c)
+    if(!direct&&c.computer?.matches?.(c)&&c.computer.link?.nativeSlots)throw Error('窗口步骤已变化。请重新发送本轮操作。')
     if(direct){
       await directControl(c,execute,direct)
       return
@@ -877,6 +878,7 @@ export async function runAgent(opts){
   opts.controller.signal.throwIfAborted()
   const session=opts.session||randomUUID()
   const c={...opts,lead:leadFor(opts),imports:new Map(),signal:opts.controller.signal,request:opts.request||fetch,slots:opts.slots||new Slots(()=>50)}
+  if(c.localArtwork&&!studioBrief(c)?.photos)throw Error('无法继续原本的本机配图任务。没有将图片改发给模型。')
   if(c.computer?.link?.inventory){
     const delta=c.computer.inventory(c)
     c.emit({type:'session',session})
@@ -966,7 +968,10 @@ export async function runAgent(opts){
   c.pageReads=new Map()
   c.wordRequest=wordCriteria(c)
   c.window=opts.window||windowFor(c.provider,c.model)
-  const brief=studioBrief(c)
+  // A standalone caller without a live conversation policy cannot carry a
+  // pending topic or re-check a local export. Keep its normal tool menu.
+  const brief=typeof c.liveAccess==='function'?studioBrief(c):undefined
+  if(c.localArtwork&&!brief?.photos)throw Error('本机排版权限已变化，未发送图片。')
   if(brief){
     c.emit({type:'session',session})
     const release=await c.slots.acquire(c.signal)

@@ -24,12 +24,18 @@ export function colors(key){
 const illustrations=[
   ['phases',/月相|朔望|盈亏|圆缺|新月|满月|上弦|下弦|lunar phases?|moon phases?/iu],
   ['moon',/月球|月亮|月光|月面|月牙|嫦娥|\b(?:moon|lunar)\b/iu],
+  ['prism',/光谱|折射|色散|彩虹|棱镜|波长|光学|prism|spectrum|rainbow/iu],
+  ['diffuse',/散射|光幕|反射|光晕|粒子|微粒|光束|气溶胶|辐射|scatter|ray paths?/iu],
+  ['swatch',/配色|冷暖|色彩|暖色|冷色|色相|色调|调色板|颜色|明度|饱和度|colou?rs?|palette/iu],
+  ['contrast',/明暗|暗夜|对比度|亮度|辨识|能见度|可见性|背景光|亮暗|contrast|visibility/iu],
   ['lamp',/光污染|光害|灯光|灯具|灯罩|路灯|照明|眩光|灯火|人造光|light pollution|lamp|lighting/iu],
   ['stargaze',/夜空|望远镜|星光|看星|星空|夜观|观星|天文台|银河|天文学|星星|stargaz|telescope|night sky/iu],
   ['planet',/土星|行星|太空|宇宙|太阳系|planet|saturn|galaxy/iu],
   ['insect',/昆虫|蝴蝶|蜜蜂|授粉|花粉|飞蛾|蝉|insect|butterfl|pollinat/iu],
   ['seed',/种皮|播种|休眠|胚芽|种子.{0,6}(?:土|水|睡|醒)|萌发|种子内部|seed coat|germinat/iu],
   ['rain',/降水|下雨|雨滴|雨水|雨云|雨季|降雨|浇水|冰雹|云层|rain(?:fall)?|clouds?/iu],
+  ['soil',/土壤|下渗|渗透|蓄水|海绵|积水|地下水|土层|排水|灌溉|soil|drainage/iu],
+  ['fruit',/种子传播|传播种子|繁衍|果实|结果子|结籽|浆果|松果|果核|果树|果肉|fruit[s ]|dispersal/iu],
   ['roots',/根系|扎根|树根|根部|生根|根毛|吸收养分|根须|root[s ]/iu],
   ['grove',/树林|森林|绿洲|林地|forest|woods/iu],
   ['tree',/大树|树冠|树木|树干|枝叶|绿荫|成树|树梢|trees?/iu],
@@ -38,6 +44,9 @@ const illustrations=[
   ['city',/建筑|城市|市场|经济|行业|街|都市|人口|企业|产业|商业|city|urban|business/iu],
   ['sea',/海洋|河流|航行|海岸|海面|波浪|海浪|帆船|ocean|river|coast|waves?/iu],
   ['book',/读书|学习|实验|观察|课后|阅读|文献|教育|书籍|记录|图书馆|笔记|作业|阅读|book|learn|notes?/iu],
+  ['calendar',/日历|工期|排期|日程|周期计划|季度计划|进度表|交付日期|倒计时|截止|日程表|calendar|deadline|schedule/iu],
+  ['team',/团队|小组|分工|人员|伙伴|同事|人力|招聘|员工|team|people|audience/iu],
+  ['shield',/安全|保障|保护|防护|隐私|防范|合规|风险|security|safety|protect|risk/iu],
   ['network',/网络|模型|关系|技术|信息|系统|智能|芯片|计算机|协作|协同|数据|连接|通信|network|technology|connect/iu],
   ['process',/流程|步骤|循环|演变|路径|过程|进程|阶段|进度|路线|迭代|阶段|时间线|发展|process|steps?|timeline|workflow/iu],
   ['focus',/检查|分辨|定位|搜寻|探索|问题|分析|比较|对比|证据|调查|研究|inspect|search|check|review|study/iu],
@@ -45,8 +54,10 @@ const illustrations=[
   ['sunrise',/日出|日落|朝阳|夕阳|山峦|山脉|sunrise|sunset|mountain/iu]
 ]
 export function imageFor(slide,i,total,key){
-  const match=text=>illustrations.find(([,re])=>re.test(text))?.[0]
-  const name=match(slide.title)||match((slide.bullets||[]).join(' '))
+  const match=text=>illustrations.filter(([,re])=>re.test(text)).map(([name])=>name)
+  const primary=match(slide.title)
+  const choices=[...new Set([...primary,...match((slide.bullets||[]).join(' '))])]
+  const name=primary.length===1?primary[0]:choices[i%Math.max(1,primary.length||choices.length)]
   return name||['ribbons','process','focus','compass'][i%4]
 }
 
@@ -103,6 +114,54 @@ export function illustration(kind,key,x,y,size,p=0){
       for(const [l,h,r] of [[231,115,20],[274,170,12],[224,259,26],[257,233,8],[293,215,18]])
         disk(l,h,r,soft)
     }
+  }else if(kind==='diffuse'){
+    disk(200,200,171,muted)
+    const center=200+7*Math.sin(t)
+    const beams=[[326,93],[167,60],[120,166],[66,226],[326,249],[200,344]]
+    for(const [j,[bx,by]] of beams.entries()){
+      const a=j*.87+t*.65,fx=bx+11*Math.cos(a),fy=by+11*Math.sin(a)
+      const glow=.2+.74*((p+j/beams.length)%1)
+      line(center,193,fx,fy,j===0?6:3,medium)
+      disk(center+(fx-center)*glow,193+(fy-193)*glow,7,j%2?sun:paper)
+    }
+    for(const [x,y] of [[144,115],[248,95],[75,181],[242,305],[319,177],[201,270]])disk(x,y,7,medium)
+    line(60,321,center,193,14,light)
+    line(38,304,82,344,19,paper)
+    disk(center,193,30,sun);glint(center,193,20,paper)
+  }else if(kind==='contrast'){
+    for(let j=0;j<2;j++){
+      const bx=j?208:32,fg=j?light:paper
+      rect(bx,56,160,284,j?muted:light)
+      for(let k=0;k<12;k++){
+        const x=bx+22+(k*61)%118,y=78+(k*47)%182
+        glint(x,y,3+3*(k%3)+Math.cos(t+k),j&&k%3===0?sun:fg)
+      }
+      poly([[bx,258],[bx+34,234],[bx+86,281],[bx+125,242],[bx+160,276],[bx+160,340],[bx,340]],j?medium:soft)
+      poly([[bx,285],[bx+68,264],[bx+97,295],[bx+160,267],[bx+160,340],[bx,340]],j?ink:medium)
+    }
+    line(32,340,368,340,4,paper)
+  }else if(kind==='prism'){
+    disk(200,200,170,muted)
+    poly([[100,294],[200,84],[300,294]],soft)
+    poly([[127,277],[200,120],[273,277]],ink)
+    line(28,231,150,194,9,paper);line(150,194,252,199,8,paper)
+    for(const [i,col] of [sun,light,medium].entries()){
+      const h=168+i*49+6*Math.sin(t+i)
+      line(250,199,368,h,9,col)
+      disk(368,h,8,col)
+    }
+  }else if(kind==='swatch'){
+    disk(200,202,168,muted)
+    for(let j=0;j<4;j++){
+      const angle=-.21+j*(.44+.048*Math.sin(t)),c=Math.cos(angle),s=Math.sin(angle)
+      const pt=(x,y)=>[108+c*x+s*y,289+s*x-c*y]
+      poly([pt(-35,-35),pt(35,-35),pt(35,223),pt(-35,223)],paper)
+      for(let k=0;k<3;k++){
+        const u=26+k*65
+        poly([pt(-28,u),pt(28,u),pt(28,u+59),pt(-28,u+59)],[soft,light,medium,sun][(k+j)%4])
+      }
+    }
+    disk(108,289,13,ink);disk(108,289,6,sun);glint(306,80,25,paper)
   }else if(kind==='lamp'){
     disk(201,192,164,muted)
     glint(107,87,9,light);glint(263,59,13,sun);glint(306,109,5,light)
@@ -123,6 +182,33 @@ export function illustration(kind,key,x,y,size,p=0){
     line(181,198,283,134+delta,55,paper)
     line(274,132+delta,304,175+delta,15,sun)
     line(64,269,112,239,14,paper);disk(185,222,19,sun);disk(185,222,9,ink)
+  }else if(kind==='soil'){
+    disk(200,183,156,muted)
+    rect(44,185,312,35,light);rect(44,220,312,77,medium);rect(44,297,312,44,muted)
+    for(let j=0;j<9;j++){
+      const x=65+j*33
+      oval(x,307+(j%2)*18,12,6,j%3?light:medium)
+      if(j%2===0)continue
+      line(x,199,x,286,4,light)
+      const y=209+64*((j*.25+p)%1)
+      poly([[x-9,y],[x,y+12],[x+9,y]],paper)
+    }
+    for(let j=0;j<3;j++){
+      const x=104+j*96,y=98-27*(j%2)+6*Math.sin(t+j)
+      line(x,185,x,y,8,sun)
+      poly([[x,149],[x-39,132],[x-44,100],[x-9,114]],light)
+      poly([[x,133],[x+32,115],[x+38,86],[x+8,101]],paper)
+    }
+  }else if(kind==='fruit'){
+    disk(200,185,154,muted)
+    line(201,182,220,75,13,paper)
+    poly([[210,110],[163,109],[127,59],[175,65]],light)
+    poly([[216,91],[265,54],[306,61],[268,95]],medium)
+    for(const x of [167,233])oval(x,219,81,97,sun)
+    for(const x of [181,219])oval(x,220,54,75,paper)
+    oval(181,225,8,15,ink);oval(219,225,8,15,ink)
+    glint(88,131,18+5*Math.cos(t),paper);glint(323,284,12+4*Math.sin(t),light)
+    oval(204,348,119,8,medium)
   }else if(kind==='insect'){
     disk(200,198,156,muted)
     const wing=.96-.16*Math.cos(2*t)
@@ -276,6 +362,31 @@ export function illustration(kind,key,x,y,size,p=0){
       line(232,195+i*26,331,159+i*27,5,muted)
     }
     glint(190,87,40+5*Math.sin(t),sun);glint(265,54,18,light)
+  }else if(kind==='shield'){
+    disk(200,200,166,muted)
+    for(const [d,col] of [[1,light],[.83,ink],[.68,medium]]){
+      poly([[0,-158],[129,-101],[112,56],[72,108],[0,162],[-72,108],[-112,56],[-129,-101]].map(([a,b])=>[200+a*d,200+b*d]),col)
+    }
+    line(151,187,188,224,17,paper);line(181,227,255,153,17,paper)
+    glint(316,68,21+6*Math.sin(t),sun)
+  }else if(kind==='team'){
+    disk(200,193,173,muted)
+    for(const [x,y,r,col] of [[97,159,33,sun],[303,159,33,medium],[200,129,49,light]]){
+      const h=y+6*Math.sin(t+x)
+      disk(x,h,r+7,ink);disk(x,h,r,col)
+      disk(x,h+3*r,1.7*r,ink);disk(x,h+3*r,1.48*r,col)
+      rect(x-1.48*r,h+3*r,2.96*r,312-h-3*r,col)
+    }
+    rect(43,312,315,52,ink);rect(74,338,252,5,paper)
+  }else if(kind==='calendar'){
+    rect(49,83,302,257,soft);rect(49,83,302,65,medium)
+    for(const x of [115,285])rect(x-10,51,20,62,sun)
+    for(let j=0;j<15;j++){
+      const x=92+(j%5)*54,y=185+Math.floor(j/5)*55
+      if(j===8){
+        disk(x,y,22+2*Math.sin(t),ink);line(x-12,y,x-2,y+10,4,light);line(x-4,y+10,x+13,y-10,4,light)
+      }else rect(x-10,y-10,20,20,j%5?muted:medium)
+    }
   }else if(kind==='network'){
     disk(200,200,170,muted)
     for(let i=0;i<6;i++){

@@ -53,7 +53,7 @@ export function Video({file,name,onFrame,covered,poster}){
     setDuration(us(v.duration))
     setReady(true)
   }
-  return <><div className="paperWell">{failed?<p>当前播放器无法解码此视频。请用兼容的播放器打开原件。</p>:source&&<video
+  return <><div className="paperWell videoWell">{failed?<p>当前播放器无法解码此视频。请用兼容的播放器打开原件。</p>:source&&<video
     key={source} ref={player} controls preload={onFrame?'auto':'metadata'} aria-label={basename(name)} src={source}
     onDurationChange={e=>setDuration(us(e.currentTarget.duration))}
     onLoadedMetadata={({currentTarget:v})=>{

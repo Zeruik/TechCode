@@ -88,3 +88,10 @@ test('non-click instructions narrow the applications without inventing an activa
     assert.equal(namedButtons(screenIntent(s)),undefined,s)
   }
 })
+
+test('direct launch is limited to a user-named built-in app and ordinary controls',()=>{
+  for(const t of ['打开计算器并点7','先打开记事本，然后点一下「查看」','帮我打开计算器点击数字七，再按一下八'])
+    assert.ok(quickScreenRequest(t)?.launch,t)
+  for(const t of ['打开计算器','打开计算器点删除','打开记事本点保存','打开记事本点弹窗里的允许','打开浏览器并点7','打开计算器点7，再切到别的程序点8','打开计算器，点运行','写个脚本打开计算器点7','你能打开计算器点7吗','请不要打开计算器点7'])
+    assert.equal(quickScreenRequest(t),undefined,t)
+})

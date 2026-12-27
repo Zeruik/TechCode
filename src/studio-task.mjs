@@ -72,7 +72,20 @@ window.storyFrames.once(async(plan,report)=>{
   const target=new BufferTarget()
   const mp4=plan.format==='mp4'
   let error='codec'
+  const images=new Map()
   try{
+    if(plan.photos?.length){
+      error='asset'
+      for(const photo of plan.photos){
+        if(images.has(photo.page)||photo.page<1||photo.page>plan.slides.length||images.size>=8)throw Error()
+        const bitmap=await createImageBitmap(new Blob([photo.data],{type:'image/jpeg'}))
+        images.set(photo.page,bitmap)
+        if(bitmap.width!==photo.width||bitmap.height!==photo.height)throw Error()
+      }
+      plan={...plan,images}
+    }
+    if(plan.album&&images.size!==plan.slides.length)return {error:'asset'}
+    error='codec'
     const output=new Output({format:mp4?new Mp4OutputFormat({fastStart:'in-memory'}):new WebMOutputFormat(),target})
     const source=new CanvasSource(canvas,{codec:mp4?'avc':'vp9',bitrate:2100000,keyFrameInterval:2})
     output.addVideoTrack(source,{frameRate:plan.fps})
@@ -119,5 +132,8 @@ window.storyFrames.once(async(plan,report)=>{
     }
     return {bytes,count,spoken:!!plan.pcm}
   }catch(e){return {error:['overflow','audioCheck','tracks','timeline','missing','picture'].includes(e.message)?e.message:error}}
-  finally{plan.pcm?.fill(0)}
+  finally{
+    for(const bitmap of images.values())bitmap.close()
+    plan.pcm?.fill(0)
+  }
 })

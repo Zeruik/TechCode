@@ -6,8 +6,11 @@ import path from 'node:path'
 import {createServer} from 'node:http'
 import {runAgent} from '../src/framework.mjs'
 import {studioBrief} from '../src/studio-brief.mjs'
+import {storyTopic,storyIssue,storyParts,localWritingSpec,formatLocalSlide} from '../src/studio-copy.mjs'
 import {readStudioSlides} from '../src/studio-verify.mjs'
-import {slideBoard} from '../src/studio-layout.mjs'
+import {slideBoard,wrap} from '../src/studio-layout.mjs'
+import {sha} from '../src/office-parts.mjs'
+import {prepareStudioPhoto} from '../src/studio-photos.mjs'
 import {narrateStory,chooseNarration} from '../src/studio-audio.mjs'
 import {illustration} from '../src/studio-art.mjs'
 import {residentStoryContext} from '../src/local-transport.mjs'
@@ -275,11 +278,113 @@ test('per-shot local narration keeps all spoken words, erases temporary buffers 
   assert(signals.every(a=>!a.some(Boolean)))
 })
 test('motion, deck and preview artwork stay within their reserved boxes',()=>{
-  for(const kind of ['phases','moon','lamp','stargaze','planet','insect','seed','rain','roots','grove','tree','sprout','city','sea','book','network','ribbons','process','focus','compass']){
+  for(const kind of ['diffuse','contrast','swatch','prism','soil','fruit','calendar','team','shield','phases','moon','lamp','stargaze','planet','insect','seed','rain','roots','grove','tree','sprout','city','sea','book','network','ribbons','process','focus','compass']){
     for(let i=0;i<=20;i++){
       const ops=illustration(kind,'ink',0,0,400,i/20)
       assert.ok(ops.length>1,kind)
       for(const {x,y,w,h} of ops)assert.ok(w>0&&h>0&&x>=0&&y>=0&&x+w<=400&&y+h<=400,[kind,i,x,y,w,h].join(' '))
     }
   }
+})
+
+const artRequest='用这两张照片做一套6页的PPT，给小学生讲种子发芽。'
+const artOptions={
+  localArtwork:true,
+  mediaInput:[1,2].map(n=>({name:'private-marker-'+n+'.jpg',image:'private-jpeg-'+n})),
+  preparePhoto:image=>{
+    // Header-only fixtures. Native JPEG and movie decoding require the desktop.
+    const data=Buffer.from('ffd8ffc0000b080010002001011100ffda0008010100003f001122334'+image.at(-1)+'ffd9','hex')
+    return {width:32,height:16,data,digest:sha(data)}
+  }
+}
+test('ordered local artwork stays out of model requests and survives independent slide readback and reuse',async t=>{
+  const q=studio(t)
+  await q.run(artRequest,artOptions)
+  assert.equal(q.requests.length,1)
+  assert.doesNotMatch(JSON.stringify(q.requests),/private-marker|private-jpeg|input_image/)
+  const prev=q.deck(),receipt=prev.items[0],photos=[]
+  assert.deepEqual(readStudioSlides(q.project,receipt.summary,receipt.office,photos),slides)
+  assert.deepEqual(photos.map(p=>p.page),[1,6])
+  assert.deepEqual(photos.map(p=>p.digest),artOptions.mediaInput.map(m=>artOptions.preparePhoto(m.image).digest))
+  await q.run(film,{turns:[prev,{prompt:film}]})
+  assert.equal(q.requests.length,1)
+  assert.deepEqual(q.renders[0].photos.map(p=>p.digest),photos.map(p=>p.digest))
+  assert.equal(q.approvals.length,0)
+})
+test('explicit local album needs no model and cannot silently drop an image or fall through to image analysis',async t=>{
+  const q=studio(t)
+  await assert.rejects(q.run(artRequest.replace('两张','三张'),artOptions),/实际收到 2 张/)
+  await assert.rejects(q.run(artRequest,{...artOptions,preparePhoto:prepareStudioPhoto}),/配图无法安全读取/)
+  await assert.rejects(q.run(artRequest,{...artOptions,readOnly:()=>true}),/本机配图/)
+  for(const request of ['分析这两张照片做个PPT，讲讲里面的人物','用这些照片倒序做成短视频','把这些照片转成视频，先问我','用这些照片做6页PPT，识别照片里的地标']){
+    assert.equal(studioBrief({mode:'review',prompt:request, ...artOptions}),undefined)
+    await assert.rejects(q.run(request,artOptions),/本机配图/)
+  }
+  assert.deepEqual(q.names(),[])
+  await q.run('帮我把这两张照片做成一个9秒竖屏视频。',artOptions)
+  assert.equal(q.requests.length,0)
+  assert.equal(q.renders[0].frames,216)
+  assert.deepEqual(q.renders[0].photos.map(p=>p.page),[1,2])
+  assert.equal(q.names().length,1)
+})
+test('short tails wrap without losing words, isolated punctuation or single Chinese characters',()=>{
+  const sentence='行动：匹配场景色调'
+  const lines=wrap(sentence,8.5)
+  assert.equal(lines.join(''),sentence)
+  assert.ok(lines.every(s=>s.length>1&&!/^[，。、：]/u.test(s)))
+  const mixed='根据图片，设置 Blue 配色'
+  const balanced=wrap(mixed,9)
+  assert.equal(balanced.join(''),mixed)
+  assert.ok(balanced.some(s=>s.includes('Blue')))
+})
+
+const supplied='按下面的定稿做一份三页PPT，并配一个12秒无声竖屏视频：\n第1页：小书展\n放学后还想读什么？\n第2页：选书\n挑一本介绍春天的绘本。\n第3页：书签\n- 在纸片上画下最喜欢的那一页。'
+test('literal pages export locally with no rewritten text, hidden actions or extra approvals',async t=>{
+  const q=studio(t)
+  await q.run(supplied)
+  assert.deepEqual(q.names().sort(),['小书展.mp4','小书展.pptx'])
+  assert.equal(q.requests.length,0)
+  assert.equal(q.approvals.length,0)
+  const item=q.deck().items[0],read=readStudioSlides(q.project,item.summary,item.office)
+  assert.deepEqual(read,[
+    {title:'小书展',bullets:['放学后还想读什么？']},
+    {title:'选书',bullets:['挑一本介绍春天的绘本。']},
+    {title:'书签',bullets:['在纸片上画下最喜欢的那一页。']}
+  ])
+  assert.deepEqual(q.renders[0].slides,read)
+  const r=studio(t)
+  await assert.rejects(r.run(supplied,{access:'ask'}))
+  assert.equal(r.approvals.length,1)
+  assert.deepEqual(r.names(),[])
+})
+test('missing or duplicate supplied pages, unwanted outputs and access changes never silently create a partial file',async t=>{
+  const q=studio(t)
+  await assert.rejects(q.run(supplied.replace('第2页','第3页')),/页码不连续/)
+  await assert.rejects(q.run(supplied.replace('三页','四页')),/页数不一致/)
+  assert.deepEqual(q.names(),[])
+  assert.equal(q.requests.length,0)
+  for(const p of ['先别'+supplied,supplied.replace('按下面','请先讨论下面'),supplied.replace('PPT，','PPT，另存到D盘，')])
+    assert.equal(studioBrief({prompt:p,mode:'review'}),undefined)
+  for(const changes of [{goal:true},{worker:true},{phonePlan:true},{editor:{}},{files:['notes.txt']},{media:[{image:'raw'}]}])
+    assert.equal(studioBrief({prompt:supplied,mode:'review',...changes}),undefined)
+})
+test('small local model batching keeps the goal in scope without schema-induced sentence truncation',()=>{
+  const topic=storyTopic({brief:'帮我做个6页的PPT，再配一个24秒带旁白的竖屏视频，给小学生讲一粒种子怎样变成森林。'})
+  assert.equal(topic.cover,'一粒种子怎样变成森林')
+  assert.equal(topic.outcome,'森林')
+  assert.equal(storyTopic({brief:'做份8页的PPT，主题是色彩和情绪，给中学生讲。'}).cover,'色彩和情绪')
+  assert.deepEqual(storyParts(12),[6,6])
+  for(let count=1;count<=16;count++){
+    const parts=storyParts(count)
+    assert.ok(parts.every(n=>n>0&&n<=8))
+    assert.equal(parts.reduce((a,b)=>a+b,0),count)
+  }
+  const spec=localWritingSpec({...topic,count:6,total:12,start:6,previous:['私有标题'],duration:48,video:true})
+  assert.doesNotMatch(JSON.stringify(spec.schema),/maxLength/)
+  assert.ok(!spec.system.includes('私有标题')&&spec.intro.includes('私有标题'))
+  assert.match(storyIssue(slides,{...topic,total:6,start:0}),/最终结果/)
+  const ending=formatLocalSlide({title:'传播',body:'新的树苗成片长大。许多年后，这里形成一片森林。'},false)
+  assert.equal(ending.bullets.length,2)
+  assert.equal(storyIssue([ending],{...topic,total:6,start:5}),'')
+  assert.match(storyIssue([{title:'章节',bullets:['这是一片茂密的']}],{total:1,start:0}),/未写完/)
 })

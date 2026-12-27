@@ -205,6 +205,7 @@ export async function localStep(req,res,opts){
   Object.assign(body.options,info.tuning?.options)
   body.options.num_ctx=info.localContext
   if(opts.storySchema||opts.storyDraft){
+    body.options.temperature=.15
     const resident=await residentStoryContext(profile,body,signal,opts.storyDraft)
     if(resident<body.options.num_ctx){
       // Auto-tuned batch and thread counts are also runner settings. Sending

@@ -15,11 +15,12 @@ const errors={
   timeline:'成片的帧时间不连续，未保存文件。',
   missing:'成片帧数不全，未保存文件。',
   picture:'解码画面与分镜不符，未保存文件。',
+  asset:'未能解码全部本机配图，未保存视频。请重新选择图片。',
   tracks:'成片的音视频轨道或分辨率与请求不一致，未保存文件。',
   verify:'成片回读未通过，未保存文件。'
 }
 
-// The encoder sees only scene text and timing. It never gets a filename,
+// The encoder sees scene text, sanitized pictures, timing and local PCM. No filename,
 // application bridge, shell, media device or access to the network.
 export function renderMovie(plan,signal,progress){
   signal.throwIfAborted()

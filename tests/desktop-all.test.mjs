@@ -5,7 +5,7 @@ import {Computer} from '../src/desktop.mjs'
 const scope={mode:'review',access:'auto',model:'sample',provider:'local'}
 const prompt='帮我找到兰花计数器，点一下增加，再切到雪松面板，点一下签到。'
 const rows=['雪松面板','兰花计数器'].map((label,i)=>({label,app:label,id:'w'+i,monitor:'m'+i,fitsScreen:true}))
-async function ready(t,fresh=()=>rows){
+async function ready(t,fresh=()=>rows,launch){
   const keys=new Map(),calls=[]
   const computer=new Computer({
     register(k,stop){keys.set(k,stop);return true},
@@ -20,7 +20,7 @@ async function ready(t,fresh=()=>rows){
         default:throw Error(cmd.op)
       }
     },stop(){}
-  }))
+  }),launch)
   t.after(()=>computer.stop())
   await computer.list()
   await computer.monitors()
@@ -148,5 +148,57 @@ test('a request for directions without an app name cannot gain input via the cat
     assert.equal(d.guide,true)
     assert.equal(d.named,undefined)
     computer.stop()
+  }
+})
+
+const math='帮我打开计算器，先点七，再点八。'
+const calc={id:'c',app:'CalculatorApp',monitor:'m1',fitsScreen:true,label:'计算器',windowKey:'private-key'}
+test('an explicit supported launch waits for one verified window with the stop keys already armed',async t=>{
+  let launched=0
+  const h=await ready(t,()=>launched?[...rows,calc]:rows,async(id,{signal,listWindows})=>{
+    assert.equal(id,'calculator')
+    assert.ok(h.keys.has('Escape'))
+    assert.equal(signal.aborted,false)
+    launched++
+    const found=await listWindows()
+    return {status:'opened',ids:[found.at(-1).id]}
+  })
+  await h.computer.bindDesktop(h.d,math,()=>true,false)
+  assert.equal(launched,1)
+  assert.deepEqual(h.d.nativeSlots,[1,1])
+  assert.deepEqual(h.d.named.buttons,['7','8'])
+  assert.deepEqual(h.calls.find(c=>c.op==='arm').others,[])
+  assert.equal(h.d.vision,false)
+  assert.doesNotMatch(JSON.stringify(h.d.windows),/private-key/)
+})
+test('already running app is reused, never relaunched on ambiguity',async t=>{
+  let launches=0
+  for(const list of [[calc],[calc,{...calc,id:'d'}]]){
+    const h=await ready(t,()=>list,async()=>{launches++})
+    const result=h.computer.bindDesktop(h.d,math,()=>true,false)
+    if(list.length===1)await result
+    else await assert.rejects(result,/唯一/)
+  }
+  assert.equal(launches,0)
+})
+test('late launcher or wrong window never arms a control after stop',async t=>{
+  for(const stop of [true,false]){
+    const started=Promise.withResolvers(),answer=Promise.withResolvers()
+    let running=false,signal
+    const h=await ready(t,()=>running?[calc]:rows,async(id,options)=>{
+      signal=options.signal
+      running=true
+      await options.listWindows()
+      started.resolve()
+      return answer.promise
+    })
+    const result=h.computer.bindDesktop(h.d,math,()=>true,false)
+    await started.promise
+    if(stop){h.keys.get('Escape')();assert.ok(signal.aborted)}
+    answer.resolve({status:'opened',ids:[stop?'c':'wrong']})
+    await assert.rejects(result)
+    assert.equal(h.computer.link,null)
+    assert.equal(h.calls.some(c=>c.op==='arm'),false)
+    assert.equal(h.keys.size,0)
   }
 })

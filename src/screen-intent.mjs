@@ -5,7 +5,7 @@ import {windowRequest,matchingWindows,namedButtons} from './window-request.mjs'
 const numbers='零一二三四五六七八九十'
 const display=/^(?:(主|副|左|右|上|下|另)(?:边|侧|面)?(?:外)?(?:那|一|另)?(?:块|个|台)?(?:显示器|屏幕|屏)|第?([一二三四五六七八九十1-9])(?:块|台|个|号)?(?:显示器|屏幕|屏)|(?:显示器|屏幕|屏)\s*([一二三四五六七八九十1-9]))\s*(?:上)?(?:的)?\s*/u
 const prefix=/^(?:麻烦你|麻烦|请你|请)?(?:帮我|给我|替我)?(?:自己|自动)?(?:找(?:一下)?窗口[，,、 ]+)?/u
-const verb=/^(?:先|然后|接着|再|最后)?(?:自己|自动)?(?:先)?(?:切换到|切到|去|到|在|找一下|找到|找出|操作|打开并切到|帮我看看|看一下|看看|查看)?\s*/u
+const verb=/^(?:先|然后|接着|再|最后)?(?:自己|自动)?(?:先)?(?:切换到|切到|切回|回到|去|到|在|找一下|找到|找出|操作|打开并切到|帮我看看|看一下|看看|查看)?\s*/u
 const action=/^(.{1,85}?)\s*(?:的?窗口)?(?:里|中)?[，,\s]*(?:并且|并|然后)?(点击一下|点一下|点击|点开|点下|点|按一下|按下|取消勾选|勾选|标出|指一下|查看|输入|拖动|调整窗口|最大化|还原窗口|(?:往|向)?[上下]?滚动|切换到)(.*)$/u
 const skip=/[？?\r\n\p{C}]|不要|不用|别点|无需|禁止|能不能|可不可以|如果|否则|是否|怎么|如何|假如|先别|不许|勿点|能否|[吗么][。！!]?$/u
 
@@ -42,17 +42,42 @@ function part(input){
 export function screenIntent(prompt){
   if(typeof prompt!=='string'||prompt.length>800||skip.test(prompt)||guideOnly(prompt))return
   const text=prompt.trim().replace(prefix,'').replace(/[。！!]$/u,'')
+  // An explicit request to open a supported system app is distinct from
+  // finding a running window. No model-supplied paths, arguments or URLs.
+  const open=/^(?:先)?打开(计算器|记事本)[，,\s]*(?:(?:然后|并且|并|接着|再|先)\s*)?((?:点|按).+)$/u.exec(text)
+  if(open){
+    const request=screenIntent('在'+open[1]+open[2])
+    const buttons=namedButtons(request),calc=open[1]==='计算器'
+    if(!buttons||!request.verbs||request.names.some(n=>n!==open[1])||request.qualifiers.some(Boolean)||
+      request.verbs.some(v=>v!=='点击')||buttons.some(b=>!(calc?/^\d$/u:/^(?:查看|编辑|格式|缩放|放大|缩小)$/u).test(b)))return
+    return {...request,launch:calc?'calculator':'notepad'}
+  }
   // Keep the original paired instruction grammar, including quoted titles.
   const legacy=windowRequest(prompt)
   if(legacy?.names&&!legacy.buttons)return legacy
-  const parts=text.split(/[，,。；;\s]*(?=(?:然后|接着|最后|再)(?:自己|自动)?(?:到|去|切到|切换到|在|找到|找一下|找出|主屏|副屏|左屏|右屏|另一|点击|点一下|按一下|把|将))/u).filter(Boolean)
+  const parts=text.split(/[，,。；;\s]*(?=(?:然后|接着|最后|再)(?:自己|自动)?(?:到|去|切到|切换到|切回|回到|在|找到|找一下|找出|主屏|副屏|左屏|右屏|另一|点|按一下|按下|勾选|取消勾选|把|将))/u).filter(Boolean)
   if(parts.length>8)return
-  const entries=parts.map(part)
+  const entries=[]
+  for(const segment of parts){
+    let entry=part(segment)
+    // An omitted subject may only refer to the immediately preceding
+    // uniquely bound target. Resolve again at dispatch, never use focus.
+    if(!entry&&entries.length){
+      const next=/^(?:然后|接着|再|最后)(?:再)?(?:点击一下|点一下|点击|点开|点下|点|按一下|按下|取消勾选|勾选)\s*([^，,。；;]{1,64})$/u.exec(segment)
+      const previous=entries.at(-1)
+      if(next&&previous&&!/的|窗口|屏幕|显示器|然后|接着|再点|再按|并且|换到/u.test(next[1])){
+        const same=part('同一应用'+segment.replace(/^(?:然后|接着|再|最后)(?:再)?/u,''))
+        if(same)entry={...same,name:previous.name,qualifier:previous.qualifier,same:true}
+      }
+    }
+    entries.push(entry)
+  }
   if(entries.some(i=>!i))return parts.length===1?legacy:undefined
   const first=entries[0],qualifiers=entries.map(e=>e.qualifier)
   const clicks=entries.every(e=>['点击','勾选','取消勾选'].includes(e.verb))
   const guide=entries.every(e=>['查看','标出','指一下'].includes(e.verb))
-  return {names:entries.map(e=>e.name),qualifiers,guide,action:clicks?first.verb+first.button:text,
+  if(!clicks&&entries.some(e=>e.same))return
+  return {names:entries.map(e=>e.name),qualifiers,...(entries.some(e=>e.same)?{same:entries.map(e=>!!e.same)}:{}),guide,action:clicks?first.verb+first.button:text,
     ...(clicks?{buttons:entries.map(e=>e.button),verbs:entries.map(e=>e.verb)}:{})}
 }
 
@@ -62,7 +87,7 @@ export function quickScreenRequest(prompt){
   if(typeof prompt!=='string'||prompt.length>800||skip.test(prompt)||guideOnly(prompt)||
     /示例|举例|例子|假设|比如|讨论|告诉我|描述|教程|演示一下如何|翻译|解释|为什么|有哪些|能否|不想|暂不|能帮|可以吗|帮不帮|你说|我说|看能|是不是|只读|只看|不要|别|不用|勿|无需|禁止|不能|能不|[：:]/u.test(prompt))return
   const command=prompt.trim().replace(prefix,'').replace(/^(?:先)?(?:自己|自动)?/u,'')
-  if(!display.test(command)&&!/^(?:在|到|去|找到|找出|找一下|切到|切换到|操作|把|将|点击|点一下|按一下|勾选|取消勾选)/u.test(command))return
+  if(!display.test(command)&&!/^(?:打开(?:记事本|计算器)|在|到|去|找到|找出|找一下|切到|切换到|操作|把|将|点击|点一下|按一下|勾选|取消勾选)/u.test(command))return
   const request=screenIntent(prompt)
   if(!namedButtons(request))return
   const names=request.names||[request.name]
@@ -86,13 +111,17 @@ function displayId(displays,token,previous){
 }
 export function resolveScreenIntent(rows,request,displays){
   if(!request)return
-  const hits=[]
+  const hits=[],buttons=request.verbs&&namedButtons(request)
   for(const [i,name] of (request.names||[request.name]).entries()){
     const qualifier=request.qualifiers?.[i]
-    const monitor=displayId(displays,qualifier,hits.at(-1)?.monitor)
+    const same=request.same?.[i]
+    const monitor=same?hits.at(-1)?.monitor:displayId(displays,qualifier,hits.at(-1)?.monitor)
     const candidates=matchingWindows(rows,name).filter(w=>!qualifier||monitor&&w.monitor===monitor)
-    if(candidates.length!==1||hits.includes(candidates[0]))return {unique:false,hits:[],missing:!candidates.length}
-    hits.push(candidates[0])
+    const hit=candidates[0]
+    if(candidates.length!==1||same&&hit!==hits.at(-1)||hits.includes(hit)&&(
+      !buttons||!buttons[i]||hits.some((w,j)=>w===hit&&buttons[i]===buttons[j])))
+      return {unique:false,hits:[],missing:!candidates.length}
+    hits.push(hit)
   }
   return {unique:true,hits,missing:false}
 }

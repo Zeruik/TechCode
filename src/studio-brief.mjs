@@ -51,11 +51,76 @@ function withMovie(prompt){
   for(let i=0;rest&&i<20&&next.test(rest);i++)rest=rest.replace(next,'').trimStart()
   return !rest
 }
+const photoTerms=/(?:照片|配图|相片|图像|图片|相册)/u
+function withPhotos(prompt){
+  if(!photoTerms.test(prompt)||/识别|仔细看|看懂|描述|分析|照片[里中上]|图片[里中上]|图中|图里|截图|第[一二三四五六七八九十\d]+张|裁剪|原图|滤镜|逐张|抠图|修图|调色|仿照|取色|背景图|封面图|背景音乐|反序|倒序|倒放|不要|不带|不用|不加|舍弃|忽略|先看|另外|示例|提取|姓名|上传|人脸|人像|人物|仿真|OCR/iu.test(prompt))return
+  const pre=/^(?:(?:请你?|麻烦你?|帮我|给我|替我|直接)\s*){0,3}(?:把|用|将|拿|使用|配上)(?:这些|这[几一二三四五六七八九十两\d]*\s*张|随附的?|所附的?|附件中?的?)?(?:照片|相片|图片|图像)(?:作为配图|当配图|作配图|为配图)?[，,\s]*(?:帮我|给我)?/u
+  const post=/[，,\s]*(?:配上|带上|搭配|使用|用|加上)(?:附件中?的?|这些|这[几一二三四五六七八九十两\d]*\s*张)?(?:图片|照片|相片|图像)(?:作为配图|作配图|当配图)?[。!！]?$/u
+  const stripped=prompt.replace(pre,'').replace(post,'').replace(/^(?:做成|制成|制作成|生成|整理成|合成|转成)/u,'制作')
+  return stripped!==prompt&&!photoTerms.test(stripped)?stripped:undefined
+}
+// Only the first line may request the file. The rest consists of literal
+// page contents. Keep project files, prior chats and tool calls out of it.
+function suppliedPages(input){
+  if(!/[\r\n]/u.test(input)||input.length>9000)return
+  const [first,...body]=input.trim().split(/\r?\n/u)
+  if(first.length>155||!body.length||!/(?:原文|以下|下面|定稿|逐页|原样|这份稿|这些内容|这些文字|如下)/u.test(first))return
+  const head=first.replace(/^(?:(?:请你?|帮我|麻烦你?|给我|直接|替我|先帮我)\s*){0,3}/u,'')
+    .replace(/^(?:把|将|按|用|根据|按照)?(?:下面|以下|如下|这些|这份)?的?(?:逐页)?(?:内容|稿件|定稿|提纲|文字|文案|原文|页稿)?[，,\s]*/u,'')
+  const make=/^(?:做成|制作成|整理成|排成|转成|做|制作|生成|输出|导出|排版成)\s*(?:一?[套个份段条])?\s*(.*)$/u.exec(head)
+  if(!make)return
+  const counts=[...make[1].matchAll(amount)]
+  const pages=counts.filter(m=>/页|幕|张/.test(m[2]))
+  const seconds=counts.filter(m=>/秒/.test(m[2]))
+  const isMovie=movie.test(head),deck=presentation.test(head)
+  if(pages.length>1||seconds.length>1||counts.length!==pages.length+seconds.length||
+    (!isMovie&&!deck)||isMovie&&deck&&!withMovie(head.replace(/无声/u,'静音'))||!isMovie&&seconds.length)return
+  const remainder=make[1].replace(amount,'').replace(presentation,'').replace(movie,'')
+    .replace(/原文不改|不改原文|文字不变|不要改字|不要改动原文|保留原文|按原文|照原文|原样|逐页|定稿|附文如下|内容如下|如下|以下|下面|文案|内容|文字|提纲|静音|无声|带旁白|带配音|横屏|竖屏|同时|并且|并|加上|另做|另外|再|配套|配|生成|制作|一[段条个份]|[和的、，,。：:！!\s]/gu,'')
+  if(remainder||hasSecret(input))return
+  if(/横屏/u.test(head)&&/竖屏/u.test(head)||/无声|静音/u.test(head)&&/带旁白|带配音/u.test(head)||
+    !isMovie&&/无声|静音|旁白|配音|横屏|竖屏/u.test(head))return
+  const notes=[],limit=isMovie?2:5
+  const guide='请把每页写成“第1页：标题”，下一行写正文，依次列出各页。'
+  for(const row of body){
+    const text=row.trim()
+    if(!text)continue
+    if(text.length>256||/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(text))return {error:guide}
+    const m=/^(?:第([一二三四五六七八九十两\d]+)[页幕张]\s*[：:、. ]\s*|#{1,2}\s+)(.+)$/u.exec(text)
+    if(m){
+      if(m[1]&&number(m[1])!==notes.length+1)return {error:'页码不连续或有重复。请从第 1 页开始按顺序列出。'}
+      if(m[2].length>(isMovie?32:54))return {error:'第 '+(notes.length+1)+' 页标题过长，请缩短标题或将说明移到下一行。'}
+      notes.push({title:m[2],bullets:[]})
+    }else{
+      if(!notes.length||/^(?:第[一二三四五六七八九十两\d]+[页幕张]|#)/u.test(text))return {error:guide}
+      const bullets=notes.at(-1).bullets,point=text.replace(/^[-•*]\s+/u,'')
+      if(bullets.length>=limit||point.length>(isMovie?34:88))
+        return {error:'第 '+notes.length+' 页文字较多，当前每页最多 '+limit+' 条，每条 '+(isMovie?34:88)+' 字。请分成更多页。'}
+      bullets.push(point)
+    }
+  }
+  const count=notes.length
+  if(!count||count>16||notes.some(s=>!s.bullets.length))return {error:'本机可排 1 至 16 页。'+guide}
+  if(pages.length&&number(pages[0][1])!==count)return {error:'收到 '+count+' 页定稿，和你指定的页数不一致。请核对内容。'}
+  const duration=seconds.length?number(seconds[0][1]):Math.min(60,Math.max(8,count*4))
+  if(isMovie&&(!Number.isInteger(duration)||duration>60||duration<Math.max(5,count*2)))
+    return {error:'视频需 5 至 60 秒，每页至少占 2 秒。'}
+  const movieType=/webm/iu.test(head)?'webm':'mp4'
+  return {format:deck?'pptx':movieType,notes,count,brief:head,duration,header:first,
+    ...(deck&&isMovie?{companionFormat:movieType}:{}),portrait:/竖屏/u.test(head),
+    voice:!isMovie||/无声|静音/u.test(head)?'off':/旁白|配音/u.test(head)?'required':'auto'}
+}
 export function studioBrief(c){
   if(c.mode!=='review'||c.readOnly?.()||c.companion||c.phonePlan||c.chatOnly||c.timer||c.plan||c.worker||c.goal||
     c.files?.length||c.editor||c.skills?.length||c.retryNotes||
     c.computer?.matches?.(c)||c.hasInserts?.())return
-  const raw=c.prompt?.trim()
+  if(typeof c.prompt!=='string')return
+  if(!c.mediaInput?.length&&!c.media?.length&&/[\r\n]/u.test(c.prompt))return suppliedPages(c.prompt)
+  if(c.prompt.length>1000)return
+  const media=c.mediaInput||[]
+  const photos=media.filter(m=>typeof m.image==='string'&&m.image).length
+  if(photos&&(photos!==media.length||media.some(m=>m.raw!=null||m.text!=null)))return
+  const raw=photos?withPhotos(c.prompt?.trim()||''):c.prompt?.trim()
   const mute=/(?:不要|不需要|不用|不带|无|去掉|取消)(?:任何|加上|加|带)?(?:旁白|配音|声音)|静音|无声|\b(?:muted?|silent|no narration|without voiceover)\b/iu
   let prompt=raw?.replace(mute,'静音')
   if(prompt!==raw&&!movie.test(prompt))return
@@ -63,16 +128,17 @@ export function studioBrief(c){
   const last=c.turns?.at(-2)
   const continuing=waitingForTopic(c,last,prompt)
   if(continuing)prompt=last.prompt.trim().replace(mute,'静音')+'，'+prompt
-  const input=c.mediaInput||[]
+  const input=photos?[]:media
   if(input.some(m=>m.image||m.raw!=null||typeof m.text!=='string'||!m.text.trim())||
-    c.media?.length&&!input.length)return
+    c.media?.length&&!input.length&&!photos)return
   const attached=input.length&&/附件|材料|这份|这篇|文档|\bpdf\b/iu.test(prompt)
   const fromFile=/^(?:请你?|麻烦你?)?(?:(?:帮我|给我|替我|直接)\s*){0,2}(?:根据|按照|基于|把|将|用)?(?:这份|这个|这些|所附|上传的)?(?:附件|文档|材料|PDF)(?:的?内容)?(?:，|,|\s)*(?:帮我|给我)?(?:制作为|制作成|做成|生成|整理成|汇总成|制作|做)/iu.test(prompt)
   if(input.length?!attached:/附件|这份文档|\bpdf\b/iu.test(prompt))return
-  const reuse=(previous.test(prompt)||/^(?:请|直接)?(?:再)?(?:把它|将它|把它再)?(?:转成|导出成|转为|做成|导出为)/u.test(prompt)&&last?.items?.some(i=>i.verifiedSlides))&&!input.length,
+  const reuse=(previous.test(prompt)||/^(?:请|直接)?(?:再)?(?:把它|将它|把它再)?(?:转成|导出成|转为|做成|导出为)/u.test(prompt)&&last?.items?.some(i=>i.verifiedSlides))&&!input.length&&!photos,
     isMovie=movie.test(prompt),isDeck=presentation.test(prompt)
   const history=!input.length&&/^(?:请你?|麻烦你?)?(?:帮我|给我|直接)?(?:根据|按照|按|基于|把|将|用)(?:你)?(?:上面|上一条|上一个|刚才|刚刚)(?:你)?(?:写的|说的|生成的|的)?(?:这段|那段)?(?:回复|回答|文字|内容|介绍|文章|总结|说明)?[，,\s]*(?:帮我|给我)?(?:整理成|做成|制作为|制作成|做|生成|写)/u.test(prompt)
   const pair=!reuse&&isDeck&&isMovie&&withMovie(prompt)
+  if(photos&&history)return
   if(reuse?!isMovie:!(fresh.test(prompt)||attached&&fromFile||history)||isDeck===isMovie&&!pair)return
   if(!reuse&&!attached&&!history&&/根据|按照|基于|上述|上文|前文|刚才|刚刚|之前|上面|上次|原来|下面|这(?:个|份|些|一|篇|张)|选中|当前|已有|前面|文档内容|继续|按我|修改|调整|重做|前一个|这个项目|\b(?:it|previous|this|that|these|those|above|again|earlier|project|provided)\b/iu.test(prompt))return
   const movieType=/\bwebm\b/i.test(prompt)?'webm':'mp4'
@@ -93,22 +159,30 @@ export function studioBrief(c){
     /[0-9][.．][0-9]\s*(?:秒|分钟|s\b)|第[0-9一二三四五六七八九十]+[页张]/iu.test(brief))return
   const rest=brief.replace(fresh,'').replace(/好看(?:点|的)?|好一点|精美|精致|漂亮|高级感?|美观|专业|智能|高质量|高端|带(?:旁白|配音|字幕|插图|图表)|静音|完整|简单|认真|直接|自动|有趣|麻烦了|谢谢|吧$|吧(?=。)|^\s*please\s*/giu,'').replace(amount,'').replace(presentation,'').replace(movie,'')
     .replace(/一份|一套|一个|一段|一条|横屏|竖屏|横版|竖版|科普|短片|文件|演讲|汇报|[个条段份套的]|[，。：！,.:!\s]|^(?:a|an|me|for me)$/giu,'')
-  if(!reuse&&!attached&&!history&&!rest){
+  const album=!!(photos&&!rest&&isMovie&&!isDeck)
+  if(!reuse&&!attached&&!history&&!rest&&!album){
     // Preserve the standard Office path for requests to write an explicitly
     // named file or load a skill even if no subject was supplied.
-    if(name)return
+    if(name||photos)return
     return {format,missing:true}
   }
   if(pair&&!attached&&!history&&rest.replace(/和|以及|并且|并|外加|还有|加上|同时|另外|再|还要|附带|\+|配套|生成|制作|顺便|做|配|讲解|导出|同主题|\b(?:and|a|an|matching|short|vertical|horizontal)\b/giu,'').trim().length<2)return
+  const requestedPhotos=photos&&/这([一二三四五六七八九十两\d]+)\s*张(?:照片|相片|图片|图像)/u.exec(c.prompt)
+  if(photos>8)return {photos,error:'单次排版最多支持 8 张照片。请移除多余的图片。'}
+  if(requestedPhotos&&number(requestedPhotos[1])!==photos)
+    return {photos,error:'你说的是 '+number(requestedPhotos[1])+' 张，实际收到 '+photos+' 张照片。请补齐图片或修改数量再发。'}
   const duration=times[0]??24
   if(isMovie&&(!Number.isInteger(duration)||duration<5||duration>60))
-    return {error:'本机动态图解支持 5 到 60 秒。请给出这个范围内的时长。'}
-  const count=pages[0]??(isMovie?Math.max(2,Math.round(duration/4)):6)
+    return {...(photos?{photos}:{}),error:'本机动态图解支持 5 到 60 秒。请给出这个范围内的时长。'}
+  const count=pages[0]??(album?photos:Math.max(photos,isMovie?Math.max(2,Math.round(duration/4)):6))
+  if(photos>count||album&&count!==photos)return {photos,error:'请让画面数量与所选照片匹配，或减少照片数量。'}
   if(!Number.isInteger(count)||count<1||count>16)return
-  if(isMovie&&count*2>duration)return {error:'每页至少需要 2 秒。请把时长改为至少 '+(count*2)+' 秒，或减少页数。'}
+  if(isMovie&&count*2>duration)return {...(photos?{photos}:{}),error:'每页至少需要 2 秒。请把时长改为至少 '+(count*2)+' 秒，或减少页数。'}
   const portrait=isMovie&&!/(?:横(?:屏|版)|16\s*[:：]\s*9|landscape|horizontal)/iu.test(brief)&&
     /竖(?:屏|版)|9\s*[:：]\s*16|手机|抖音|小红书|vertical|portrait|reels?|shorts?/iu.test(brief)
   const narration=/配音|旁白|朗读|\b(?:voiceover|narration)\b/iu.test(prompt)
   if(narration&&(!isMovie||mute.test(prompt)||/模仿|克隆|音色|女声|男声|声音像|仿声|用我的声音/u.test(prompt)))return
-  return {format,count,duration,portrait,reuse,brief,name,history,...(pair?{companionFormat:movieType}:{}),voice:!isMovie||mute.test(prompt)?'off':narration?'required':'auto'}
+  if(album&&narration)return {photos,error:'请给出要讲的主题或旁白内容，我会按顺序使用所选照片。'}
+  return {format,count,duration,portrait,reuse,brief,name,history,...(photos?{photos,album}:{}),
+    ...(pair?{companionFormat:movieType}:{}),voice:album||!isMovie||mute.test(prompt)?'off':narration?'required':'auto'}
 }

@@ -1,7 +1,7 @@
 import {useRef,useState,useMemo,useEffect} from 'react'
 import {consumeList} from './composer-slot.mjs'
 import {ShieldHalf,Paperclip,Folder,MessagesSquare,Monitor,Puzzle,Globe,ArrowUpRight,ChevronRight,X,FileText,Image,LoaderCircle} from 'lucide-react'
-import {checkMedia,checkSecrets,sites,invalid,tooBig,maxLetters,picture,office,noVision,attachmentBlocks,isPdf,pdfInfo,parsePdfScope,scopePdfs,pdfPage} from './attachments.mjs'
+import {checkMedia,checkSecrets,sites,invalid,tooBig,maxLetters,picture,office,attachmentBlocks,isPdf,pdfInfo,parsePdfScope,scopePdfs,pdfPage} from './attachments.mjs'
 import {tr} from './i18n.mjs'
 import {estimate} from './context.mjs'
 import {Video} from './video.jsx'
@@ -213,7 +213,7 @@ function HistoryImage({m,history}){
   },[history.chat,history.turn,m.id])
   return <span ref={ref} className="historyImage">{src?<img src={src} alt={m.name} loading="lazy" decoding="async"/>:<Image size={24}/>}</span>
 }
-export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
+export function MediaTags({media=[],preview,remove,busy,vision=true,history,localArtwork}){
   if(!media.length&&!busy)return null
   return <>
     <div className="mediaTags">{media.map((m,i)=><span className={'mediaChip '+(history&&m.kind==='image'?'historyPhoto':'')} key={m.id||i}>
@@ -230,7 +230,7 @@ export function MediaTags({media=[],preview,remove,busy,vision=true,history}){
     {remove&&!!media.length&&<small className="mediaNote" role="status">
       {media.some(m=>clipName.test(m.name))&&tr('视频最大 24 MB。原片不会发给模型。能播放时可选取单帧。分享到手机会使用流量。')}
       {media.some(m=>m.raw!=null)&&<>{tr('原件只向模型提供文件名。另附的文字和摘要会随消息发送。')}{' '}</>}
-      {media.some(m=>m.raw==null)&&(!vision&&media.some(m=>m.image)?tr(noVision):!media.some(m=>m.raw!=null)||media.some(m=>m.image)?tr('点击预览。发送后，本轮模型可见附件内容。'):null)}
+      {localArtwork?tr('按顺序在本机排版。图片不会发给模型。'):media.some(m=>m.raw==null)&&(!vision&&media.some(m=>m.image)?tr('当前模型不能解读图片。要做配图，可说“用这些照片做个短视频”。'):!media.some(m=>m.raw!=null)||media.some(m=>m.image)?tr('点击预览。发送后，本轮模型可见附件内容。'):null)}
       {media.some(m=>office.test(m.name))&&tr('仅提取预览文字，可能不完整。')}
     </small>}
   </>

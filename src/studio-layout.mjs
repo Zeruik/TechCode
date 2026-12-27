@@ -16,6 +16,20 @@ export function wrap(text,max){
     }
   }
   if(line)lines.push(line)
+  // Keep a short final phrase together. Never break English words, numbers,
+  // opening quotes or a punctuation pair just to balance the display.
+  const last=lines.length-1
+  if(last>0&&units(lines[last].trim())<.4*units(lines[last-1])){
+    const tokens=lines[last-1].match(/[a-zA-Z0-9_-]+|./gu)||[]
+    const tail=lines[last]
+    let best=Infinity
+    for(let i=1;i<tokens.length;i++){
+      const a=tokens.slice(0,i).join(''),b=tokens.slice(i).join('')+tail
+      if(/[(（《【“‘]$/u.test(a)||/^[，。！？、；：）】》”’,.;!?)]/u.test(b.trimStart())||units(b)>max)continue
+      const score=Math.abs(units(a)-units(b))+(/[，。！？、；：,.;!?\s]$/u.test(a)?0:1.7)
+      if(score<best){best=score;lines[last-1]=a;lines[last]=b}
+    }
+  }
   return lines
 }
 function fit(text,w,h,font,bold,min){
@@ -31,7 +45,12 @@ function fit(text,w,h,font,bold,min){
   if(best)return best
   throw Object.assign(Error('单页文字过多，无法在可读字号下排完。请分成更多页或精简要点。'),{code:'STUDIO_OVERFLOW'})
 }
-export function slideBoard(slide,i,total,key){
+export function fitInside(photo,x,y,w,h){
+  const scale=Math.min(w/photo.width,h/photo.height)
+  const width=photo.width*scale,height=photo.height*scale
+  return {x:x+(w-width)/2,y:y+(h-height)/2,w:width,h:height}
+}
+export function slideBoard(slide,i,total,key,photo){
   const {ink,paper,light,medium,sun,soft,muted}=colors(key)
   const {title,bullets=[]}=slide,n=bullets.length
   const art=imageFor(slide,i,total,key)
@@ -43,11 +62,14 @@ export function slideBoard(slide,i,total,key){
   }
   const short=n<=3&&bullets.every(v=>units(v)<45)&&units(title)<=40
   const hero=short&&(!i||i===total-1||!n)
-  const feature=!hero&&short&&(n===1||i%3===2)
+  const feature=!hero&&(!!photo||short&&(n===1||i%3===2))
   const cards=!hero&&!feature&&n>=2&&n<=3&&bullets.every(v=>units(v)<=61)
+  const split=feature&&!photo&&n===1&&i%3===2
+  const featureBand=feature&&!photo&&n===1&&i%3===0
   const bg=hero?ink:paper
   if(hero){
-    ops.push(...illustration(art,key,777,136,438))
+    if(photo)ops.push({type:'photo',...fitInside(photo,762,70,452,558),thumb:photo.thumb})
+    else ops.push(...illustration(art,key,777,136,438))
     rect(76,88,80,8,light);circle(175,92,5,sun)
     const headline=fit(title,660,n>1?214:264,68,true,28)
     const h=Math.ceil(headline.lines.length*headline.size*1.36)
@@ -61,12 +83,35 @@ export function slideBoard(slide,i,total,key){
       ops.push({type:'text',id:j+3,text:bullets[j],x:76,y,w:655,h:heights[j],color:light,...d})
       y+=heights[j]+7
     })
+  }else if(split){
+    // A full-height illustration and a single, left-aligned explanation.
+    rect(0,0,526,720,ink)
+    ops.push(...illustration(art,key,37,108,452))
+    rect(597,111,62,8,medium);circle(676,115,5,sun)
+    const headline=fit(title,617,198,57,true,24)
+    const detail=fit(bullets[0],607,253,35,false,21)
+    const h=Math.ceil(headline.lines.length*headline.size*1.36)
+    const dh=Math.ceil(detail.lines.length*detail.size*1.36)
+    const y=Math.max(147,364-(h+dh+45)/2)
+    ops.push({type:'text',id:2,text:title,x:593,y,w:617,h,color:ink,bold:true,...headline})
+    ops.push({type:'text',id:3,text:bullets[0],x:596,y:y+h+45,w:607,h:dh,color:muted,...detail})
+  }else if(featureBand){
+    rect(0,0,1280,272,ink)
+    rect(75,67,74,7,light);circle(167,70,5,sun)
+    text(title,2,72,93,755,144,56,paper,true,25)
+    rect(879,74,325,343,muted)
+    ops.push(...illustration(art,key,888,86,307))
+    rect(75,345,8,209,medium)
+    text(bullets[0],3,116,327,709,246,41,ink,false,22)
   }else{
     rect(72,64,64,7,medium);circle(152,67.5,4,sun)
     text(title,2,70,92,1140,122,50,ink,true,23)
     if(feature){
-      rect(800,236,410,374,ink)
-      ops.push(...illustration(art,key,833,248,340))
+      if(photo)ops.push({type:'photo',...fitInside(photo,762,221,450,403),thumb:photo.thumb})
+      else{
+        rect(800,236,410,374,ink)
+        ops.push(...illustration(art,key,833,248,340))
+      }
       bullets.forEach((b,j)=>{
         const h=366/n,y=241+j*h
         circle(85,y+h/2,10,j%2?sun:medium)
@@ -91,9 +136,10 @@ export function slideBoard(slide,i,total,key){
       })
     }
   }
-  rect(74,663,1132,3,hero?muted:soft)
-  rect(74,663,1132*(i+1)/total,3,hero?light:medium)
-  return {bg,ops,layout:hero?'hero':feature?'feature':cards?'cards':'rows'}
+  const x0=split?596:74
+  rect(x0,663,1206-x0,3,hero?muted:soft)
+  rect(x0,663,(1206-x0)*(i+1)/total,3,hero?light:medium)
+  return {bg,ops,layout:hero?'hero':split?'split':featureBand?'band':feature?'feature':cards?'cards':'rows'}
 }
 
 const fill=color=>'<a:solidFill><a:srgbClr val="'+color+'"/></a:solidFill>'
@@ -112,6 +158,10 @@ export function slideArtwork(board,esc){
     const text=s.type==='text',id=text?s.id:k+100
     const name=text?id===2?'Title':id===3?'Body':'Point '+(id-2):'Art '+id
     const pos='<a:xfrm><a:off x="'+u(s.x)+'" y="'+u(s.y)+'"/><a:ext cx="'+u(s.w)+'" cy="'+u(s.h)+'"/></a:xfrm>'
+    if(s.type==='photo')return '<p:pic><p:nvPicPr><p:cNvPr id="'+id+'" name="Photo '+id+'"/>'+
+      '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>'+
+      '<p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'+
+      '<p:spPr>'+pos+'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
     const content=text?'<p:txBody><a:bodyPr anchor="ctr" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0"><a:normAutofit/></a:bodyPr><a:lstStyle/>'+
       '<a:p><a:pPr algn="l"><a:lnSpc><a:spcPct val="100000"/></a:lnSpc><a:buNone/></a:pPr>'+
       '<a:r><a:rPr lang="zh-CN" sz="'+Math.round(s.size*75)+'" b="'+(s.bold?1:0)+'">'+fill(s.color)+

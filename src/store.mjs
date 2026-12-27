@@ -438,7 +438,7 @@ export class Store{
   }
   retryInput(chat,id,prompt){
     const turn=this.failedTurn(this.get(chat),id)
-    return {prompt:prompt===undefined?turn.prompt:prompt,files:turn.files||[],editor:turn.editor,
+    return {prompt:prompt===undefined?turn.prompt:prompt,files:turn.files||[],editor:turn.editor,...(turn.localArtwork?{localArtwork:true}:{}),
       extensions:(turn.extensions||[]).map(x=>x.id),media:(turn.media||[]).map(m=>this.mediaPreview(chat,id,m.id))}
   }
   begin(prompt,files,extras={},background=null,retryId){

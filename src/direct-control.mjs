@@ -33,8 +33,8 @@ export function parseControl(c){
 }
 
 export function controlReceipt(bound){
-  return bound.receipts.map(({target,app,button,verified,checked,unchanged})=>
-    '窗口 '+target+' · '+redact(app)+'「'+redact(button)+'」'+(checked!==undefined?(checked?'已勾选':'未勾选')+(unchanged?'，原状态符合，无需点击。':'，已核对。'):verified?'已核对显示结果。':'已发送点击并重新读取控件。')).join('\n\n')
+  return bound.receipts.map(({target,slot,app,button,verified,checked,unchanged})=>
+    (slot?'第 '+target+' 步 · 窗口 '+slot:'窗口 '+target)+' · '+redact(app)+'「'+redact(button)+'」'+(checked!==undefined?(checked?'已勾选':'未勾选')+(unchanged?'，原状态符合，无需点击。':'，已核对。'):verified?'已核对显示结果。':'已发送点击并重新读取控件。')).join('\n\n')
 }
 
 export async function directControl(c,execute,plan=parseControl(c)){
@@ -71,7 +71,7 @@ export async function directControl(c,execute,plan=parseControl(c)){
       if(link!==computer.link||link.named!==bound||!computer.matches(c))throw Error('窗口授权已结束。')
       if(link.unknown||link.consumed.size!==(bound.receipts?.length||0))throw Error(unverified)
       const record=bound.receipts?.[index]
-      if(record&&(record.target!==index+1||record.button!==bound.buttons[index]||bound.receipts.length!==index+1))
+      if(record&&(record.target!==index+1||record.slot!==link.nativeSlots?.[index]||record.button!==bound.buttons[index]||bound.receipts.length!==index+1))
         throw Error(unverified)
       return record
     }

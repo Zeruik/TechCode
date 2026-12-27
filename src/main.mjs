@@ -20,6 +20,8 @@ import {profileDirectory,defaultProject,prepareProject,installData} from './prof
 import {readPdf} from './pdf-reader.mjs'
 import {renderMovie} from './studio-renderer.mjs'
 import {narrateStory} from './studio-audio.mjs'
+import {prepareStudioPhoto} from './studio-photos.mjs'
+import {studioBrief} from './studio-brief.mjs'
 import {MobileModels} from './mobile-models.mjs'
 import {CompanionPool} from './companion-pool.mjs'
 import {confirmedRelay} from './mobile-preference.mjs'
@@ -644,6 +646,13 @@ async function action(op,a={}){
           if(a.kind==='named'){
             const request=quickScreenRequest(a.prompt),buttons=namedButtons(request)
             if(!buttons||!matches(context,a.scope)||context.mode!=='review'||!['auto','full'].includes(context.access))throw Error()
+            if(request.launch){
+              // Arm the normal stop controls before waiting for a cold start.
+              await computer.prepareDesktop(context,()=>{check();return true})
+              check()
+              computer.link.expectedPrompt=a.prompt
+              return {token:computer.link.token}
+            }
             const rows=await listWindows(),screens=await computer.monitors()
             check()
             const {unique,hits,missing}=resolveScreenIntent(rows,request,screens)
@@ -1455,10 +1464,14 @@ async function action(op,a={}){
         }
         if(link?.named&&(link.named.prompt!==a.prompt||retryId||a.goal||a.media?.length||a.files.length||a.extensions?.length))throw Error('窗口指令已变化，请重新发送。')
         const mediaInput=scopePdfs(checkMedia(a.media||[],a.files.length),a.prompt)
-        if(mediaInput.some(m=>m.image)&&!visionFor(p.provider,p.models[p.provider],meta))throw Error(noVision)
+        const pictures=mediaInput.some(m=>m.image)
+        const localArtwork=!!(pictures&&!link&&!goal&&studioBrief({mode:p.mode,prompt:a.prompt,files:a.files,mediaInput,
+          skills:attachments.extensions,editor})?.photos)
+        if(a.localArtwork&&!localArtwork)throw Error('配图任务已变化，图片未发送。请重新选择本机排版。')
+        if(pictures&&!localArtwork&&!visionFor(p.provider,p.models[p.provider],meta))throw Error(noVision)
         attachments.mediaInput=mediaInput
         const draftRoot=p.project,draftChat=p.chat
-        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,...(a.omitMemory===true?{omitMemory:true}:{}),access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput},null,retryId)
+        const chat=store.begin(a.prompt,a.files,{...taskOptions(view()),editor,goal,...(localArtwork?{localArtwork:true}:{}),...(a.omitMemory===true?{omitMemory:true}:{}),access:p.access,effort,modelName:meta?.name,extensions:attachments.extensions,mediaInput},null,retryId)
         if(p.autoTitles!==false&&chat.turns.length===1)reserve(store,chat)
         if(link){computer.attach(link,chat);attachments.computer=computer}
         jobs.enqueue(chat,key,{...attachments,workerKey:workerKey(chat)})
@@ -1519,7 +1532,7 @@ async function start(){
   titles=new Titles(store,jobs,request,metrics,emit)
   jobs.nameChat=(id,key)=>titles.run(id,key).catch(()=>{})
 
-  jobs.runtime={discover:scan,readPdf,renderMovie,narrateStory,
+  jobs.runtime={discover:scan,readPdf,renderMovie,narrateStory,preparePhoto:image=>prepareStudioPhoto(image,nativeImage),
     accountMCP:{tools:()=>accounts.tools(),run:(...args)=>accounts.run(...args)},
     skillOptions:(c,row)=>({permitted:reviews.permitted(extensionScope(c),row),enabled:onDemand(store.prefs,row)}),
     skillCatalog:c=>store.prefs.enabledSkills?.length?scan(c.project):bundledSkills(),

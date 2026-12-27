@@ -120,6 +120,7 @@ function StudioSlide({board}){
     aria-label={board.ops.find(s=>s.id===2)?.text} style={{display:'block',background:'#'+board.bg}}>
     {board.ops.map((s,n)=>{
       const {x,y,w,h}=s,fill='#'+s.color
+      if(s.type==='photo')return <image key={n} x={x} y={y} width={w} height={h} href={s.thumb} preserveAspectRatio="xMidYMid meet"/>
       if(s.type==='text')return <text key={n} fill={fill} fontWeight={s.bold?700:400} fontSize={s.size}
         fontFamily={'Aptos, "Microsoft YaHei", system-ui, sans-serif'}>
         {s.lines.map((line,j)=><tspan key={j} x={x} y={y+h/2+(j-(s.lines.length-1)/2)*1.32*s.size+.35*s.size}>{line}</tspan>)}

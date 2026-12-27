@@ -1,6 +1,7 @@
 import {screenDecision,needsScreenReview} from './operation-policy.mjs'
+import {launchDesktopApp} from './desktop-launch.mjs'
 import {namedButtons,desiredCheck} from './window-request.mjs'
-import {guideOnly,screenIntent,resolveScreenIntent} from './screen-intent.mjs'
+import {guideOnly,screenIntent,resolveScreenIntent,quickScreenRequest} from './screen-intent.mjs'
 import {asksForDisplays,displayInventory} from './display-inventory.mjs'
 import {spawn} from 'node:child_process'
 import {createHash,randomUUID} from 'node:crypto'
@@ -116,8 +117,8 @@ function visibleControls(items){
 }
 const names={indicate:'仅标出位置',rightClick:'右键单击',doubleClick:'双击',drag:'拖动',shortcut:'快捷键',moveWindow:'移动窗口',resizeWindow:'调整窗口大小',maximize:'最大化窗口',restore:'还原窗口',inspect:'读取所选窗口控件',activate:'点击控件并回读',focus:'切到前台',move:'显示鼠标位置',see:'发送所选窗口截图给当前模型',click:'点击',wheel:'滚动',key:'按键',type:'输入文字'}
 export class Computer {
-  constructor(hotkeys,notify,abort,make=bridge){
-    Object.assign(this,{hotkeys,abort,make,revision:0})
+  constructor(hotkeys,notify,abort,make=bridge,launch=launchDesktopApp){
+    Object.assign(this,{hotkeys,abort,make,launch,revision:0})
     this.notify=message=>{this.revision++;notify(message)}
   }
   state(){
@@ -131,7 +132,7 @@ export class Computer {
     }
     return {computerRevision:this.revision,computerEnabled:process.platform==='win32',computerActive:d?.app&&{
       app:d.target===0?d.app:d.windows?.[(d.target||1)-1]?.app||d.app,token:d.turn?null:d.token,
-      displays:d.all?d.monitors.length:undefined,phase:d.phase||'ready',target:d.target??1,count:d.windows?.length||1,screen:!!d.monitor,guide:!!d.guide,
+      displays:d.all?d.monitors.length:undefined,phase:d.phase||'ready',target:d.nativeSlots?.[(d.target||1)-1]??d.target??1,count:d.nativeSlots?new Set(d.nativeSlots).size:d.windows?.length||1,screen:!!d.monitor,guide:!!d.guide,
       expires:d.lease?.expires,result:d.result,phone:!!d.windowPeer,
       ...(!d.windowPeer&&d.shareId?{phoneOffer:d.shareId}:{}),
       stopKey:d.escape?'Esc':stopKey
@@ -142,6 +143,7 @@ export class Computer {
     if(!d)return
     this.link=null
     if(d.lease?.submitted)message=unverified
+    d.launching?.abort()
     d.lease?.revoke()
     d.sharing?.abort(Error(lost))
     clearTimeout(d.timer)
@@ -227,12 +229,35 @@ export class Computer {
     d.binding=true
     try{
       // Resolve after dictation, without reusing an old window ID or display grant.
-      const fresh=await d.helper.run({op:'list'})
-      if(this.link!==d||!check()||!Array.isArray(fresh))throw Error(lost)
-      d.rows=fresh.filter(w=>w.process!==process.pid&&!hasSecret(w.label)).map(({id,app,label,monitor,fitsScreen})=>({
-        id,app,label:redact(label),monitor,fitsScreen,display:d.monitors.findIndex(m=>m.id===monitor)+1
-      }))
+      if(d.expectedPrompt&&d.expectedPrompt!==prompt)throw Error(denied)
+      const listWindows=async()=>{
+        if(this.link!==d||!check())throw Error(lost)
+        const fresh=await d.helper.run({op:'list'})
+        if(this.link!==d||!check()||!Array.isArray(fresh))throw Error(lost)
+        // The process handle key is for the launcher only. Never send it to
+        // the renderer, model, or store.
+        const known=fresh.filter(w=>w.process!==process.pid&&!hasSecret(w.label))
+        d.rows=known.map(({id,app,label,monitor,fitsScreen})=>({
+          id,app,label:redact(label),monitor,fitsScreen,display:d.monitors.findIndex(m=>m.id===monitor)+1
+        }))
+        return known
+      }
+      await listWindows()
       const request=screenIntent(prompt)
+      if(request?.launch){
+        if(!['auto','full'].includes(d.scope.access)||!quickScreenRequest(prompt))throw Error(denied)
+        const existing=resolveScreenIntent(d.rows,request,d.monitors)
+        if(existing.missing){
+          const launch=d.launching=new AbortController()
+          try{
+            const opened=await this.launch(request.launch,{signal:launch.signal,listWindows})
+            if(this.link!==d||launch.signal.aborted||!check())throw Error(lost)
+            const found=resolveScreenIntent(d.rows,request,d.monitors)
+            if(opened.status!=='opened'||opened.ids.length!==1||!found.unique||found.hits.some(w=>w.id!==opened.ids[0]))
+              throw Error('没有确认新打开的唯一窗口，未发送点击。请检查应用是否已打开。')
+          }finally{delete d.launching}
+        }
+      }
       const eligible=d.rows.filter(w=>!/^NVIDIA Overlay$/i.test(w.app)&&w.fitsScreen&&d.monitors.some(m=>m.id===w.monitor))
       if(asksForDisplays(prompt)){
         // This is a local response to an explicit question, with no native
@@ -299,7 +324,20 @@ export class Computer {
     const d=this.link,item=d?.rows?.find(row=>row.id===id)
     const selected=ids??[id]
     if(catalogue&&(!armed||!d?.all||named||controlsDisplay||monitor))throw Error(denied)
-    if(!Array.isArray(selected)||selected[0]!==id||selected.length>(catalogue?200:8)||new Set(selected).size!==selected.length||selected.some(key=>!d?.rows?.some(row=>row.id===key)))throw Error(denied)
+    if(!Array.isArray(selected)||selected[0]!==id||selected.length>(catalogue?200:8)||selected.some(key=>!d?.rows?.some(row=>row.id===key)))throw Error(denied)
+    // Host observations and receipts remain indexed by instruction step.
+    // Native handles are registered only once. An explicit return to the same
+    // window with a different named control requires a new observation.
+    const physical=[...new Set(selected)]
+    let nativeSlots
+    if(physical.length!==selected.length){
+      if(!named||!d?.rows)throw Error(denied)
+      const intent=screenIntent(named.prompt),labels=namedButtons(intent)
+      if(!labels||JSON.stringify(intent)!==JSON.stringify(named.request)||JSON.stringify(labels)!==JSON.stringify(named.buttons))throw Error(denied)
+      const resolved=resolveScreenIntent(d.rows,intent,d.monitors||[])
+      if(!resolved.unique||resolved.hits.length!==selected.length||resolved.hits.some((w,i)=>w.id!==selected[i]))throw Error(denied)
+      nativeSlots=selected.map(key=>physical.indexOf(key)+1)
+    }
     if(typeof guide!=='boolean'||guide&&monitor)throw Error('指引只可连接指定窗口。')
     if(!item||(armed?!(d.registered&&d.all&&d.binding):d.registered)||!check()||scope.mode!=='review')throw Error(denied)
     if(monitor&&(!vision||!d.monitors?.some(m=>m.id===monitor)||selected.some(key=>d.rows.find(row=>row.id===key).monitor!==monitor)))throw Error('请选择同一显示器上的可见窗口，使用支持截图的模型。')
@@ -312,12 +350,12 @@ export class Computer {
     if(!d.registered){this.stop();throw Error('请先释放快捷键 Ctrl+Alt+F8。')}
     try{
       if(!armed)try{d.escape=!guide&&!!this.hotkeys.register('Escape',halt)}catch{d.escape=false}
-      const pinned=named?selected.filter((key,i)=>named.request?.qualifiers?.[i]):[]
-      const armedResult=await d.helper.run({op:'arm',id,guide,...(catalogue?{catalogue:true}:{}),...(named?{named:true}:{}),...(pinned.length?{pinned}:{}),escape:!guide&&d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:selected.slice(1),badge:this.badge},{lease:lease.id,sequence:0,remaining:Math.ceil(lease.left())})
+      const pinned=named?[...new Set(selected.filter((key,i)=>named.request?.qualifiers?.[i]))]:[]
+      const armedResult=await d.helper.run({op:'arm',id,guide,...(catalogue?{catalogue:true}:{}),...(named?{named:true}:{}),...(pinned.length?{pinned}:{}),escape:!guide&&d.escape,...(screen?{monitor:screen}:{}),hostPid:process.pid,hostWindow,others:physical.slice(1),badge:this.badge},{lease:lease.id,sequence:0,remaining:Math.ceil(lease.left())})
       if(armedResult?.blocked==='foreground')throw Error('请先点击 TechCode 窗口回到前台，再刷新列表并重新选择窗口。')
       if(armedResult!==true||this.link!==d||!check())throw Error(lost)
       lease.valid()
-      Object.assign(d,{scope,guide,lease,catalogue,windowPeer:armed?d.windowPeer:windowPeer,named,consumed:new Set(),sharing:new AbortController(),vision:!guide&&!controlsDisplay&&vision,auto:auto!==false,monitor,controlsDisplay,app:catalogue?'全部显示器':controlsDisplay?'仅控件 · '+controlsDisplay.split('\\').at(-1):monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:armed?d.token:randomUUID()})
+      Object.assign(d,{scope,guide,lease,catalogue,windowPeer:armed?d.windowPeer:windowPeer,named,nativeSlots,consumed:new Set(),sharing:new AbortController(),vision:!guide&&!controlsDisplay&&vision,auto:auto!==false,monitor,controlsDisplay,app:catalogue?'全部显示器':controlsDisplay?'仅控件 · '+controlsDisplay.split('\\').at(-1):monitor?'整屏 · '+monitor.split('\\').at(-1):item.app,windows:selected.map(key=>d.rows.find(row=>row.id===key)),token:armed?d.token:randomUUID()})
       delete d.rows
       this.expiry(d,false)
       this.notify()
@@ -379,7 +417,8 @@ export class Computer {
     const target=args.window??d.window??1
     if(!Number.isInteger(target)||target<(cmd.op==='see'&&(d.windows.length>1||d.monitor)?0:1)||target>d.windows.length||(!reading&&target!==(d.window??1)))throw Error('请先查看所选目标窗口。')
     if(!d.vision&&['see','move','wheel','click','rightClick','doubleClick','drag','shortcut'].includes(cmd.op))throw Error('当前模型仅能使用控件，请用 inspect。')
-    if(reading&&(d.windows.length>1||d.monitor))cmd.window=target
+    if(d.nativeSlots&&(!d.named||target!==d.consumed.size+1||!d.nativeSlots[target-1]))throw Error(denied)
+    if(reading&&(d.windows.length>1||d.monitor))cmd.window=d.nativeSlots?.[target-1]??target
     const row=d.controls?.get(cmd.ref)
     if((cmd.op==='activate'||mark)&&!row?.enabled)throw Error(stale)
     if(cmd.op==='activate'&&row.actionable===false)throw Error('该控件当前不可点击，请先 focus 再 inspect。')
@@ -500,7 +539,7 @@ export class Computer {
       if(d.named&&(row||unchanged)){
         const receipts=d.named.receipts??=[]
         if(target!==receipts.length+1)throw Error('缺少前一步的控件回执，已停止。')
-        receipts.push({target,app:d.windows[target-1].app,button:d.named.buttons[target-1],verified:result.digitVerified===true,...(desired===undefined?{}:{checked:desired,unchanged})})
+        receipts.push({target,...(d.nativeSlots?{slot:d.nativeSlots[target-1]}:{}),app:d.windows[target-1].app,button:d.named.buttons[target-1],verified:result.digitVerified===true,...(desired===undefined?{}:{checked:desired,unchanged})})
       }
       const visible=d.named&&d.consumed.has(target)?[]:d.named?[...d.controls.values()].filter(r=>r.name===d.named.buttons[target-1]):d.controls.values()
       const rows=Array.from(visible,r=>[r.ref,r.role,r.name,...(!r.enabled?['disabled']:r.actionable===false?['focus first']:[]),...(r.focused?['focused']:[]),
