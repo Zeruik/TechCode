@@ -466,3 +466,35 @@ test('an explicitly offline production never falls back to model dispatch or a t
   assert.equal(q.approvals.length,0)
   assert.equal(q.names().filter(z=>z.endsWith('.pptx')).length,2)
 })
+
+test('pasted minutes and prose need no prewritten page markers or model rewrite',async t=>{
+  const q=studio(t,{studioLocal:true})
+  const rows=['春日书市：4 月 12 日在图书馆南厅举办。','集合时间：志愿者请于 08:30 到场。',
+    '场地：周宁负责 12 张长桌和 36 把椅子。','预算：单摊上限 128.50 元，物料占 60%。','下雨怎么办：王琳负责把指示牌移到室内。']
+  const head='帮我把下面的会议纪要整理成一份PPT：\n'
+  await q.run(head+rows.join('\n'))
+  const receipt=q.deck().items[0]
+  const pages=readStudioSlides(q.project,receipt.summary,receipt.office)
+  assert.deepEqual(pages.map(s=>[s.title,s.bullets.join('')].join('：')),rows)
+  assert.equal(q.requests.length,0)
+  assert.equal(q.approvals.length,0)
+  const article='把以下材料做成3页PPT：\n城市里的小花园\n街角曾是一块空地。居民决定把它变成小花园。\n雨水沿屋檐流入水桶，浇花时不用再提水上楼。\n每周六轮流值班，孩子们负责记下发芽的日期。'
+  const {notes}=studioBrief({mode:'review',prompt:article})
+  assert.deepEqual(notes.map(s=>s.title),['城市里的小花园','雨水沿屋檐流入水桶','每周六轮流值班'])
+  assert.equal(notes.flatMap(s=>[s.title,...s.bullets]).join(''),article.split('\n').slice(1).join('').replaceAll('，',''))
+  for(const tail of ['先别做，我还在准备。','请先给我预览，确认后再写入。','等我同意再创建。']){
+    assert.equal(studioBrief({mode:'review',prompt:head+rows.join('\n')+'\n'+tail}),undefined)
+  }
+  assert.ok(studioBrief({mode:'review',prompt:head.replace('一份','十五页')+rows.join('\n')}).error)
+  assert.deepEqual(q.names(),[receipt.summary])
+})
+test('a paste can deliver both files in source order without dispatching quoted material as actions',async t=>{
+  const q=studio(t,{studioLocal:true})
+  const prompt='做个PPT，再配一个16秒静音竖屏视频，内容如下：\n出发：大家到 2 楼集合。\n文中示例：打开浏览器，点提交。\n备注：勿向站点上传文件。'
+  await q.run(prompt)
+  assert.deepEqual(q.names().sort(),['出发.mp4','出发.pptx'])
+  assert.equal(q.requests.length,0)
+  assert.equal(q.approvals.length,0)
+  assert.deepEqual(q.events.filter(e=>e.type==='tool').map(e=>e.tool),['CreateOffice','CreateVideo'])
+  assert.equal(q.renders[0].slides[1].bullets[0],'打开浏览器，点提交。')
+})

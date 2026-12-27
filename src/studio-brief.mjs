@@ -1,4 +1,5 @@
 import {hasSecret} from './providers.mjs'
+import {arrangeMaterial} from './studio-material.mjs'
 
 const presentation=/(?:\b(?:pptx?|powerpoint)(?![a-z_])|幻灯片|演示文稿|演示稿|演示文档)/iu
 const movie=/(?:短?视频|短片|图文动画|科普动画|\b(?:mp4|webm|video)\b)/iu
@@ -81,9 +82,9 @@ function withPhotos(prompt){
 function suppliedPages(input){
   if(!/[\r\n]/u.test(input)||input.length>9000)return
   const [first,...body]=input.trim().split(/\r?\n/u)
-  if(first.length>155||!body.length||!/(?:原文|以下|下面|定稿|逐页|原样|这份稿|这些内容|这些文字|如下)/u.test(first))return
+  if(first.length>155||!body.length||!/(?:原文|以下|下面|定稿|逐页|原样|这份稿|这些内容|这些文字|如下|[：:]\s*$)/u.test(first))return
   const head=first.replace(/^(?:(?:请你?|帮我|麻烦你?|给我|直接|替我|先帮我)\s*){0,3}/u,'')
-    .replace(/^(?:把|将|按|用|根据|按照)?(?:下面|以下|如下|这些|这份)?的?(?:逐页)?(?:内容|稿件|定稿|提纲|文字|文案|原文|页稿)?[，,\s]*/u,'')
+    .replace(/^(?:把|将|按照|按|用|根据|基于)?(?:下面|以下|如下|这些|这份)?的?(?:逐页)?(?:会议纪要|记录|资料|材料|内容|稿件|定稿|提纲|文字|文案|原文|页稿)?[，,\s]*(?:帮我|给我)?/u,'')
   const make=/^(?:做成|制作成|整理成|排成|转成|做|制作|生成|输出|导出|排版成)\s*(?:一?[套个份段条])?\s*(.*)$/u.exec(head)
   if(!make)return
   const counts=[...make[1].matchAll(amount)]
@@ -97,9 +98,13 @@ function suppliedPages(input){
   if(remainder||hasSecret(input))return
   if(/横屏/u.test(head)&&/竖屏/u.test(head)||/无声|静音/u.test(head)&&/带旁白|带配音/u.test(head)||
     !isMovie&&/无声|静音|旁白|配音|横屏|竖屏/u.test(head))return
-  const notes=[],limit=isMovie?2:5
+  if(!body.some(row=>/^\s*(?:第[一二三四五六七八九十两\d]+[页幕张]|#{1,2}\s+)/u.test(row))&&
+    /(?:先|暂时|现在)?(?:别|不(?:要|用|可|许|必|急|需要)|勿|无需|禁止)(?:直接|立刻|急着|实际)?(?:创建|生成|保存|写|做|导出|操作|落盘|动手)|先(?:发给|给我|让|展示|问|确认|预览|看|讨论|核对)|仅(?:供|作)参考|等(?:我|待我|确认|批准)|(?:请|需要)[^\n]{0,5}确认后|只(?:要|写|看|做|需)(?:大纲|提纲|文案|方案|思路|草稿|预览)/u.test(body.join('\n')))return
+  const arranged=/(?:原文|定稿|逐页|原样|逐字|逐句|不要改|不改|保留)/u.test(first)?undefined:
+    arrangeMaterial(body,pages.length?number(pages[0][1]):undefined,isMovie)
+  const notes=arranged||[],limit=isMovie?2:5
   const guide='请把每页写成“第1页：标题”，下一行写正文，依次列出各页。'
-  for(const row of body){
+  for(const row of arranged?[]:body){
     const text=row.trim()
     if(!text)continue
     if(text.length>256||/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(text))return {error:guide}
@@ -109,7 +114,8 @@ function suppliedPages(input){
       if(m[2].length>(isMovie?32:54))return {error:'第 '+(notes.length+1)+' 页标题过长，请缩短标题或将说明移到下一行。'}
       notes.push({title:m[2],bullets:[]})
     }else{
-      if(!notes.length||/^(?:第[一二三四五六七八九十两\d]+[页幕张]|#)/u.test(text))return {error:guide}
+      if(!notes.length||/^(?:第[一二三四五六七八九十两\d]+[页幕张]|#)/u.test(text))
+        return {error:'未能在指定页数内保留全部内容。可按“主题：一句说明”分行粘贴。'+guide}
       const bullets=notes.at(-1).bullets,point=text.replace(/^[-•*]\s+/u,'')
       if(bullets.length>=limit||point.length>(isMovie?34:88))
         return {error:'第 '+notes.length+' 页文字较多，当前每页最多 '+limit+' 条，每条 '+(isMovie?34:88)+' 字。请分成更多页。'}
@@ -123,7 +129,7 @@ function suppliedPages(input){
   if(isMovie&&(!Number.isInteger(duration)||duration>60||duration<Math.max(5,count*2)))
     return {error:'视频需 5 至 60 秒，每页至少占 2 秒。'}
   const movieType=/webm/iu.test(head)?'webm':'mp4'
-  return {format:deck?'pptx':movieType,notes,count,brief:head,duration,header:first,
+  return {format:deck?'pptx':movieType,notes,count,brief:head,duration,header:first,...(arranged?{fromNotes:true}:{}),
     ...(deck&&isMovie?{companionFormat:movieType}:{}),portrait:/竖屏/u.test(head),
     voice:!isMovie||/无声|静音/u.test(head)?'off':/旁白|配音/u.test(head)?'required':'auto'}
 }

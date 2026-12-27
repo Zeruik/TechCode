@@ -301,7 +301,7 @@ export async function runStudio(c,brief){
       const {page,bullet,text}=brief.revision
       return say('已另存副本。第 '+page+' 页'+(bullet?'第 '+bullet+' 条要点':'标题')+'已改为「'+text+'」。已核对原文件、其他页面和同页其余对象均未改动。')
     }
-    say('已生成 **'+slides.length+' 页**可编辑演示稿。已按放映顺序核对每页标题和正文。')
+    say((brief.fromNotes?'已将你提供的内容排成':'已生成')+' **'+slides.length+' 页**可编辑演示稿。已按放映顺序核对每页标题和正文。')
     if(!brief.companionFormat)return
     // Never re-ask the model to reconstruct a just-written deck. A failed
     // second output keeps the first receipt, without claiming joint success.
