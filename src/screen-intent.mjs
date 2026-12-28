@@ -129,7 +129,9 @@ export function resolveScreenIntent(rows,request,displays){
     const monitor=prior?prior.monitor:displayId(displays,qualifier,hits.at(-1)?.monitor)
     const candidates=matchingWindows(rows,name).filter(w=>!qualifier||monitor&&w.monitor===monitor)
     const hit=candidates[0]
-    if(candidates.length!==1||prior&&hit!==prior||hits.includes(hit)&&(
+    // Explicit A → B → A is a new step, never a replay of the first receipt.
+    const returnClick=back&&i===2&&request.verbs?.[i]==='点击'&&request.verbs[0]==='点击'
+    if(candidates.length!==1||prior&&hit!==prior||!returnClick&&hits.includes(hit)&&(
       !buttons||!buttons[i]||hits.some((w,j)=>w===hit&&buttons[i]===buttons[j])))
       return {unique:false,hits:[],missing:!candidates.length}
     hits.push(hit)

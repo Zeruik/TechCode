@@ -121,3 +121,10 @@ test('switch back is a reference to an identified earlier target only',()=>{
     assert.equal(quickScreenRequest(s),undefined,s)
   }
 })
+test('only an explicit return allows the same button again after another window',()=>{
+  const request=quickScreenRequest('你自己找一下主屏的兰花计数器，点一下增加，再去另一个屏幕的雪松面板点一下签到，最后切回来点一下增加。')
+  assert.deepEqual(namedButtons(request),['增加','签到','增加'])
+  assert.deepEqual(resolveScreenIntent(rows,request,displays).hits,[a,b,a])
+  assert.equal(resolveScreenIntent(rows,{...request,back:undefined},displays).unique,false)
+  assert.equal(resolveScreenIntent([a],request,displays).unique,false)
+})
