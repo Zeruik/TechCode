@@ -245,7 +245,10 @@ export function studioBrief(c){
     if(name||photos)return
     return {format,missing:true}
   }
-  if(pair&&!attached&&!history&&rest.replace(/和|以及|并且|并|外加|还有|加上|同时|另外|再|还要|附带|\+|配套|生成|制作|顺便|做|配|讲解|导出|同主题|\b(?:and|a|an|matching|short|vertical|horizontal)\b/giu,'').trim().length<2)return
+  if(pair&&!attached&&!history&&rest.replace(/和|以及|并且|并|外加|还有|加上|同时|另外|再|还要|附带|\+|配套|生成|制作|顺便|做|配|讲解|导出|同主题|\b(?:and|a|an|matching|short|vertical|horizontal)\b/giu,'').trim().length<2){
+    if(!name&&!photos&&!continuing)return {format,missing:true,companionFormat:movieType}
+    return
+  }
   const requestedPhotos=photos&&/这([一二三四五六七八九十两\d]+)\s*张(?:照片|相片|图片|图像)/u.exec(c.prompt)
   if(photos>8)return {photos,error:'单次排版最多支持 8 张照片。请移除多余的图片。'}
   if(requestedPhotos&&number(requestedPhotos[1])!==photos)

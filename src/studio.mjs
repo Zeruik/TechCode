@@ -289,6 +289,7 @@ export async function runStudio(c,brief){
   if(brief.error)throw Error(brief.error)
   if(brief.missing){
     c.emit({type:'studioQuestion'})
+    if(brief.companionFormat)return say('想讲什么主题？回复主题就可以，我会用同一份内容生成 PPT 和视频。')
     return say('想讲什么主题？直接回复主题就可以，'+(brief.format==='pptx'?'我来整理内容、排版并生成 PPT。':'我来安排分镜、字幕和时长，生成视频。'))
   }
   check(c)

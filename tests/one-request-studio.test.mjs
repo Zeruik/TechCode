@@ -60,7 +60,7 @@ test('only fresh user requests with desktop write capability enter the one-reque
     assert.equal(accepts(prompt,x),undefined)
   }
   for(const p of ['请做一份PPT大纲','不要做视频','教我做PPT','帮我制作PPT之前先问我','写代码生成 PPT',
-    '做一段视频，发给李明','帮我做一份PPT，先给我看方案','做一个PPT和一个视频','请制作 PPT，保存为 ../坏.pptx',
+    '做一段视频，发给李明','帮我做一份PPT，先给我看方案','做一个PPT和一个视频二选一','请制作 PPT，保存为 ../坏.pptx',
     '帮我做一个视频，照着原文件覆盖','帮我做PPT，读取项目里的文件','做一个视频脚本','make a video outline only']){
     assert.equal(accepts(p),undefined,p)
   }
@@ -68,6 +68,7 @@ test('only fresh user requests with desktop write capability enter the one-reque
   assert.equal(accepts('请做一个一分钟横屏短片，讲述晚霞的来历').duration,60)
   assert.equal(accepts('帮我做一个90秒短视频普及交通安全').error?.includes('60'),true)
   assert.equal(accepts('做个PPT').missing,true)
+  assert.deepEqual(accepts('做一个PPT和一个视频'),{format:'pptx',missing:true,companionFormat:'mp4'})
   assert.equal(accepts(video).portrait,true)
 })
 
@@ -630,4 +631,28 @@ test('only automatic timings can stretch for real speech pauses, within the appr
   assert.equal(result.pcm.length,7*32000)
   await assert.rejects(narrateStory({...plan,fitDuration:true},signal,voice(30)),/放不进/)
   assert.equal(plan.frames,5*24)
+})
+
+test('a paired request without a topic asks once and keeps both outputs and their dimensions',async t=>{
+  const q=studio(t)
+  const first={prompt:'做一个6页PPT，再配个20秒竖屏视频',id:'one',mode:'review',at:1000,model:'gpt-6.2-astra',access:'auto',status:'done'}
+  await q.run(first.prompt)
+  assert.deepEqual(q.names(),[])
+  assert.equal(q.requests.length,0)
+  assert.equal(q.approvals.length,0)
+  assert.equal(q.events.filter(e=>e.type==='studioQuestion').length,1)
+  first.studioQuestion=true
+  const next={at:2000,prompt:'主题是种子发芽'}
+  const ctx={...first,...next,turns:[first,next]}
+  const result=studioBrief(ctx)
+  assert.deepEqual([result.format,result.count,result.companionFormat,result.duration,result.portrait],['pptx',6,'mp4',20,true])
+  assert.equal(studioBrief({...ctx,prompt:'算了'}),undefined)
+  assert.equal(studioBrief({...ctx,access:'full'}),undefined)
+  assert.equal(studioBrief({...ctx,model:'other'}),undefined)
+  assert.equal(studioBrief({...ctx,at:9999999}),undefined)
+  q.reply(()=>({slides:slides.map(s=>({...s,bullets:s.bullets.slice(0,1)}))}))
+  await q.run(next.prompt,{turns:ctx.turns,at:next.at})
+  assert.equal(q.requests.length,1)
+  assert.equal(q.names().length,2)
+  assert.equal(q.renders[0].frames,480)
 })
