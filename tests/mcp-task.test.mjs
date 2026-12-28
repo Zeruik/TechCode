@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {DatabaseSync} from 'node:sqlite'
+import {openJournal} from './fixture-task-restart.mjs'
+import {spawnSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -18,15 +20,7 @@ function fixture(t){
   const dir=mkdtempSync(join(tmpdir(),'task-probe-'))
   let db,now=Date.parse(createdAt)
   const calls=[],replies=[]
-  const journal={
-    get(id){const row=db.prepare('SELECT body FROM tasks WHERE id=?').get(id);return row&&JSON.parse(row.body)},
-    cas(id,rev,row){
-      const body=JSON.stringify(row)
-      return (rev?db.prepare('UPDATE tasks SET rev=?,body=? WHERE id=? AND rev=?').run(rev+1,body,id,rev):
-        db.prepare('INSERT OR IGNORE INTO tasks VALUES(?,?,?)').run(id,1,body)).changes===1
-    }
-  }
-  const env={operation:'test',binding:'server1/projectA/device1/grant2',version,discovery,journal,
+  const env={operation:'test',binding:'server1/projectA/device1/grant2',version,discovery,
     clock:()=>now,authorize:()=>true,rpc(method,params){
       calls.push({method,params})
       assert.ok(replies.length,'Unexpected dispatch')
@@ -34,12 +28,13 @@ function fixture(t){
     }}
   const open=(overrides={})=>{
     db?.close()
-    db=new DatabaseSync(join(dir,'journal.sqlite'))
-    db.exec('CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,rev INTEGER,body TEXT)')
-    return taskProbe({...env,...overrides})
+    db=openJournal(join(dir,'journal.sqlite'))
+    return taskProbe({...env,journal:db,...overrides})
   }
+  const crash=()=>spawnSync(process.execPath,[fileURLToPath(new URL('./fixture-task-restart.mjs',import.meta.url)),
+    JSON.stringify({...env,now})],{cwd:dir,timeout:20000,windowsHide:true})
   t.after(()=>{db?.close();rmSync(dir,{recursive:true,force:true})})
-  return {open,calls,replies,advance:(ms=50)=>now+=ms,state:()=>journal.get('test')}
+  return {open,crash,calls,replies,advance:(ms=50)=>now+=ms,state:(id='test')=>db.get(id)}
 }
 const start=p=>p.start('synthetic',{data:'TEST_INPUT_NOT_LOGGED'})
 test('negotiated task survives database reopen, input update is explicit, cancel needs terminal poll',async t=>{
@@ -115,6 +110,20 @@ test('lost initial receipt does not repeat action or accept a different operatio
   await assert.rejects(q.start('other',{}),/bound/)
   assert.equal(f.calls.length,1)
 })
+test('process exit after accepted cancellation leaves only a read-only reconciliation',async t=>{
+  const f=fixture(t)
+  f.replies.push(task,{...active,status:'cancelled'})
+  await start(f.open())
+  assert.equal(f.crash().status,73)
+  const restored=f.open()
+  assert.deepEqual(f.state('server'),{method:'tasks/cancel',params:{taskId:'probe-7'}})
+  assert.equal((await start(restored)).cancel,'unknown')
+  await assert.rejects(restored.cancel(),/already/)
+  f.advance()
+  assert.equal((await restored.get()).status,'cancelled')
+  assert.deepEqual(f.calls.map(x=>x.method),['tools/call','tasks/get'])
+})
+
 test('connection loss after cancellation dispatch only allows reconciliation',async t=>{
   const f=fixture(t),p=f.open()
   f.replies.push(task)

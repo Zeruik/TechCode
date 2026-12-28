@@ -96,6 +96,30 @@ test('v1 replay is pure, rejects gaps and late replies, and carries no user cont
   assert.equal(runSummary(turn).phase,'unknown')
 })
 
+test('lost MCP receipt persists as unknown and holds the desktop queue across restart',async t=>{
+  const {store,dir,project}=sample(t)
+  const entered=Promise.withResolvers(),finish=Promise.withResolvers()
+  const run=new Scheduler(store,()=>{},null,async({emit})=>{
+    emit({type:'tool',tool:'mcp__fixture__secondPage',callId:'probe',summary:'synthetic'})
+    entered.resolve()
+    await finish.promise
+    emit({type:'toolResult',callId:'probe',failed:true,unconfirmed:true,text:'no receipt'})
+    throw Error('no receipt')
+  })
+  const chat=store.begin('synthetic',[])
+  run.enqueue(chat,'')
+  await entered.promise
+  const job=run.get(chat.id).job
+  chat.followups=[{id:'hold',text:'next'}]
+  finish.resolve()
+  await job.done
+  const restored=new Store(dir,project).get(chat.id)
+  assert.equal(runSummary(restored.turns.at(-1)).phase,'unknown')
+  assert.equal(restored.paused,true)
+  assert.deepEqual(restored.followups,chat.followups)
+  assert.equal(restored.turns.length,1)
+})
+
 test('crash during an unconfirmed write freezes old operations and preserves queue and draft',t=>{
   const {store,project,dir}=sample(t)
   const c=store.begin('fixture',[])

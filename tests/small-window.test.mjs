@@ -4,6 +4,7 @@ import {mkdtempSync,writeFileSync,existsSync,readFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createServer} from 'node:http'
+import {fileURLToPath} from 'node:url'
 import {runAgent} from '../src/framework.mjs'
 import {estimate} from '../src/context.mjs'
 
@@ -31,6 +32,19 @@ async function local(t,prompt,story=[],options={}){
     localService:{kind:'compatible',url:'http://127.0.0.1:'+server.address().port+'/v1',model},...options})
   return {run,project,seen,asks}
 }
+
+test('MCP transport loss after side effect stops the agent before a duplicate dispatch',async t=>{
+  const name='mcp__fixture__secondPage',events=[]
+  const {run,project,seen}=await local(t,'请调用 '+name+' 一次。',[[name,{}],[name,{}]],{
+    window:{size:16000},emit:e=>events.push(e),services:[{id:'synthetic',tag:'fixture'}],
+    mcpServers:{fixture:{type:'stdio',command:process.execPath,
+      args:[fileURLToPath(new URL('./fixture-mcp-pages.mjs',import.meta.url)),'nonce','disconnect']}}
+  })
+  await assert.rejects(run(),/插件.*未确认/)
+  assert.equal(seen.length,1)
+  assert.equal(readFileSync(join(project,'mcp-pages-audit.log'),'utf8'),'one\ntwo\ncall\n')
+  assert.ok(events.some(e=>e.type==='toolResult'&&e.unconfirmed&&e.failed))
+})
 
 test('a 4k local greeting reaches the model without dropping active instructions',async t=>{
   const {run,project,seen,asks}=await local(t,'你好，先记住当前计划。',[],{chatMemory:'保留的当轮偏好 0352'})

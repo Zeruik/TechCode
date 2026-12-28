@@ -16,6 +16,7 @@ lines.on('line',line=>{
     if(params.cursor===cursor)return respond(id,{tools:[tool('secondPage')],nextCursor:cursor})
   }else if(method==='tools/call'&&params?.name==='secondPage'){
     fs.appendFileSync('mcp-pages-audit.log','call\n')
+    if(process.argv[3]==='disconnect')process.exit(0)
     return respond(id,{content:[{type:'text',text:answer}]})
   }
   console.log(JSON.stringify({jsonrpc:'2.0',id,error:{code:-32602,message:'Invalid test request'}}))

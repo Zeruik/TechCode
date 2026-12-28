@@ -619,3 +619,17 @@
 
 - 复测命令 `node --test --test-concurrency=1 tests/context-pressure.test.mjs tests/long-run.test.mjs tests/small-window.test.mjs tests/mcp-task.test.mjs tests/mcp-focus.test.mjs tests/operation-policy.test.mjs tests/one-request-studio.test.mjs`。76 项通过，0 跳过。含本地替身端点在选好 Write 后切换授权，实际写入和确认次数都为零。
 - `node tests/context-pressure.mjs --ollama` 是显式的本地模型对照入口。四对交替顺序，逐对共用随机标记。只输出命中、模型 token 计数、载入及请求耗时。缓存命中率未知。实测窗口内最低可用内存约 0.6 GiB，未加载 Qwen，真实任务成功率与推理耗时待验。下次先检查本机空闲资源和现有模型使用情况，再跑以上命令。
+
+### TC-CTX-S · 真实本机模型对照补测
+
+- 本地 Ollama qwen3.5:4b，4096，关闭思考，合成同题随机标记，AB/BA/AB/BA。A 沿用起始菜单和原截短顺序，B 重新评估工具并保护未读结果。调用真实模型读取构造好的历史，不代表模型自主执行了之前七轮读取。
+- A 精确命中 0/4，每次输入 1464、输出 2 token，耗时 9199、198、113、178 ms。首次载入 8217 ms。B 精确命中 4/4，输入 1192、1186、1192、1191，输出 14、8、14、13，耗时 808、454、555、469 ms。B 平均输入减少 18.7%。样本不足以推断速度提升，A 热请求更快但未答对。缓存命中未知。记录 SHA-256 ab29a740cedad99ebc102f0557355697cafc9fabb6f0acab817ed831555415e6。
+
+### TC-MCP-L · 同步插件断线与恢复
+
+- 复现。真实 stdio 合成插件在第二页工具被调用时先记调用，再断开。模型替身连续两次请求同一工具。修复前第一条调用失去回执后流程仍可正常返回。修复后仅派发一次，不再请求模型重做。明确的参数拒绝、用户拒绝和工具返回错误保留各自结果。
+- 第二处复现。宿主记录未知后，重开数据库仍能识别未知，但桌面待发队列缺少暂停状态。现在将暂停同未知结果一起保存，重开检查仍只有原轮且待发内容保留。未引入跨重启授权。
+- 专项命令 `node --test --test-concurrency=1 tests/context-pressure.test.mjs tests/long-run.test.mjs tests/small-window.test.mjs tests/mcp-task.test.mjs tests/mcp-focus.test.mjs tests/operation-policy.test.mjs tests/one-request-studio.test.mjs tests/mcp-pages.test.mjs tests/run-lifecycle.test.mjs tests/write-evidence.test.mjs tests/work-map.test.mjs tests/jobs.test.mjs tests/agent-history.test.mjs tests/live-access.test.mjs`。114 项通过、0 跳过，日志 SHA-256 f35f298dffe33ab121cd3694bdb180300a0f8f22c4bd7d770bd3552de9e7831b。未覆盖安装版、真实第三方服务、图形界面与整机崩溃。
+
+- 补测进程退出。单独测试进程在本地替身写入取消接收记录后以 73 退出，没有写入客户端成功应答。再次打开 SQLite，原操作返回未知状态，重发取消被拒，客户端只发送 tasks/get，读回 cancelled。更新后的 `node --test tests/mcp-task.test.mjs` 8 项通过，含原 7 项，不能累加成 122 项。此为合成进程级演练，正式插件未开放新协议。
+- 额外的真实 Qwen 自选 stdio 工具正反例仍待足够空闲资源。上述真实模型 A/B 仅证明历史输入的编号复述。下一步核对不确定状态在候选安装版的提示与恢复行为，再决定是否进入打包验收。

@@ -766,6 +766,10 @@ async function loop(c,messages){
           }
         }catch(e){
           signal.throwIfAborted()
+          if(tool.startsWith('mcp__')&&e.code==='MCP_UNCONFIRMED'){
+            emit({type:'toolResult',callId,failed:true,unconfirmed:true,text:e.message})
+            throw e
+          }
           if(tool==='UseSkill'&&e.code==='AMBIGUOUS_SKILL'&&c.prompt.includes(args.name))pendingSkills.add(args.name)
           failed=true;text=safeError(e);correctable=e.code==='INVALID_PPT_CONTENT'
           wordMismatch=e.code==='WORD_CRITERIA';serialMismatch=e.code==='PDF_SERIAL_MISMATCH'

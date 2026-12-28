@@ -13,6 +13,7 @@ import path from 'node:path'
 import {spawn} from 'node:child_process'
 import {randomUUID,createHash} from 'node:crypto'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
+import {McpError,ErrorCode} from '@modelcontextprotocol/sdk/types.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import {SSEClientTransport} from '@modelcontextprotocol/sdk/client/sse.js'
@@ -109,7 +110,17 @@ export async function plugins({services=[],mcpServers={},project,signal},opened,
         const name='mcp__'+service.tag+'__'+t.name
         if(!/^[\w-]{1,64}$/.test(name)||tools.has(name)||tools.size>=90)continue
         const exec=async args=>{
-            const r=await client.callTool({name:t.name,arguments:args},undefined,{signal,timeout:120000})
+            signal.throwIfAborted()
+            let r
+            try{
+              r=await client.callTool({name:t.name,arguments:args},undefined,{signal,timeout:120000})
+            }catch(e){
+              signal.throwIfAborted()
+              // A method/argument rejection is explicit. Lost or malformed replies
+              // may follow a committed side effect. Never let the model replay it.
+              if(e instanceof McpError&&[ErrorCode.MethodNotFound,ErrorCode.InvalidParams,ErrorCode.InvalidRequest].includes(e.code))throw e
+              throw Object.assign(Error('插件操作结果未确认。请先核对插件中的实际结果，勿重复执行。'),{code:'MCP_UNCONFIRMED'})
+            }
             const text=clip((r.content||[]).map(c=>c.text||'').join('\n')||JSON.stringify(r.structuredContent??{}))
             if(r.isError)throw Error('插件调用失败。'+text)
             return text

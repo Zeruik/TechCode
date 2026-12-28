@@ -216,6 +216,7 @@ export class Jobs{
           if(!e.failed&&e.video)item.video=e.video
           if(!e.failed&&e.verifiedParagraphs)item.verifiedParagraphs=e.verifiedParagraphs
           if(!e.failed&&e.wordProgress&&!item.worker)t.wordProgress=e.wordProgress
+          if(e.unconfirmed&&item.tool?.startsWith('mcp__'))item.unconfirmed=true
           item.failed=e.failed;item.done=true;item.end=Date.now()
           if(!e.failed&&t.chatSearch&&item.tool==='Search'&&['Open-Meteo','Open-Meteo + Bing'].includes(e.directSource))
             item.directSource=e.directSource
@@ -351,7 +352,7 @@ export class Jobs{
         t.delegating=false
         t.end=Date.now();recordGoalFiles(chat.project,t);finishGoal(t)
         holdInserts(chat,t)
-        if(t.goal?.state==='paused'&&chat.followups?.length)chat.paused=true
+        if((pendingEffect||t.goal?.state==='paused')&&chat.followups?.length)chat.paused=true
         // Persist the hold with this terminal turn. A separate write could
         // leave a mobile queue runnable across a crash after a failed job.
         if(t.companion&&chat.followups?.length&&(t.status!=='done'||chat.followups[0].device!==t.companion))
