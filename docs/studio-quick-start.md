@@ -1,6 +1,6 @@
 # 从一份材料做出演示稿和短片
 
-此页适用于开发中的桌面候选。已发布的 3.2.0 功能范围以该版本发行说明为准。
+适用于 TechCode 3.2.1 桌面版。
 
 ## 拖入一份短稿
 
@@ -34,7 +34,7 @@
 
 # Make slides and a short video from one brief
 
-This guide covers a desktop development build. For 3.2.0, see the published release notes.
+For TechCode 3.2.1 desktop.
 
 In a project where you can create files, drop a short DOCX, Markdown, text file or searchable PDF. For a PDF, select pages or the whole document on the attachment. This selection applies to the attachment. Separate permission to access project files is managed on the computer.
 

@@ -17,6 +17,16 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [官网浏览 3.x 全部更新](https://zeruik.top/releases-3.html)
 
+### 3.2.1 · 一份材料，演示稿和竖屏短片
+
+试试“做一个 6 页 PPT，再配个 20 秒竖屏视频，讲雨水花园怎样收集雨水”。对话里能直接打开两份文件。拿演示稿做完视频，还能接着说“把第 3 页标题改成雨水去哪了”。核对来源后另存修订版，原稿和已有视频都保留。
+
+Windows 可以按指令跨屏找窗口。说清楚“最后切回来再点一次”，它会重新定位按钮。Android 沿用 3.2.0。
+
+![TechCode 3.2.1 · Qwen 3.5 4B](docs/releases/3.2.1/portrait.png)
+
+[TechCode 3.2.1](https://github.com/Zeruik/TechCode/releases/tag/v3.2.1) · [PPT + MP4](docs/studio-quick-start.md)
+
 ### 3.2.0 · 一条对话，接着做
 
 “每天早上 8 点，在本对话发当天上海天气。” 在手机上直接说。电脑上的本地 Qwen 先生成计划，你核对一次。以后到点，电脑查天气，手机收到结果。

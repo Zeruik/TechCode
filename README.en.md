@@ -17,6 +17,16 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 [3.x](docs/releases/3.x.en.md) · [2.x](docs/releases/2.x.en.md) · [1.x](docs/releases/1.x.en.md) · [All 3.x changes online](https://zeruik.top/releases-3.en.html)
 
+### 3.2.1 · From slides to a narrated portrait video
+
+Try “Make six slides and a 20-second portrait video about how rain gardens collect water.” Open both files in the conversation. After making a video from a deck, ask to change the title of slide 3. TechCode checks the source and saves a revised deck separately. The previous video stays unchanged.
+
+Windows can locate named controls across displays and return to the first window for another explicit click. Android remains on 3.2.0.
+
+![TechCode 3.2.1 · Qwen 3.5 4B](docs/releases/3.2.1/portrait.png)
+
+[TechCode 3.2.1](https://github.com/Zeruik/TechCode/releases/tag/v3.2.1) · [PPT + MP4](docs/studio-quick-start.md)
+
 ### 3.2.0 · Pick up the conversation
 
 “每天早上 8 点，在本对话发当天上海天气” asks for a daily Shanghai forecast at 8 am. Send it from your phone. The local Qwen model on your computer proposes the schedule. Review it once, then get each report in the same conversation.
