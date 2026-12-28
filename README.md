@@ -17,6 +17,12 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [官网浏览 3.x 全部更新](https://zeruik.top/releases-3.html)
 
+### 3.2.2 · 长任务中，别漏掉最后一条回执
+
+本地模型会根据剩余空间精简工具列表，优先保留刚返回的文本。插件执行中断线，先看「结果待核对」，确认实际结果后再继续队列，避免重复操作。Android 沿用 3.2.0。
+
+[TechCode 3.2.2](https://github.com/Zeruik/TechCode/releases/tag/v3.2.2)
+
 ### 3.2.1 · 一份材料，演示稿和竖屏短片
 
 试试“做一个 6 页 PPT，再配个 20 秒竖屏视频，讲雨水花园怎样收集雨水”。对话里能直接打开两份文件。拿演示稿做完视频，还能接着说“把第 3 页标题改成雨水去哪了”。核对来源后另存修订版，原稿和已有视频都保留。

@@ -35,7 +35,7 @@ export function WhatsNew({close,go,computer,startDesktop}){
           在手机上比较两种图片位置。核对后另存副本，保留原稿。授权变化时需要重新确认。
         </Feature>
         <Feature icon={FileSearch} title="需要时才用工具">
-          直接发消息，按需查公开资料或处理获准的项目文件。旧消息可以复制、取回编辑。
+          本地模型按需精简工具列表，保留未读回执。插件断线后，先核对结果再继续排队任务。
         </Feature>
         <Feature icon={Clock3} title="定时任务与通知">
           在手机右上角点时钟管理计划。安卓可在后台接收结果通知，电脑需保持运行。

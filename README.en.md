@@ -17,6 +17,12 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 [3.x](docs/releases/3.x.en.md) · [2.x](docs/releases/2.x.en.md) · [1.x](docs/releases/1.x.en.md) · [All 3.x changes online](https://zeruik.top/releases-3.en.html)
 
+### 3.2.2 · Keep the latest receipt in a long task
+
+Local models trim their tool list as space runs low, preserving fresh text results. If a plugin disconnects mid-action, check its outcome before resuming the queue to avoid duplicate work. Android remains on 3.2.0.
+
+[TechCode 3.2.2](https://github.com/Zeruik/TechCode/releases/tag/v3.2.2)
+
 ### 3.2.1 · From slides to a narrated portrait video
 
 Try “Make six slides and a 20-second portrait video about how rain gardens collect water.” Open both files in the conversation. After making a video from a deck, ask to change the title of slide 3. TechCode checks the source and saves a revised deck separately. The previous video stays unchanged.
