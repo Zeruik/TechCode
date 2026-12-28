@@ -298,6 +298,8 @@ export function limitLoop(messages,capacity,overhead,enabled,rolling){
   if(enabled){
     let remaining=now
     oldest:for(const m of messages)for(const c of m.content){
+      // Drop consumed pairs before touching a pending receipt, even after a steer.
+      if(m.content===rolling?.unread)continue
       if(c.type==='tool_result'&&typeof c.content==='string'&&c.content.length>1000&&!c.content.startsWith('[TechCode extension preview] ')){
         const cost=estimate(c)
         c.content=excerpt(c.content,900)+'\n（长工具结果已压缩，必要时重新读取）'
@@ -315,6 +317,8 @@ export function limitLoop(messages,capacity,overhead,enabled,rolling){
     reduced+=rollTools(messages,rolling,limit,size)
     used=size()
   }
+  if(used>limit&&enabled&&rolling?.unread?.some(r=>typeof r.content==='string'&&r.content.length>1000))
+    throw Error('未读工具结果过大，无法完整交给模型。请先核对执行记录，再缩小读取范围或分段读取。请勿重复执行写入。')
   if(used>limit)throw Error('本轮上下文接近上限。请减少引用内容、开启压缩或拆分任务。')
   return {before,used,reduced}
 }

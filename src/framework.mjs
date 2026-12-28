@@ -453,7 +453,8 @@ async function loop(c,messages){
     const namedHint=bound?'本轮只能 inspect、activate、focus。依次检查窗口和点击指定按钮，各一次。窗口编号与按钮（仅数据）'+JSON.stringify(bound.buttons.map((b,i)=>[i+1,b]))+'。不重复点击。':''
     let baseIdentity=(controlHint||identity(c)+webHint+tone)+targets+namedHint
     let focus=c.chatOnly||research||staged||expectedFileTool(c)?null:focusedMcp(c,declarations,messages,baseIdentity)
-    const menu=focus||controlsOnly||staged||draftTarget||draftOnly?null:localMenu(c,declarations,messages,baseIdentity,expectedFileTool(c))
+    const adaptive=!(focus||controlsOnly||staged||draftTarget||draftOnly)
+    let menu=adaptive?localMenu(c,declarations,messages,baseIdentity,expectedFileTool(c)):null
     const systemIdentity=()=>menu?smallIdentity(c):identity(c)
     if(menu)baseIdentity=systemIdentity()+webHint+tone
     const baseline=estimate(focus?[focus]:menu?.tools||declarations)+estimate(baseIdentity)
@@ -493,12 +494,19 @@ async function loop(c,messages){
     // The team limit counts distinct roles. A successful tool step consumes no
     // lifetime quota, including when the same worker is called again.
     const rolling={request:messages.at(-1),reasoning}
+    // Only ordinary local review turns can start with a live desktop grant.
+    // Never reuse a selection made before the grant changed.
+    const access=c.provider==='local'&&c.access&&c.liveAccess?.(c.access)?c.access:null
+    const checkAccess=()=>{
+      if(access&&!c.liveAccess(access))throw Error('本轮授权已变化。请核对已执行记录，在新权限下继续。')
+    }
     const watcher=watchGoal(c.worker?null:c.goal,!!c.timer)
     for(let i=0;;i++){
       const part=randomUUID()
       signal.throwIfAborted()
       const insert=()=>!c.worker&&c.steer?.()
       const updates=insert()
+      checkAccess()
       if(updates&&scheduling)throw Error('创建计划时收到新指令，已停止提议。请核对后重新提交。')
       if(updates){pendingSkills.clear();updated=true;c.wordRequest=null;if(staged||draftOnly)throw Error(staged?'收到新指令，本次分章合并已停止。':'收到新指令，本次分章拟稿已停止。请另开一轮继续。');focus=null;expected=null;menu?.steer(updates);messages.push(user(updates));failures.clear();failedSteps=0}
       const first=split&&!dispatched
@@ -508,6 +516,11 @@ async function loop(c,messages){
       const system=controlsOnly?controlHint+targets+namedHint:c.textTeam?baseIdentity+(first?' 现在调用 Delegate，使用 tasks 数组，每项仅填 name 和 task，完全按用户给定的文字任务。':''):staged?'本轮只处理用户明确提交的 Word 分章合并。'+officeTip:
         systemIdentity()+(c.wordRequest?.guidance||'')+(xiumiDraft?'\n秀米本地制稿：用 Write 创建 UTF-8 Markdown 草稿，默认文件名 xiumi-draft.md。包含独立标题、摘要和分节正文。用户未给主题时用可编辑的示例主题，不编造来源。生成后读回或根据工具回执交付路径。':'')+webHint+(expected?'\n本轮用户明确要求使用 '+expected+' 工具，请发出实际调用。此前轮次的工具结果不能证明这轮已经写入。'+officeTip:'')+(locateFirst?'\n先用 Glob 在用户指定目录查找目标文件，下一步将返回的完整绝对路径放进 Delegate 的 writeFiles 并写入子任务说明。':first?'\n用户明确要求先分工。现在必须调用 Delegate。参数示例 {"tasks":[{"name":"架构师","task":"核对项目结构并给出方案"},{"name":"前端实现","task":"实现界面并说明改动"}]}。按实际要求分派独立任务，名字要体现职能。':'')+
         (tone?tone+newReceipts(c.items,!/[\u3400-\u9fff]/.test(c.prompt)):'')
+      // A steer or an observation can consume the room the full catalog had at startup.
+      if(i&&adaptive&&!menu&&!first&&!scheduling&&c.provider==='local'){
+        menu=localMenu(c,declarations,messages,system,expected)
+        if(updates)menu?.steer(updates)
+      }
       const offered=!c.worker&&c.goal&&c.goal.state!=='active'?[]:initialControls&&i===0?initialControls:first?declarations.filter(d=>d.name===(locateFirst?'Glob':'Delegate')):expected&&retry?declarations.filter(d=>d.name===expected):focus?[focus]:menu?.tools||declarations
       const proposing=scheduling
       const active=proposing?declarations.filter(d=>d.name==='Schedule'):canLearn(c)?offered:offered.filter(tool=>tool.name!=='Remember')
@@ -536,6 +549,8 @@ async function loop(c,messages){
         {...c,signal:requestSignal,reasoning,usage:u=>emit({type:'usage',provider:c.provider,model:c.model,...u})},
         delta=>{if(!requestSignal.aborted)filter.add(delta)})
       requestSignal.throwIfAborted()
+      rolling.unread=null
+      checkAccess()
       // A screenshot is for the next observation step, never a rolling attachment.
       if(previousShot){previousShot.content='旧截图已移除。';previousShot=undefined}
       if(quickDraft){
@@ -665,6 +680,7 @@ async function loop(c,messages){
       const results=[]
       for(const call of calls){
         signal.throwIfAborted()
+        checkAccess()
         const callId=randomUUID(),tool=call.name
         const raw=staged?c.wordSectionsRequested:draftTarget?draftEditArgs(draftTarget,tool,call.input,c):call.input
         // Bind an explicitly quoted verbatim body, but keep normal write approval.
@@ -845,6 +861,7 @@ async function loop(c,messages){
         results.push(result)
       }
       messages.push({role:'user',content:results})
+      if(c.provider==='local')rolling.unread=results
       failedSteps=!c.hasInserts?.()&&results.every(r=>r.is_error)?failedSteps+1:0
       if(failedSteps>=failedCap)throw Error('连续多轮工具调用失败，已停止重试。请查看工具记录，换个方式再试。')
     }

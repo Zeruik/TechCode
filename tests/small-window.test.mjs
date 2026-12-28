@@ -57,6 +57,17 @@ test('a small local caller can select an already authorized tool and gets a sepa
   assert.equal(readFileSync(join(project,'review.txt'),'utf8'),'received-789')
 })
 
+test('changing access after local schema selection blocks the next write',async t=>{
+  const {run,project,seen,asks}=await local(t,'下一步',[
+    ['SelectTool',{name:'Write'}],['Write',{file_path:'blocked.txt',content:'denied'}]
+  ],{access:'ask',liveAccess:()=>seen.length<2})
+  await assert.rejects(run(),/本轮授权已变化/)
+  assert.equal(seen.length,2)
+  assert.ok(seen[1].tools.includes('Write'))
+  assert.equal(asks.length,0)
+  assert.ok(!existsSync(join(project,'blocked.txt')))
+})
+
 test('tool discovery cannot introduce a write permission on a read-only turn',async t=>{
   const {run,project,seen,asks}=await local(t,'文件列表',[
     ['SelectTool',{name:'Write'}],['Write',{file_path:'blocked.txt',content:'denied'}]
