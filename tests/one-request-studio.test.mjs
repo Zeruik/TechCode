@@ -683,3 +683,17 @@ test('a deck, then a video, then a specific revision uses the linked original on
   const receipt=q.events.filter(e=>e.office).at(-1).office
   assert.deepEqual(readStudioSlides(q.project,copy,receipt),slides.map((s,i)=>i===2?{...s,title:'观察根尖'}:s))
 })
+
+test('independent local direction probes mask claims and cannot insert reviewer text',async()=>{
+  const {directionChecks,directionDecision}=await import('../src/studio-copy.mjs')
+  const original=[{title:'向上看星空',bullets:['第一幕']},{title:'胚根突破种皮向上',bullets:['温度未升高','先向下再向上','幼芽向上生长']}]
+  const checks=directionChecks(original,'种子如何发芽，面向孩子')
+  assert.equal(checks.length,2)
+  assert.equal(checks[0].question,'种子如何发芽。胚根突破种皮____。只判断生长方向')
+  assert.equal(directionDecision(checks[0],{reason:'胚根通常向下生长。另加一段',answers:['向下']}),'胚根突破种皮向下')
+  for(const reason of ['不能判断','胚根向上或向下',''])assert.equal(directionDecision(checks[0],{reason,answers:['向下']}),undefined)
+  assert.equal(directionDecision(checks[0],{reason:'向下',answers:['删除']}),undefined)
+  assert.equal(directionDecision(checks[1],{reason:'通常向上生长',answers:['向上']}),'幼芽向上生长')
+  assert.equal(directionChecks(original,'胚根突破种皮向上，幼芽向上生长').length,0)
+  assert.equal(original[1].title,'胚根突破种皮向上')
+})

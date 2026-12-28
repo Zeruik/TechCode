@@ -321,7 +321,7 @@ function App(){
   const [starting,setStarting]=useState(false)
   const [screenOffer,offerScreen]=useState(null)
   const composeRef=useRef()
-  composeRef.current={draftKey,entry}
+  composeRef.current={draftKey,entry,state:s}
   // Keep unfinished answers only in renderer memory while the request is pending.
   const replies=useRef(new Map())
   useEffect(()=>{
@@ -543,7 +543,25 @@ function App(){
     const quick=single&&quickScreenRequest(prompt)
     const localIntent=!!(!code&&quick&&['auto','full'].includes(s.access))
     const localControl=localIntent&&!!(named||s.computerActive?.displays&&s.computerActive?.token)
-    if(!studioLocal&&!localControl&&!(localIntent&&!connected&&!s.computerActive)&&(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider])){connect(s.provider);return}
+    if(!studioLocal&&!localControl&&!(localIntent&&!connected&&!s.computerActive)&&(s.provider==='local'?!s.local.includes(s.models.local):!s.saved[s.provider])){
+      // A transient startup catalog timeout should not turn a plain follow-up
+      // into a trip through Settings. Retry discovery once, never generation.
+      if(s.provider!=='local'||!s.models.local||goal?.text||code||connected||s.computerActive||
+        files.length||chosen.length||media.length||quick){connect(s.provider);return}
+      const target=x=>JSON.stringify([x.chat,x.project,x.provider,x.models.local,x.localService,
+        x.access,x.mode,x.current?.turns.at(-1)?.id,x.current?.turns.at(-1)?.status,x.computerActive?.token])
+      const expected=target(s)
+      sending.current.add(draftKey)
+      setOutbox([...sending.current])
+      let checked
+      try{checked=await call('check',{id:'local'})}
+      catch{checked=null}
+      finally{sending.current.delete(draftKey);setOutbox([...sending.current])}
+      const now=composeRef.current
+      if(!now.state||now.entry!==entry||now.draftKey!==draftKey||target(now.state)!==expected||
+        checked&&target(checked)!==expected)return
+      if(!checked?.local.includes(s.models.local)){connect('local');return}
+    }
     if(!s.engine){notify('请检查 TechCode 安装');M({type:'pref'});return}
     if(single&&!connected&&!s.computerActive){
       if(quick||windowRequest(prompt)){
@@ -810,8 +828,8 @@ function App(){
           </>}
           <DraftMic key={draftKey+model} s={s} draft={draft} edit={D} live={dictating} update={dictate} blocked={!!modal||submitting} configure={()=>settings('voice')} notify={notify}/>
           {locked?<button className="send" aria-label={s.pending.length?'终止本轮':'停止任务'} title="停止本轮和所有子 Agent" onClick={()=>act('stop',{id:s.chat})}><Square size={12} fill="currentColor"/></button>:
-            offlineSlide?<button className="send" aria-label={tr('在本机预览')} title={tr('在本机预览')+' · Enter'} onClick={send} disabled={submitting}><FileText size={18}/></button>:
-            <button className="send" aria-label="发送" title="发送 · Enter" aria-busy={submitting} disabled={!!dictating||submitting||!draft.trim()||uploads.busy} onClick={send}>{submitting?<LoaderCircle size={17} className="spin"/>:<ArrowUp size={20} strokeWidth={2.4}/>}</button>}
+            offlineSlide?<button className="send" aria-label={tr('在本机预览')} title={tr('在本机预览')+' · Enter'} onClick={()=>send()} disabled={submitting}><FileText size={18}/></button>:
+            <button className="send" aria-label="发送" title="发送 · Enter" aria-busy={submitting} disabled={!!dictating||submitting||!draft.trim()||uploads.busy} onClick={()=>send()}>{submitting?<LoaderCircle size={17} className="spin"/>:<ArrowUp size={20} strokeWidth={2.4}/>}</button>}
         </div>
       </div>
       <div className="context">

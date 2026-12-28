@@ -13,7 +13,7 @@ import {readStudioSlides} from './studio-verify.mjs'
 import {revisePresentation} from './studio-revision.mjs'
 import {sameSource,validStudioName} from './studio-brief.mjs'
 import {newStudioGrant} from './operation-policy.mjs'
-import {storyTopic,storyParts,localWritingSpec,formatLocalSlide,storyIssue} from './studio-copy.mjs'
+import {storyTopic,storyParts,localWritingSpec,formatLocalSlide,storyIssue,directionChecks,directionDecision} from './studio-copy.mjs'
 
 function check(c){
   c.signal.throwIfAborted()
@@ -111,7 +111,7 @@ async function explainTopic(c,brief,subject,outcome){
     !/科普|原理|(?:给|中|小|大|高)学生|高中生|初中生|课堂|教学|讲解|知识|为什么|成因|解释|如何|怎样|教育|science|explain|students?/iu.test(brief.brief)||
     /原文|逐字|逐句|严格|照抄|保留|定稿|指定|原样|verbatim|exact/iu.test(brief.brief))return ''
   check(c)
-  const system='给学生解释用户的主题。先直接回答问题，再讲完整因果过程与最终结果。明确区分事物本身、背景、观测者看到的效果。讲对变化方向，纠正常见误解。举一个具体例子。省去拟人、统计和口号。140字以内。只写内容。'
+  const system='给学生解释用户的主题。按发生顺序写清起因、过程和结果。每句话明确指出哪个具体对象发生了什么变化。不同对象的运动方向或观测结果要分开写。只写确定的事实，不引入假说、误解或口号。140字以内。只写内容。'
   const draft=await compose(c,'explain',brief.count,
     {system,max_tokens:384,messages:[{role:'user',content:subject+(outcome?'。请讲清产生「'+outcome+'」的最后几个环节。':'')}]},{storyDraft:true})
   check(c)
@@ -182,6 +182,32 @@ async function writeStoryboard(c,brief){
         if(n)throw Error('没有生成完整成品。'+e.message+'未写入文件。')
         prior='修正：'+e.message
       }
+    }
+  }
+  if(local&&explanation&&!blocks.length&&!brief.photos&&!brief.history){
+    const notes=[]
+    for(const probe of directionChecks(slides,subject)){
+      check(c)
+      const storySchema={type:'object',properties:{reason:{type:'string'},answers:{type:'array',minItems:1,
+        maxItems:1,items:{type:'string',enum:probe.choices}}},required:['reason','answers']}
+      const system='依据科学常识，在横线上填一个恰当的词。先给出一句简短事实，再填写答案。只判断题目所问对象自身的物理变化，别用其他对象的观测效果代替。不确定填未知。'
+      const parts=await compose(c,'repair',count,{system,max_tokens:192,messages:[{role:'user',content:probe.question}]},
+        {storySchema,storyDraft:true,writingPage:probe.i+1})
+      check(c)
+      if(parts.some(p=>p.type!=='text'))throw Error('复核期间收到了非文字操作，已停止。')
+      let update
+      try{update=directionDecision(probe,JSON.parse(parts.map(p=>p.text).join('')))}catch{}
+      if(!update)notes.push('第 '+(probe.i+1)+' 页的“'+probe.original+'”需人工核实')
+      else if(update!==probe.text){
+        const target=slides[probe.i]
+        if(probe.j)target.bullets[probe.j-1]=update
+        else target.title=update
+        notes.push('第 '+(probe.i+1)+' 页草稿中的“'+probe.original+'”调整为“'+probe.alternative+'”')
+      }
+    }
+    if(notes.length){
+      parseStoryboard(JSON.stringify({slides}),count,video,source)
+      c.emit({type:'text',part:randomUUID(),delta:'本机模型复核意见，尚未查证外部资料。'+notes.join('。')+'。'})
     }
   }
   return slides

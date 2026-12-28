@@ -46,7 +46,7 @@ export function localWritingSpec({count,start,total,video,duration,cover,previou
   const phase=total===count?'':!start?'提出问题，解释背景和关键概念。':
     start+count===total?'展示实际应用、边界和可行的下一步。':'讲清原理与过程，给出例子。'
   const system='用用户的语言写'+(video?'短片':'演示稿')+'，仅输出 JSON，slides 中每项含 title 标题和 body 正文。'+
-    span+'严格输出 '+count+' 项。'+phase+(lesson?'严格依据短文，保持原文的因果和方向。':'')+
+    span+'严格输出 '+count+' 项。'+phase+(lesson?'严格依据短文，每页讲一个具体步骤。标题写对象，正文解释发生了什么，保持因果和方向。':'')+
     '具体、连贯。不加页码、口号、统计、医疗推测或占位符。'+
     (video?'每项写一句完整的口语旁白，控制在'+words+'字。':'每项标题简短准确，正文两句互补的短句，共'+words+'字以内。')
   const ending=outcome&&start+count===total?'正文须讲清如何形成「'+outcome+'」，包括产生它的具体过程，不能只在标题提及。':''
@@ -72,4 +72,49 @@ export function storyIssue(slides,{outcome,total,start}){
   if(start+slides.length===total&&outcome&&!content.join(' ').includes(outcome))
     return '正文缺少题目要求的最终结果，请写出通向该结果的关键过程。'
   return ''
+}
+
+// A small local model can carry an inverted claim from its outline to the
+// finished copy. Ask about the quantity without including its proposed sign.
+// Only the two equal-length alternatives are editable, never generated prose.
+const directions=[
+  ['向上','向下','方向',/向上|向下/u],
+  ['变亮','变暗','亮度',/变亮|变暗/u],
+  ['升高','降低','数值变化',/升高|降低/u]
+]
+export function directionChecks(slides,subject){
+  const checks=[]
+  for(const [i,slide] of slides.entries()){
+    for(const [j,text] of [slide.title,...slide.bullets].entries()){
+      if(!i&&!j||text.length>54||subject.includes(text)||
+        /[“”《》「」？?!！\d]|误|以为|不|未|无|非|并非|避免|若|如果|先|再|反而|而是|可能|假设|但是|否则|相比|越来越|(?:升高|降低|向上|向下|变亮|变暗).*?(?:升高|降低|向上|向下|变亮|变暗)/u.test(text))continue
+      for(const [a,b,quantity,pattern] of directions){
+        const match=pattern.exec(text)
+        if(!match)continue
+        const original=match[0],alternative=original===a?b:a
+        const prefix=text.slice(0,match.index).split(/[，。、；：]/u).at(-1)
+        if(prefix.length<2||subject.includes(prefix+original))continue
+        const suffix=text.slice(match.index+2).split(/[，。、；：]/u)[0]
+        const scope=quantity==='方向'&&/生长|发育|萌发|种皮|生根|发芽|植物/u.test(subject+text)?'生长方向':quantity
+        const question=subject.split('，面向')[0]+'。'+prefix+'____'+suffix+'。只判断'+scope
+        checks.push({i,j,text,question,original,alternative,choices:[a,b,'未知']})
+        if(checks.length>=2)return checks
+      }
+    }
+  }
+  return checks
+}
+export function directionDecision(probe,response){
+  const {original,alternative,text}=probe
+  const answer=response?.answers
+  const fact=response?.reason
+  if(!Array.isArray(answer)||answer.length!==1||typeof fact!=='string'||!fact.trim())return
+  if(answer[0]===original)return text
+  if(answer[0]!==alternative||fact.includes(original))return
+  const support={
+    向上:/向上|朝上/u,向下:/向下|朝下/u,
+    变亮:/变亮|亮度(?:增加|上升|增大|升高|提高)/u,变暗:/变暗|亮度(?:减少|降低|下降)/u,
+    升高:/升高|上升/u,降低:/降低|下降/u
+  }
+  if(support[alternative].test(fact))return text.replace(original,alternative)
 }
