@@ -46,7 +46,7 @@ export function localWritingSpec({count,start,total,video,duration,cover,previou
   const phase=total===count?'':!start?'提出问题，解释背景和关键概念。':
     start+count===total?'展示实际应用、边界和可行的下一步。':'讲清原理与过程，给出例子。'
   const system='用用户的语言写'+(video?'短片':'演示稿')+'，仅输出 JSON，slides 中每项含 title 标题和 body 正文。'+
-    span+'严格输出 '+count+' 项。'+phase+(lesson?'严格依据短文，每页讲一个具体步骤。标题写对象，正文解释发生了什么，保持因果和方向。':'')+
+    span+'严格输出 '+count+' 项。'+phase+(lesson?'严格依据短文，每页讲一个具体步骤。标题写对象，正文解释发生了什么，保持因果和方向，不扩大程度，不把部分说成全部。':'')+
     '具体、连贯。不加页码、口号、统计、医疗推测或占位符。'+
     (video?'每项写一句完整的口语旁白，控制在'+words+'字。':'每项标题简短准确，正文两句互补的短句，共'+words+'字以内。')
   const ending=outcome&&start+count===total?'正文须讲清如何形成「'+outcome+'」，包括产生它的具体过程，不能只在标题提及。':''
@@ -58,11 +58,22 @@ export function formatLocalSlide(s,video){
   return {title:s.title,bullets:lines.length<2||lines.length>3?[s.body]:lines}
 }
 
-export function storyIssue(slides,{outcome,total,start}){
+export function storyIssue(slides,{outcome,total,start,lesson=''}){
   const content=[]
   for(const [i,s] of slides.entries()){
     const body=s.bullets.join('')
     content.push(body)
+    // Only review the model's own lesson. Preserve quoted and supplied copy.
+    if(lesson){
+      for(const line of [s.title,...s.bullets]){
+        if(/[？?“”]/u.test(line))continue
+        for(const claim of line.matchAll(/补满|填满|消耗殆尽|彻底消除|全部消失|完全消失|百分之百|绝对不会|必然导致/gu)){
+          const prefix=line.slice(0,claim.index).split(/[，。；、]/u).at(-1)
+          if(lesson.includes(claim[0])||/[不未没无难][^，。；、]{0,6}$/u.test(prefix))continue
+          return '第 '+(start+i+1)+' 页新增了初稿未支持的“'+claim[0]+'”。只描述变化过程，保留原有程度和范围。'
+        }
+      }
+    }
     if(!/[\p{Script=Han}]/u.test(body))continue
     if(/[、，,：:（《「“‘]/u.test(body.at(-1))||/(?:以及|当中将|于是|通过|因为|从而|或者|随着|但是|可以将|[^有]的|这是|就是|成为|形成了|因而|为了|它会|比如|有助于|取决于|主要有|变成|需要把|以便|之间的|一片|一份|一个|一颗|例如)$/u.test(body))
       return '第 '+(start+i+1)+' 页正文未写完。请使用短而完整的句子。'

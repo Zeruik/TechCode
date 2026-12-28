@@ -170,7 +170,8 @@ async function writeStoryboard(c,brief){
         const json=result.map(r=>r.text).join('')
         const batch=parseStoryboard(json,length,video,source,slides,cover,count,local)
         if(local){
-          const issue=storyIssue(batch,{outcome,total:count,start:slides.length})
+          const issue=storyIssue(batch,{outcome,total:count,start:slides.length,
+            lesson:!blocks.length&&!brief.photos&&explanation?subject+explanation:''})
           if(issue)bad(issue)
         }
         if(brief.companionFormat)batch.forEach((s,i)=>slideBoard(s,slides.length+i,count,'ink'))

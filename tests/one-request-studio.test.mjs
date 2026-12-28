@@ -697,3 +697,15 @@ test('independent local direction probes mask claims and cannot insert reviewer 
   assert.equal(directionChecks(original,'胚根突破种皮向上，幼芽向上生长').length,0)
   assert.equal(original[1].title,'胚根突破种皮向上')
 })
+
+test('a local lesson does not turn a partial change into a total one',async()=>{
+  const {storyIssue}=await import('../src/studio-copy.mjs')
+  const check=(body,lesson)=>storyIssue([{title:'变化',bullets:[body]}],{start:1,total:3,lesson})
+  assert.match(check('这样就把地下水层补满了','补充地下水'),/第 2 页.*补满/)
+  assert.match(check('水分全部消失','部分蒸发'),/全部消失/)
+  assert.match(check('绝对不会积水','减少积水'),/绝对不会/)
+  assert.match(check('水池填满，杂质全部消失','水池填满'),/全部消失/)
+  assert.equal(check('不一定能填满','液体流入水池'),'')
+  assert.equal(check('水池被填满了','水池被填满'),'')
+  assert.equal(check('水池被填满了'),'')
+})
