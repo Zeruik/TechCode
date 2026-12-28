@@ -2,7 +2,7 @@ import {budgets,estimate} from './context.mjs'
 
 // This is a context rescue for an explicitly requested, already selected tool.
 // It is not a trust decision, and it must not hide tools in compound requests.
-export function focusedMcp(c,declarations,messages,system){
+export function namedMcp(c,declarations){
   if(c.provider!=='local'||c.localService?.kind!=='ollama'||c.window?.size>4096||
     c.worker||c.timer||c.plan||c.goal||c.retryNotes||c.mode!=='review'||c.services?.length!==1||
     c.files?.length||c.mediaInput?.length||c.skills?.length||c.turns?.length>1)return null
@@ -13,7 +13,10 @@ export function focusedMcp(c,declarations,messages,system){
   const [service]=c.services
   const identify=[service.name,service.label,service.tag].filter(Boolean)
   if(!identify.includes(explicit[1]))return null
-  const selected=declarations.find(d=>d.name==='mcp__'+service.tag+'__'+explicit[2])
+  return declarations.find(d=>d.name==='mcp__'+service.tag+'__'+explicit[2])||null
+}
+export function focusedMcp(c,declarations,messages,system){
+  const selected=namedMcp(c,declarations)
   if(!selected)return null
   const room=budgets(c.window.size,c.window.maxInput).loop-estimate(messages)-estimate(system)
   if(estimate(declarations)<=room||estimate([selected])>room)return null

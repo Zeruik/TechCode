@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {focusedMcp} from '../src/mcp-focus.mjs'
+import {localMenu} from '../src/local-menu.mjs'
 import {limitLoop,estimate} from '../src/context.mjs'
 
 const service={tag:'test',name:'desk-fixture'}
@@ -11,6 +12,22 @@ const tool=name=>({name,description:'Read one fixture record',input_schema:{type
 const target=tool('mcp__test__get_note_code')
 const catalog=[target,...Array.from({length:15},(_,i)=>({...tool('irrelevant'+i),description:'Read metadata only. '.repeat(28)}))]
 const system='这是一项不需要猜测或云请求的本机只读测试。'.repeat(20)
+
+test('qualified tool appears immediately when only the small-window reserve forces selection',()=>{
+  const read=tool('Read')
+  const defs=[read,target,tool('mcp__test__other_method')]
+  const messages=message(prompt)
+  const sys='s'.repeat(Math.floor((3072-estimate(defs)-estimate(messages)-120)/.35))
+  assert.equal(focusedMcp({...local,prompt},defs,messages,sys),null)
+  const menu=localMenu({...local,prompt},defs,messages,sys)
+  assert.ok(menu.tools.includes(target))
+  assert.ok(!menu.tools.includes(defs[2]))
+  menu.steer('换个要求，读取文件')
+  assert.ok(!menu.tools.includes(target))
+  for(const p of [prompt+' 然后生成 Word',prompt.replace('desk-fixture','other')])
+    assert.ok(!localMenu({...local,prompt:p},defs,messages,sys).tools.includes(target))
+  assert.ok(!localMenu({...local,prompt},[read],messages,sys+'s'.repeat(900)).tools.includes(target))
+})
 
 test('only the explicitly named selected MCP schema can rescue a first local 4K turn',()=>{
   const m=message(prompt)

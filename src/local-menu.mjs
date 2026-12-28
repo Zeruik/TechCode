@@ -1,4 +1,5 @@
 import {budgets,estimate} from './context.mjs'
+import {namedMcp} from './mcp-focus.mjs'
 
 // Choose full schemas, never a rewritten or permissive substitute. A selection
 // changes discovery for the next request only and cannot call the tool itself.
@@ -33,6 +34,8 @@ export function localMenu(c,declarations,messages,system,expected){
     add(list,selected,true)
     if(c.goal)add(list,'GoalStatus',true)
     if(!selected)add(list,expected,true)
+    // A qualified service and tool name should not require an extra selector turn.
+    if(!selected&&!expected)add(list,namedMcp({...c,prompt},declarations)?.name)
     for(const name of byName.keys())if(prompt.includes(name))add(list,name)
     if(c.skills?.length)add(list,'UseSkill')
     for(const [matches,names] of groups)if(matches.test(prompt))for(const name of names)add(list,name)
