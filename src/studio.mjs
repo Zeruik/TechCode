@@ -5,7 +5,7 @@ import {execute} from './actions.mjs'
 import {clipBytes,checkSecrets,attachmentBlocks,checkPageSerial} from './attachments.mjs'
 import {inside} from './paths.mjs'
 import {sha} from './office-parts.mjs'
-import {chooseNarration} from './studio-audio.mjs'
+import {chooseNarration,readingTime} from './studio-audio.mjs'
 import {photoNote,placePhotos} from './studio-photos.mjs'
 import {paletteFor} from './studio-art.mjs'
 import {slideBoard} from './studio-layout.mjs'
@@ -202,14 +202,15 @@ function recordedPresentation(c,brief,name,receipt){
     catch{throw Error('演示稿已变更或不可用，'+(brief.revision?'未按旧内容创建副本。':'未按旧内容生成视频。'))}
   }
   const slides=read(photos)
-  if(!brief.revision&&(slides.length>16||slides.length*2>brief.duration))
+  if(!brief.revision&&(slides.length>16||!brief.fitDuration&&slides.length*2>brief.duration))
     throw Error('每页至少需要 2 秒，请增加视频时长或减少页数。')
   return {slides,read,photos,name,receipt}
 }
 
 async function createMovie(c,brief,input,slides,palette,source,actions,photos){
   if(typeof c.renderMovie!=='function')throw Error('当前运行环境未提供本地视频编码器。')
-  const {portrait,duration,format}=brief
+  const {portrait,format}=brief
+  let duration=brief.fitDuration?readingTime(slides):brief.duration
   const width=portrait?720:1280,height=portrait?1280:720,fps=24
   const plan={slides,palette,width,height,fps,frames:duration*fps,format,...(brief.album?{album:true}:{})}
   const spoken=brief.voice!=='off'
@@ -218,9 +219,11 @@ async function createMovie(c,brief,input,slides,palette,source,actions,photos){
     try{voiceLines=chooseNarration(slides,duration).lines}
     catch(e){if(brief.voice==='required')throw e}
   }
+  if(brief.fitDuration&&voiceLines&&duration<60)plan.fitDuration=true
   const digest=sha(JSON.stringify([input,plan,brief.voice,voiceLines,photos.map(p=>[p.page,p.digest])]))
   if(photos.length)plan.photos=photos
-  const after=[width+' × '+height+' · '+duration+' 秒 · '+slides.length+' 个画面 · '+
+  const timing=plan.fitDuration?duration+' 至 60 秒（按实际旁白时长调整）':duration+' 秒'
+  const after=[width+' × '+height+' · '+timing+' · '+slides.length+' 个画面 · '+
       (!voiceLines?'无声':brief.voice==='required'?'本地合成旁白':'优先本地合成旁白，不可用时无声'),
     ...(voiceLines?['旁白：'+voiceLines.join(' / ')]:[]),
     ...slides.map((s,i)=>(i+1)+'. '+s.title+'\n'+s.bullets.join('\n'))].join('\n\n')+photoNote(photos)
@@ -249,6 +252,10 @@ async function createMovie(c,brief,input,slides,palette,source,actions,photos){
     }
   }
   if(!speech&&brief.voice==='required')throw Error('本机没有可用的离线旁白，未生成视频。')
+  if(plan.fitDuration&&speech?.cuts){
+    plan.frames=speech.cuts.at(-1)
+    duration=plan.frames/fps
+  }
   const encode=audio=>c.renderMovie(audio?{...plan,...audio}:plan,c.signal,i=>{
     validate()
     c.emit({type:'studioProgress',stage:i===slides.length?'verify':'encode',index:Math.min(i+1,slides.length),total:slides.length})

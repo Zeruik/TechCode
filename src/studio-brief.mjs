@@ -167,6 +167,22 @@ function attachedPages(prompt,media){
 export function localStudioTask(brief){
   return !!brief&&!brief.error&&!!(brief.notes||brief.album||brief.reuse||brief.missing)
 }
+
+// A short continuation is only unambiguous immediately after a verified
+// presentation. Strip delivery choices, never an arbitrary subject. The
+// executor must still check the original receipt, scope and current bytes.
+function matchingMovie(prompt,last){
+  if(prompt.length>128||!movie.test(prompt)||!last?.items?.some(i=>i.verifiedSlides))return false
+  const request=prompt.replace(/[，。！,!\s]/gu,'')
+    .replace(/^(?:麻烦你?|请你?|帮我|给我|直接|再|也|还要|再来|顺便|另外|然后|接着|同时){1,5}/u,'')
+    .replace(/^(?:把|将|用|根据|按|按照|基于)?(?:上面|刚才|刚刚|上一轮|上轮|上个|这|那)(?:生成|制作|做)?的?(?:这|那)?(?:份|套|个)?(?:pptx?|powerpoint|演示文稿|演示稿|幻灯片)/iu,'')
+    .replace(/^(?:把它|将它|给它|把这个|用它|照这个|拿它|给这份|给这个)?(?:帮我|给我|再|也|顺便){0,3}/u,'')
+  const action=/^(?:做成|做|配套做|配上|配|生成|出|导出为|导出成|导出|转成|转为|制作成|制作|来|弄|补|加)(?:一?[个条份段部])?/u.exec(request)
+  if(!action)return false
+  const rest=request.slice(action[0].length).replace(amount,'').replace(movie,'')
+    .replace(/同款|配套|同主题|相同风格|横屏|横版|竖屏|竖版|9:16|16:9|手机|旁白|字幕|解说|配音|静音|无声|有声|朗读|高清|的|带上?|加上?|配个?|配上|和|并|版|吧|呗/gu,'')
+  return !rest
+}
 export function studioBrief(c){
   if(c.mode!=='review'||c.readOnly?.()||c.companion||c.phonePlan||c.chatOnly||c.timer||c.plan||c.worker||c.goal||
     c.files?.length||c.editor||c.skills?.length||c.retryNotes||
@@ -197,7 +213,7 @@ export function studioBrief(c){
   const attached=input.length&&/附件|材料|这份|这篇|文档|\bpdf\b/iu.test(prompt)
   const fromFile=/^(?:请你?|麻烦你?)?(?:(?:帮我|给我|替我|直接)\s*){0,2}(?:根据|按照|基于|把|将|用)?(?:这份|这个|这些|所附|上传的)?(?:附件|文档|材料|PDF)(?:的?内容)?(?:，|,|\s)*(?:帮我|给我)?(?:制作为|制作成|做成|生成|整理成|汇总成|制作|做)/iu.test(prompt)
   if(input.length?!attached:/附件|这份文档|\bpdf\b/iu.test(prompt))return
-  const reuse=(previous.test(prompt)||/^(?:请|直接)?(?:再)?(?:把它|将它|把它再)?(?:转成|导出成|转为|做成|导出为)/u.test(prompt)&&last?.items?.some(i=>i.verifiedSlides))&&!input.length&&!photos,
+  const reuse=(previous.test(prompt)||matchingMovie(prompt,last)||/^(?:请|直接)?(?:再)?(?:把它|将它|把它再)?(?:转成|导出成|转为|做成|导出为)/u.test(prompt)&&last?.items?.some(i=>i.verifiedSlides))&&!input.length&&!photos,
     isMovie=movie.test(prompt),isDeck=presentation.test(prompt)
   const history=!input.length&&/^(?:请你?|麻烦你?)?(?:帮我|给我|直接)?(?:根据|按照|按|基于|把|将|用)(?:你)?(?:上面|上一条|上一个|刚才|刚刚)(?:你)?(?:写的|说的|生成的|的)?(?:这段|那段)?(?:回复|回答|文字|内容|介绍|文章|总结|说明)?[，,\s]*(?:帮我|给我)?(?:整理成|做成|制作为|制作成|做|生成|写)/u.test(prompt)
   const pair=!reuse&&isDeck&&isMovie&&withMovie(prompt)
@@ -243,9 +259,10 @@ export function studioBrief(c){
   if(isMovie&&count*2>duration)return {...(photos?{photos}:{}),error:'每页至少需要 2 秒。请把时长改为至少 '+(count*2)+' 秒，或减少页数。'}
   const portrait=isMovie&&!/(?:横(?:屏|版)|16\s*[:：]\s*9|landscape|horizontal)/iu.test(brief)&&
     /竖(?:屏|版)|9\s*[:：]\s*16|手机|抖音|小红书|vertical|portrait|reels?|shorts?/iu.test(brief)
-  const narration=/配音|旁白|朗读|\b(?:voiceover|narration)\b/iu.test(prompt)
+  const narration=/配音|旁白|朗读|解说|有声|\b(?:voiceover|narration)\b/iu.test(prompt)
   if(narration&&(!isMovie||mute.test(prompt)||/模仿|克隆|音色|女声|男声|声音像|仿声|用我的声音/u.test(prompt)))return
   if(album&&narration)return {photos,error:'请给出要讲的主题或旁白内容，我会按顺序使用所选照片。'}
   return {format,count,duration,portrait,reuse,brief,name,history,...(photos?{photos,album}:{}),
+    ...(reuse&&!times.length?{fitDuration:true}:{}),
     ...(pair?{companionFormat:movieType}:{}),voice:album||!isMovie||mute.test(prompt)?'off':narration?'required':'auto'}
 }

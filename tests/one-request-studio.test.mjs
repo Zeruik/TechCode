@@ -13,7 +13,7 @@ import {sha,unpack} from '../src/office-parts.mjs'
 import {inspectOffice} from '../src/office-intent.mjs'
 import {designedPage} from '../src/create-office.mjs'
 import {prepareStudioPhoto} from '../src/studio-photos.mjs'
-import {narrateStory,chooseNarration} from '../src/studio-audio.mjs'
+import {narrateStory,chooseNarration,readingTime} from '../src/studio-audio.mjs'
 import {illustration} from '../src/studio-art.mjs'
 import {residentStoryContext} from '../src/local-transport.mjs'
 
@@ -572,4 +572,62 @@ test('exact material layout respects access and leaves unsupported transformatio
   assert.equal(q.approvals.length,1)
   assert.equal(q.names().length,0)
   assert.equal(q.requests.length,0)
+})
+
+test('short unambiguous matching-video requests use only a current verified presentation',async t=>{
+  const q=studio(t)
+  await q.run()
+  const prev=q.deck(),ask='再配个同款竖屏视频，带旁白。'
+  const brief=(prompt,extra)=>studioBrief({mode:'review',prompt,turns:[prev,{prompt}],...extra})
+  for(const p of [ask,'按刚才那份演示稿，做一个横屏短视频，配个解说。','给它做成短视频','再来一条同主题有声视频','顺便做个手机竖版短片吧']){
+    assert.ok(brief(p)?.reuse,p)
+    assert.equal(brief(p).fitDuration,true)
+    assert.ok(!studioBrief({mode:'review',prompt:p})?.reuse,p)
+  }
+  for(const p of ['再做个小熊过冬的视频','不要做视频','再配个视频，等我确认后保存','把第2页做成视频','顺便给我一份配音稿','再做个视频，先讨论','再配个视频配乐','能配个视频吗？'])
+    assert.ok(!brief(p)?.reuse,p)
+  assert.ok(!brief(ask,{mediaInput:[{name:'other.txt',text:'unrelated'}]})?.reuse)
+  assert.equal(brief(ask).voice,'required')
+  assert.equal(brief(ask).portrait,true)
+  assert.equal(brief('再配个15秒横版视频').duration,15)
+  assert.ok(!brief('再配个15秒横版视频').fitDuration)
+  const run=(previous,opts)=>q.run(ask,{turns:[previous,{prompt:ask}],...opts})
+  await assert.rejects(run({...prev,model:'other'}),/演示稿/)
+  await assert.rejects(run({...prev,items:[...prev.items,...prev.items]}),/演示稿/)
+  await assert.rejects(run(prev,{access:'ask'}))
+  assert.equal(q.approvals.length,1)
+  assert.equal(q.renders.length,0)
+  await run(prev,{narrateStory:async()=>({pcm:new Uint8Array(2)})})
+  assert.equal(q.requests.length,1)
+  assert.equal(q.renders[0].frames,24*readingTime(slides))
+  assert.equal(q.renders[0].width,720)
+  assert.deepEqual(q.renders[0].slides,slides)
+  assert.equal(q.names().length,2)
+})
+
+test('a narrated deck reads body text from every scene first and fits the length to the actual material',()=>{
+  const pages=[{title:'第一步',bullets:['打开纸袋','找到种子。']},{title:'第二步',bullets:['每天浇水。','注意光照。']},
+    {title:'记录',bullets:['写下日期和水量，把每天冒出的新叶数画到方格纸上。']}]
+  const seconds=readingTime(pages)
+  assert.ok(seconds>10&&seconds<=60)
+  assert.deepEqual(chooseNarration(pages,seconds).lines,['打开纸袋。找到种子。','每天浇水。注意光照。',pages[2].bullets[0]])
+  assert.deepEqual(chooseNarration([{title:'A',bullets:['First.','Second']},{title:'B',bullets:['Third','Fourth']}],10).lines,['First. Second','Third. Fourth'])
+  assert.equal(readingTime(Array(16).fill(pages[2])),60)
+  assert.equal(readingTime([pages[0]]),5)
+  assert.equal(chooseNarration([pages[2]],2).lines[0],pages[2].title)
+})
+
+test('only automatic timings can stretch for real speech pauses, within the approved limit',async()=>{
+  const plan={slides:slides.slice(0,2),frames:5*24,fps:24}
+  const voice=seconds=>()=>({
+    render:async()=>({pcm:new Uint8Array(new Int16Array(16000*seconds).fill(1024).buffer)}),
+    close(){}
+  })
+  const signal=new AbortController().signal
+  await assert.rejects(narrateStory(plan,signal,voice(3)),/放不进/)
+  const result=await narrateStory({...plan,fitDuration:true},signal,voice(3))
+  assert.equal(result.cuts.at(-1),7*24)
+  assert.equal(result.pcm.length,7*32000)
+  await assert.rejects(narrateStory({...plan,fitDuration:true},signal,voice(30)),/放不进/)
+  assert.equal(plan.frames,5*24)
 })
