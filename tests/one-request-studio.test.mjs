@@ -656,3 +656,30 @@ test('a paired request without a topic asks once and keeps both outputs and thei
   assert.equal(q.names().length,2)
   assert.equal(q.renders[0].frames,480)
 })
+
+test('a deck, then a video, then a specific revision uses the linked original only',async t=>{
+  const q=studio(t)
+  await q.run()
+  const original=q.deck(),item=original.items[0]
+  await q.run(film,{turns:[original,{prompt:film}]})
+  const video=q.events.find(e=>e.video)?.video
+  assert.deepEqual(video.sourceDeck,{name:item.summary,sha256:item.office.sha256})
+  const movie={status:'done',model:original.model,prompt:film,items:[{kind:'tool',done:true,tool:'CreateVideo',video}]}
+  const prompt='把刚才PPT第3页的标题改成「观察根尖」，另存一份。'
+  const revise=(deck,clip,extra)=>q.run(prompt,{turns:[deck,clip,{prompt}],...extra})
+  for(const change of [{status:'cancelled'},{queued:true},{model:'elsewhere'},{omitMemory:true},
+      {items:movie.items.concat(movie.items)},
+      {items:[{...movie.items[0],video:{sourceDeck:{name:item.summary,sha256:'0'.repeat(64)}}}]}])
+    await assert.rejects(revise(original,{...movie,...change}),/演示稿/)
+  await assert.rejects(revise({...original,transferred:true},movie),/演示稿/)
+  await assert.rejects(revise(original,movie,{access:'ask'}))
+  assert.equal(q.approvals.length,1)
+  assert.equal(q.names().length,2)
+  await revise(original,movie)
+  assert.equal(q.names().length,3)
+  assert.equal(q.requests.length,1)
+  assert.deepEqual(readStudioSlides(q.project,item.summary,item.office),slides)
+  const copy=q.names().find(name=>name!==item.summary&&name.endsWith('.pptx'))
+  const receipt=q.events.filter(e=>e.office).at(-1).office
+  assert.deepEqual(readStudioSlides(q.project,copy,receipt),slides.map((s,i)=>i===2?{...s,title:'观察根尖'}:s))
+})

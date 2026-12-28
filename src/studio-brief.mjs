@@ -31,7 +31,7 @@ export function sameSource(c,last){
 // resolve a relative reference by searching the project for a similar name.
 function revision(c){
   const last=c.turns?.at(-2)
-  if(!last?.items?.some(i=>i.verifiedSlides)||c.media?.length||c.mediaInput?.length)return
+  if(!last?.items?.some(i=>i.verifiedSlides||i.video?.sourceDeck)||c.media?.length||c.mediaInput?.length)return
   const m=/^(?:请你?|麻烦你?)?(?:帮我|给我|直接)?(?:把|将)?\s*(?:(?:(?:刚才|刚刚|上面|之前|上轮)(?:生成|做)?的?|这|那)?(?:份|套|个)?\s*(?:pptx?|演示稿|幻灯片|演示文稿)\s*的?\s*)?第\s*([\d一二三四五六七八九十两]{1,3})\s*[页张]\s*的?\s*(标题|第\s*([\d一二三四五六七八九十两]{1,3})\s*(?:条|个|点)(?:要点|正文|内容)?)\s*(?:替换|修改|改|换|写)(?:成|为)\s*(.+?)\s*(?:[，,]\s*另存(?:一份|副本|为副本)?)?[。！!]?$/iu.exec(c.prompt.trim())
   if(!m)return
   const quoted=/^(?:「([^「」]+)」|“([^“”]+)”|"([^"]+)"|《([^《》]+)》)$/u.exec(m[4])

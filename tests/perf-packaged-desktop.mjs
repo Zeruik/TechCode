@@ -13,7 +13,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 const [outTree,version,opt,phase='trial']=process.argv.slice(2)
-assert(['2.11.2','3.0.0','3.0.1','3.1.0','3.1.7','3.2.0'].includes(version))
+assert(['2.11.2','3.0.0','3.0.1','3.1.0','3.1.7','3.2.0','3.2.1'].includes(version))
 assert(['trial','series','idle','soak','window'].includes(phase))
 const visible=phase==='window'
 const optN=Number(opt)

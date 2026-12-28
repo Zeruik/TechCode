@@ -187,10 +187,23 @@ async function writeStoryboard(c,brief){
   return slides
 }
 function reusePresentation(c,brief){
-  const last=c.turns?.at(-2)
+  let last=c.turns?.at(-2)
+  // A video-only turn can point back one turn, never search by title. A
+  // request for both outputs already has its own matching Office receipt.
+  let link
+  if(brief.revision&&!last?.items?.some(i=>i.verifiedSlides)){
+    const tools=last?.items?.filter(i=>i.kind==='tool')||[]
+    const film=tools[0]
+    link=film?.video?.sourceDeck
+    if(!sameSource(c,last)||last.queued||tools.length!==1||film.tool!=='CreateVideo'||
+      !film.done||film.failed||!link||!validStudioName(link.name)||!/^[a-f0-9]{64}$/.test(link.sha256))
+      throw Error('上一轮没有可核验的演示稿。请在刚生成演示稿的对话里继续。')
+    last=c.turns?.at(-3)
+  }
   const made=last?.items?.filter(i=>i.kind==='tool'&&i.tool==='CreateOffice'&&i.done&&!i.failed&&
     i.office&&i.verifiedSlides&&validStudioName(i.summary)&&/\.pptx$/iu.test(i.summary))
-  if(!sameSource(c,last)||last.queued||made?.length!==1)
+  if(!sameSource(c,last)||last.queued||made?.length!==1||
+    link&&(link.name!==made[0].summary||link.sha256!==made[0].office.sha256))
     throw Error('上一轮没有可核验的演示稿。请在刚生成演示稿的对话里继续。')
   const item=made[0]
   return recordedPresentation(c,brief,item.summary,item.office)
@@ -282,6 +295,7 @@ async function createMovie(c,brief,input,slides,palette,source,actions,photos){
   if(fs.statSync(written).size!==bytes.length||!fs.readFileSync(written).equals(bytes))
     throw Error('视频已写入但回读不一致。请核对文件，避免重复创建。')
   return {bytes:bytes.length,sha256:sha(bytes),width,height,frames:plan.frames,duration,
+    ...(source?{sourceDeck:{name:source.name,sha256:source.receipt.sha256}}:{}),
     narration:!!speech&&!reason,...(spoken&&(!speech||reason)?{reason:reason||'本机未提供适合的旁白。'}:{})}
 }
 export async function runStudio(c,brief){

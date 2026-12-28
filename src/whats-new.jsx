@@ -1,4 +1,4 @@
-import {Smartphone,FileSearch,Clock3,FilePenLine,Check,Scan,AudioLines} from 'lucide-react'
+import {Presentation,Smartphone,FileSearch,Clock3,FilePenLine,Check,Scan,AudioLines} from 'lucide-react'
 import {Dialog} from './widgets.jsx'
 import {highlightsVersion} from './release-info.mjs'
 import './whats-new.css'
@@ -17,6 +17,9 @@ export function WhatsNew({close,go,computer,startDesktop}){
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
       <ul>
+        <Feature icon={Presentation} title="一份稿，两种成品">
+          拖入短稿做 PPT，再说“配个竖屏视频”。要改某页标题，直接说页码和新标题，原稿会保留。
+        </Feature>
         {computer&&<>
           <Feature icon={Scan} title="Skymouse · 跨屏定位">
             点左下角 Skymouse，说出目标应用和按钮。跨屏自动找窗口，目标不明确就停下。
