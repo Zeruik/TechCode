@@ -750,3 +750,8 @@
 - 旧行为在核对失败后仅短暂提示，重开仍展示上次处理中的状态。producer1.log 未保存核对失败标志。现在只保存上一次显式读回失败的标志，不存插件原始错误文字，不覆盖任务状态和回执。再次成功时清除标志。
 - producer-ui.log 隔离编译版 Electron 隐藏窗口点击核对进度，测试夹具同意一次。取回失败后重开仍显示插件结果待核对、回执核对失败，未再次连接。独立读取原操作标识一致，无完成回执。原报告 3565 字节逐字节不变。提交、写入尝试、写成各一次。首次查询断线，第二次在新插件进程收到原编号失效。只协商本地 Tasks 扩展，查询仅用 tasks/get，没有 tasks/result 或 tasks/list。
 - producer-final.log 新增两项通过，覆盖重开和另一个临时错误恢复后的提示清除。producer-locale.log 3/3。复测 node --test --test-name-pattern="expired-after-write|clears the previous lookup" tests/mcp-recovery.test.mjs。未测外部服务、旧协议、正式安装包或真实用户数据，保留已发布 3.2.3。
+
+### TC-MCP-L · 旧协议范围核查（ec1804f，仅源码核查）
+
+- 3.2.3 与本地候选未协商 2025-11-25 的旧版 Tasks。src/mcp-transport.mjs 的异步路径要求 2026-07-28、工具能力和 io.modelcontextprotocol/tasks 扩展，恢复时不退回普通客户端。src/actions.mjs 中普通客户端仅走 callTool。src/mcp-host.mjs 要求已协商才核对原任务，src/mcp-task.mjs 经 tasks/get 读取内联结果。
+- tests/mcp-task.test.mjs 的 legacy and no-extension servers use plain tools/call 仅检查普通调用及拒绝未协商查询，不能作为旧版异步回执的兼容性证据。未发现产品调用 tasks/result 或 tasks/list 的路径。旧版异步恢复与错误提示不在当前支持范围，未发请求、未增加兼容分支、未重跑已验案例。
