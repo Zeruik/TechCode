@@ -6,11 +6,12 @@ import {appendFileSync,mkdirSync,mkdtempSync,writeFileSync,rmSync,readFileSync} 
 
 const version='2026-07-28',ext='io.modelcontextprotocol/tasks'
 export const label='ORCHID-729104'
-export async function provider(t){
-  const root=mkdtempSync(join(tmpdir(),'tc-mcp-reopen-'))
-  for(const folder of ['home','project'])mkdirSync(join(root,folder))
+export async function provider(t,{directory,port=0}={}){
+  const root=directory??mkdtempSync(join(tmpdir(),'tc-mcp-reopen-'))
+  if(!port)for(const folder of ['home','project'])mkdirSync(join(root,folder))
   const audit=join(root,'events.ndjson'),output=join(root,'project','one.txt')
   const f={root,output,calls:[],models:[],task:'server-id-'+randomUUID(),errors:[],writes:0,now:0,inputs:[]}
+  if(port)f.now=readFileSync(audit,'utf8').trim().split('\n').length
   const record=kind=>appendFileSync(audit,JSON.stringify({seq:++f.now,kind,at:Date.now()})+'\n')
   f.record=record
   f.events=()=>readFileSync(audit,'utf8').trim().split('\n').map(JSON.parse)
@@ -102,15 +103,15 @@ export async function provider(t){
     f.errors.push('unexpected '+method)
     reject(-32601)
   })
-  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  await new Promise((r,reject)=>server.once('error',reject).listen(port,'127.0.0.1',r))
   f.port=server.address().port
   f.model={kind:'compatible',url:'http://127.0.0.1:'+f.port+'/v1',model:'synthetic/local',context:16384}
-  writeFileSync(join(root,'project','.mcp.json'),JSON.stringify({mcpServers:{Atlas:{url:'http://127.0.0.1:'+f.port+'/mcp'}}}))
+  if(!port)writeFileSync(join(root,'project','.mcp.json'),JSON.stringify({mcpServers:{Atlas:{url:'http://127.0.0.1:'+f.port+'/mcp'}}}))
   t.after(()=>{
     f.closeHost?.()
     server.closeAllConnections()
     server.close()
-    rmSync(root,{recursive:true,force:true,maxRetries:3})
+    if(!directory)rmSync(root,{recursive:true,force:true,maxRetries:3})
   })
   return f
 }

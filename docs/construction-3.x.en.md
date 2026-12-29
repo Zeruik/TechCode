@@ -164,9 +164,15 @@ Suppose a report loses its connection at batch eight. Reopen the original chat, 
 
 Restarting does not restore execution permission. The isolated HTTP and stdio tests track calls and file writes separately. Run `node --test --test-concurrency=1 tests/mcp-recovery.test.mjs` to reproduce them. Verify persistence separately for each third-party plugin.
 
+### What if the plugin also restarts?
+
+Choose **Check progress** in the original conversation. The plugin needs to recognize the original task and retain its progress. TechCode cannot reconstruct lost plugin state. Keep any existing output and check again when the original service is available. A matching filename alone cannot establish completion.
+
+In an isolated test, the plugin exited after 17 of 60 batches. Its replacement read those 17 batches and finished the remaining 43. In a separate run it exited after writing the file but before delivery of the receipt. Each run recorded one submission and one write. A missing record or a recycled ID with a different creation time left the outcome unconfirmed.
+
 ### Checking an interrupted Windows upgrade
 
-The development installer backs up program files that will change. On a handled installation failure it attempts to restore the old files and verify their hashes. The upgrade still failed. If recovery is incomplete, close the app and repair the same directory with the previous installer. Keep your data and projects.
+Starting with 3.2.3, the installer backs up program files that will change. On a handled installation failure it attempts to restore the old files and verify their hashes. The upgrade still failed. If recovery is incomplete, close the app and repair the same directory with the previous installer. Keep your data and projects.
 
 An isolated test removed a required input after the new resources were written. Before the fix, 35 of 37 files matched the old release. After the fix, all 37 matched. The test excluded system registration, shortcuts and automatic restart. Power loss, forced termination and conflicting edits by other programs remain outside this recovery guarantee.
 

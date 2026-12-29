@@ -1,8 +1,11 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync,writeFileSync} from 'node:fs'
+import {readFileSync,writeFileSync,mkdtempSync,rmSync,existsSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {once} from 'node:events'
+import {unzipSync,strFromU8} from 'fflate'
 import {fileURLToPath} from 'node:url'
-import {spawn} from 'node:child_process'
+import {spawn,fork} from 'node:child_process'
 import {join} from 'node:path'
 import {host} from './fixture-plugin-host.mjs'
 import {provider,label} from './fixture-plugin-service.mjs'
@@ -18,6 +21,76 @@ function local(t,f){
   return h
 }
 const count=(f,method)=>f.calls.filter(x=>x===method).length
+for(const mode of ['midway','after-write','lost','recycled','lost-after-write']){
+  test('restart both plugin service and host: '+mode,{timeout:60000},async t=>{
+    const root=mkdtempSync(join(tmpdir(),'tc-dual-'))
+    const f={root,port:0}
+    const audit=()=>readFileSync(join(root,'events.ndjson'),'utf8').trim().split('\n').map(s=>JSON.parse(s).kind)
+    let active
+    async function stop(){
+      if(active?.p.connected)active.p.disconnect()
+      await active?.exit
+    }
+    t.after(async()=>{await stop();rmSync(root,{recursive:true,force:true,maxRetries:3})})
+    async function start(scenario=mode){
+      const p=fork(new URL('./fixture-plugin-durable.mjs',import.meta.url),[root,String(f.port),scenario],
+        {windowsHide:true,execArgv:[],stdio:['ignore','ignore','inherit','ipc']})
+      const exit=once(p,'exit')
+      active={p,exit}
+      const [port]=await Promise.race([once(p,'message'),exit.then(()=>{throw Error('service exited before ready')})])
+      assert.ok(port>0&&(!f.port||port===f.port))
+      f.port=port
+      return {exit,pid:p.pid}
+    }
+    const first=await start()
+    const interrupted=await child(f,'start')
+    assert.equal((await first.exit)[0],73)
+    assert.ok(interrupted.unknown&&interrupted.identified)
+    const before=audit()
+    assert.equal(before.filter(k=>k.startsWith('batch-')).length,mode.endsWith('after-write')?60:17)
+    assert.equal((await child(f,'open')).operation,interrupted.operation)
+    assert.deepEqual(audit(),before)
+    const output=join(root,'project','report.docx')
+    const saved=existsSync(output)?readFileSync(output):null
+    const second=await start()
+    if(mode.startsWith('lost')||mode==='recycled'){
+      const h=host(root)
+      try{await assert.rejects(h.check(),/未重发原操作|不会重新执行/)}finally{h.close()}
+      const reopened=await child(f,'open')
+      assert.equal(reopened.unknown,true)
+      assert.ok(!reopened.receipt&&!reopened.checked)
+      assert.equal(existsSync(output),!!saved)
+      if(saved){
+        assert.deepEqual(readFileSync(output),saved)
+        await stop()
+        await start('restored')
+      }
+    }
+    if(existsSync(output)){
+      const original=saved??readFileSync(output)
+      const result=await child(f,'get')
+      assert.equal(result.operation,interrupted.operation)
+      assert.deepEqual(result.approvals,['get'])
+      assert.equal(result.response,label)
+      assert.ok(result.checked&&!result.unknown)
+      const again=await child(f,'open')
+      assert.equal(again.receipt,result.receipt)
+      assert.equal((await child(f,'continue')).latest,'done')
+      assert.deepEqual(readFileSync(output),original)
+      const xml=strFromU8(unzipSync(original)['word/document.xml'])
+      assert.deepEqual([...xml.matchAll(/合成记录 (\d+)/g)].map(m=>Number(m[1])),Array.from({length:600},(_,i)=>i+1))
+      assert.deepEqual(audit().filter(k=>k.startsWith('batch-')),Array.from({length:60},(_,i)=>'batch-'+i))
+    }
+    const events=audit()
+    const total=k=>events.filter(x=>x===k).length
+    assert.equal(total('tools/call'),1)
+    assert.equal(total('tasks/get'),mode==='lost-after-write'?3:2)
+    assert.equal(existsSync(output),!['lost','recycled'].includes(mode))
+    assert.equal(total('attempt'),existsSync(output)?1:0)
+    assert.equal(total('written'),total('attempt'))
+    t.diagnostic(JSON.stringify({mode,first:first.pid,second:second.pid,calls:total('tools/call'),queries:total('tasks/get'),writes:total('written')}))
+  })
+}
 function child(f,phase,crash=false){
   const script=fileURLToPath(new URL('./fixture-plugin-restart.mjs',import.meta.url))
   return new Promise((resolve,reject)=>{
