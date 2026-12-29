@@ -1,8 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {composerSlots,composerFields,composerKey,consumeList} from '../src/composer-slot.mjs'
+import {composerSlots,composerFields,composerKey,consumeList,fitsQueuedDraft} from '../src/composer-slot.mjs'
 import {reconcileWindowState} from '../src/companion-state.mjs'
 
+test('queue retrieval reserves the separator before removal, matching textarea limits',()=>{
+  assert.equal(fitsQueuedDraft('x'.repeat(63998),'QUEUE-B'),false)
+  assert.equal(fitsQueuedDraft('x'.repeat(63992),'QUEUE-B'),true)
+  assert.equal(fitsQueuedDraft('x'.repeat(63998),'🙂'),false)
+  assert.equal(fitsQueuedDraft('','x'.repeat(64000)),true)
+})
 function desk(){
   let slots=new Map()
   const dispatch=e=>{slots=composerSlots(slots,e)}

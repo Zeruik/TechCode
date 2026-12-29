@@ -1,6 +1,9 @@
 // Hold each desktop editor separately. An IPC receipt acknowledges one immutable
 // snapshot, never whichever buffer happens to be focused when it arrives.
 export const blankComposer=Object.freeze({draft:'',files:Object.freeze([]),chosen:Object.freeze([]),omitMemory:false})
+export function fitsQueuedDraft(draft,text){
+  return draft.length+(draft?1:0)+text.length<=64000
+}
 export function composerKey(s){
   return s?(s.chat||JSON.stringify([s.project,s.provider,s.provider==='relay'?s.relay:null])):null
 }

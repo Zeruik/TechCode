@@ -4,7 +4,7 @@ import {DraftLink} from './desktop-drafts.jsx'
 import {composerBlocks} from './install-gate.mjs'
 import {activateLogic,logic} from './logic-runtime.mjs'
 import {useEffect,useState,useRef,useLayoutEffect,useReducer,useMemo} from 'react'
-import {composerKey,composerSlots,composerFields,blankComposer,recallMessage} from './composer-slot.mjs'
+import {composerKey,composerSlots,composerFields,blankComposer,recallMessage,fitsQueuedDraft} from './composer-slot.mjs'
 import {useWallpaper} from './wallpapers.jsx'
 import {Commands} from './commands.jsx'
 import {newShell,terminalPool,TerminalPane} from './tty.jsx'
@@ -302,6 +302,7 @@ function SearchDialog({s,close,act,workspace}){
 function App(){
   const [s,S]=useReducer(reconcileWindowState,undefined)
   const [drafts,writeSlot]=useReducer(composerSlots,null,()=>new Map())
+  const [takingDraft,takeDraft]=useState(null)
   const [dictating,dictate]=useState(null)
   const draftKey=composerKey(s),entry=drafts.get(draftKey)||blankComposer
   const {draft,files,chosen,omitMemory}=entry
@@ -754,8 +755,22 @@ function App(){
     if(t.omitMemory)hideTurn(true)
     focus()
   }
+  const retrieveQueued=async q=>{
+    if(takingDraft||submitting||dictating)return
+    if(!fitsQueuedDraft(draft,q.text)){notify('草稿已达到字数限制');return}
+    takeDraft(draftKey)
+    try{
+      if(!await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id}))return
+      if(q.omitMemory)hideTurn(true)
+      D(v=>[v,q.text].filter(Boolean).join('\n'))
+      if(chatRef.current===s.chat){
+        focus()
+        notify('消息已取回，尚未发送。退出前请发送或另存草稿。')
+      }
+    }finally{takeDraft(null)}
+  }
   const append=text=>{
-    if(text.length+draft.length+1>64000){notify('草稿已达到字数限制');return false}
+    if(!fitsQueuedDraft(draft,text)){notify('草稿已达到字数限制');return false}
     D(v=>v?v+'\n'+text:text);if(code)showPane('agent');focus();return true
   }
   const backFiles=()=>{AUX(code?'agent':'');if(!code)R(true)}
@@ -779,7 +794,7 @@ function App(){
       <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.omitMemory&&tr('不计入记忆')+' · '}{q.text}</span>
       {locked&&<IconBtn icon={CornerUpRight} size={14} label="插入" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'promote',item:q.id,text:q.text})}/>}
       <IconBtn icon={Pencil} label="编辑" size={14} onClick={()=>M({type:'queueEdit',id:s.chat,turn:current.turns.at(-1).id,item:q.id,text:q.text})}/>
-      <IconBtn icon={ListPlus} label="取回消息" size={14} onClick={async()=>{if(await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})){if(q.omitMemory)hideTurn(true);D(v=>[v,q.text].filter(Boolean).join('\n'));if(chatRef.current===s.chat)focus()}}}/>
+      <IconBtn icon={ListPlus} label="取回消息" size={14} disabled={!!takingDraft||submitting||!!dictating} onClick={()=>retrieveQueued(q)}/>
       <IconBtn icon={X} size={14} label="取消消息" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})}/>
     </div>)}</details>}
     {locked&&s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act} replies={replies.current}
@@ -802,7 +817,7 @@ function App(){
           <IconBtn icon={X} size={14} label={tr('关闭')} onClick={()=>offerScreen(null)}/>
         </div>}
         {offlineSlide&&<div className="rOffline"><FileText size={14}/><span>{tr('仅在本机预览，保留草稿，不发送。')}</span></div>}
-        <textarea onPaste={uploads.paste} ref={area} value={draft} rows={1} onChange={e=>D(e.target.value)}
+        <textarea onPaste={uploads.paste} ref={area} value={draft} readOnly={!!takingDraft&&takingDraft===draftKey} rows={1} onChange={e=>D(e.target.value)}
           aria-label="输入任务" maxLength={64000} spellCheck={false}
           placeholder={suggestion?tr('按 Tab 填入')+' · '+suggestion:locked?'写补充指令，可插入当前任务或排队发送…':current?'继续提问或补充要求…':'描述你想完成的任务，或添加文件作为参考…'}
           onCompositionStart={()=>{ignoreEnter.current=true}} onCompositionEnd={()=>{setTimeout(()=>{ignoreEnter.current=false},45)}}
