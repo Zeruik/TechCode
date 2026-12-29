@@ -159,7 +159,8 @@ Suppose a report loses its connection at batch eight. Reopen the original chat, 
 | Plugin awaiting a reply | Select **View question**. You can answer a single yes/no field, decline or return later. |
 | Cancellation requested | Check the final status. A file written before cancellation may still exist. |
 | Plugin result retrieved | Say “Continue and verify that result” in the original chat. Open the file to check its contents before delivery. |
-| Missing ID, expired record or changed service | Check the original plugin for the output. TechCode leaves uncertain actions alone. |
+| No task ID in this chat | Choose **Check local records**. This does not connect to the plugin. If the ID is found, choose **Check progress** and confirm reconnection. Declining preserves the record for a later check, even after restart. |
+| No local ID, expired record or changed service | Check the original plugin for the output. TechCode leaves uncertain actions alone. |
 
 Restarting does not restore execution permission. The isolated HTTP and stdio tests track calls and file writes separately. Run `node --test --test-concurrency=1 tests/mcp-recovery.test.mjs` to reproduce them. Verify persistence separately for each third-party plugin.
 
