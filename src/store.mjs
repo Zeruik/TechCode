@@ -5,6 +5,8 @@ import {applyNoteBlocks} from './note-control.mjs'
 import {NoteRecords} from './note-records.mjs'
 import {replaceFile} from './replace-file.mjs'
 import {createRun,recoverRun,markStorageFailure} from './run-state.mjs'
+import {expirePluginTickets} from './mcp-journal.mjs'
+import {hasPluginReceipt} from './run-projection.mjs'
 import fs from 'node:fs'
 import {indexWork} from './work-map.mjs'
 import {indexScope} from './scope-version.mjs'
@@ -130,6 +132,8 @@ export class Store{
   // Search handles are local to this process. A restored value does not
   // restore the grant from a panel that was opened before the change.
   lookupEpoch=0
+  pluginEpoch=0
+  pluginView=0
   constructor(dir,firstProject){
     this.file=path.join(dir,'preferences.json')
     this.loose=firstProject
@@ -180,6 +184,7 @@ export class Store{
           c.pinned=false;this.save(c)
         }
         this.index(c)
+        expirePluginTickets(this,c)
       }catch{
         this.unavailable.add(f.name)
         this.history.delete(f.name)
@@ -269,6 +274,10 @@ export class Store{
     if(this.prefs.forkKeys?.[c.id])this.onSourceChange?.(c.id)
   }
   change(data){
+    if(['project','chat','mode','access','provider','models','relay','localService'].some(name=>Object.hasOwn(data,name)&&
+      JSON.stringify(data[name])!==JSON.stringify(this.prefs[name])))this.pluginView++
+    if(['extTrust','extraRoots','autoExtReview'].some(name=>Object.hasOwn(data,name)&&
+      JSON.stringify(data[name])!==JSON.stringify(this.prefs[name])))this.pluginEpoch++
     if(['project','chat','standalone','folders','projects','autoNotes','memories','noteBlocks'].some(
       name=>Object.hasOwn(data,name)&&data[name]!==this.prefs[name]
     ))this.lookupEpoch++
@@ -433,6 +442,7 @@ export class Store{
     const turn=chat?.turns.find(t=>t.id===id)
     if(!turn||turn.transferred||!['error','stopped'].includes(turn.status))throw Error('这条消息的状态已改变，请刷新后重试。')
     if(turn.originProject&&turn.originProject!==chat.project)throw Error('项目位置已改变，请核对附件后重新发送。')
+    if(hasPluginReceipt(turn))throw Error('插件结果已核对。请发新消息继续，避免重复调用。')
     if(turn.runNeedsReview)throw Error('操作结果待核对。请先检查文件或目标应用，再决定是否重试。')
     return turn
   }

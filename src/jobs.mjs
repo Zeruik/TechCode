@@ -10,6 +10,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import {atStart} from './expression.mjs'
 import {runAgent} from './framework.mjs'
+import {pluginEvidence,pluginRuntime} from './mcp-host.mjs'
 import {Slots} from './slots.mjs'
 import {redact,hasSecret} from './providers.mjs'
 import {createHash,randomUUID} from 'node:crypto'
@@ -223,6 +224,10 @@ export class Jobs{
           item.text=!e.failed&&item.tool==='Write'?'文件已写入。':
             !e.failed&&item.tool==='Edit'?'文件已修改。':
             e.text==='No files found'?'未找到匹配文件。':e.text
+          // The model may disconnect on the next request, after the tool
+          // succeeded. Keep its verified receipt even in an interrupted turn.
+          if(!e.failed&&item.mcpTask?.status==='completed'&&item.mcpTask.receipt)
+            Object.assign(item.mcpTask,{checked:true,checkedAt:item.end,preview:digest(item.text)})
         }
         this.store.save(chat)
       }
@@ -296,6 +301,8 @@ export class Jobs{
       this.store.save(chat)
       const pending=()=>t.inserts?.filter(i=>!i.used)||[]
       return agent({...chat,chatId:chat.id,...t,...attachments,enableWordSections:true,workerMemory:chat.workers||[],...executionView(chat),controller,key,emit,ask,request,controls:this.controls,
+        pluginTasks:pluginRuntime(this.store,chat,t,current,attachments),
+        pluginEvidence:()=>current()&&pluginEvidence(this.store,chat,t,attachments),
         phoneLive:live&&(()=>current()&&live()),
         canRemember:()=>current()&&!omitNotes(t),
         priorPdf:(turn,item)=>this.store.mediaPreview(chat.id,turn,item),

@@ -24,6 +24,16 @@ export function windowFor(provider,model,meta){
   if(provider==='deepseek'&&deepSeek.has(id))return {size:1048576,source:'模型规格'}
   return {size:64000,source:'保守估计'}
 }
+// A restored or queued turn can outlive the catalog entry used to plan it.
+// The request body uses its own local profile. Never budget more than that
+// profile, or raise a smaller provider/model limit based on a preference.
+export function executionWindow({provider,model,window,localService}){
+  const current=window||windowFor(provider,model)
+  const cap=localService?.context
+  if(provider!=='local'||localService?.model&&localService.model!==model||
+     !Number.isSafeInteger(cap)||cap<4096||cap>=current.size)return current
+  return {...current,size:cap,source:'本机运行上限'}
+}
 // Reserve a larger fraction for tools and output on small windows.
 export function budgets(size,maxInput=Infinity){
   const [history,loop]=size<50000?[.49,.75]:size<400000?[.75,.82]:[.8,.9]

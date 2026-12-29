@@ -1,3 +1,5 @@
+import {connectMcp,mcpToolPages} from './mcp-transport.mjs'
+import {pluginResult} from './mcp-host.mjs'
 import {timerNeedsWeather,weatherSetup} from './weather-plan.mjs'
 import {chapterEdit,chapterOffset} from './word-drafts.mjs'
 import {localCheckEnabled,localCheck} from './local-checks.mjs'
@@ -12,14 +14,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {spawn} from 'node:child_process'
 import {randomUUID,createHash} from 'node:crypto'
-import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {McpError,ErrorCode} from '@modelcontextprotocol/sdk/types.js'
-import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
-import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import {SSEClientTransport} from '@modelcontextprotocol/sdk/client/sse.js'
 import {toolCheck,inside,preview,fileKey,safeProject,externalRoot} from './paths.mjs'
 import {hasSecret,redact} from './providers.mjs'
-import {version} from './team.mjs'
 export const gitBash=process.platform!=='win32'?['/bin/bash','/usr/bin/bash'].find(f=>fs.existsSync(f)):[path.join(process.env.ProgramFiles||'','Git','bin','bash.exe'),
   path.join(process.env.LOCALAPPDATA||'','Programs','Git','bin','bash.exe'),
   ...(process.env.PATH||'').split(';').filter(p=>/Git\\(cmd|bin)$/i.test(p)).map(p=>path.resolve(p,'..','bin','bash.exe'))].find(f=>fs.existsSync(f))
@@ -84,47 +81,41 @@ async function command(text,root,signal){
     })
   })
 }
-// Keep the existing listing timeout for the whole catalog and cap pathologically long catalogs.
-async function* mcpToolPages(client,signal){
-  const listing=AbortSignal.any([signal,AbortSignal.timeout(15000)]),seen=new Set()
-  let cursor
-  for(let page=0;page<8;page++){
-    listing.throwIfAborted()
-    const result=await client.listTools(cursor===undefined?undefined:{cursor},{signal:listing,timeout:15000})
-    yield result.tools
-    cursor=result.nextCursor
-    if(cursor===undefined||seen.has(cursor))return
-    seen.add(cursor)
-  }
-}
-export async function plugins({services=[],mcpServers={},project,signal},opened,tools){
+export async function plugins({services=[],mcpServers={},project,signal,pluginTasks},opened,tools){
   for(const service of services){
     signal.throwIfAborted()
-    const cfg=mcpServers[service.tag],client=new Client({name:'TechCode',version})
+    pluginTasks?.check(service)
+    const cfg=mcpServers[service.tag]
+    const client=await connectMcp(cfg,project,environment(),signal,{tasks:!!pluginTasks})
     opened.push(client)
-    const transport=cfg.type==='stdio'?new StdioClientTransport({...cfg,cwd:project,env:{...environment(),...cfg.env},stderr:'ignore'}):
-      cfg.type==='sse'?new SSEClientTransport(new URL(cfg.url)):new StreamableHTTPClientTransport(new URL(cfg.url))
-    await client.connect(transport,{signal,timeout:20000})
     for await(const page of mcpToolPages(client,signal)){
       for(const t of page){
         const name='mcp__'+service.tag+'__'+t.name
         if(!/^[\w-]{1,64}$/.test(name)||tools.has(name)||tools.size>=90)continue
-        const exec=async args=>{
+        const exec=async (args,callId)=>{
             signal.throwIfAborted()
+            if(!client.negotiated)pluginTasks?.check(service)
             let r
             try{
-              r=await client.callTool({name:t.name,arguments:args},undefined,{signal,timeout:120000})
+              r=client.negotiated?await pluginTasks.invoke({service,tool:t,client,args,signal,callId}):
+                await client.callTool({name:t.name,arguments:args},undefined,{signal,timeout:120000})
             }catch(e){
               signal.throwIfAborted()
+              if(e.code==='MCP_UNCONFIRMED'||e.code==='MCP_TERMINAL')throw e
               // A method/argument rejection is explicit. Lost or malformed replies
               // may follow a committed side effect. Never let the model replay it.
               if(e instanceof McpError&&[ErrorCode.MethodNotFound,ErrorCode.InvalidParams,ErrorCode.InvalidRequest].includes(e.code))throw e
               throw Object.assign(Error('插件操作结果未确认。请先核对插件中的实际结果，勿重复执行。'),{code:'MCP_UNCONFIRMED'})
             }
-            const text=clip((r.content||[]).map(c=>c.text||'').join('\n')||JSON.stringify(r.structuredContent??{}))
-            if(r.isError)throw Error('插件调用失败。'+text)
+            const text=pluginResult(r)
+            if(r.isError)throw Object.assign(Error('插件调用失败。'+text),client.negotiated?{code:'MCP_TERMINAL'}:{})
             return text
           }
+        exec.beforeApproval=args=>{
+          pluginTasks?.checkContinuation(service,t,args)
+          try{client.validateCall?.(t.name,args)}
+          catch(e){throw Object.assign(e,{code:'MCP_TERMINAL'})}
+        }
         exec.identity=createHash('sha256').update(JSON.stringify([service.id,t.name,t.description,t.inputSchema])).digest('hex')
         tools.set(name,{name,description:(t.description||t.name).slice(0,1400),input_schema:t.inputSchema,exec})
       }
@@ -216,10 +207,11 @@ export async function execute(c,call,exec){
   if(tool==='UseSkill')return useSkill(c,args,ask)
   if(tool.startsWith('mcp__techcode__')&&c.accountMCP)return c.accountMCP.run(c,tool,args,ask)
   if(exec){
+    exec.beforeApproval?.(args)
     const method=tool.startsWith('mcp__')&&exec.identity&&c.allowExpanded?.()&&!c.worker&&!c.timer&&!c.plan
     await ask(tool+'\n'+JSON.stringify(args,null,2),undefined,false,method?{methodKey:exec.identity}:undefined)
     if(method&&!c.allowExpanded())throw Error('对话或权限已改变，请重新确认。')
-    return exec(args)
+    return exec(args,c.desktopCallId)
   }
   if(['Environment','Discover','Search','ImportExtension'].includes(tool))return research(c,tool,args,ask)
   if(tool==='CreateOffice')return createOffice(c,args,ask)

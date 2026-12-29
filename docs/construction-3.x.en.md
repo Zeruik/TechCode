@@ -145,6 +145,24 @@ An internal report needs fixed headings. A client letter should omit them. We ra
 
 This [offline comparison](../tools/lookup-lab/README.md) covers a small sample. Revoking the rule leaves previous work intact. The experiment used synthetic inputs and kept the model weights unchanged.
 
+### When the connection drops, the report may already exist
+
+**Development work after 3.2.2.** Version 3.2.2 pauses when a plugin outcome is uncertain. The following controls are on the development branch. They apply to selected, approved local desktop plugins that support [MCP Tasks](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks).
+
+We asked local Qwen 3.5 4B to make a test report with Atlas and return its reference. Atlas was a local test plugin with a single tool. The status connection dropped after the first batch. The plugin continued working. After we restarted the host and checked the task, Qwen returned the reference matching the file. The plugin wrote one Word file. An independent check of the document XML confirmed all 600 synthetic paragraphs in order.
+
+Suppose a report loses its connection at batch eight. Reopen the original chat, check the tool name and short operation ID, then choose **Check progress** and confirm reconnection to the original plugin. The check queries the existing task, even in a fresh process.
+
+| What you see | What to do |
+|---|---|
+| In progress at last check | Select **Wait for result** to check for up to five minutes with one confirmation. Switching chats, closing the client or stopping the wait ends the checks. The plugin may continue. |
+| Plugin awaiting a reply | Select **View question**. You can answer a single yes/no field, decline or return later. |
+| Cancellation requested | Check the final status. A file written before cancellation may still exist. |
+| Plugin result retrieved | Say “Continue and verify that result” in the original chat. Open the file to check its contents before delivery. |
+| Missing ID, expired record or changed service | Check the original plugin for the output. TechCode leaves uncertain actions alone. |
+
+Restarting does not restore execution permission. The isolated HTTP and stdio tests track calls and file writes separately. Run `node --test --test-concurrency=1 tests/mcp-recovery.test.mjs` to reproduce them. Verify persistence separately for each third-party plugin.
+
 ## Further reading in Chinese
 
 [Task map](task-map-3.0.md) · [Handoffs](handoff-3.1.md) · [Mobile queue](phone-queue.md) · [Voice calls](voice-call.md) · [Pairing](connection-3.0.md) · [Source search](source-search-3.0.md) · [Linked documents](linked-cells-3.0.md)

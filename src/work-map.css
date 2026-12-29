@@ -29,3 +29,8 @@
 .inspectWrite>div>div{display:flex;flex-wrap:wrap;gap:5px 12px;justify-content:space-between;margin:5px 0}
 .inspectWrite b{font-weight:550}
 .inspectWrite small{color:var(--mute);font-size:12px}
+.pluginCheck{padding:12px 14px;border:1px solid color-mix(in srgb,var(--fg) 12%,transparent);border-radius:14px;background:color-mix(in srgb,var(--card) 90%,transparent)}
+.pluginCheck>header,.pluginCheck>footer{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.pluginCheck>header{margin-bottom:4px;overflow-wrap:anywhere}
+.pluginCheck>footer{margin-top:9px}
+.pluginCheck p{white-space:pre-wrap;overflow-wrap:anywhere;max-height:15em;overflow:auto;padding:6px 0;margin:0;line-height:1.6;user-select:text}

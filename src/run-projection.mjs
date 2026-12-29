@@ -55,6 +55,7 @@ export const unconfirmedTool=i=>i.kind==='tool'&&!i.denied&&(
   i.tool==='Computer'&&(i.unconfirmed===true||!i.done&&!!i.end)||
   typeof i.tool==='string'&&i.tool.startsWith('mcp__')&&i.unconfirmed===true)
 export const returnedTool=i=>i.kind==='tool'&&i.done&&!i.denied&&!i.failed&&!unconfirmedTool(i)
+export const hasPluginReceipt=t=>t.pluginReconciled||t.items?.some(i=>i.mcpTask?.checked&&i.done)
 
 export function runSummary(t){
   if(t.runNeedsReview)return {phase:'unknown'}

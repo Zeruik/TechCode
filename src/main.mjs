@@ -41,7 +41,8 @@ import {privatePicture,changePicture} from './private-wall.mjs'
 import {editorAssets} from './editor-locales.mjs'
 import {localStamp,localProfile} from './local-profile.mjs'
 import {discoverLocal,inspectModel,localItems} from './local-transport.mjs'
-import {gitBash} from './actions.mjs'
+import {environment,gitBash} from './actions.mjs'
+import {reconcilePlugin,stopPluginWait} from './mcp-host.mjs'
 import {version,avatars,agentName,policyFor,taskOptions,teamKey,validateTeam} from './team.mjs'
 import {Metrics} from './metrics.mjs'
 import {config,propose,accept,newProject,shareRows} from './workflows.mjs'
@@ -808,6 +809,36 @@ async function action(op,a={}){
     case 'showUnavailable':{
       if(store.unavailable.size&&win.isFocused())shell.showItemInFolder(store.dir([...store.unavailable][0]))
       return true
+    }
+    case 'checkPluginTask':{
+      if(a.action==='stopWaiting')return stopPluginWait(store,a)
+      const current=()=>!!win&&!win.isDestroyed()&&!jobs.closing&&!jobs.get(a.chat)&&matches(scope(view()),a)
+      if(!p.chat||!current())throw Error('请回到原项目和模型，等当前任务结束再核对。')
+      const confirm=async({action,name,file,startup,tool})=>{
+        const label=action==='cancel'?tr('请求取消'):action==='answer'?tr('查看问题'):action==='watch'?tr('等待结果'):tr('核对进度')
+        const {response}=await dialog.showMessageBox(win,{type:'question',title:tr('插件任务'),
+          message:label+' · '+name,detail:[tool,file,startup,p.project,
+            tr('这会重新连接原插件。启动插件可能运行本机程序，不会重发原工具操作。'),
+            action==='watch'?tr('只查询这项任务，最多等待 5 分钟。切换对话后停止等待。'):''].filter(Boolean).join('\n\n'),
+          buttons:[tr('返回'),label],cancelId:0,defaultId:0})
+        return response===1
+      }
+      const answer=async({message,field})=>{
+        const {response}=await dialog.showMessageBox(win,{type:'question',title:tr('来自插件的问题'),
+          message,detail:field||tr('此表单暂不支持填写。可以不提供信息或稍后处理。'),
+          buttons:[tr('稍后处理'),tr('拒绝提供'),...(field?[tr('是'),tr('否')]:[])],defaultId:0,cancelId:0})
+        return ['skip','decline',true,false][response]
+      }
+      try{
+        const changed=await reconcilePlugin({store,a,scan,permitted:row=>reviews.permitted(store.prefs,row),
+          current,confirm,answer,env:environment(),signal:AbortSignal.timeout(a.action==='watch'?420000:120000)})
+        return changed?state():null
+      }catch(error){
+        // Even a lost update/cancel reply can advance the durable intent.
+        // Don't strand the user behind buttons bound to an older revision.
+        if(current())emit({type:'reload'})
+        throw error
+      }
     }
     case 'inspectWrites':{
       if(!matches(scope(view()),a)||!p.chat||jobs.get(p.chat))throw Error('项目、模型、权限或对话已改变，请核对后重发。')

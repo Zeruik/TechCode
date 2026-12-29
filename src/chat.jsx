@@ -1,4 +1,4 @@
-import {unconfirmedTool,returnedTool} from './run-projection.mjs'
+import {unconfirmedTool,returnedTool,mayAffect,hasPluginReceipt} from './run-projection.mjs'
 import {directLookup} from './direct-lookup.mjs'
 import {BringBack,DecisionList} from './branch-panel.jsx'
 import {logicKey} from './logic-runtime.mjs'
@@ -21,6 +21,41 @@ function localRoute(t){
   if(t.localControl&&!t.requests)return tr('本机操作')
   if(t.studioLocal&&!t.requests)return tr('本机制作')
   return t.intentDraft?tr('意图锁'):directLookup(t)
+}
+function PluginCheck({item,turn,s,locked,act}){
+  const [busy,setBusy]=useState(false),stop=useRef(null)
+  const m=item.mcpTask
+  const dispatch=(action,waitId)=>act('checkPluginTask',{...scope(s),turn:turn.id,call:item.id,revision:m.revision,action,waitId})
+  const check=async action=>{
+    if(busy)return
+    const waitId=action==='watch'?crypto.randomUUID():undefined
+    if(waitId)stop.current=()=>dispatch('stopWaiting',waitId)
+    setBusy(action)
+    try{await dispatch(action,waitId)}
+    finally{stop.current=null;setBusy(false)}
+  }
+  useEffect(()=>()=>{stop.current?.()},[])
+  const status=m.checked?({completed:tr('已取回插件结果'),failed:tr('插件任务失败'),cancelled:tr('插件已确认取消'),tool_error:tr('工具返回错误')})[m.status]:
+    m.cancel?tr('已请求取消，结果待核对'):m.status==='input_required'?tr('插件等待回复'):m.status==='working'?tr('上次核对时仍在处理'):tr('插件结果待核对')
+  const expired=!m.checked&&m.expires!=null&&m.expires<=Date.now()
+  return <section className="inspectWrite pluginCheck" aria-busy={!!busy}>
+    <header><I icon={Puzzle} size={15}/><b role="status">{busy==='watch'?tr('正在等待插件结果…'):expired?tr('插件记录已过期'):status}</b>
+      <small>{item.tool.split('__').slice(2).join('__')} · #{item.id.slice(0,8)}</small>
+      {m.checkedAt&&<small>{tr('最后更新')} {new Date(m.checkedAt).toLocaleString(language())}</small>}
+    </header>
+    {busy==='watch'?<><small>{tr('停止等待不会取消插件任务。')}</small>
+      <footer><button type="button" className="btn" onClick={()=>stop.current?.()}>{tr('停止等待')}</button></footer></>:
+    m.checked?<><p dir="auto">{item.text}</p><small>{tr('本轮没有自动重试。可发新消息继续。')}</small></>:
+    expired?<small>{tr('插件任务记录已过期，结果未确认。请到插件核对。')}</small>:
+    <><small>{m.update==='unknown'&&!m.cancel?tr('回复是否送达尚未确认。请先核对进度。'):tr('只核对原任务，不会重复执行。')}</small>
+      <footer>
+        <button type="button" className="btn" disabled={locked||!!busy} onClick={()=>check('get')}>{busy?tr('正在核对…'):tr('核对进度')}</button>
+        {m.status==='working'&&<button type="button" className="btn" disabled={locked||!!busy} onClick={()=>check('watch')}>{tr('等待结果')}</button>}
+        {m.status==='input_required'&&!m.cancel&&<button type="button" className="btn" disabled={locked||!!busy} onClick={()=>check('answer')}>{tr('查看问题')}</button>}
+        {m.identified&&!m.cancel&&['working','input_required'].includes(m.status)&&
+          <button type="button" className="link" disabled={locked||!!busy} onClick={()=>check('cancel')}>{tr('请求取消')}</button>}
+      </footer></>}
+  </section>
 }
 function WriteCheck({turn,s,locked,notify}){
   const [proof,result]=useState(null),[busy,setBusy]=useState(false)
@@ -327,9 +362,15 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
     {t.wordProgress&&t.status!=='done'&&<p className="muted inline wordProgress" role="status">
       <I icon={FileText} size={15}/>{tr('已核对草稿')} · {t.wordProgress.saved} / {t.wordProgress.total} {tr('段')}
     </p>}
-    {t.status==='error'&&<div className="notice bad"><I icon={CircleAlert}/>{t.error}</div>}
-    {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>已停止任务</p>}
-    {t.runNeedsReview&&<div className="notice bad"><I icon={CircleAlert}/>操作结果待核对。请先检查文件或目标应用，再决定是否重试。</div>}
+    {t.status==='error'&&<div className={t.pluginReconciled&&!t.runNeedsReview?'muted inline':'notice bad'}><I icon={CircleAlert}/>{tr(t.error)}</div>}
+    {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>{t.items.some(i=>i.mcpTask&&!i.mcpTask.checked&&(!i.done||i.unconfirmed))?
+      tr('电脑已停止等待，插件可能仍在运行。'):tr('已停止任务')}</p>}
+    {t.runNeedsReview&&(!t.items.some(i=>i.mcpTask)||t.items.some(i=>i.kind==='tool'&&!i.mcpTask&&
+      (!i.done||unconfirmedTool(i))&&!i.denied&&mayAffect(i.tool)))&&
+      <div className="notice bad"><I icon={CircleAlert}/>操作结果待核对。请先检查文件或目标应用，再决定是否重试。</div>}
+    {!running&&!t.transferred&&!t.borrowed&&!t.originProject&&['error','stopped'].includes(t.status)&&
+      t.items.filter(i=>i.kind==='tool'&&i.mcpTask?.v===1&&(i.mcpTask.checked||i.unconfirmed||!i.done)).map(i=>
+        <PluginCheck key={i.id} item={i} turn={t} s={s} act={act} locked={locked}/>)}
     {!running&&['error','stopped'].includes(t.status)&&!t.borrowed&&t.items.some(i=>i.writeIntent)&&
       <WriteCheck key={s.project} turn={t} s={s} notify={notify} locked={locked}/>}
     {running?<div className="working"><span aria-hidden="true" className={queued||pending||job?.status==='stopping'?'dot':'pulseDot'}/>{work}<Elapsed since={t.start||t.at}/></div>:
@@ -342,7 +383,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
         {!t.transferred&&!t.borrowed&&!t.omitMemory&&learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
         {t.tokens&&<small title={'输入 '+t.tokens.input+' · 输出 '+t.tokens.output}>{(t.tokens.input+t.tokens.output).toLocaleString()} Token</small>}
         {files.size>0&&<span className="inline"><I icon={FileDiff} size={15}/>已写入 {files.size} 个文件</span>}
-        {['error','stopped'].includes(t.status)&&!t.runNeedsReview&&!t.transferred&&<>
+        {['error','stopped'].includes(t.status)&&!t.runNeedsReview&&!hasPluginReceipt(t)&&!t.transferred&&<>
           <button className="link" disabled={locked} onClick={()=>retry(undefined)}><I icon={RotateCcw} size={14}/>{wordDraft&&!t.runNeedsReview?tr('核对并续写'):tr('重试')}</button>
           <button className="link" disabled={locked} onClick={()=>setRevision(t.prompt)}><I icon={SquarePen} size={14}/>{tr('编辑')}</button></>}
       </div>}
