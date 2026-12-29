@@ -282,7 +282,7 @@ async function follow(probe,state,signal,authorized,fresh,deadline){
 }
 export async function reconcilePlugin({store,a,scan,permitted,current,confirm,answer,env,signal}){
   const watch=a.action==='watch'
-  if(!['get','cancel','answer','watch'].includes(a.action)||checking.has(a.call)||
+  if(!['local','get','cancel','answer','watch'].includes(a.action)||checking.has(a.call)||
     watch&&(typeof a.waitId!=='string'||!/^[a-f0-9-]{36}$/.test(a.waitId)))throw invalid()
   const {chat,t,item,mark}=target(store,a)
   const epoch=store.pluginEpoch,view=store.pluginView
@@ -303,6 +303,14 @@ export async function reconcilePlugin({store,a,scan,permitted,current,confirm,an
   const saved=journal.get(item.id)
   if(saved?.expires!=null&&Date.now()>=saved.expires)throw Error('插件任务记录已过期，结果未确认。请到插件核对。')
   if(!saved?.taskId)throw Error('未收到原任务编号，不能自动核对。请在插件中检查实际结果，不要重复执行。')
+  if(a.action==='local'){
+    // A crash can leave the journal ahead of the card. Restore the handle
+    // indicator only. Neither a digest nor a status proves the output.
+    if(mark.identified||saved.revision<=mark.revision||!allowed())throw invalid()
+    item.mcpTask={...marker(saved,service,mark.trust),checked:false}
+    store.save(chat)
+    return true
+  }
   if(!watch&&a.action!=='get'&&(saved.revision!==mark.revision||!pending(saved)||saved.cancel))throw Error('任务状态已改变，请先核对进度。')
   if(!watch&&saved.next>Date.now())throw Error('请在 '+Math.ceil((saved.next-Date.now())/1000)+' 秒后再核对。')
   const authorized=()=>allowed()&&permitted(row)

@@ -425,6 +425,33 @@ test('4K Ollama single invocation needs one real receipt, ignores false claims a
 })
 
 
+test('local lookup after ticket commit only restores the card until the user requests a connection',async t=>{
+  const f=await provider(t)
+  f.onStart=({reply,state})=>{f.finish();reply({...state(),resultType:'task'})}
+  await child(f,'cut-working')
+  const original=f.calls.slice()
+  const h=host(f.root)
+  f.closeHost=h.close
+  assert.equal(h.summary().identified,false)
+  await h.check('local')
+  assert.equal(h.summary().identified,true)
+  assert.equal(h.summary().unknown,true)
+  assert.equal(h.summary().checked,false)
+  assert.ok(!JSON.stringify(h.conversation()).includes('server-id-'))
+  await assert.rejects(h.check('local'))
+  assert.deepEqual(h.events,[])
+  let decisions=0
+  assert.equal(await h.check('get',{confirm:async()=>{decisions++;return false}}),false)
+  assert.equal(decisions,1)
+  assert.equal(h.summary().identified,true)
+  assert.equal(h.summary().unknown,true)
+  assert.deepEqual(f.calls,original)
+  const found=await child(f,'get')
+  assert.equal(found.response,label)
+  assert.equal(count(f,'tools/call'),1)
+  assert.equal(f.writes,1)
+})
+
 test('crash after either ticket or final digest is durable but before the chat snapshot can recover without a new action',async t=>{
   for(const cut of ['working','completed']){
     const f=await provider(t)
@@ -475,6 +502,7 @@ test('disconnect before the ticket, then fresh host: no lookup by a guessed ID a
   f.closeHost=h.close
   assert.equal(h.summary().operation,first.operation)
   const methods=f.calls.slice()
+  await assert.rejects(h.check('local'),/原任务编号/)
   await assert.rejects(h.check(),/原任务编号/)
   assert.equal(h.summary().unknown,true)
   assert.equal(h.summary().identified,false)

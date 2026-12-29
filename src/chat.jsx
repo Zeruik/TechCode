@@ -65,7 +65,7 @@ function PluginCheck({item,turn,s,locked,act}){
     <><small>{!m.identified?tr('对话中没有任务编号。先查本机记录，找不到时请到插件核对，勿重复执行。'):
       m.update==='unknown'&&!m.cancel?tr('回复是否送达尚未确认。请先核对进度。'):tr('只核对原任务，不会重复执行。')}</small>
       <footer>
-        <button type="button" className="btn" disabled={locked||!!busy} onClick={()=>check('get')}>{busy?tr('正在核对…'):m.identified?tr('核对进度'):tr('查本机记录')}</button>
+        <button type="button" className="btn" disabled={locked||!!busy} onClick={()=>check(m.identified?'get':'local')}>{busy?tr('正在核对…'):m.identified?tr('核对进度'):tr('查本机记录')}</button>
         {m.status==='working'&&<button type="button" className="btn" disabled={locked||!!busy} onClick={()=>check('watch')}>{tr('等待结果')}</button>}
         {m.status==='input_required'&&!m.cancel&&<button type="button" className="btn" disabled={locked||!!busy} onClick={()=>check('answer')}>{tr('查看问题')}</button>}
         {m.identified&&!m.cancel&&['working','input_required'].includes(m.status)&&
