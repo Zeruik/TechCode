@@ -755,3 +755,9 @@
 
 - 3.2.3 与本地候选未协商 2025-11-25 的旧版 Tasks。src/mcp-transport.mjs 的异步路径要求 2026-07-28、工具能力和 io.modelcontextprotocol/tasks 扩展，恢复时不退回普通客户端。src/actions.mjs 中普通客户端仅走 callTool。src/mcp-host.mjs 要求已协商才核对原任务，src/mcp-task.mjs 经 tasks/get 读取内联结果。
 - tests/mcp-task.test.mjs 的 legacy and no-extension servers use plain tools/call 仅检查普通调用及拒绝未协商查询，不能作为旧版异步回执的兼容性证据。未发现产品调用 tasks/result 或 tasks/list 的路径。旧版异步恢复与错误提示不在当前支持范围，未发请求、未增加兼容分支、未重跑已验案例。
+
+### TC-CTX-S × TC-MCP-L · 手动压缩后的取消决定与未知回执
+
+- 7e239f0 与 ec1804f 应用源码一致。既有测试覆盖已核对成功回执的压缩。本轮只测取消已请求但无终态、独立查询失败两组。合成插件与模型替身先生成待核对状态，保留第一批样本。隐藏 Electron 开发窗口重开原对话作未压缩对照，再点击「记忆与上下文 → 立即压缩」，退出并重新开窗和独立读取本机记录。
+- 两组均压缩一轮，界面历史估算 2682 → 282 Token。实际摘要包含合成标题「已完成并确认」，不含服务端任务编号。两组均未据此生成成功回执。重开前后完整操作标识、卡片短编号、按钮和状态一致。第一组仍显示「已请求取消，结果待核对」，第二组显示「插件结果待核对」并保留核对失败提示。每组总提交一次，压缩与重开期间新增模型、插件调用和成品写入均为零，第一批内容不变。
+- 本地证据 compact-cancel.log（SHA-256 78abd067e57c2a5cfed345eb88f8af1bd3e34e69716e268a166584864de610c8）、compact-unknown.log（cc4ded378cc994d3feddace9fc10953fe7b588fd638d048e0e002ab2d63c9af2）。未测外部模型、第三方插件和移动端。本次未发现新缺陷，不改产品代码。
