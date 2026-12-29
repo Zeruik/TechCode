@@ -85,6 +85,12 @@ export function pluginResult(r){
   const raw=(r.content||[]).map(c=>c.text||'').join('\n')||JSON.stringify(r.structuredContent??{})
   return redact(raw).slice(0,18000)+(raw.length>18000?'\n（内容已截断）':'')
 }
+export function verifiedPluginCopy(store,chat,item){
+  const m=item.mcpTask
+  if(!m?.checked||m.preview!==digest(item.text))return false
+  const row=operationJournal(store,chat,item.id,m.service).get(item.id)
+  return row?.status==='completed'&&row.revision===m.revision&&row.digest===m.receipt
+}
 // No remote id or previous approval ever enters the model input. A recovered
 // result is available only on an explicit continuation on its original route.
 export function pluginEvidence(store,chat,t,{discover,skillOptions}){

@@ -24,6 +24,16 @@ function localRoute(t){
 }
 function PluginCheck({item,turn,s,locked,act}){
   const [busy,setBusy]=useState(false),stop=useRef(null)
+  const [proof,setProof]=useState('')
+  const compare=async restore=>{
+    if(busy)return
+    setBusy(true);setProof('')
+    try{
+      const r=await call('comparePluginCopy',{...scope(s),turn:turn.id,call:item.id,restore})
+      setProof(r?.matched?'所选副本在核对时与回执一致。':r?.restored?'已另存并核对 '+r.restored:'已取消，未写入。')
+    }catch(e){setProof(e.message)}
+    finally{setBusy(false)}
+  }
   const m=item.mcpTask
   const dispatch=(action,waitId)=>act('checkPluginTask',{...scope(s),turn:turn.id,call:item.id,revision:m.revision,action,waitId})
   const check=async action=>{
@@ -45,7 +55,12 @@ function PluginCheck({item,turn,s,locked,act}){
     </header>
     {busy==='watch'?<><small>{tr('停止等待不会取消插件任务。')}</small>
       <footer><button type="button" className="btn" onClick={()=>stop.current?.()}>{tr('停止等待')}</button></footer></>:
-    m.checked?<><p dir="auto">{item.text}</p><small>{tr('本轮没有自动重试。可发新消息继续。')}</small></>:
+    m.checked?<><p dir="auto">{item.text}</p><small>{tr('本轮没有自动重试。可发新消息继续。')}</small>
+      {s.copyPreview&&m.status==='completed'&&/^DOCX-v1 [a-f0-9]{64} [a-f0-9]{64}$/.test(item.text)&&<>
+        <footer><button className="btn" disabled={locked||!!busy} onClick={()=>compare(false)}>核对副本</button>
+          <button className="btn" disabled={locked||!!busy} onClick={()=>compare(true)}>撤销到新副本</button></footer>
+        <small role="status" className="copyProof">{proof}</small></>}
+    </>:
     expired?<small>{tr('插件任务记录已过期，结果未确认。请到插件核对。')}</small>:
     <><small>{m.update==='unknown'&&!m.cancel?tr('回复是否送达尚未确认。请先核对进度。'):tr('只核对原任务，不会重复执行。')}</small>
       <footer>

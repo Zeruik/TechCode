@@ -43,6 +43,8 @@ import {localStamp,localProfile} from './local-profile.mjs'
 import {discoverLocal,inspectModel,localItems} from './local-transport.mjs'
 import {environment,gitBash} from './actions.mjs'
 import {reconcilePlugin,stopPluginWait} from './mcp-host.mjs'
+import {verifiedPluginCopy} from './mcp-host.mjs'
+import {comparePluginCopy} from './plugin-copy.mjs'
 import {version,avatars,agentName,policyFor,taskOptions,teamKey,validateTeam} from './team.mjs'
 import {Metrics} from './metrics.mjs'
 import {config,propose,accept,newProject,shareRows} from './workflows.mjs'
@@ -275,7 +277,7 @@ function state(){
     const {read,source}=timerRights(store.prefs,cfg,{...r,options:indexedTimerOptions(r)})
     return [r.id,{read,source,paired:!indexedTimerOptions(r)}]
   }))
-  return {...currentView,timerTargets,taskSeq,lookupEpoch:store.lookupEpoch,snapshotSeq:++snapshotSeq,mobileDrafts:companion?.draftsList()||[],notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
+  return {...currentView,copyPreview:isolated,timerTargets,taskSeq,lookupEpoch:store.lookupEpoch,snapshotSeq:++snapshotSeq,mobileDrafts:companion?.draftsList()||[],notesView:effectiveNotes(store,currentView.current),logicView:patchDesk.state(),repairView:repairs.state(),os:({darwin:"macOS",win32:"Windows",linux:"Linux"})[process.platform],arch:process.arch,update:updates.view(),history:rows.filter(c=>!c.archived).sort(byTime),
     ...connection,archive:rows.filter(c=>c.archived).sort((a,b)=>b.archived-a.archived||byTime(a,b)),
     pet:pet?.prefs,timers:timers?.rows||[],version:app.getVersion(),dir,skillRoot,enginePath,gitBash,defaultProject:first}
 }
@@ -809,6 +811,26 @@ async function action(op,a={}){
     case 'showUnavailable':{
       if(store.unavailable.size&&win.isFocused())shell.showItemInFolder(store.dir([...store.unavailable][0]))
       return true
+    }
+    case 'comparePluginCopy':{
+      const epoch=store.pluginEpoch,viewId=store.pluginView
+      const current=()=>isolated&&p.chat&&!jobs.closing&&!jobs.get(a.chat)&&viewId===store.pluginView&&
+        epoch===store.pluginEpoch&&p.mode==='review'&&matches(scope(view()),a)
+      if(!current())throw Error('请回到原对话。')
+      const t=store.get(p.chat)?.turns.find(t=>t.id===a.turn)
+      const item=t?.items.find(i=>i.id===a.call)
+      if(!item?.mcpTask?.checked||!verifiedPluginCopy(store,p.chat,item)||item.mcpTask.status!=='completed'||!item.done||item.failed||
+        t.companion||t.timer||t.borrowed||t.transferred||t.originProject||t.model!==p.models[p.provider])
+        throw Error('请核对原任务。')
+      return comparePluginCopy({project:p.project,receipt:item.text,restore:a.restore===true,current,
+        dirty:file=>dirtyFiles.has(dirtyKey(file)),
+        choose:async title=>{
+          const r=await dialog.showOpenDialog(win,{title,defaultPath:p.project,properties:['openFile'],filters:[{name:'Word',extensions:['docx']}]})
+          return !r.canceled&&r.filePaths.length===1?r.filePaths[0]:null
+        },
+        confirm:async({edited,backup,output})=>(await dialog.showMessageBox(win,{type:'question',
+          message:'将修改前的内容另存为恢复副本？',detail:[edited,backup,output,'保留现有文件。'].join('\n'),
+          buttons:['取消','确认另存'],cancelId:0,defaultId:0})).response===1})
     }
     case 'checkPluginTask':{
       if(a.action==='stopWaiting')return stopPluginWait(store,a)
