@@ -228,6 +228,70 @@ test('the actual task can require a user response, be cancelled and return a lat
   assert.deepEqual(f.errors,[])
 })
 
+for(const outcome of ['cancelled','failed','completed']){
+  test('cancellation survives restart and later '+outcome+' without replay',async t=>{
+    const f=await provider(t)
+    const part=join(f.root,'project','partial.txt')
+    f.onStart=({reply,state})=>{
+      writeFileSync(part,'first batch',{flag:'wx'})
+      reply({...state(),resultType:'task'})
+    }
+    f.onGet=({res})=>res.destroy()
+    const start=await child(f,'start')
+    f.onGet=null
+    const pending=await child(f,'cancel')
+    assert.equal(pending.cancel,'acknowledged')
+    assert.equal(pending.unknown,true)
+    const before=f.calls.slice()
+    assert.equal((await child(f,'open')).cancel,'acknowledged')
+    assert.deepEqual(f.calls,before)
+    if(outcome==='completed')f.finish()
+    else f.onGet=({reply,state})=>reply({...state(),status:outcome,
+      ...(outcome==='failed'?{error:{code:1,message:'synthetic failure'}}:{})})
+    const result=await child(f,'get')
+    assert.equal(result.operation,start.operation)
+    assert.equal(result.state,outcome)
+    assert.equal(result.checked,true)
+    assert.equal(result.cancel,'acknowledged')
+    const seen=f.calls.slice()
+    const h=host(f.root)
+    try{
+      assert.equal(h.summary().state,outcome)
+      assert.equal(h.summary().cancel,'acknowledged')
+      await assert.rejects(h.check('cancel'))
+      await assert.rejects(h.check('get'))
+    }finally{h.close()}
+    assert.deepEqual(f.calls,seen)
+    assert.equal(readFileSync(part,'utf8'),'first batch')
+    assert.equal(count(f,'tools/call'),1)
+    assert.equal(count(f,'tasks/cancel'),1)
+    assert.equal(f.models.length,1)
+    assert.equal(f.writes,outcome==='completed'?1:0)
+  })
+}
+
+test('expiry after requesting cancellation keeps the decision and ignores a late result',async t=>{
+  const f=await provider(t)
+  f.onGet=({res})=>res.destroy()
+  await child(f,'start')
+  f.onGet=null
+  const pending=await child(f,'cancel')
+  assert.equal(pending.cancel,'acknowledged')
+  const before=f.calls.slice()
+  const expired=Date.parse(f.created)+600001
+  t.mock.method(Date,'now',()=>expired)
+  f.finish()
+  const h=host(f.root)
+  try{
+    await assert.rejects(h.check(),/过期/)
+    const mark=h.summary()
+    assert.equal(mark.cancel,'acknowledged')
+    assert.ok(mark.unknown&&!mark.checked&&!mark.receipt)
+    assert.deepEqual(f.calls,before)
+    assert.equal(f.writes,1)
+  }finally{h.close()}
+})
+
 test('cancellation lost after the side effect can only be followed by a readback',async t=>{
   const f=await provider(t),h=local(t,f)
   f.onGet=({res})=>res.destroy()

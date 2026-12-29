@@ -55,13 +55,18 @@ function PluginCheck({item,turn,s,locked,act}){
     </header>
     {busy==='watch'?<><small>{tr('停止等待不会取消插件任务。')}</small>
       <footer><button type="button" className="btn" onClick={()=>stop.current?.()}>{tr('停止等待')}</button></footer></>:
-    m.checked?<><p dir="auto">{item.text}</p><small>{tr('本轮没有自动重试。可发新消息继续。')}</small>
+    m.checked?<>
+      {m.cancel&&m.status!=='cancelled'&&<small role="note">{tr('你曾请求取消。插件随后返回了最终状态，已产生的更改仍可能保留。')}</small>}
+      <p dir="auto">{item.text}</p><small>{tr('本轮没有自动重试。可发新消息继续。')}</small>
+      {(m.cancel||m.status==='cancelled'||m.status==='failed'||m.status==='tool_error')&&
+        <footer><button type="button" className="btn" disabled={locked||!!busy} onClick={()=>act('new')}>{tr('新对话')}</button></footer>}
       {s.copyPreview&&m.status==='completed'&&/^DOCX-v1 [a-f0-9]{64} [a-f0-9]{64}$/.test(item.text)&&<>
         <footer><button className="btn" disabled={locked||!!busy} onClick={()=>compare(false)}>核对副本</button>
           <button className="btn" disabled={locked||!!busy} onClick={()=>compare(true)}>撤销到新副本</button></footer>
         <small role="status" className="copyProof">{proof}</small></>}
     </>:
-    expired?<small>{tr('插件任务记录已过期，结果未确认。请到插件核对。')}</small>:
+    expired?<>{m.cancel&&<small role="note">{tr('已请求取消，结果待核对')}</small>}
+      <small>{tr('插件任务记录已过期，结果未确认。请到插件核对。')}</small></>:
     <><small>{!m.identified?tr('对话中没有任务编号。先查本机记录，找不到时请到插件核对，勿重复执行。'):
       m.update==='unknown'&&!m.cancel?tr('回复是否送达尚未确认。请先核对进度。'):tr('只核对原任务，不会重复执行。')}</small>
       <footer>

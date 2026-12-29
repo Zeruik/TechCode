@@ -170,6 +170,12 @@ Choose **Check progress** in the original conversation. The plugin needs to reco
 
 In an isolated test, the plugin exited after 17 of 60 batches. Its replacement read those 17 batches and finished the remaining 43. In a separate run it exited after writing the file but before delivery of the receipt. Each run recorded one submission and one write. A missing record or a recycled ID with a different creation time left the outcome unconfirmed.
 
+### After requesting cancellation (development build)
+
+Stopping a wait only stops polling. Requesting cancellation asks the original plugin to stop. Reopen the conversation and check progress to see if it confirmed cancellation. Check existing output first, as partial files or even a completed result may remain.
+
+If the plugin reports failure or completion, the card shows the earlier cancellation request alongside the result. After expiry the request remains visible but further polling is disabled. Choose **New chat** to compose a separate request without replaying the original action.
+
 ### Checking an interrupted Windows upgrade
 
 Starting with 3.2.3, the installer backs up program files that will change. On a handled installation failure it attempts to restore the old files and verify their hashes. The upgrade still failed. If recovery is incomplete, close the app and repair the same directory with the previous installer. Keep your data and projects.
