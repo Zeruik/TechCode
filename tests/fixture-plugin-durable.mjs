@@ -37,7 +37,13 @@ if(!Number(port)){
   f.onGet=()=>{f.record('disconnect');process.exit(73)}
 }else if(!mode.startsWith('lost')){
   Object.assign(f,JSON.parse(readFileSync(checkpoint)))
-  if(mode==='recycled')f.created=new Date().toISOString()
+  if(mode==='expired-after-write'){
+    // The producer still recognizes the ID, but no longer serves its result.
+    f.onGet=({reject})=>{
+      f.record('handle-expired')
+      reject(-32602,'Atlas synthetic task handle expired')
+    }
+  }else if(mode==='recycled')f.created=new Date().toISOString()
   else advance(60) // Service resumes independently. Status queries are read-only.
   f.end=true
 }

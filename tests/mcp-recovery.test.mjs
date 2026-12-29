@@ -21,7 +21,7 @@ function local(t,f){
   return h
 }
 const count=(f,method)=>f.calls.filter(x=>x===method).length
-for(const mode of ['midway','after-write','lost','recycled','lost-after-write']){
+for(const mode of ['midway','after-write','lost','recycled','lost-after-write','expired-after-write']){
   test('restart both plugin service and host: '+mode,{timeout:60000},async t=>{
     const root=mkdtempSync(join(tmpdir(),'tc-dual-'))
     const f={root,port:0}
@@ -53,7 +53,24 @@ for(const mode of ['midway','after-write','lost','recycled','lost-after-write'])
     const output=join(root,'project','report.docx')
     const saved=existsSync(output)?readFileSync(output):null
     const second=await start()
-    if(mode.startsWith('lost')||mode==='recycled'){
+    if(mode==='expired-after-write'){
+      assert.ok(saved?.length)
+      const h=host(root)
+      try{
+        const marker=()=>h.conversation().turns[0].items.find(i=>i.id===interrupted.operation).mcpTask
+        assert.ok(marker().expires>Date.now()&&!marker().cancel)
+        await assert.rejects(h.check(),/不会重新执行/)
+        assert.deepEqual(h.events,['get'])
+        assert.equal(h.summary().operation,interrupted.operation)
+        assert.equal(marker().lookupFailed,true)
+      }finally{h.close()}
+      const reopened=await child(f,'open')
+      assert.equal(reopened.operation,interrupted.operation)
+      assert.equal(reopened.lookupFailed,true)
+      assert.ok(reopened.unknown&&!reopened.receipt&&!reopened.checked&&!reopened.cancel)
+      assert.deepEqual(readFileSync(output),saved)
+      assert.deepEqual(audit().slice(before.length),['server/discover','tools/list','tasks/get','handle-expired'])
+    }else if(mode.startsWith('lost')||mode==='recycled'){
       const h=host(root)
       try{await assert.rejects(h.check(),/未重发原操作|不会重新执行/)}finally{h.close()}
       const reopened=await child(f,'open')
@@ -66,7 +83,7 @@ for(const mode of ['midway','after-write','lost','recycled','lost-after-write'])
         await start('restored')
       }
     }
-    if(existsSync(output)){
+    if(existsSync(output)&&mode!=='expired-after-write'){
       const original=saved??readFileSync(output)
       const result=await child(f,'get')
       assert.equal(result.operation,interrupted.operation)
@@ -181,6 +198,24 @@ test('missing initial task receipt and missing read status do not turn into a se
   assert.equal(count(f,'tools/call'),1)
   assert.equal(count(f,'tasks/get'),0)
   assert.deepEqual(f.errors,[])
+})
+
+test('a confirmed readback clears the previous lookup failure without resubmitting',async t=>{
+  const f=await provider(t),h=local(t,f)
+  f.onGet=({res})=>res.destroy()
+  await h.launch(prompt)
+  const operation=h.summary().operation
+  await assert.rejects(h.check(),/不会重新执行/)
+  assert.equal(h.summary().lookupFailed,true)
+  f.finish()
+  f.onGet=null
+  await h.check()
+  const result=h.summary()
+  assert.equal(result.operation,operation)
+  assert.ok(result.checked&&!result.lookupFailed&&!result.unknown)
+  assert.equal(result.response,label)
+  assert.equal(count(f,'tools/call'),1)
+  assert.equal(f.writes,1)
 })
 
 test('an invalid-params error from a poll is not a reason to replay the tool',async t=>{

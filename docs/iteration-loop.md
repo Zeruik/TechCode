@@ -743,3 +743,10 @@
 - 独立本机 HTTP 合成插件写入第一批，断开首次查询。隐藏 Electron 窗口通过请求取消、重开、核对进度、重开、新对话逐项点击，原生确认由隔离夹具响应。cancel-cancelled、cancel-failed、cancel-late 三份本地日志记录窗口可见次数 0，工具提交 1、取消 1，最终写入分别为 0、0、1。部分文件保留。新对话显示输入区，无新增请求。最后一例是原任务迟到写入，未重发。
 - cancel-expired 样例等待 20 秒记录过期后模拟插件写成，重开保留取消提示、无回执、无查询按钮、零新增请求。cancel-final 取消相关用例 10/10，含 100 个并发取消；cancel-locale 本地化 3/3。复测可用 node --test --test-name-pattern="cancellation|expiry after" tests/mcp-recovery.test.mjs。
 - 未实测第三方服务、实体交互和手机。取消不会撤回已发生的文件变更。仅开发工作树，未替换安装或发布。
+
+### TC-MCP-L · 插件主动拒绝已失效的原任务编号（开发版）
+
+- 原案例 lost 为丢失记录，recycled 为编号复用，cancel-expired 为取消后本机到期。本次为未取消、客户端期限仍有效，插件保留原编号和创建时间，重启后认出该编号但明确拒绝读回。合成错误消息只用于夹具，未把通用参数错误当作协议定义的过期码。
+- 旧行为在核对失败后仅短暂提示，重开仍展示上次处理中的状态。producer1.log 未保存核对失败标志。现在只保存上一次显式读回失败的标志，不存插件原始错误文字，不覆盖任务状态和回执。再次成功时清除标志。
+- producer-ui.log 隔离编译版 Electron 隐藏窗口点击核对进度，测试夹具同意一次。取回失败后重开仍显示插件结果待核对、回执核对失败，未再次连接。独立读取原操作标识一致，无完成回执。原报告 3565 字节逐字节不变。提交、写入尝试、写成各一次。首次查询断线，第二次在新插件进程收到原编号失效。只协商本地 Tasks 扩展，查询仅用 tasks/get，没有 tasks/result 或 tasks/list。
+- producer-final.log 新增两项通过，覆盖重开和另一个临时错误恢复后的提示清除。producer-locale.log 3/3。复测 node --test --test-name-pattern="expired-after-write|clears the previous lookup" tests/mcp-recovery.test.mjs。未测外部服务、旧协议、正式安装包或真实用户数据，保留已发布 3.2.3。

@@ -53,7 +53,7 @@ export function host(root,{request,effort,profile='data'}={}){
     const chat=conversation(),turn=chat.turns[0],item=turn.items.find(i=>i.mcpTask)
     const mark=item?.mcpTask
     return {status:turn.status,unknown:!!turn.runNeedsReview,state:mark?.status,identified:mark?.identified,
-      checked:mark?.checked,receipt:mark?.receipt,cancel:mark?.cancel,update:mark?.update,response:item?.text,
+      checked:mark?.checked,lookupFailed:mark?.lookupFailed,receipt:mark?.receipt,cancel:mark?.cancel,update:mark?.update,response:item?.text,
       operation:item?.id,turns:chat.turns.length,queue:chat.followups?.length||0,paused:!!chat.paused,
       latest:chat.turns.at(-1).status,requests:asks.length,approvals:events,error:turn.error}
   }

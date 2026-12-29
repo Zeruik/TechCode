@@ -54,7 +54,7 @@ export async function provider(t,{directory,port=0}={}){
     const {id,method,params}=msg
     f.calls.push(method)
     record(method)
-    const reject=code=>{res.writeHead(400,{'Content-Type':'application/json'});res.end(JSON.stringify({jsonrpc:'2.0',id,error:{code,message:'synthetic'}}))}
+    const reject=(code,message='synthetic')=>{res.writeHead(400,{'Content-Type':'application/json'});res.end(JSON.stringify({jsonrpc:'2.0',id,error:{code,message}}))}
     const reply=result=>{
       const json=JSON.stringify({id,jsonrpc:'2.0',result:{resultType:'complete',...result}})
       if(f.sse){

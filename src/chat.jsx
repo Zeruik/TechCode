@@ -46,7 +46,7 @@ function PluginCheck({item,turn,s,locked,act}){
   }
   useEffect(()=>()=>{stop.current?.()},[])
   const status=m.checked?({completed:tr('已取回插件结果'),failed:tr('插件任务失败'),cancelled:tr('插件已确认取消'),tool_error:tr('工具返回错误')})[m.status]:
-    m.cancel?tr('已请求取消，结果待核对'):m.status==='input_required'?tr('插件等待回复'):m.status==='working'?tr('上次核对时仍在处理'):tr('插件结果待核对')
+    m.cancel?tr('已请求取消，结果待核对'):m.lookupFailed?tr('插件结果待核对'):m.status==='input_required'?tr('插件等待回复'):m.status==='working'?tr('上次核对时仍在处理'):tr('插件结果待核对')
   const expired=!m.checked&&m.expires!=null&&m.expires<=Date.now()
   return <section className="inspectWrite pluginCheck" aria-busy={!!busy}>
     <header><I icon={Puzzle} size={15}/><b role="status">{busy==='watch'?tr('正在等待插件结果…'):expired?tr('插件记录已过期'):status}</b>
@@ -67,7 +67,8 @@ function PluginCheck({item,turn,s,locked,act}){
     </>:
     expired?<>{m.cancel&&<small role="note">{tr('已请求取消，结果待核对')}</small>}
       <small>{tr('插件任务记录已过期，结果未确认。请到插件核对。')}</small></>:
-    <><small>{!m.identified?tr('对话中没有任务编号。先查本机记录，找不到时请到插件核对，勿重复执行。'):
+    <>{m.lookupFailed&&<small role="status">{tr('回执核对失败，结果未确认。请到原插件查看，勿重复提交。')}</small>}
+      <small>{!m.identified?tr('对话中没有任务编号。先查本机记录，找不到时请到插件核对，勿重复执行。'):
       m.update==='unknown'&&!m.cancel?tr('回复是否送达尚未确认。请先核对进度。'):tr('只核对原任务，不会重复执行。')}</small>
       <footer>
         <button type="button" className="btn" disabled={locked||!!busy} onClick={()=>check(m.identified?'get':'local')}>{busy?tr('正在核对…'):m.identified?tr('核对进度'):tr('查本机记录')}</button>

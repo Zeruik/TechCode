@@ -366,6 +366,13 @@ export async function reconcilePlugin({store,a,scan,permitted,current,confirm,an
       let latest
       try{latest=probe.inspect()}catch{throw invalid()}
       if(latest&&latest.revision>saved.revision)commitCheck(store,a,service,latest,payload())
+      else if(a.action==='get'&&e.code==='MCP_UNCONFIRMED'&&latest?.revision===saved.revision&&mark.revision===saved.revision){
+        // Preserve the failed lookup, not the provider's error text. This
+        // does not change the operation, receipt or last known remote state.
+        const currentTarget=target(store,a)
+        currentTarget.mark.lookupFailed=true
+        store.save(currentTarget.chat)
+      }
     }
     if(!committing&&control?.signal.aborted)return true
     throw Error(e.code==='MCP_UNCONFIRMED'?e.message:'未核对到同一插件任务。请检查服务、工具版本和原项目，未重发原操作。')
