@@ -17,6 +17,17 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 [3.x](docs/releases/3.x.en.md) · [2.x](docs/releases/2.x.en.md) · [1.x](docs/releases/1.x.en.md) · [All 3.x changes online](https://zeruik.top/releases-3.en.html)
 
+### 3.2.3 · Resume a disconnected plugin task
+
+Open the original chat to check progress on a supported local MCP task. If its ID is missing, check local records before reconnecting. The Windows installer now attempts to restore replaced program files on a handled failure.
+
+DeepSeek Flash requested a synthetic report in 60 batches. The first poll disconnected. After the client restarted, it retrieved the original receipt. All 600 paragraphs matched, with one tool call and one write. The plugin service stayed online.
+
+```mermaid
+flowchart LR
+  A["Submit once"] --> B["Poll interrupted"] --> C["Reopen and check"] --> D["Recover receipt"]
+```
+
 ### 3.2.2 · Keep the latest receipt in a long task
 
 Local models trim their tool list as space runs low, preserving fresh text results. If a plugin disconnects mid-action, check its outcome before resuming the queue to avoid duplicate work. Android remains on 3.2.0.

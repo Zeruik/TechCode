@@ -17,6 +17,9 @@ export function WhatsNew({close,go,computer,startDesktop}){
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
       <ul>
+        <Feature icon={FileSearch} title="核对进度">
+          只核对原任务，不会重复执行。
+        </Feature>
         <Feature icon={Presentation} title="一份稿，两种成品">
           拖入短稿做 PPT，再说“配个竖屏视频”。要改某页标题，直接说页码和新标题，原稿会保留。
         </Feature>
