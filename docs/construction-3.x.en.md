@@ -164,6 +164,12 @@ Suppose a report loses its connection at batch eight. Reopen the original chat, 
 
 Restarting does not restore execution permission. The isolated HTTP and stdio tests track calls and file writes separately. Run `node --test --test-concurrency=1 tests/mcp-recovery.test.mjs` to reproduce them. Verify persistence separately for each third-party plugin.
 
+### Checking an interrupted Windows upgrade
+
+The development installer backs up program files that will change. On a handled installation failure it attempts to restore the old files and verify their hashes. The upgrade still failed. If recovery is incomplete, close the app and repair the same directory with the previous installer. Keep your data and projects.
+
+An isolated test removed a required input after the new resources were written. Before the fix, 35 of 37 files matched the old release. After the fix, all 37 matched. The test excluded system registration, shortcuts and automatic restart. Power loss, forced termination and conflicting edits by other programs remain outside this recovery guarantee.
+
 ## Further reading in Chinese
 
 [Task map](task-map-3.0.md) · [Handoffs](handoff-3.1.md) · [Mobile queue](phone-queue.md) · [Voice calls](voice-call.md) · [Pairing](connection-3.0.md) · [Source search](source-search-3.0.md) · [Linked documents](linked-cells-3.0.md)

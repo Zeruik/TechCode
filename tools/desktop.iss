@@ -68,6 +68,8 @@ const
   FrameworkHelp = 'https://learn.microsoft.com/zh-cn/dotnet/framework/install/on-windows-and-server';
 var
   ForgetProfile, Failed: Boolean;
+  RestoreOnFailure: Boolean;
+  Targets, Originals, Replacements: TStringList;
   RuntimePage: TWizardPage;
   RuntimePageNeeded: Boolean;
   RuntimeSummary: TNewStaticText;
@@ -239,6 +241,111 @@ begin
   Result := True;
 end;
 
+// Inno removes new files on cancellation but may leave replaced ones in
+// place. Only stage known program files, never the profile or project tree.
+function BackupPath(Index: Integer): String;
+begin
+  Result := ExpandConstant('{tmp}\tc-previous-') + IntToStr(Index);
+end;
+
+function SaveProgramFile(Rel, Expected: String): Boolean;
+var
+  Target, Original, Backup: String;
+begin
+  Result := False;
+  Target := AddBackslash(WizardDirValue) + Rel;
+  if not FileExists(Target) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if not PlainPath(Target) then Exit;
+  Original := GetSHA256OfFile(Target);
+  if CompareText(Original,Expected) <> 0 then
+  begin
+    Backup := BackupPath(Targets.Count);
+    if not CopyFile(Target,Backup,False) then Exit;
+    if GetSHA256OfFile(Backup) <> Original then Exit;
+    Targets.Add(Target);
+    Originals.Add(Original);
+    Replacements.Add(Expected);
+  end;
+  Result := True;
+end;
+
+procedure ClearBackupList;
+begin
+  if Targets <> nil then Targets.Free;
+  if Originals <> nil then Originals.Free;
+  if Replacements <> nil then Replacements.Free;
+  Targets := nil;
+  Originals := nil;
+  Replacements := nil;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '无法备份旧版程序文件。请关闭 TechCode 并检查磁盘空间，再重新升级。';
+  RestoreOnFailure := False;
+  ClearBackupList;
+  Targets := TStringList.Create;
+  Originals := TStringList.Create;
+  Replacements := TStringList.Create;
+  try
+#include "..\build\rollback.iss"
+    RestoreOnFailure := True;
+    Result := '';
+  except
+    Log('Unable to prepare program rollback');
+  end;
+end;
+
+function RestoreProgramFile(Index: Integer): Boolean;
+var
+  Target, Current, Backup: String;
+begin
+  Result := False;
+  Target := Targets[Index];
+  Backup := BackupPath(Index);
+  if not PlainPath(ExtractFileDir(Target)) then Exit;
+  if FileExists(Target) then
+  begin
+    if not PlainPath(Target) then Exit;
+    Current := GetSHA256OfFile(Target);
+    if Current = Originals[Index] then
+    begin
+      Result := True;
+      Exit;
+    end;
+    if CompareText(Current,Replacements[Index]) <> 0 then Exit;
+  end
+  else if Attributes(Target) <> $FFFFFFFF then Exit;
+  if GetSHA256OfFile(Backup) <> Originals[Index] then Exit;
+  if not CopyFile(Backup,Target,False) then Exit;
+  Result := GetSHA256OfFile(Target) = Originals[Index];
+end;
+
+procedure DeinitializeSetup;
+var
+  I: Integer;
+  Incomplete: Boolean;
+begin
+  Incomplete := False;
+  if RestoreOnFailure then
+    for I := 0 to Targets.Count - 1 do
+      try
+        if not RestoreProgramFile(I) then Incomplete := True;
+      except
+        Incomplete := True;
+      end;
+  ClearBackupList;
+  if Incomplete then
+  begin
+    Log('Previous version could not be fully restored');
+    SuppressibleMsgBox('升级失败，旧版程序文件未完全恢复。请先用原版安装包修复，再打开 TechCode。',mbError,MB_OK,IDOK);
+  end;
+end;
+
 function IsProfile(Folder: String): Boolean;
 var
   Marker: String;
@@ -258,6 +365,12 @@ begin
   if not FileExists(Name) then Exit;
   if not PlainPath(Name) then Failed := True
   else if not DeleteFile(Name) then Failed := True;
+end;
+
+function IsTaskDatabase(Name, Base: String): Boolean;
+begin
+  Result := (Name = Base) or (Name = Base + '-wal') or
+    (Name = Base + '-shm') or (Name = Base + '-journal');
 end;
 
 function HexId(S: String; N: Integer): Boolean;
@@ -305,6 +418,7 @@ begin
           else if (Kind = 'chromium') or ((Kind = 'recycle') and ((F.Name = 'auth') or
             ((ExtractFileExt(Name) = '.proof') and HexId(ChangeFileExt(F.Name,''),64)))) or
             ((Kind = 'ticket') and (F.Name = 'entry.json')) or ((Kind = 'chat') and ((F.Name = 'chat.json') or
+              IsTaskDatabase(F.Name,'plugin-tasks.sqlite') or
             (((ExtractFileExt(Name) = '.jpeg') or (ExtractFileExt(Name) = '.txt')) and
               HexId(ChangeFileExt(F.Name,''),36)))) or
             ((Kind = 'version') and ((F.Name = 'index.json') or
@@ -336,6 +450,10 @@ begin
        '永久删除个人记录'#13#10'移除聊天、附件副本、密钥、浏览器记录、定时任务及设置。', '保留记录'], 0) = IDNO;
   if (CurUninstallStep <> usPostUninstall) or not ForgetProfile then Exit;
   RemoveRecord(Profile + '\preferences.json');
+  RemoveRecord(Profile + '\task-index.sqlite');
+  RemoveRecord(Profile + '\task-index.sqlite-wal');
+  RemoveRecord(Profile + '\task-index.sqlite-shm');
+  RemoveRecord(Profile + '\task-index.sqlite-journal');
   RemoveRecord(Profile + '\logic-repairs.json');
   RemoveRecord(Profile + '\vault.json');
   RemoveRecord(Profile + '\account-github.json');
@@ -426,6 +544,7 @@ var
   Old, NewExe: String;
 begin
   if CurStep <> ssPostInstall then Exit;
+  RestoreOnFailure := False;
   RegWriteStringValue(HKCU,LocationKey,'LastInstallDir',ExpandConstant('{app}'));
   NewExe := ExpandConstant('{app}\TechCode.exe');
   if not WizardIsTaskSelected('desktopicon') then

@@ -27,6 +27,7 @@ function build(simulate,legacy=false){
     .replaceAll("'E:\\TechCode'","'"+lab+"\\fallback'")
     .replaceAll("ExpandConstant('{localappdata}\\Programs\\TechCode')","'"+lab+"\\fallback'")
     .replace('#include "..\\build\\files.iss"','')
+    .replace('#include "..\\build\\rollback.iss"','')
     .replaceAll('{userprograms}\\TechCode"', '{app}\\fixture-menu"')
     .replaceAll('{userdesktop}\\TechCode"', '{app}\\fixture-desktop"')
     .replace(/\[Run\][\s\S]*?\[Code\]/,'[Code]')
@@ -86,6 +87,11 @@ try{
     'Data/Partitions/techcode-personal/Network/Cookies']
   const keep=[chat+'notes.txt','Data/Local State','Data/signing.pem','Data/issuer.json','Data/chats/unknown/chat.json','Skills/custom/file','Project/demo/code','Chats/demo/code','Chats/demo/chat.json']
   write('Data/.techcode-data','TechCode\n')
+  for(const suffix of ['','-wal','-shm','-journal']){
+    data.push('Data/task-index.sqlite'+suffix,chat+'plugin-tasks.sqlite'+suffix,ticket+'records/plugin-tasks.sqlite'+suffix)
+  }
+  keep.push('Data/task-index.sqlite.backup',chat+'plugin-tasks.sqlite.old','Project/demo/plugin-tasks.sqlite',
+    'Data/chats/unknown/plugin-tasks.sqlite',chat+'task-index.sqlite')
   for(const name of [...data,...keep])write(name)
   fs.symlinkSync(path.join(folder,'Chats/demo'),path.join(folder,'Data/chats',randomUUID()),'junction')
   install()

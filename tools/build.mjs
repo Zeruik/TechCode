@@ -150,5 +150,10 @@ if(process.argv.includes('--package')){
     return ('Source: "../'+out+'/'+f+'"; DestDir: "{app}'+(dir==='.'?'':'/'+dir)+'"; Flags: ignoreversion').replaceAll('/','\\')
   })
   fs.writeFileSync('build/files.iss',lines.join('\n')+'\n')
+  // Compute hashes at installer compile time, after any binary signing.
+  fs.writeFileSync('build/rollback.iss',shipped.map(f=>{
+    const rel=f.replaceAll('/','\\')
+    return '  if not SaveProgramFile(\''+rel+'\', \'{#GetSHA256OfFile("..\\out\\TechCode\\'+rel+'")}\') then Exit;'
+  }).join('\n')+'\n')
   console.log('Packaged',out)
 }
