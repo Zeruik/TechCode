@@ -1,0 +1,100 @@
+{
+  "files": [
+    {
+      "bytes": 1082,
+      "path": "LICENSE-code",
+      "sha256": "69a1bed2aab355797572df76b1f0beda559a6ea3dab8b4ff07520a7e45254105"
+    },
+    {
+      "bytes": 416,
+      "path": "LICENSE-data.txt",
+      "sha256": "9126542454abdd61ff59a587f1353b5c8ae6732bb1d319238cbf00290659ea4c"
+    },
+    {
+      "bytes": 1646,
+      "path": "README.md",
+      "sha256": "baa0f30cab029017d3d6766e2d5dbbad097c871d5c6342febd0dc1e5575e073a"
+    },
+    {
+      "bytes": 812,
+      "path": "data/observed/completion.json",
+      "sha256": "89b6747be78f563fe798d9744dc59ed2d50f5309e93f40299b16bf80be890650"
+    },
+    {
+      "bytes": 2101,
+      "path": "data/protocol/fixture-manifest.json",
+      "sha256": "e25633d242c2fc8c3acfcf891a9f6ae2f71cc9405cc131fd6ac2c5cceae05094"
+    },
+    {
+      "bytes": 8931,
+      "path": "data/protocol/fixture-plan.json",
+      "sha256": "eb080de0592404b55ad286778468336e1bf41f7fac809d6887b59575a69046d5"
+    },
+    {
+      "bytes": 2494,
+      "path": "data/visible/T01.adapter-receipts.jsonl",
+      "sha256": "c043aad9a70ff9a752093f820c7aac7385b3a84f4d73cdd203892678796264f7"
+    },
+    {
+      "bytes": 2494,
+      "path": "data/visible/T02.adapter-receipts.jsonl",
+      "sha256": "4f7220292d89aedeed070d9e20a0fb9bc631419730af38dab264fd0268a538ef"
+    },
+    {
+      "bytes": 2494,
+      "path": "data/visible/T03.adapter-receipts.jsonl",
+      "sha256": "f8fb97fe80cdeafe2df4f37d15795ca9eeb7e2833fa95f99fbca1dd006cc71b6"
+    },
+    {
+      "bytes": 2494,
+      "path": "data/visible/T04.adapter-receipts.jsonl",
+      "sha256": "a7cdc70345ffeb415ffafa9ff4fda019bf9012d4b2d828c6ece5264c148a992a"
+    },
+    {
+      "bytes": 2387,
+      "path": "data/visible/T05.adapter-receipts.jsonl",
+      "sha256": "0bdba150001cd31539911112e5a884f448c63552643f74ca3943424d9f9f49b3"
+    },
+    {
+      "bytes": 2387,
+      "path": "data/visible/T06.adapter-receipts.jsonl",
+      "sha256": "ac9d77a623364f8234eed44720f4e01320d8872003a486aa24a59d13975719c9"
+    },
+    {
+      "bytes": 2387,
+      "path": "data/visible/T07.adapter-receipts.jsonl",
+      "sha256": "69022dc6221561ad622df0df6986910ae75066882793a205b8fb6c6d7624024a"
+    },
+    {
+      "bytes": 2387,
+      "path": "data/visible/T08.adapter-receipts.jsonl",
+      "sha256": "75ac2f71dc00bf37f1951681e2ef81b7e44606331e8c674b3e10b633a54c83a4"
+    },
+    {
+      "bytes": 1387,
+      "path": "data/visible/input-pins.json",
+      "sha256": "245a04d45b1bdd88f1578e3155eedd6501cedd24e4fd487459df12dc461d6348"
+    },
+    {
+      "bytes": 5046,
+      "path": "data/visible/stripped-plan.json",
+      "sha256": "e8cf1bbb2ca2941c3d7f4fbd48314489235e8a09f80ecc645e38f6451a36cc94"
+    },
+    {
+      "bytes": 4731,
+      "path": "source/fixture_generator.py",
+      "sha256": "8e95c1014cb3ca5ebc52178ffca2334917289a10a8ad176649a22f0f4a9e47ce"
+    },
+    {
+      "bytes": 13464,
+      "path": "source/historical_runner.py",
+      "sha256": "ce7020274d36f93d1144a5430b186dcf16e8264109be5f1b4252ce2614455291"
+    }
+  ],
+  "licenses": {
+    "original_research_code": "MIT",
+    "original_synthetic_data": "CC-BY-4.0"
+  },
+  "schema": "TechCode-W-effects-publication-v1-ready-01/1",
+  "scope": "partial research artifact; exact original allowlist and new documentation"
+}
