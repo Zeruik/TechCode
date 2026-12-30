@@ -17,6 +17,9 @@ export function WhatsNew({close,go,computer,startDesktop}){
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
       <ul>
+        <Feature icon={FilePenLine} title="取回消息">
+          单条消息直接取回，接在现有草稿后。通话中点「停止任务」即可停止本轮，不会挂断通话。
+        </Feature>
         <Feature icon={FileSearch} title="离线历史审阅">
           完全退出后，使用 --offline-history 启动。只读历史，不连接模型，不执行定时任务。
         </Feature>

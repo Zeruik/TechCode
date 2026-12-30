@@ -1043,7 +1043,9 @@ async function action(op,a={}){
         if(a.force&&p.chat&&!jobs.get(p.chat)){const c=store.get(p.chat);c.forceCompact=true;store.save(c)}
         break
       }
-      case 'follow':jobs.follow(a.id,a.turn,a.kind,a.text,a.item,editorContext(p.project,a.editor),a.omitMemory===true);break
+      case 'follow':
+        if(['remove','edit','promote'].includes(a.kind)&&typeof a.expected!=='string')throw Error('任务已变化，请重试。')
+        jobs.follow(a.id,a.turn,a.kind,a.text,a.item,editorContext(p.project,a.editor),a.omitMemory===true,a.expected);break
       case 'voice':
         audio.quiet()
         store.change({voice:voiceOptions({...store.prefs.voice,...a})});break

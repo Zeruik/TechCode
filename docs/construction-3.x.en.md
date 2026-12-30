@@ -8,6 +8,20 @@ Use the tasks below to check an installation. We track code checks, emulators, d
 - What has finished, and where can I inspect the result?
 - What still needs verification after a stop, disconnection or handoff?
 
+## 3.2.5 · Fewer clicks (candidate)
+
+Recall one queued message without opening a list. Your current draft stays first. In a call, Stop task interrupts the selected turn without hanging up.
+
+On a paired phone, choose whether to steer now or queue for later. Stopping the visible turn leaves queued messages intact. The computer still decides which actions are available. Development preview with synthetic data. The Android screenshot uses simulated replies. Signed updates are pending.
+
+The same Windows Electron fixture at 1170×700 and 860×700 exercised recall, editing with Ctrl/Cmd+Enter, Escape and reopening. Single-message recall took two clicks before and one after. The VoiceRoom component took two clicks before and one after on each simulated OS setting. The mocked host recorded one request with the visible turn ID. No microphone or real task was used.
+
+The scheduler matrix covers 1,536 combinations of three actions and nine flags. A changed turn or message cannot consume a newer item, and promotion cannot resolve a pending approval. The oracle is a bounded test inspired by [Rattle](https://github.com/anthropics/rattle), not a formal proof. No dependency was added.
+
+![Android](previews/3.2.5/phone.png)
+
+Outstanding checks include signed upgrade, actual paired devices, native macOS and Linux, and screen readers.
+
 ## 3.2.4 · Offline review checks
 
 1. Open synthetic history in the reader. Switch from a chat with two calls to an archived chat and check that the work map follows the selection.

@@ -17,6 +17,14 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [官网浏览 3.x 全部更新](https://zeruik.top/releases-3.html)
 
+### 3.2.5 · 少点几下（候选）
+
+单条排队消息旁直接点「取回」，保留原草稿，新内容接在下一行。通话中点「停止任务」只请求停止当前轮次及子任务，通话继续。
+
+![Windows 隔离构建中的队列操作](docs/previews/3.2.5/desktop.png)
+
+手机输入后可以直接选「插入本轮」或「排队」。停止当前轮次会保留待发消息。可用操作仍以电脑授权为准。 开发预览使用合成数据，Android 模拟器中的回复由测试程序提供。签名更新包尚未发布。 [查看施工书与验收边界](docs/construction-3.x.md)
+
 ### 3.2.4 · 离线查历史，分清回执和结果
 
 完全退出 TechCode 后，在 Windows 开始菜单打开 **TechCode - 离线历史审阅**（安装时需选开始菜单快捷方式），也可带 `--offline-history` 参数启动。选择一条本机对话，展开工作图和执行凭证即可核对保存时的记录。要继续工作，请关闭审阅窗口，正常启动。

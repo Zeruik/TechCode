@@ -27,7 +27,7 @@ for(const [i,[language]] of languages.entries()){
   })
   try{
     const w=await app.firstWindow(),win=await app.browserWindow(w)
-    await win.evaluate(b=>{b.webContents.setBackgroundThrottling(false);b.setBounds({x:8,y:24,width:920,height:620});b.showInactive()})
+    await win.evaluate((b,hidden)=>{b.webContents.setBackgroundThrottling(false);b.setBounds({x:8,y:24,width:920,height:620});if(!hidden)b.showInactive();else if(b.isVisible())throw Error('Expected hidden')},process.argv.includes('--hidden'))
     await w.emulateMedia({reducedMotion:'reduce'})
     const dialog=w.locator('.whatsNew')
     await dialog.waitFor({timeout:13000})
@@ -45,8 +45,10 @@ for(const [i,[language]] of languages.entries()){
     })
     setLocale(language)
     const computer=process.platform==='win32'
-    const expected=['离线历史审阅','核对进度','一份稿，两种成品',...(computer?['Skymouse · 跨屏定位','连续听写与通话']:[]),'手机接力','意图锁','需要时才用工具','定时任务与通知']
+    const expected=['取回消息','离线历史审阅','核对进度','一份稿，两种成品',...(computer?['Skymouse · 跨屏定位','连续听写与通话']:[]),'手机接力','意图锁','需要时才用工具','定时任务与通知']
     assert.equal(info.title,tr('一条对话，接着做'))
+    const allTitles=await dialog.locator('.releaseFeature b').allTextContents()
+    assert.equal(allTitles.filter(title=>title===tr('取回消息')).length,1)
     assert.deepEqual(await dialog.locator('.featureScroll>ul>.releaseFeature b').allInnerTexts(),expected.map(key=>tr(key)))
     assert.equal(await dialog.locator('.featureIntro span').innerText(),'TechCode · '+highlightsVersion)
     assert.equal((await dialog.locator('footer .link').innerText()).trim(),computer?'Skymouse':tr('设置手机接力'))

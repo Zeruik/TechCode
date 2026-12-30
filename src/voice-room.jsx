@@ -129,7 +129,7 @@ export function VoiceRoom({s,locked,close,add}){
   }
   const provisional=useRef(false)
   const [discard,discarding]=useState(false),[outline,group]=useState(null)
-  const [confirm,askStop]=useState(null),[summary,revise]=useState(null)
+  const [stopping,setStopping]=useState(null),[summary,revise]=useState(null)
   const seq=useRef(0),active=useRef(null),session=useRef(null),box=useRef(null)
   const feed=useReadingPosition(!lines.length)
   const rpc=(kind,fields={},key=session.current?.key)=>call('voiceRoom',{kind,key,...fields})
@@ -190,14 +190,14 @@ export function VoiceRoom({s,locked,close,add}){
     setStatus('')
   }
   function reviewQuestion(value){
-    if(input||status||!room||confirm)return
+    if(input||status||!room)return
     conversation.current?.close()
     clearCaption()
     change(value);reviewing('self');warn(true);ack(false);tell('')
     requestAnimationFrame(()=>box.current?.focus())
   }
   function startConversation(){
-    if(!room?.model||conversation.current||muted||guest||input||status||active.current||document.hidden||confirm)return
+    if(!room?.model||conversation.current||muted||guest||input||status||active.current||document.hidden)return
     clearCaption();allowOver(false);environment(false);tell('')
     const key=room.key
     const instance=new LiveConversation({
@@ -234,7 +234,7 @@ export function VoiceRoom({s,locked,close,add}){
       if(left)return
       left=true
       end();allowOver(false);clearCaption();environment(false)
-      setRoom(null);setStatus('');askStop(null);mute(true);auto(false)
+      setRoom(null);setStatus('');mute(true);auto(false)
       tell(tr('通话已结束，录音不会自动恢复。'))
     }
     const off=window.desktop.listen(e=>{
@@ -276,7 +276,7 @@ export function VoiceRoom({s,locked,close,add}){
   },[])
   function hang(){
     if(outline)return group(null)
-    end();askStop(null);markers(null);invite(false)
+    end();markers(null);invite(false)
     if(summary!==null){if(!summary.trim())close();else discarding(true);return}
     if(!lines.length&&!input.trim()&&!continuous?.draft&&!continuous?.text){close();return}
     // Only deliberately selected, confirmed user lines enter the summary.
@@ -288,7 +288,6 @@ export function VoiceRoom({s,locked,close,add}){
       if(e.key!=='Escape'||e.isComposing)return
       e.preventDefault()
       if(conversation.current)return conversation.current.close()
-      if(confirm)return askStop(null)
       if(status==='speaking'||active.current?.capture)return endTurn()
       if(discard)discarding(false)
       else hang()
@@ -300,7 +299,7 @@ export function VoiceRoom({s,locked,close,add}){
     if(live&&box.current)box.current.scrollTop=box.current.scrollHeight
   },[live,input])
   function dictate(){
-    if(!room||muted||guest||input||active.current||status||document.hidden||confirm)return
+    if(!room||muted||guest||input||active.current||status||document.hidden)return
     clearCaption()
     const turn=begin('dictating',false)
     turn.capture=true
@@ -329,7 +328,7 @@ export function VoiceRoom({s,locked,close,add}){
     turn.mic.start()
   }
   async function press(ambientOnly=false){
-    if(!room||muted||input||active.current?.capture||document.hidden||confirm||!idle)return
+    if(!room||muted||input||active.current?.capture||document.hidden||!idle)return
     const turn=begin('starting')
     turn.capture=true
     turn.ambientOnly=ambientOnly
@@ -396,7 +395,7 @@ export function VoiceRoom({s,locked,close,add}){
   }
   async function ask(local){
     const question=input.trim()
-    if(!room||!question||confirm||status&&status!=='speaking'||document.hidden)return
+    if(!room||!question||status&&status!=='speaking'||document.hidden)return
     if(!captionAction(review,acknowledged,local?'ask':'note'))return
     if(!local&&lines.reduce((n,row)=>n+(row.manualNote?row.question.length+1:0),question.length)>roomLimit)return tell(tr('本次要点已满，请先挂断并整理。'))
     if(!local){
@@ -419,13 +418,20 @@ export function VoiceRoom({s,locked,close,add}){
     }catch(error){finish(turn,error)}
   }
   const task=s.current?.turns.at(-1)
-  function stopTask(){
-    if(!confirm){endTurn();askStop(task?.id);return}
-    askStop(null)
-    rpc('stopTask',{confirmed:true,turn:confirm}).then(()=>tell(tr('已请求停止任务。'))).catch(e=>tell(e.message))
+  const stopInFlight=useRef(null)
+  async function stopTask(){
+    if(!locked||!room||!task?.id||stopInFlight.current)return
+    const turn=task.id
+    stopInFlight.current=turn
+    setStopping(turn)
+    try{
+      await rpc('stopTask',{confirmed:true,turn})
+      tell(tr('已请求停止任务。'))
+    }catch(e){tell(e.message)}
+    finally{stopInFlight.current=null;setStopping(null)}
   }
   const idle=!status||status==='speaking'
-  const disabled=!room||!!confirm
+  const disabled=!room
   const canHold=!active.current?.mic&&!active.current?.ambientOnly&&!disabled&&!muted&&!input&&(idle||!!active.current?.capture)
   function edit(v){
     if(active.current?.over)closeInput()
@@ -450,7 +456,7 @@ export function VoiceRoom({s,locked,close,add}){
           </>}
         </div>}
         {lines.map(({question,answer,include,guest,review:unverified,alternate,option,canPickAlt,stopped,joined,error},index)=>{
-          const pick=unverified&&option&&continuous?.option===option&&!input&&!status&&room&&!confirm
+          const pick=unverified&&option&&continuous?.option===option&&!input&&!status&&room
           return <article key={index}>
           <label><input type="checkbox" checked={include} onChange={()=>show(rows=>rows.map((v,i)=>i===index?{...v,include:!v.include}:v))}/>
             <span>{guest&&<b>{tr(guestLabel)} · </b>}{question}</span><small>加入摘要</small></label>
@@ -462,9 +468,9 @@ export function VoiceRoom({s,locked,close,add}){
             {canPickAlt&&<Reading variant="alternate" text={alternate} other={question}
               onConfirm={()=>conversation.current?.choose(option,'alternate')}/>}
           </section>}
-          {unverified&&alternate&&!(pick&&canPickAlt)&&<button className="roomAlternate" disabled={!!input||!!status||!room||!!confirm}
+          {unverified&&alternate&&!(pick&&canPickAlt)&&<button className="roomAlternate" disabled={!!input||!!status||!room}
             onClick={()=>reviewQuestion(alternate)}><small>另一种听法，点此核对</small><span>{alternate}</span></button>}
-          {(unverified||error)&&!input&&!status&&room&&!confirm&&<button className="roomCorrect"
+          {(unverified||error)&&!input&&!status&&room&&<button className="roomCorrect"
             onClick={()=>reviewQuestion(question)}>{continuous?'切回手动并修改':'修改后提问'}</button>}
           {answer&&<div>{answer}</div>}
           {stopped&&<small>{error?tr(error):tr(joined?'已合并到下一句':'已打断')}</small>}
@@ -483,7 +489,7 @@ export function VoiceRoom({s,locked,close,add}){
       {continuous&&<LivePanel state={continuous} session={conversation.current} hang={hang}/>}
       <div className="roomInput">
         {!continuous&&<>
-        {s.os==='Windows'&&room?.model&&supportsCorrection(s.language)&&!input&&!muted&&!guest&&!status&&!confirm&&<div className="roomBar roomCall">
+        {s.os==='Windows'&&room?.model&&supportsCorrection(s.language)&&!input&&!muted&&!guest&&!status&&<div className="roomBar roomCall">
           <div id="roomPolicy">单人近讲，建议戴耳机。说完一句自动交给本机模型回答。切出窗口即停止。</div>
           <button className="roomPost" onClick={startConversation} aria-describedby="roomPolicy"><AudioLines size={17}/>开始连续通话</button>
         </div>}
@@ -492,7 +498,7 @@ export function VoiceRoom({s,locked,close,add}){
            (review?uncertain?'识别不确定，请核对。多人同时说话请丢弃重录。':'请核对字幕。':muted?'已静音':'按住说或输入文字')}</div>
         </>}
         {s.os==='Windows'&&room?.model&&(!s.language||['zh','zh-CN'].includes(s.language))&&
-          <CaptionKit rpc={rpc} live={!!continuous} busy={!!status||!!confirm||guest}/>}
+          <CaptionKit rpc={rpc} live={!!continuous} busy={!!status||guest}/>}
         {s.os==='Windows'&&room&&<div className="roomBar roomSources">
           <AppSound rpc={rpc}/>
           {continuous&&<label><input type="checkbox" checked={continuous.deliberate}
@@ -507,16 +513,11 @@ export function VoiceRoom({s,locked,close,add}){
         <textarea ref={box} aria-label="核对字幕或输入文字" maxLength={voiceNoteLimit} rows={2} value={caption}
           disabled={!idle||disabled} placeholder="核对字幕或输入文字" onChange={e=>edit(e.target.value)}/>
         {input.length>voiceQuestionLimit&&!live&&<small>长段已留在通话中，请分段提问。</small>}
-        {review&&!confirm&&!live?<div className="roomBar roomConsent">
+        {review&&!live?<div className="roomBar roomConsent">
           <label><input type="checkbox" checked={acknowledged} onChange={e=>ack(e.target.checked)}/>
             {review==='guest'?'对方同意，仅留匿名要点':'已核对，只有我说的话'}</label>
           <button onClick={clearCaption}>丢弃本段</button>
         </div>:null}
-        {confirm?<div className="roomBar">
-          <strong>停止当前任务和子任务？</strong>
-          <button onClick={()=>askStop(null)}>取消</button>
-          <button className="roomStop" disabled={!locked||task?.id!==confirm} onClick={stopTask}>确认停止任务</button>
-        </div>:<>
         <div className="roomBar">
           {s.os==='Windows'&&<>
             <button aria-pressed={muted} disabled={!room} onClick={()=>{if(!muted){closeInput();if(!live)clearCaption()}mute(!muted)}}>
@@ -551,10 +552,9 @@ export function VoiceRoom({s,locked,close,add}){
           </label>}
           {status==='speaking'&&(!listening||listening.out)&&<button onClick={stopOutput}><Volume2 size={15}/>停止朗读</button>}
           {['answering','decoding','starting'].includes(status)&&<button onClick={endTurn}>取消</button>}
-          {locked&&room&&<button onClick={stopTask}><CircleStop size={15}/>停止任务</button>}
+          {locked&&room&&task?.id&&<button key={task.id} title="停止本轮和所有子 Agent" disabled={!!stopping} onClick={stopTask}><CircleStop size={15}/>停止任务</button>}
           <button className="roomStop" onClick={hang}><PhoneOff size={15}/>挂断</button>
         </div>
-        </>}
         </>}
       </div>
     </>}

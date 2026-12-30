@@ -584,11 +584,11 @@ export class Scheduler{
     if(choice!=null)throw Error('该操作需要明确授权。')
     answer(yes===true)
   }
-  follow(id,last,kind,text,item,editor,omitMemory){
+  follow(id,last,kind,text,item,editor,omitMemory,expected){
     if(!id||id!==this.store.prefs.chat)throw Error('对话已切换。')
-    return this.followBound(id,last,kind,text,item,editor,undefined,omitMemory)
+    return this.followBound(id,last,kind,text,item,editor,undefined,omitMemory,undefined,expected)
   }
-  followBound(id,last,kind,text,item,editor,device,omitMemory,lookup){
+  followBound(id,last,kind,text,item,editor,device,omitMemory,lookup,expected){
     const e=this.get(id),c=e?.chat||this.store.get(id),t=c.turns.at(-1)
     if(t.workPermit&&e&&kind!=='remove')throw Error('本次授权仅限原任务。请先停止或等待结束。')
     if(t.chatSearch&&(['insert','promote'].includes(kind)||device&&kind==='queue'))throw Error('联网查询不能中途插入新关键词，请等查询结束。')
@@ -600,7 +600,9 @@ export class Scheduler{
     const hide=omitMemory===true||requestsPrivacy(text)
     c.followups??=[]
     const original=c.followups.find(i=>i.id===item)
-    if(['edit','promote','remove'].includes(kind)&&!original)throw Error('任务已变化，请重试。')
+    // A click refers to the version displayed, even when a later edit reused the ID.
+    if(kind==='promote'&&(c.paused||e?.job?.pending.size))throw Error('任务已变化，请重试。')
+    if(['edit','promote','remove'].includes(kind)&&(!original||expected!==undefined&&expected!==original.text))throw Error('任务已变化，请重试。')
     if(device&&(original&&original.device!==device||['insert','promote'].includes(kind)&&e?.job?.pending.size))
       throw Error('请核对设备或先完成当前审批。')
     if(kind==='edit'){

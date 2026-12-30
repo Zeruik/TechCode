@@ -31,6 +31,7 @@ test('questions never carry project IDs or a task capability, and a stop needs a
   jobs.c.chat.turns.push({id:'turn-2'})
   await assert.rejects(send('stopTask',{turn:'turn-1',confirmed:true}))
   await send('stopTask',{turn:'turn-2',confirmed:true})
+  await send('stopTask',{turn:'turn-2',confirmed:true}) // repeated click, one effect
   assert.deepEqual(stopped,['c'])
   await send('end')
   await assert.rejects(send('ask',{serial:2,text:'old'}))

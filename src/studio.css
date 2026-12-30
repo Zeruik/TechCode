@@ -58,7 +58,12 @@
 .followList>summary::before{content:'▸ ';display:inline-block;transition:transform .15s}
 .followList[open]>summary::before{transform:rotate(90deg)}
 .followList[open]>summary{margin-bottom:6px}
-.followList>div{display:flex;gap:7px;align-items:center}.followList .truncate{flex:1}
+.followList.single{padding-block:3px}
+.followList small{color:var(--sub);white-space:nowrap}
+.followList .recallQueued{font-size:12px;font-weight:600;color:var(--warm);padding:4px 6px;white-space:nowrap;border-radius:7px}
+.followList .recallQueued:hover{background:var(--hover)}
+.followList.single.live small{color:var(--warm)}
+.followList>div{display:flex;gap:7px;align-items:center}.followList .truncate{min-width:0;flex:1}
 .recording{display:inline-flex;align-items:center;border-radius:18px;background:var(--warmBg)}
 .stage>.dock{max-height:76vh;overflow:auto;flex-shrink:0}
 .approval{max-height:40vh}.approval .subject{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -88,7 +93,7 @@
 .dialog>header,.dialog .actionrow{position:sticky;background:var(--card);z-index:2}
 .dialog>header{top:0;box-shadow:0 -15px var(--card),0 6px var(--card)}
 .dialog .actionrow{bottom:0;padding-block:7px;box-shadow:0 16px var(--card)}
-@media(max-height:650px){.composerWrap:has(.approval) .context,.composerWrap:has(.approval) .followList{display:none}.stage .approval{max-height:calc(100vh - 275px);min-height:125px}.approval>.actionrow{gap:5px}.dock:has(.approval){padding-bottom:6px}}
+@media(max-height:650px){.composerWrap:has(.approval) .context{display:none}.stage .approval{max-height:calc(100vh - 275px);min-height:125px}.approval>.actionrow{gap:5px}.dock:has(.approval){padding-bottom:6px}}
 
 .dialog.plans{width:718px;display:flex;flex-direction:column;overflow:hidden;gap:12px;padding:19px 23px}
 .plans>header,.planToolbar,.plans>p{flex:none}.plans>header{box-shadow:none}

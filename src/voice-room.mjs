@@ -287,11 +287,13 @@ export class TalkService {
     }
     const last=()=>this.active(s.chat)
     if(a.kind==='stopTask'){
-      // Deliberate two-click stop. This command cannot be synthesized by ASR,
+      // The labelled stop button is the confirmation. This command cannot be synthesized by ASR,
       // model output, a saved note, or a mobile session.
       const entry=last()
       check(s.chat && a.confirmed===true && a.turn && entry?.chat?.turns?.at(-1)?.id===a.turn)
+      if(room.stoppedTurn===a.turn)return true
       this.stopTask(s.chat)
+      room.stoppedTurn=a.turn
       return true
     }
     if(a.kind==='interrupt'){

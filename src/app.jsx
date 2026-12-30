@@ -468,6 +468,13 @@ function App(){
     }catch(e){
       if(op==='updateInstall')M(m=>m?.type==='upgrade'?{...m,installIssue:e.message}:m)
       else notify(e.message)
+      // A rejected click must leave the draft intact and show the latest queue.
+      if(op==='follow'&&a?.item){
+        const latest=await call('init').catch(()=>null)
+        if(latest?.chat!==a.id||latest.current?.turns.at(-1)?.id!==a.turn)return
+        S(prev=>prev.chat!==a.id||prev.current?.turns.at(-1)?.id!==a.turn||prev.current.followups!==s.current?.followups
+          ?prev:{...prev,current:{...prev.current,paused:latest.current.paused,followups:latest.current.followups}})
+      }
     }
   }
   async function startDesktop(){
@@ -761,7 +768,7 @@ function App(){
     if(!fitsQueuedDraft(draft,q.text)){notify('草稿已达到字数限制');return}
     takeDraft(draftKey)
     try{
-      if(!await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id}))return
+      if(!await act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id,expected:q.text}))return
       if(q.omitMemory)hideTurn(true)
       D(v=>[v,q.text].filter(Boolean).join('\n'))
       if(chatRef.current===s.chat){
@@ -786,18 +793,27 @@ function App(){
   const suggestion=!locked&&!draft&&!media.length&&!uploads.busy&&!files.length&&!chosen.length&&!current?.followups?.length&&nextPrompt(current?.turns.at(-1),tr)
   const turnGoal=current?.turns.findLast(t=>t.goal)
   const openGoal=()=>M({type:'goal'})
+  async function saveQueueEdit(){
+    if(modal?.type!=='queueEdit'||!modal.text.trim())return
+    if(await act('follow',{...modal,kind:'edit'}))M(view=>view===modal?null:view)
+  }
+  const queueTask=current?.turns.at(-1)
+  const queueBound=locked&&!!(queueTask?.workPermit||queueTask?.companion)
+  const canInsertQueue=locked&&!queueBound&&!current?.paused&&!s.pending.length&&!queueTask?.chatSearch
+  const queueRows=current?.followups?.map((q,i)=><div key={q.id}>
+      <small>{tr(locked&&!current.paused?'排队中':'已暂停')}{current.followups.length>1?' '+(i+1):''}</small><span className="truncate" title={q.text}>{q.omitMemory&&tr('不计入记忆')+' · '}{q.text}</span>
+      {canInsertQueue&&<IconBtn icon={CornerUpRight} size={14} label="插入" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'promote',item:q.id,expected:q.text,text:q.text})}/>}
+      <IconBtn icon={Pencil} label="编辑" size={14} disabled={queueBound} onClick={()=>M({type:'queueEdit',id:s.chat,turn:current.turns.at(-1).id,item:q.id,expected:q.text,text:q.text})}/>
+      <button type="button" className="recallQueued" aria-label={tr('取回消息')} title={tr('取回消息')} disabled={!!takingDraft||submitting||!!dictating} onClick={()=>retrieveQueued(q)}>{tr('取回')}</button>
+      <IconBtn icon={X} size={14} label="取消消息" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id,expected:q.text})}/>
+    </div>)
   const compose=<div className={'composerWrap width '+(!current?'welcomeBox':'')}>
     {!s.pending.length&&<GoalBadge turn={turnGoal} open={openGoal}/>}
     {!modal&&!locked&&/^\/[^\s/\\]{0,72}$/.test(draft)&&<Commands tools={s.os==='Windows'} {...{area,draft,D,focus,act,skills,modal:M}}
       word={local&&connected&&['ollama','compatible'].includes(s.localService?.kind)&&!s.localService.chatOnly&&mode==='review'&&!files.length&&!chosen.length&&!media.length&&!uploads.busy}/>}
-    {current?.followups?.length>0&&<details className={'followList'+(locked?' live':'')}><summary title={current.followups.map(q=>q.text).join(' · ').slice(0,4000)}>{locked&&!current.paused?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}<span className="followPreview queuedPeek truncate" dir="auto">{'· '+current.followups[0].text}</span></summary>
-      {current.followups.map((q,i)=><div key={q.id}>
-      <small>{locked&&!current.paused?'排队':'已暂停'} {i+1}</small><span className="truncate" title={q.text}>{q.omitMemory&&tr('不计入记忆')+' · '}{q.text}</span>
-      {locked&&<IconBtn icon={CornerUpRight} size={14} label="插入" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'promote',item:q.id,text:q.text})}/>}
-      <IconBtn icon={Pencil} label="编辑" size={14} onClick={()=>M({type:'queueEdit',id:s.chat,turn:current.turns.at(-1).id,item:q.id,text:q.text})}/>
-      <IconBtn icon={ListPlus} label="取回消息" size={14} disabled={!!takingDraft||submitting||!!dictating} onClick={()=>retrieveQueued(q)}/>
-      <IconBtn icon={X} size={14} label="取消消息" onClick={()=>act('follow',{id:s.chat,turn:current.turns.at(-1).id,kind:'remove',item:q.id})}/>
-    </div>)}</details>}
+    {current?.followups?.length===1&&<div className={'followList single'+(locked?' live':'')}>{queueRows}</div>}
+    {current?.followups?.length>1&&<details className={'followList'+(locked?' live':'')}><summary title={current.followups.map(q=>q.text).join(' · ').slice(0,4000)}>{locked&&!current.paused?tr('排队中'):tr('已暂停')} · {current.followups.length+' '+tr('条消息')} · {tr('展开查看')}<span className="followPreview queuedPeek truncate" dir="auto">{'· '+current.followups[0].text}</span></summary>
+      {queueRows}</details>}
     {locked&&s.pending.length>0&&<Approval key={s.chat+'/'+s.pending[0].callId} q={s.pending[0]} chat={s.chat} turn={s.current.turns.at(-1).id} more={s.pending.length-1} act={act} replies={replies.current}
       grant={request=>M({type:'grant',request,scope:scope(s)})}/>}
     <>
@@ -1073,9 +1089,13 @@ function App(){
     {modal?.type==='timed'&&<Timetable initial={modal.initial} s={s} act={act} close={closeModal}/>}
     {modal?.type==='ext'&&<Extensions go={M} initial={modal.name} s={s} act={act} chosen={chosen} onChange={C} close={closeModal} notify={notify}/>}
     {modal?.type==='queueEdit'&&<Dialog title="编辑" close={closeModal} styleName="rename">
-      <textarea className="queueEdit" autoFocus value={modal.text} maxLength={24000} onChange={e=>M({...modal,text:e.target.value})}/>
+      <textarea className="queueEdit" autoFocus onKeyDown={e=>{
+        if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.nativeEvent.isComposing&&!e.repeat){
+          e.preventDefault();saveQueueEdit()
+        }
+      }} value={modal.text} maxLength={24000} onChange={e=>M({...modal,text:e.target.value})}/>
       <footer><button className="btn" onClick={closeModal}>取消</button>
-        <button className="btn primary" disabled={!modal.text.trim()} onClick={async()=>{if(await act('follow',{...modal,kind:'edit'}))closeModal()}}>保存</button></footer>
+        <button className="btn primary" disabled={!modal.text.trim()} onClick={saveQueueEdit}>保存</button></footer>
     </Dialog>}
     {modal?.type==='queue'&&<Queue s={s} act={act} close={closeModal}/>}
     {modal?.type==='search'&&<SearchDialog s={s} close={closeModal} act={act} workspace={code?project:undefined}/>}
