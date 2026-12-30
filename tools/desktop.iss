@@ -7,8 +7,8 @@ AppPublisherURL=https://github.com/Zeruik/TechCode
 AppSupportURL=https://github.com/Zeruik/TechCode/issues
 AppUpdatesURL=https://github.com/Zeruik/TechCode/releases/latest
 VersionInfoCopyright=Copyright (C) 2026 TechABJ (@Zeruik)
-AppVersion=3.2.3
-AppVerName=TechCode 3.2.3
+AppVersion=3.2.4
+AppVerName=TechCode 3.2.4
 DefaultDirName={code:DefaultTechCodeDir}
 DefaultGroupName=TechCode
 LicenseFile=..\assets\agreement.txt
@@ -20,7 +20,7 @@ UsePreviousTasks=yes
 UsePreviousLanguage=no
 UsePreviousPrivileges=no
 OutputDir=..\out
-OutputBaseFilename=TechCode-3.2.3-x64-Setup
+OutputBaseFilename=TechCode-3.2.4-x64-Setup
 SetupIconFile=..\assets\techcode.ico
 WizardImageFile=..\assets\setup.png
 WizardSmallImageFile=..\assets\installer.png
@@ -52,6 +52,7 @@ Source: "..\assets\techcode.ico"; DestDir: "{app}"; DestName: "{#ShortcutIcon}";
 Source: "..\assets\agreement.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
+Name: "{userprograms}\TechCode - 离线历史审阅"; Filename: "{app}\TechCode.exe"; Parameters: "--offline-history"; IconFilename: "{app}\{#ShortcutIcon}"; WorkingDir: "{app}"; Tasks: startmenu
 Name: "{userprograms}\TechCode"; Filename: "{app}\TechCode.exe"; IconFilename: "{app}\{#ShortcutIcon}"; WorkingDir: "{app}"; AppUserModelID: "local.techcode.desktop"; Tasks: startmenu
 Name: "{userdesktop}\TechCode"; Filename: "{app}\TechCode.exe"; IconFilename: "{app}\{#ShortcutIcon}"; WorkingDir: "{app}"; AppUserModelID: "local.techcode.desktop"; Tasks: desktopicon
 

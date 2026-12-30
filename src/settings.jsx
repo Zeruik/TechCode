@@ -185,7 +185,7 @@ export function Preferences({s,tabTo,close,theme,connect,notify,act}){
       <p className="fine">根据第一条消息，用本轮模型为新对话和未命名的项目起标题。会额外使用少量 Token，云端按用量计费。手动命名或右键重命名后，AI 不会再改名。项目路径保持不变。</p>
       <hr/>
       <label className="toggle"><input type="checkbox" checked={s.autoModels} onChange={e=>act('auto',{value:e.target.checked})}/>自动更新云端模型目录</label>
-      <p className="fine">只看本机历史时，请完全退出，再用启动参数 <code>--offline-history</code> 打开。此模式不连接本地或云端模型。</p>
+      <p className="fine"><b>离线历史审阅</b> {' · '}完全退出后，使用 --offline-history 启动。只读历史，不连接模型，不执行定时任务。</p>
       <p className="fine">每周核对已配置账户，错过后下次启动补查。失败会保留列表并重试。可随时手动刷新，不会切换当前模型。</p>
     </div>
     <div className="fieldTitle">运行环境</div>

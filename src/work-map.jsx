@@ -16,14 +16,14 @@ function name(n){
   if(['tool','JsonCheck','TextStats'].includes(n.kind))return tr('工具调用')
   return tr(toolName(n.kind==='WebSearch'?'Search':n.kind))
 }
-export function ProgressMap({turn,manual=false}){
+export function ProgressMap({turn,manual=false,history=false}){
   const map=workMap(turn,{manual,limit:100})
   if(!map||manual!==(map.reason==='manual'))return null
   const title=labels[map.phase]||labels.unknown
   return <details className="workMap">
     <summary><ChevronRight size={14}/><Workflow className="joinIcon" size={14} aria-hidden/><b>{tr('工作图')}</b>
       {reasons[map.reason]&&<span className="mapWhy">{tr(reasons[map.reason])}</span>}
-      <span>{tr(title)}</span>
+      <span>{history?tr('历史快照'):tr(title)}</span>
       {!!map.check&&<span className="mapWarn">! {tr('待核实')} {map.check}</span>}
     </summary>
     {!!map.nodes.length&&<ol aria-label={tr('执行记录')} tabIndex={0}>

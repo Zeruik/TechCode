@@ -66,7 +66,7 @@ test('invalid record remains intact and never becomes an empty successful run',t
   const {file,data,id}=sample(t)
   const read=openHistory(data)
   fs.writeFileSync(file,'{')
-  assert.deepEqual(read('historyList'),{rows:[],skipped:1})
+  assert.deepEqual(read('historyList'),{language:'zh-CN',rows:[],skipped:1})
   assert.throws(()=>read('historyRead',{id}))
   assert.equal(fs.readFileSync(file,'utf8'),'{')
 })

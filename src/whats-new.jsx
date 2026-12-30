@@ -17,6 +17,9 @@ export function WhatsNew({close,go,computer,startDesktop}){
         <img src="./xiaohong.webp" width="72" height="62" alt="" draggable="false"/>
       </div>
       <ul>
+        <Feature icon={FileSearch} title="离线历史审阅">
+          完全退出后，使用 --offline-history 启动。只读历史，不连接模型，不执行定时任务。
+        </Feature>
         <Feature icon={FileSearch} title="核对进度">
           只核对原任务，不会重复执行。
         </Feature>

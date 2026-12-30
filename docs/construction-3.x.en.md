@@ -8,6 +8,13 @@ Use the tasks below to check an installation. We track code checks, emulators, d
 - What has finished, and where can I inspect the result?
 - What still needs verification after a stop, disconnection or handoff?
 
+## 3.2.4 · Offline review checks
+
+1. Open synthetic history in the reader. Switch from a chat with two calls to an archived chat and check that the work map follows the selection.
+2. Expand the receipt. Expect one verified file and one unresolved result. Invalid records must not claim verification. Model names come from history.
+3. Reopen and compare messages, operation IDs and transcript bytes. The reader must refuse refresh, resubmission, approval and writes.
+4. Close the reader and launch normally to check progress. Attachment previews, branch expansion and live checks are outside the reader.
+
 ## 3.2 · One ongoing conversation
 
 ### Start on a phone

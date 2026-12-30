@@ -107,7 +107,7 @@ export function ExecutionReceipt({turn:t,history=false}){
   return <details className="executionReceipt">
     <summary aria-label={t.companion?'手机发起 · 执行凭证':'执行凭证'}><ChevronRight size={12}/><span>展开详情</span><span>收起详情</span></summary>
     <div>
-      {history?<span>历史模型 · {typeof t.model==='string'?t.model:'未记录'}</span>:localRoute(t)?<span>{localRoute(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
+      {history?<span>{tr('模型')} · {typeof t.model==='string'?t.model:tr('未提供')}</span>:localRoute(t)?<span>{localRoute(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
       {!history&&!localRoute(t)&&<span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>}
       {t.tokens&&<span>输入 {t.tokens.input.toLocaleString()} · 输出 {t.tokens.output.toLocaleString()} Token</span>}
       {!valid?<span>{tr('结果待核对')}</span>:<>
@@ -123,7 +123,7 @@ export function ExecutionReceipt({turn:t,history=false}){
           {f.state==='verified'&&<>{Number.isFinite(f.bytes)?' · '+f.bytes+' B':''}<br/>SHA-256 <code>{f.sha256}</code></>}
         </span>)}
       </>}
-      <ProgressMap turn={t} manual/>
+      <ProgressMap turn={t} manual history={history}/>
     </div>
   </details>
 }

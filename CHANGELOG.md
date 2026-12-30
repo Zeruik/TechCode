@@ -2,6 +2,10 @@
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [English archive](docs/releases/3.x.en.md)
 
+## 3.2.4 · 离线历史审阅 / Offline history
+
+[使用与核对凭证](docs/releases/3.x.md) · [Review saved evidence](docs/releases/3.x.en.md)
+
 ## 3.2.0 · 一条对话，接着做 / Pick up the conversation
 
 - 电脑和 Android 升级后，打开手机默认回到对话。多部获准手机在同一共享范围沿用一条主对话。换模型保留对话，原有记录仍可查。普通消息按当前授权直接发，自动判断日常问答、公开查询或项目工作。旧消息支持复制、编辑后重发和重试。

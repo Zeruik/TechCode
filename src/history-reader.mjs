@@ -34,16 +34,25 @@ export function openHistory(data){
         if(!uuid.test(id))continue
         try{
           const c=load(id)
-          rows.push({id,title:typeof c.title==='string'?c.title:'未命名对话',archived:!!c.archived,
+          rows.push({id,title:typeof c.title==='string'?c.title:'',archived:!!c.archived,
             updated:Number.isFinite(c.updated)?c.updated:0})
         }catch{skipped++}
       }
-      return {rows:rows.sort((a,b)=>b.updated-a.updated),skipped}
+      let language='zh-CN'
+      try{
+        const prefs=check(path.join(data,'preferences.json'),true)
+        const saved=JSON.parse(fs.readFileSync(prefs,'utf8')).language
+        if(typeof saved==='string')language=saved
+      }catch{} // Missing preferences must not prevent reading valid records.
+      return {language,rows:rows.sort((a,b)=>b.updated-a.updated),skipped}
     }
     if(op==='historyRead'){
       const c=load(args?.id)
       return c.turns.map(t=>{
         const out=pick(t,'id prompt model status execution runNeedsReview end requests companion')
+        if(t.goal)out.goal={steps:{length:t.goal.steps?.length}}
+        if(t.wordProgress)out.wordProgress={total:t.wordProgress.total}
+        out.media={length:t.media?.length};out.files={length:t.files?.length}
         out.error=typeof t.error==='string'?t.error:undefined
         out.items=itemsForView(t.items??[])
         out.artifacts=Array.isArray(t.artifacts)?t.artifacts.map(f=>pick(f,'file sha256 bytes callId verified')):[]
