@@ -1,0 +1,9 @@
+# TechCode W: finite visible-receipt corpus and research code
+
+**Version 1: partial research artifact.** This package is limited to the W visible-receipt transfer portion of the TechCode study. It is not the complete paper artifact, runnable independent reproduction, native TechCode application, or external replication. It includes five original research source/controller files, eight frozen synthetic visible projection streams, their public-input lock, and a separately authored neutral input generator that has been statically reviewed but not executed for this artifact.
+
+The frozen streams contain eight headers, 52 append events and 36 queries. Earlier actual internal experiments processed 88 responses per reference/candidate arm (three arms, 264 total). No raw experiment outputs, hidden evaluator truth, original DOCX files, private environment paths, or author credentials are included in the archive. The historical input lock retains its original predecessor digests for custody; the underlying full acquisition and hidden-effect study are outside this archive. A new independent evaluator, portable execution isolation, and complete actual reproduction remain needed. The neutral generator produces only declared synthetic data and does not reproduce original DOCX effects.
+
+Use MANIFEST.json to verify exact relative-path sizes and SHA-256 for the 15 payload files. Do not treat the historical tool label in the synthetic data as proof of a new native tool operation. Actual figures and paper-wide evidence are outside this component.
+
+Rights: Xin Hu, TechABJ / Zeruik. Original software in source/, driver/ and the neutral input generator is licensed under MIT (LICENSE-code); original synthetic data in public/ is licensed under CC BY 4.0 (LICENSE-data.txt). No third-party datasets or binaries are included. This component is not a complete research archive.
