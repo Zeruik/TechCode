@@ -26,3 +26,11 @@ time{font-variant-numeric:tabular-nums;margin-left:.3rem}
 @media(max-width:620px){article{grid-template-columns:1fr;gap:0;padding:1.4rem 0}header{gap:.55rem;font-size:.8rem}nav a{padding:0 .9rem}b{font-size:1rem}}
 @media(max-width:290px),(max-height:420px){nav{position:static}}
 .receiptPreview{display:block;width:100%;max-width:46rem;height:auto;border:1px solid var(--line);border-radius:12px;margin:12px 0}
+
+.flowPreview{display:grid;grid-template-columns:minmax(0,1fr) 23%;gap:5%;align-items:center;margin:1.7rem 0;padding:clamp(1rem,4vw,2.4rem);border:1px solid var(--line);border-radius:1.4rem;scroll-margin-top:6rem}
+.flowPreview small{color:var(--red);font-weight:650}
+.flowPreview h2{font-size:clamp(1.5rem,4vw,2.15rem);letter-spacing:-.03em;line-height:1.22;margin:.45rem 0}
+.flowPreview p{margin:.9rem 0}
+.flowPreview img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px}
+.flowPreview .stageNotice{font-size:.9rem;color:var(--soft);margin-bottom:0}
+@media(max-width:650px){.flowPreview{grid-template-columns:1fr;gap:1.25rem}.flowPreview .phoneShot{width:55%;justify-self:center}}
