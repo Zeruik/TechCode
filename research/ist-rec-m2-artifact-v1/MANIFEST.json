@@ -1,0 +1,70 @@
+{
+  "files": [
+    {
+      "bytes": 1082,
+      "path": "LICENSE-code",
+      "sha256": "69a1bed2aab355797572df76b1f0beda559a6ea3dab8b4ff07520a7e45254105"
+    },
+    {
+      "bytes": 549,
+      "path": "LICENSE-data.txt",
+      "sha256": "59d6e555c6a1e5af9d9f77050c2f071c900217ed98f5134394eb61519a7cfcfc"
+    },
+    {
+      "bytes": 1788,
+      "path": "README.md",
+      "sha256": "e37a647129be7c3c311372c8fa4e495165ac6c61c855831cd4a2f711cfd14f87"
+    },
+    {
+      "bytes": 43293,
+      "path": "data/H1-dense.jsonl",
+      "sha256": "9b702c649e607ca2fe089462db342a3730662bc80b7d10390217c899f368fa9c"
+    },
+    {
+      "bytes": 41387,
+      "path": "data/H1-sparse.jsonl",
+      "sha256": "08b65efdb7d205013cbb9dd3553fecdde1c864167060339ccd59e4b9d9f3c87c"
+    },
+    {
+      "bytes": 44954,
+      "path": "data/H2-dense.jsonl",
+      "sha256": "09725840419a9aa93230ae26357de31fbb0125375b83ef8d1c842a993258a436"
+    },
+    {
+      "bytes": 43048,
+      "path": "data/H2-sparse.jsonl",
+      "sha256": "4e1282664b28e8f8757978c0e9c409b38060e782bad3b86d23707ae7b57f00e5"
+    },
+    {
+      "bytes": 1163,
+      "path": "data/public-manifest.json",
+      "sha256": "2490cb3101417e5742bd7ebca155f3ed1f5ce8c900cef59ee451759446a52a33"
+    },
+    {
+      "bytes": 3723,
+      "path": "driver/driver.py",
+      "sha256": "6baefb5f6670a68ac775dd922a12dc7a50b38fc0460667e741de7fea06b04b74"
+    },
+    {
+      "bytes": 31295,
+      "path": "source/candidate.py",
+      "sha256": "9b89011118acf2da33f6a0455532237083b85d6f674df267aa17b6b766149a26"
+    },
+    {
+      "bytes": 7192,
+      "path": "source/public_generator.py",
+      "sha256": "97d696509e0aeced48bfa7c08bb201de7645032a32b872f440c72ed71eec448a"
+    },
+    {
+      "bytes": 30454,
+      "path": "source/reference.py",
+      "sha256": "87e4206e3a160d7d16107a0af88df66806e714a8e1c46c47d6d7f446aef5eeb5"
+    }
+  ],
+  "licenses": {
+    "research_code": "MIT",
+    "synthetic_data": "CC-BY-4.0"
+  },
+  "schema": "TC-REC-M2-partial-artifact/1",
+  "scope": "original synthetic public fixture input and source only"
+}
