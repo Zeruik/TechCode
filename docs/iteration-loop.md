@@ -782,3 +782,11 @@
 - 复验用 node tools/build.mjs 后运行 node tests/receipt-view-desktop.mjs。Windows 隐藏 Electron、独立 Store 合成历史，实际展开凭证与工作图，读取渲染文字。7/7 通过，包含一致、核验失败、错配、未完成、损坏、重复、同轮混合。混合组收到 3/3，已验证 1，核验未通过 1，第三份待核实。未知组收到 0/1。损坏组无节点、计数或文件详情。
 - node --test tests/receipt-presentation.test.mjs tests/receipt-presentation-map.test.mjs tests/work-map.test.mjs tests/i18n.test.mjs 共 23/23，含 R01–R12。隔离证据 qa/continuity/u1-render-01 下 build-final.log、final.log、unit.log。ui.js SHA-256 baccb4caf4bb52a412710806ae3c13fbfb103491efafabdfa1d9c8f4158d86d5。
 - 仅验证合成历史的桌面显示。未运行论文实验、实际模型、文件写入核验、移动端或安装包。无存储迁移。回滚可单独 revert 本节所在提交并重编译。正式 3.2.3 保持不变。
+
+## 2026-12-30｜离线历史审阅，源码里程碑
+
+- 基线 e6c9285。默认关闭。完全退出后以 TechCode.exe --offline-history 启动，关闭后不带该参数恢复普通启动。设置中的自动目录更新附近提供入口说明。普通实例已运行时不会热切换，也不表示已有连接被断开。
+- 构建入口改由 desktop-entry 分流。离线分支不初始化普通主进程、凭据、目录、定时器或恢复执行器。仅允许列出及读取安装目录 Data/chats 的已保存记录。使用独立内存会话，显示历史快照与原工作图、凭证。没有模型列表。未恢复的运行中记录保持原样，禁止重提、审批或写回，下一次正常启动仍按原有规则处理。未迁移的旧目录、分支引用展开、附件预览及实时文件复核不在本切片。
+- Node 22.23.2。读取锁和本地包清单，206 份已安装包清单中 hono 实际 4.13.23，锁为 4.13.28，来源为 MCP SDK 依赖。仅核版本，不代表包内容完整性证明。没有修改依赖或执行第三方包。专项仅用 Node 内置模块、项目纯逻辑、合成历史与窗口替身。
+- node --test tests/history-mode.test.mjs tests/receipt-presentation.test.mjs tests/receipt-presentation-map.test.mjs tests/work-map.test.mjs 共 25/25。覆盖默认入口、离线入口、启动失败不回退、拒绝刷新/模型/定时/写入操作、历史重读字节不变、部分回复和未确认回执、损坏记录。首次入口替身测试因已缓存模块未被替换失败，改用独立模块标识后通过。只验证启动路由及替身行为，未测实际网络流量。
+- 下一步在依赖一致的独立构建环境核对普通与离线包启动、单实例提示、渲染、历史切换、待恢复任务及零模型请求。未启动真实 GUI、服务或安装器，未签名发布。撤回本提交即可恢复原入口，无历史数据迁移。

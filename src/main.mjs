@@ -1,3 +1,4 @@
+import {historyOnly} from './history-mode.mjs'
 import {destinationMatches} from './phone-route.mjs'
 import {chooseVideoCopy} from './video-io.mjs'
 import {expressionChange} from './expression.mjs'
@@ -1804,6 +1805,7 @@ if(!app.requestSingleInstanceLock())app.quit()
 else{
   let opening
   const launch=async(argv)=>{
+    if(historyOnly(argv)){dialog.showErrorBox('未进入离线审阅','TechCode 仍在正常运行。请完全退出后再使用 --offline-history 启动。');return}
     const id=windows?launchId(argv):null
     if(id!==null){
       try{

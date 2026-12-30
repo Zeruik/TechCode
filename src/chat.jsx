@@ -101,14 +101,14 @@ function WriteCheck({turn,s,locked,notify}){
   </section>
 }
 
-function ExecutionReceipt({turn:t}){
+export function ExecutionReceipt({turn:t,history=false}){
   const {valid,total,received,verified,changed,failed,denied,unknown,ambiguous}=receiptSummary(t)
   const signed=valid?receiptArtifactRows(t):[]
   return <details className="executionReceipt">
     <summary aria-label={t.companion?'手机发起 · 执行凭证':'执行凭证'}><ChevronRight size={12}/><span>展开详情</span><span>收起详情</span></summary>
     <div>
-      {localRoute(t)?<span>{localRoute(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
-      {!localRoute(t)&&<span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>}
+      {history?<span>历史模型 · {typeof t.model==='string'?t.model:'未记录'}</span>:localRoute(t)?<span>{localRoute(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
+      {!history&&!localRoute(t)&&<span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>}
       {t.tokens&&<span>输入 {t.tokens.input.toLocaleString()} · 输出 {t.tokens.output.toLocaleString()} Token</span>}
       {!valid?<span>{tr('结果待核对')}</span>:<>
         {total>0&&<span>{tr('收到回执')} {received} / {total} · {tr('已验证')} {verified}

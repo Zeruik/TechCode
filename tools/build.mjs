@@ -66,7 +66,7 @@ const expression=['ZH','EN'].map(tag=>{
 const helper=process.platform==='win32'&&process.argv.includes('--package')?
   (await import('./build-window-helper.mjs')).buildWindowHelper('build/windows'):null
 const results=await Promise.all([
-  esbuild.build({...common,entryPoints:['src/main.mjs'],define:{TECHCODE_SKYMOUSE:JSON.stringify(helper?.sha256||''),TECHCODE_EXPRESSION:JSON.stringify(expression),TECHCODE_SKILLS:JSON.stringify(skillDocs)},alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
+  esbuild.build({...common,entryPoints:['src/desktop-entry.mjs'],define:{TECHCODE_SKYMOUSE:JSON.stringify(helper?.sha256||''),TECHCODE_EXPRESSION:JSON.stringify(expression),TECHCODE_SKILLS:JSON.stringify(skillDocs)},alias:parserAlias,write:false,outfile:root+'/main.mjs',format:'esm',target:'node22',platform:'node',external:['electron'],
     banner:{js:"import {createRequire as _cr} from 'node:module';const require=_cr(import.meta.url);"}}),
   esbuild.build({...common,entryPoints:{ui:'src/app.jsx',quick:'src/quick.jsx',pet:'src/pet.jsx',monaco:'src/monaco.mjs',...workers},outdir:root,loader:{'.ttf':'dataurl'},jsx:'automatic',target:'chrome135',minify:true,
     define:{'process.env.NODE_ENV':'"production"'}}),

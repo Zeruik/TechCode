@@ -35,6 +35,7 @@ import {DraftMic,DictationStatus} from './voice-ui.jsx'
 import {useMedia,MediaTags,MediaPreview,AddMenu,ClipPane} from './media.jsx'
 import {clipName} from './attachments.mjs'
 import {visionFor} from './providers.mjs'
+import {HistoryView} from './history-view.jsx'
 import {Chat,Approval} from './chat.jsx'
 import {Agents} from './agents.jsx'
 import {agentRows} from './agent-history.mjs'
@@ -1113,4 +1114,4 @@ function App(){
     {toast&&<div role="status" className="toast">{toast}</div>}
   </div>
 }
-createRoot(document.getElementById('app')).render(<App/>)
+createRoot(document.getElementById('app')).render(location.protocol==='file:'&&location.hash==='#offline-history'?<HistoryView/>:<App/>)
