@@ -25,3 +25,4 @@ footer{font-size:.9rem;color:var(--soft);gap:0 1.6rem}
 time{font-variant-numeric:tabular-nums;margin-left:.3rem}
 @media(max-width:620px){article{grid-template-columns:1fr;gap:0;padding:1.4rem 0}header{gap:.55rem;font-size:.8rem}nav a{padding:0 .9rem}b{font-size:1rem}}
 @media(max-width:290px),(max-height:420px){nav{position:static}}
+.receiptPreview{display:block;width:100%;max-width:46rem;height:auto;border:1px solid var(--line);border-radius:12px;margin:12px 0}
