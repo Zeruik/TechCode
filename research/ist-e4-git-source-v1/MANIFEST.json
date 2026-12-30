@@ -1,0 +1,27 @@
+{
+  "files": [
+    {
+      "bytes": 1082,
+      "path": "LICENSE-code",
+      "sha256": "69a1bed2aab355797572df76b1f0beda559a6ea3dab8b4ff07520a7e45254105"
+    },
+    {
+      "bytes": 1180,
+      "path": "README.md",
+      "sha256": "1684a64cb6f97457495ee1f25a41cc2f2a0ef6dd54954a2d1292fc9016b8fb23"
+    },
+    {
+      "bytes": 2670,
+      "path": "source/git_adapter.py",
+      "sha256": "bd0c812b9745b86bb7f45f823f660de539f65491c9e8870792d8eb36146db42b"
+    },
+    {
+      "bytes": 3785,
+      "path": "source/spc.py",
+      "sha256": "3d9a3ca880859f02affa46527b5bef034034d19ab48b71e9516dbfaacc65dc7c"
+    }
+  ],
+  "license": "MIT",
+  "schema": "TC-E4-native-git-source-only/1",
+  "scope": "two exact original bounded source files only; no dataset or raw results"
+}
