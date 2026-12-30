@@ -37,9 +37,9 @@ export function ProgressMap({turn,manual=false}){
     </ol>}
     {map.phase==='unknown'?<p>{tr('操作结果待核对。请先检查文件或目标应用，再决定是否重试。')}</p>:
       <p>{tr('回执只说明工具已返回。文件读回一致才标为已验证。')}</p>}
-    <div className="mapFoot">
-      <span>{tr('执行记录')} · {map.nodes.length}{map.total>map.nodes.length?' / '+map.total:''} · {tr('已验证')} {map.verified||0}</span>
+    {map.verified!=null&&<div className="mapFoot">
+      <span>{tr('执行记录')} · {map.nodes.length}{map.total>map.nodes.length?' / '+map.total:''} · {tr('已验证')} {map.verified}</span>
       {!!map.at&&<span>{tr('最后更新')} {new Date(map.at).toLocaleTimeString(language())} · #{map.sequence}</span>}
-    </div>
+    </div>}
   </details>
 }

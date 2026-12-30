@@ -1,11 +1,11 @@
 // Pure view over a single run. A group denotes the siblings actually dispatched
 // by one Delegate, never a dependency inferred from proximity or model prose.
-import {runSummary,mayAffect,unconfirmedTool} from './run-projection.mjs'
+import {mayAffect} from './run-projection.mjs'
+import {receiptHistory,receiptActionState} from './receipt-presentation.mjs'
 
 const actionKinds=new Set(['Read','Glob','Grep','Write','Edit','Search','WebSearch','CreateOffice','CreateVideo','UseSkill','Bash',
   'Schedule','AskUser','GoalStatus','Browser','Computer','Environment','TextStats','JsonCheck','Delegate'])
 const write=k=>k==='Write'||k==='Edit'
-const receipt=/^[0-9a-f]{64}$/
 const demanding=/(?:核对|对比|比对|汇总|校对|合并|compare|cross.check|combine|reconcile)/iu
 const deliver=/(?:写成|输出|整理|报告|制表|并生成|导出|另存|修改|制作|生成|report|create|export|save as|produce)/iu
 const sources=/(?:[两二三四五六七八九多]|[2-9]\d*)\s*(?:份|张|组|个|章|页|段|表|本|源)|\b(?:two|three|multiple|[2-9]\d*)\s+(?:files?|sources?|sheets?|documents?)\b/iu
@@ -30,29 +30,11 @@ export function resolveJoin(nodes,join='all'){
   return {ready:satisfied,missing:satisfied?[]:missing.map(x=>x.id),optional}
 }
 
-function actionState(i,run,proof){
-  if(i.denied)return 'denied'
-  if(unconfirmedTool(i))return 'unknown'
-  if(i.failed)return 'failed'
-  if(!i.done){
-    if(['unknown','stopped','done','failed'].includes(run.phase)||i.end)return mayAffect(i.tool)?'unknown':'stopped'
-    if(i.askedAt&&i.denied==null&&run.phase==='waiting')return 'waiting'
-    return run.phase==='stopping'?'stopping':'running'
-  }
-  if(write(i.tool)&&proof?.file===i.summary){
-    return proof.verified===true&&typeof proof.sha256==='string'&&receipt.test(proof.sha256)?'verified':'changed'
-  }
-  if(i.tool==='CreateVideo'&&i.video?.frames>0&&receipt.test(i.video.sha256))return 'verified'
-  if(i.tool==='CreateOffice'&&(i.verifiedParagraphs>0||i.verifiedSlides>0)&&i.office&&receipt.test(i.office.sha256))return 'verified'
-  return 'received'
-}
 const incomplete=s=>['waiting','stopping','queued','running'].includes(s)
 const attention=s=>['unknown','changed','denied','failed','partial'].includes(s)
 const activeRank=s=>s==='waiting'?5:incomplete(s)?4:s==='unknown'||s==='changed'?3:attention(s)?2:1
 
-function build(t,run,tools){
-  const evidence=new Map()
-  if(Array.isArray(t.artifacts))for(const f of t.artifacts)if(f?.callId)evidence.set(f.callId,f)
+function build(t,run,tools,evidence){
   let sequence=run.revision,at=t.execution.events.at(-1).at
   const observed=(stamp)=>{if(Number.isSafeInteger(stamp)&&stamp>at)at=stamp}
   const rounds=new Map(),children=new Map()
@@ -79,7 +61,7 @@ function build(t,run,tools){
     keys.add(i.id)
     const id='a'+(index+1)
     const proof=evidence.get(i.id)
-    const state=actionState(i,run,proof)
+    const state=receiptActionState(i,run.phase,proof)
     observed(i.start);observed(i.askedAt);observed(i.end)
     sequence+=1+Number(!!i.done)+Number(!!i.askedAt)+Number(i.denied!=null)+Number(!!proof)
     const node={id,kind:actionKinds.has(i.tool)?i.tool:'tool',state}
@@ -121,17 +103,17 @@ function build(t,run,tools){
 export function workMap(t,{manual=false,limit=24}={}){
   try{
     if(!t.execution||t.borrowed)return
-    const tools=(t.items||[]).filter(i=>i?.kind==='tool')
+    const history=receiptHistory(t)
+    const tools=history.tools
     const reason=suggestMap(t,tools)
     if(!reason&&!manual)return
-    const run=runSummary(t.runNeedsReview?{id:t.id,execution:t.execution}:t)
-    if(t.runNeedsReview&&run)run.phase='unknown'
-    if(!run?.v)return {v:1,reason:reason||'manual',phase:'unknown',total:0,nodes:[],check:1}
-    const {nodes,at,sequence,broken}=build(t,run,tools)
+    const run=history.run
+    if(!history.valid||!run?.v)return {v:1,reason:reason||'manual',phase:'unknown',total:0,nodes:[],check:1}
+    const {nodes,at,sequence,broken}=build(t,run,tools,history.evidence)
     const keep=Math.min(200,Math.max(1,Math.floor(limit)||1))
     const order=nodes.length>keep?new Set([...nodes].reverse().sort((a,b)=>activeRank(b.state)-activeRank(a.state)).slice(0,keep)):null
     return {v:1,reason:reason||'manual',phase:broken?'unknown':run.phase,
-      at,sequence,total:nodes.length,check:nodes.filter(x=>attention(x.state)).length+Number(broken),
+      at,sequence,total:nodes.length,check:nodes.filter(x=>attention(x.state)).length+Number(broken)+history.ambiguous.size,
       verified:nodes.filter(x=>x.kind!=='role'&&x.state==='verified').length,
       nodes:order?nodes.filter(n=>order.has(n)):nodes}
   }catch{

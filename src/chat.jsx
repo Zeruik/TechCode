@@ -1,4 +1,5 @@
 import {unconfirmedTool,returnedTool,mayAffect,hasPluginReceipt} from './run-projection.mjs'
+import {receiptSummary,receiptArtifactRows} from './receipt-presentation.mjs'
 import {directLookup} from './direct-lookup.mjs'
 import {BringBack,DecisionList} from './branch-panel.jsx'
 import {logicKey} from './logic-runtime.mjs'
@@ -101,18 +102,27 @@ function WriteCheck({turn,s,locked,notify}){
 }
 
 function ExecutionReceipt({turn:t}){
-  const count=(t.items||[]).filter(i=>i.kind==='tool')
-  const failed=count.filter(i=>i.denied||i.failed&&!unconfirmedTool(i)).length
-  const unknown=count.filter(unconfirmedTool).length
-  const signed=t.artifacts?.filter(f=>f.sha256)||[]
+  const {valid,total,received,verified,changed,failed,denied,unknown,ambiguous}=receiptSummary(t)
+  const signed=valid?receiptArtifactRows(t):[]
   return <details className="executionReceipt">
     <summary aria-label={t.companion?'手机发起 · 执行凭证':'执行凭证'}><ChevronRight size={12}/><span>展开详情</span><span>收起详情</span></summary>
     <div>
       {localRoute(t)?<span>{localRoute(t)} · {tr('未调用模型')}</span>:<span>请求模型 · {t.model} · 思考 {effortLabels[t.effort]||t.effort||'默认'}</span>}
       {!localRoute(t)&&<span>服务返回型号 · {t.reported?.join('、')||'未提供'}{t.requests?' · 主模型 '+t.requests+' 次回复':''}</span>}
       {t.tokens&&<span>输入 {t.tokens.input.toLocaleString()} · 输出 {t.tokens.output.toLocaleString()} Token</span>}
-      {count.length>0&&<span>工具成功 {count.filter(returnedTool).length} / {count.length}{failed?' · 失败或拒绝 '+failed:''}{unknown?' · '+tr('结果待核对')+' '+unknown:''}</span>}
-      {signed.map(f=><span key={f.file}>写后核验 · {f.file} · {f.bytes} B<br/>SHA-256 <code>{f.sha256}</code></span>)}
+      {!valid?<span>{tr('结果待核对')}</span>:<>
+        {total>0&&<span>{tr('收到回执')} {received} / {total} · {tr('已验证')} {verified}
+          {changed?' · '+tr('核验未通过')+' '+changed:''}
+          {failed?' · '+tr('失败')+' '+failed:''}
+          {denied?' · '+tr('已拒绝')+' '+denied:''}
+          {unknown?' · '+tr('结果待核对')+' '+unknown:''}
+          {ambiguous?' · '+tr('待核实')+' '+ambiguous:''}</span>}
+        {total>0&&<small>{tr('回执只说明工具已返回。文件读回一致才标为已验证。')}</small>}
+        {signed.map((f,index)=><span key={index}>
+          {tr(f.state==='verified'?'已验证':f.state==='changed'?'核验未通过':'待核实')} · {f.file}
+          {f.state==='verified'&&<>{Number.isFinite(f.bytes)?' · '+f.bytes+' B':''}<br/>SHA-256 <code>{f.sha256}</code></>}
+        </span>)}
+      </>}
       <ProgressMap turn={t} manual/>
     </div>
   </details>
