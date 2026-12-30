@@ -1,0 +1,101 @@
+{
+  "files": [
+    {
+      "bytes": 1082,
+      "path": "LICENSE-code",
+      "sha256": "69a1bed2aab355797572df76b1f0beda559a6ea3dab8b4ff07520a7e45254105"
+    },
+    {
+      "bytes": 665,
+      "path": "LICENSE-data.txt",
+      "sha256": "35893e72043f6bd7ac684e9d3c1be97ff1419fac44fdc7cd7cd32d40f3eac26e"
+    },
+    {
+      "bytes": 1880,
+      "path": "README.md",
+      "sha256": "dc82e4f408f4041308127dc1583b3e8a2a14b7e721becceb464ce567de6975d1"
+    },
+    {
+      "bytes": 21042,
+      "path": "driver/driver.py",
+      "sha256": "9ef52111b9e9b2f8ae70d1457133fce6aabf2510b2a1feb18d11ee1657ae1cbe"
+    },
+    {
+      "bytes": 5148,
+      "path": "neutral-generator-source-only.py",
+      "sha256": "d9ca8a53b526a92527f0d4eb8660624151c02b5cefeb6c267c8f3ccf626c4c44"
+    },
+    {
+      "bytes": 4488,
+      "path": "public/T01.projection.jsonl",
+      "sha256": "2d60f41030e8b99fde1e316fcf14f22b0fdf83d9aa8f12e5fcf775ab70566427"
+    },
+    {
+      "bytes": 4488,
+      "path": "public/T02.projection.jsonl",
+      "sha256": "d87be0aa5672b969c76be2953b62abdd0e0fb27919571e2892bff19ad2ef70a9"
+    },
+    {
+      "bytes": 4488,
+      "path": "public/T03.projection.jsonl",
+      "sha256": "50d9b0d47ab24bd92f1111c88efe87bd511cf8e49fb55eade47eb14c1177d0b1"
+    },
+    {
+      "bytes": 4488,
+      "path": "public/T04.projection.jsonl",
+      "sha256": "955728b25e29a4b318107ea260fe125ffc23e3b81b8bb4505ce7b44d1958fd05"
+    },
+    {
+      "bytes": 4323,
+      "path": "public/T05.projection.jsonl",
+      "sha256": "e97214132a35709d2ad5018e1d4c72c66e048cd703dbf58c5af83ee1c5fe363a"
+    },
+    {
+      "bytes": 4323,
+      "path": "public/T06.projection.jsonl",
+      "sha256": "13be2c1bff43c9a5a96fce2e38256af5c89572a30c4580cc39b33211b293c9c2"
+    },
+    {
+      "bytes": 4323,
+      "path": "public/T07.projection.jsonl",
+      "sha256": "a3d6da282da2dbd2f067cb52cda69732a355f3c1a99d8ea0e0b7c889260fece9"
+    },
+    {
+      "bytes": 4323,
+      "path": "public/T08.projection.jsonl",
+      "sha256": "f61dd47c0a9a2d4a98641a0d15592be7ca21601cf77544860f812aa124c152e3"
+    },
+    {
+      "bytes": 1609,
+      "path": "public/public-lock.json",
+      "sha256": "8777dc80b0397393c133ec350be8315074f8037c8694bcb1b4c92c9e3c68ea68"
+    },
+    {
+      "bytes": 16877,
+      "path": "source/B1.py",
+      "sha256": "485387df44f67e59c8ba74d576e468af1669308605e088aa549248fd40853cd4"
+    },
+    {
+      "bytes": 15354,
+      "path": "source/B2.py",
+      "sha256": "ecbb545bece1c299e988da964473888314a3d5ef735f9b6dca099b583aaa9cd7"
+    },
+    {
+      "bytes": 17815,
+      "path": "source/C.py",
+      "sha256": "bc3258cd286d64bed626ad1af84a32fcd431d130630dd1e4d11c14440da31b51"
+    },
+    {
+      "bytes": 2402,
+      "path": "source/CA.py",
+      "sha256": "e3e8e285d1a7f0b897b3aacbbd4ee45ebadbe086ce6275380e3d94942e9527fd"
+    }
+  ],
+  "licenses": {
+    "original_code": "MIT",
+    "original_synthetic_data": "CC-BY-4.0"
+  },
+  "schema": "W-publication-candidate/v1",
+  "scope": "visible synthetic W receipt-transfer only",
+  "status": "partial release artifact; public URL only after actual repository publication"
+}
