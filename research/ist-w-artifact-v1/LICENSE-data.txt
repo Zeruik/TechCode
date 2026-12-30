@@ -1,0 +1,5 @@
+Copyright 2026 Xin Hu (TechABJ / Zeruik). The original synthetic visible-receipt example data in the public/ directory, including the accompanying protocol metadata, is licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+License: https://creativecommons.org/licenses/by/4.0/
+Legal code: https://creativecommons.org/licenses/by/4.0/legalcode
+Attribution: Xin Hu (TechABJ / Zeruik), TechCode W finite visible-receipt corpus, published version and repository link; identify changes if modified.
+This license does not cover external research data, third-party software, or materials outside the directory. The code uses the separate MIT license.
