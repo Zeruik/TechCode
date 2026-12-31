@@ -6,6 +6,7 @@ import * as fs from 'node:fs'
 import path from 'node:path'
 import {createPackage,extractFile} from '@electron/asar'
 import {reviewPayload} from './review-payload.mjs'
+import {packageNotices} from './package-notices.mjs'
 import {NtExecutable,NtExecutableResource} from 'pe-library'
 import {Data,Resource} from 'resedit'
 import {checkParser,parserAlias} from './check-parser.mjs'
@@ -87,12 +88,7 @@ legal+=fs.readFileSync('LICENSE.scope.md','utf8')+'\n'+fs.readFileSync('LICENSE'
 for(const name of ['cmaps/LICENSE','standard_fonts/LICENSE_FOXIT','standard_fonts/LICENSE_LIBERATION']){
   legal+='\npdfjs-dist/'+name+'\n'+fs.readFileSync('node_modules/pdfjs-dist/'+name,'utf8')+'\n'
 }
-for(const dir of used){
-  if(!fs.existsSync(dir))continue
-  const files=fs.readdirSync(dir).filter(k=>/^(LICENSE|LICENSE-CODE|LICENCE|COPYING|NOTICE|ThirdPartyNotices)(\..*)?$/i.test(k))
-  legal+=dir.split('node_modules/').pop()+'\n'
-  for(const file of files)legal+=fs.readFileSync(path.join(dir,file),'utf8')+'\n'
-}
+legal+=packageNotices(used)
 if(fs.existsSync('assets/lobehub-license.txt'))legal+=fs.readFileSync('assets/lobehub-license.txt','utf8')
 legal+='\nBrazilian Portuguese editor strings adapted from https://github.com/microsoft/vscode-loc\n'+fs.readFileSync('assets/vscode-loc-license.txt','utf8')
 fs.writeFileSync(root+'/NOTICE.txt',legal)
