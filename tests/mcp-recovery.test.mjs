@@ -200,6 +200,57 @@ test('missing initial task receipt and missing read status do not turn into a se
   assert.deepEqual(f.errors,[])
 })
 
+for(const partial of [false,true])test('failed watch remains unconfirmed after returning from a different workspace, partial='+partial,async t=>{
+  const f=await provider(t),h=local(t,f)
+  f.onGet=({res})=>res.destroy()
+  await h.launch(prompt)
+  const first=h.summary(),id=h.conversation().id
+  const other=mkdtempSync(join(f.root,'other-'))
+  // Returning to the same conversation does not revive the previous view.
+  f.onGet=({res})=>{
+    h.store.project(other)
+    h.store.open(id)
+    res.destroy()
+  }
+  await assert.rejects(h.check('watch',{waitId:randomUUID()}))
+  assert.ok(!h.summary().lookupFailed&&!h.summary().checked)
+  assert.equal(h.summary().operation,first.operation)
+  let reads=0
+  f.onGet=({res,reply,state})=>{
+    reads++
+    if(partial&&reads===1)return reply(state())
+    res.destroy()
+  }
+  await assert.rejects(h.check('watch',{waitId:randomUUID()}),/不会重新执行/)
+  assert.equal(reads,partial?2:1)
+  const calls=f.calls.length
+  h.store.project(other)
+  assert.equal(h.store.prefs.chat,null)
+  h.store.open(id)
+  assert.equal(f.calls.length,calls)
+  const returned=h.summary()
+  assert.equal(returned.operation,first.operation)
+  assert.ok(returned.unknown&&!returned.checked)
+  assert.equal(returned.lookupFailed,true,'show failed lookup instead of the old working state')
+  assert.equal(f.writes,0)
+  h.close()
+  const reopened=host(f.root)
+  f.closeHost=reopened.close
+  assert.equal(reopened.summary().lookupFailed,true)
+  assert.equal(reopened.summary().operation,first.operation)
+  assert.equal(f.calls.length,calls)
+  f.finish()
+  f.onGet=null
+  await reopened.check()
+  const result=reopened.summary()
+  assert.equal(result.operation,first.operation)
+  assert.ok(result.checked&&!result.lookupFailed&&!result.unknown)
+  assert.equal(result.response,label)
+  assert.equal(count(f,'tools/call'),1)
+  assert.equal(f.writes,1)
+  assert.deepEqual([...h.events,...reopened.events],['watch','watch','get'])
+})
+
 test('a confirmed readback clears the previous lookup failure without resubmitting',async t=>{
   const f=await provider(t),h=local(t,f)
   f.onGet=({res})=>res.destroy()
@@ -812,6 +863,7 @@ test('stopping a wait interrupts a pending read, does not cancel the job and can
   assert.equal(await h.check('stopWaiting',{waitId:old}),true)
   await waiting
   assert.equal(h.summary().unknown,true)
+  assert.ok(!h.summary().lookupFailed,'stopping a wait is not a failed lookup')
   f.onGet=async({reply,done})=>{
     f.late=await h.check('stopWaiting',{waitId:old})
     f.finish()

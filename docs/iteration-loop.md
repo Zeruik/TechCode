@@ -883,3 +883,12 @@ node tools/review-windows-upgrade.mjs "qa/old-build" "qa/new-build" upgrade "qa/
 - 用项目本地 React DOM 和产品卡片源码、最小模拟 DOM、合成工作中消息及固定时钟。独立运行 node qa/plugin-card-325.mjs 和 node qa/plugin-card-race325.mjs。到期前 1 ms 仍可核对，到期后显示结果未确认，无操作按钮。模拟唤醒后抢先点击也没有派发。延长期限、超长定时分段、取消待核对和已确认取消、无期限、卸载均通过，派发数为零。整个 chat.jsx 转换通过。夹具和日志仅本机保存。
 - 本机日志 SHA-256 按前后顺序为 card325-before.log 20fd6b36cfeeb2c6c3b56fa016d7fbcbfec5d79cee5984990a63ce2da784e40c、card325-after.log 39066b66189671fdeb8ee1bcf43259af361bdd998246d2733c703880925ca641、card325-race.log cfea7a1cdb9ce89c5cfb8645225382a83185a3c58860f42686ba9604dc6fe170。
 - 属于组件级实测，未启动安装版、外部插件或真实系统睡眠。可独立回退本次提交，无数据迁移。待实际签名候选在隔离环境验证静置和系统唤醒后的卡片、双端升级及安装失败回退。沿用原发行门槛，旧预封装未包含本修正。
+
+## TC-REL325-R2 · 切换工作区后保留等待失败的证据
+
+- 基线 becf871。队列显示活动任务，中断后的核对动作在原对话的插件卡。原先仅「核对进度」保存失败标记。「等待结果」首次读回断线后，切到另一空项目再返回，任务仍为未确认，卡片却只显示上次处理中，缺少核对失败提示。首轮失败日志 watch325-before.log。第一次修复后追加先成功读取一次进度、下一次断线的用例。此时本地记录版本已前进，仍遗漏标记，见 watch325-partial.log。
+- 仅调整 src/mcp-host.mjs 的核对失败保存。等待中断且结果未确认时保留核对失败标记，若已有新进度则一并保存。切换工作区后的迟到错误不得写入，主动停止等待不得标作核对失败。确认读回后清除旧提示，不改授权、队列或任务启动规则。
+- 隔离的本机模拟模型与插件，经 Scheduler、reconcilePlugin、Store.project/open 和重建 Store 验证。两种断线都先模拟请求途中切走再返回，迟到错误未写入。用户再次主动等待失败后，切换及重开仍显示同一操作编号及未确认，未增加请求。明确核对结果后，原操作仅提交一次，合成文件仅写一次。没有发现跨项目误用成功回执。
+- 运行 node --test --test-name-pattern="failed watch remains|stopping a wait interrupts|a confirmed readback clears" tests/mcp-recovery.test.mjs，4 项通过。另用本机 qa/plugin-card-watch325.mjs 渲染产品卡片，失败显示未确认及核对入口，成功后提示消失，渲染未派发请求。属于组件与合成服务验证，未运行 GUI 或操作外部服务。
+- 本地日志 SHA-256。watch325-before.log 76cfb50bc05c0f878a472654a5d1ec46d1174e2d270197a8f1411bcbe70fb4c6，watch325-partial.log 069011c665c279026e85908528b48d8f181a585773bff175607554a3b39c59af，watch325-verified.log a6ebe79cf103b67dec970ad8519d58340785906b63f2df01969401c26a00abee，watch325-render.log f5305770433cdc90a88a0e6d8ef0740350066713b5727996b77440118acff36f。
+- 可单独回退本次提交，沿用原记录字段，无格式迁移。后续在签名候选实点双工作区切换和重开，继续按原清单验安装、失败回退与双端配对。本轮没有签名、安装或发布。

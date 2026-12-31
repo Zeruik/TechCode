@@ -231,11 +231,12 @@ function target(store,a){
      mark.checked||!t.runNeedsReview||!['error','stopped'].includes(t.status)||!(!item.done||item.unconfirmed))throw invalid()
   return {chat,t,item,mark}
 }
-function commitCheck(store,a,service,row,payload){
+function commitCheck(store,a,service,row,payload,lookupFailed=false){
   const {chat,t,item,mark}=target(store,a)
   const terminal=done(row)
   const complete=terminal&&(!row.digest||payload?.result)
   item.mcpTask={...marker(row,service,mark.trust),checked:!!complete,checkedAt:Date.now()}
+  if(lookupFailed&&!complete)item.mcpTask.lookupFailed=true
   if(complete){
     // The interrupted run stays interrupted. Never restart its model, worker,
     // permissions or paused queue. Only reconcile this particular tool result.
@@ -365,8 +366,11 @@ export async function reconcilePlugin({store,a,scan,permitted,current,confirm,an
     if(probe&&!committing){
       let latest
       try{latest=probe.inspect()}catch{throw invalid()}
-      if(latest&&latest.revision>saved.revision)commitCheck(store,a,service,latest,payload())
-      else if(a.action==='get'&&e.code==='MCP_UNCONFIRMED'&&latest?.revision===saved.revision&&mark.revision===saved.revision){
+      // A watch can record progress before losing its next read. Keep both
+      // the newer revision and the failure, but never mark a deliberate stop.
+      const lookupFailed=e.code==='MCP_UNCONFIRMED'&&(a.action==='get'||(watch&&!control.signal.aborted&&!signal.aborted))
+      if(latest&&latest.revision>saved.revision)commitCheck(store,a,service,latest,payload(),lookupFailed)
+      else if(lookupFailed&&latest?.revision===saved.revision&&mark.revision===saved.revision){
         // Preserve the failed lookup, not the provider's error text. This
         // does not change the operation, receipt or last known remote state.
         const currentTarget=target(store,a)
