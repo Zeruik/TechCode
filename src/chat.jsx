@@ -36,9 +36,25 @@ function PluginCheck({item,turn,s,locked,act}){
     finally{setBusy(false)}
   }
   const m=item.mcpTask
+  // A quiet, disconnected chat may not render again before the receipt expires.
+  const deadline=m.checked?null:m.expires
+  const [,refreshExpiry]=useState(0)
+  const expired=deadline!=null&&deadline<=Date.now()
+  useEffect(()=>{
+    if(expired||!Number.isFinite(deadline))return
+    let timer
+    const update=()=>{
+      const remaining=deadline-Date.now()
+      if(remaining<=0)refreshExpiry(n=>n+1)
+      else timer=setTimeout(update,Math.min(remaining,2147483647))
+    }
+    update()
+    return()=>clearTimeout(timer)
+  },[deadline,expired])
   const dispatch=(action,waitId)=>act('checkPluginTask',{...scope(s),turn:turn.id,call:item.id,revision:m.revision,action,waitId})
   const check=async action=>{
     if(busy)return
+    if(deadline!=null&&deadline<=Date.now()){refreshExpiry(n=>n+1);return}
     const waitId=action==='watch'?crypto.randomUUID():undefined
     if(waitId)stop.current=()=>dispatch('stopWaiting',waitId)
     setBusy(action)
@@ -48,7 +64,6 @@ function PluginCheck({item,turn,s,locked,act}){
   useEffect(()=>()=>{stop.current?.()},[])
   const status=m.checked?({completed:tr('已取回插件结果'),failed:tr('插件任务失败'),cancelled:tr('插件已确认取消'),tool_error:tr('工具返回错误')})[m.status]:
     m.cancel?tr('已请求取消，结果待核对'):m.lookupFailed?tr('插件结果待核对'):m.status==='input_required'?tr('插件等待回复'):m.status==='working'?tr('上次核对时仍在处理'):tr('插件结果待核对')
-  const expired=!m.checked&&m.expires!=null&&m.expires<=Date.now()
   return <section className="inspectWrite pluginCheck" aria-busy={!!busy}>
     <header><I icon={Puzzle} size={15}/><b role="status">{busy==='watch'?tr('正在等待插件结果…'):expired?tr('插件记录已过期'):status}</b>
       <small>{item.tool.split('__').slice(2).join('__')} · #{item.id.slice(0,8)}</small>
