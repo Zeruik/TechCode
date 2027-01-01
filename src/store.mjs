@@ -6,7 +6,7 @@ import {NoteRecords} from './note-records.mjs'
 import {replaceFile} from './replace-file.mjs'
 import {createRun,recoverRun,markStorageFailure} from './run-state.mjs'
 import {expirePluginTickets} from './mcp-journal.mjs'
-import {hasPluginReceipt,presentedTurn} from './run-projection.mjs'
+import {hasPluginReceipt,presentedTurn,completedRun} from './run-projection.mjs'
 import fs from 'node:fs'
 import {indexWork} from './work-map.mjs'
 import {indexScope} from './scope-version.mjs'
@@ -430,7 +430,7 @@ export class Store{
   }
   branch(id,turn){
     const prior=this.get(id),index=prior?.turns.findIndex(t=>t.id===turn)
-    if(!prior||index<0||prior.turns[index].status!=='done')throw Error('请从已完成的回复创建分支。')
+    if(!prior||index<0||!completedRun(prior.turns[index]))throw Error('请从已完成的回复创建分支。')
     const c={id:randomUUID(),title:'对话分支 · '+turn.slice(0,6),titleSource:'manual',updated:Date.now(),
       provider:prior.provider,project:prior.project,standalone:prior.standalone,...cut(this,prior,index)}
     const {model,localService,relay,mode,lead,effort,team}=prior.turns[index]

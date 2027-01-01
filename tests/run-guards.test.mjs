@@ -13,6 +13,15 @@ import {TaskPort} from '../src/task-port.mjs'
 import {Store} from '../src/store.mjs'
 import {openHistory} from '../src/history-reader.mjs'
 import {Scheduler} from '../src/jobs.mjs'
+import {startGoal} from '../src/goals.mjs'
+import {finishFixture} from './fixture-finished.mjs'
+import {runAgent} from '../src/framework.mjs'
+import {historyFor} from '../src/context.mjs'
+import {indexNotes,effectiveNotes,updateNotes} from '../src/rolling-memory.mjs'
+import {transferPlan} from '../src/model-transfer.mjs'
+import {handoffTurns,phoneNotes} from '../src/phone-policy.mjs'
+import {executionView} from '../src/phone-continuity.mjs'
+import {accept,shareRows} from '../src/workflows.mjs'
 
 function queued(id='turn'){
   const turn={id,at:1,items:[],prompt:'synthetic',status:'queued',mode:'review'}
@@ -274,4 +283,249 @@ test('remember runs after validating the live waiting turn and its journal',asyn
     assert.equal(c.session,change==='none'?'completed':'original')
     assert.throws(remember,/审批请求已失效/)
   }
+})
+
+test('a changed goal file fails the task before the terminal event can certify it',async t=>{
+  const project=fs.mkdtempSync(path.join(os.tmpdir(),'techcode-goal-replay-'))
+  t.after(()=>fs.rmSync(project,{recursive:true,force:true,maxRetries:4}))
+  const file=path.join(project,'sample.txt')
+  const before='first'
+  fs.writeFileSync(file,before)
+  const goal=startGoal({text:'Check fixture',limit:1})
+  goal.receipts=[{file:'sample.txt',sha256:createHash('sha256').update(before).digest('hex'),bytes:before.length}]
+  const turn={id:'goal-turn',goal,at:1,items:[],prompt:'test',status:'queued',mode:'review'}
+  createRun(turn)
+  const c={...chat(turn),project}
+  const s=pool(async()=>{
+    fs.writeFileSync(file,'other')
+    return {session:'checked'}
+  })
+  await drain(s,c)
+  assert.equal(turn.status,'error')
+  assert.equal(goal.state,'paused')
+  assert.equal(goal.reason,'changed')
+  assert.equal(c.paused,true)
+  assert.equal(fs.readFileSync(file,'utf8'),'other')
+  assert.equal(runSummary(turn).phase,'failed')
+  assert.equal(turn.execution.events.at(-1).kind,'fail')
+})
+
+test('desktop and phone continue only checked completions; disputed rewrites retire only the matching path',()=>{
+  const goal=startGoal({text:'Check the next item',limit:1})
+  goal.state='paused'
+  const sample=(id,file,kind='Write')=>{
+    const evidence={file,bytes:1,sha256:'a'.repeat(64)}
+    const turn={id,at:1,items:[{kind:'tool',id:'call',tool:kind,summary:file,done:true,verifiedSlides:1,office:evidence,video:{...evidence,frames:2}},
+      {kind:'text',content:'This text alone is not proof.'}],artifacts:[{callId:'call',verified:true,...evidence}],
+      chatOnly:true,companion:'one',phoneRoute:1,sourceProvider:'local',prompt:'test',status:'done',mode:'review',goal}
+    createRun(turn)
+    for(const [kind,reason] of [['start','request'],['verify','result'],['pass','verified']])
+      assert(advanceRun(turn,kind,reason))
+    return turn
+  }
+  for(const kind of ['Write','Edit','CreateOffice','CreateVideo']){
+    const last=sample('final','same.txt',kind)
+    const c={id:'chat',provider:'local',project:'test-project',phoneHome:true,turns:[last],notes:[{turn:last.id,local:'remember'}]}
+    const dest=['local','offline']
+    const approved=transferPlan(c,dest)
+    assert.equal(approved.card.verified,1)
+    assert.equal(approved.card.unknown,false)
+    assert.equal(handoffTurns(c).length,1)
+    assert.equal(phoneNotes(c,{}),'remember')
+    const next={id:'next',phoneAuto:true,phoneRoute:1,companion:'two',carryText:true,sourceProvider:'local'}
+    const crossed=()=>executionView({...c,turns:[...c.turns,next]}).turns
+    assert.equal(crossed().length,2)
+    const resume=()=>startGoal({previous:goal.id,text:'continue',limit:1},c)
+    assert.equal(resume().previous,goal.id)
+    last.execution.events.at(-1).task='other'
+    const before=structuredClone(c)
+    const now=transferPlan(c,dest)
+    assert.notEqual(now.card.stamp,approved.card.stamp)
+    assert.equal(now.card.verified,0)
+    assert.equal(now.card.unknown,true)
+    assert.equal(now.data.turns[0].status,'error')
+    assert.equal(now.data.turns[0].carried.goal,undefined)
+    assert.equal(handoffTurns(c).length,0)
+    assert.equal(phoneNotes(c,{}),'')
+    assert.deepEqual(crossed().map(t=>t.id),['next'])
+    assert.throws(resume,/核对/)
+    assert.throws(()=>accept(c,last.id),/验收/)
+    assert.deepEqual(shareRows(c),[])
+    assert.deepEqual(c,before)
+    const prior=sample('first','SAME.txt')
+    const partial=sample('earlier','other.txt')
+    partial.status='error'
+    partial.runNeedsReview=true
+    partial.execution=undefined
+    c.turns.unshift(prior,partial)
+    const {data,card}=transferPlan(c,dest)
+    assert.equal(card.verified,1)
+    assert.equal(card.unknown,true)
+    assert.deepEqual(data.turns.at(-1).carried.files.map(r=>r.file),['other.txt'])
+    assert.equal(data.turns.at(-1).carried.goal,undefined)
+    assert.throws(resume)
+  }
+})
+
+test('a reopened disputed completion cannot leak through an old summary, project notes, fork or model transfer',t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'techcode-handoff-'))
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:4}))
+  const data=path.join(home,'data'),root=path.join(home,'sample')
+  fs.mkdirSync(root)
+  const db=new Store(data,root)
+  db.select('local','sample')
+  const c=db.begin('Synthetic contract check',[])
+  const row=c.turns[0]
+  const original='Claim-Fir52'
+  const file='only-this.txt'
+  row.items=[{kind:'tool',tool:'Write',id:'call',summary:file,patch:{},done:true},
+    {kind:'text',content:original+' '+'body '.repeat(1000)}]
+  row.goal={id:row.id,text:'assigned',state:'done',steps:[{state:'done',evidence:'Evidence-Ash59'}]}
+  finishFixture(row)
+  row.end=Date.now()
+  updateNotes(c,row,db.prefs)
+  const compact=(turns,force=false,saved=null)=>historyFor([...turns,null],{size:8192},0,true,force,saved)
+  c.compression=compact(c.turns,true).compression
+  assert(c.compression?.summary.includes(original))
+  assert(c.compression.summary.includes('Evidence-Ash59'))
+  assert(c.compression.summary.includes(file))
+  db.save(c)
+  db.branch(c.id,row.id)
+  const branch=db.prefs.chat
+  assert.equal(db.get(branch).turns[0].items[0].content,row.items.at(-1).content)
+  const disk=path.join(db.dir(c.id),'chat.json')
+  const src=JSON.parse(fs.readFileSync(disk,'utf8'))
+  const originalBytes=fs.readFileSync(disk)
+  src.turns[0].execution.events.at(-1).task='other'
+  const bytes=JSON.stringify(src)
+  fs.writeFileSync(disk,bytes)
+  const reopened=new Store(data,root)
+  const check=reopened.get(c.id)
+  const state=JSON.stringify(check)
+  const mismatch=/Claim-Fir52|only-this\.txt|Evidence-Ash59/
+  const rebuilt=compact(check.turns,false,check.compression)
+  for(const output of [compact(check.turns),compact(check.turns,true),rebuilt,compact(check.turns,false,rebuilt.compression)]){
+    assert.doesNotMatch(JSON.stringify(output),mismatch)
+    assert.match(JSON.stringify(output.messages),/待核对/)
+  }
+  assert.doesNotMatch(JSON.stringify(transferPlan(check,'synthetic').data),mismatch)
+  assert.doesNotMatch(JSON.stringify(effectiveNotes(reopened,check)),mismatch)
+  assert.equal(reopened.notes.get(c.id)?.length||0,0)
+  assert.throws(()=>reopened.branch(c.id,row.id),/已完成/)
+  const inherited=reopened.get(branch).turns[0]
+  assert(inherited.omitMemory)
+  assert.doesNotMatch(JSON.stringify(inherited),mismatch)
+  assert.equal(JSON.stringify(check),state)
+  assert.equal(fs.readFileSync(disk,'utf8'),bytes)
+  assert.equal(check.turns[0].items.at(-1).content,row.items.at(-1).content)
+  fs.writeFileSync(disk,originalBytes)
+  const fixed=new Store(data,root)
+  assert.equal(fixed.get(branch).turns[0].items[0].content,row.items.at(-1).content)
+  assert.match(effectiveNotes(fixed,fixed.get(c.id)).personal,mismatch)
+})
+
+test('refreshing a disputed pinned item never resurrects omitted or private excerpts',()=>{
+  const previous={id:'old',status:'done',prompt:'Omitted987',items:[]}
+  const hidden={id:'secret',status:'done',omitMemory:true,prompt:'Private852',items:[]}
+  const changed=queued('changed')
+  changed.status='done'
+  changed.items=[{kind:'tool',tool:'Write',summary:'NoLongerVerified.txt',done:true,patch:{}}]
+  const turns=[previous,hidden,changed,null]
+  const saved={through:'secret',count:2,omitted:1,summary:'NoLongerVerified.txt',excludesPrivate:true}
+  const result=historyFor(turns,{size:8192},0,false,false,saved)
+  assert.doesNotMatch(JSON.stringify(result),/Omitted987|Private852|NoLongerVerified/)
+  assert.match(JSON.stringify(result.messages),/待核对/)
+  assert.equal(result.compression.omitted,1)
+  assert.equal(saved.summary,'NoLongerVerified.txt')
+})
+
+test('only the final write to a path needs a readback and ambiguous calls cannot certify it',()=>{
+  const goal=startGoal({text:'test',limit:1})
+  const t={id:'current',at:1,goal,prompt:'two writes',items:[
+    {kind:'tool',id:'one',tool:'Write',summary:'same.txt',done:true},
+    {kind:'tool',id:'two',tool:'Edit',summary:'same.txt',done:true}
+  ],artifacts:[{callId:'two',file:'same.txt',verified:true,bytes:10,sha256:'f'.repeat(64)}]}
+  createRun(t)
+  finishFixture(t)
+  const transfer=row=>transferPlan({id:'chat',turns:[row]},'test').card
+  const good=transfer(t)
+  assert.equal(good.verified,1)
+  assert(!good.unknown)
+  for(const change of [
+    x=>{x.execution.task='other'},
+    x=>x.artifacts.push({...x.artifacts[0],sha256:'a'.repeat(64)}),
+    x=>x.items.push({...x.items[1]}),
+    x=>Object.assign(x.items[1],{tool:'CreateOffice',office:x.artifacts[0]}),
+    x=>Object.assign(x.items[1],{tool:'CreateVideo',video:x.artifacts[0]}),
+    x=>{x.items[1].done=false},
+    x=>{x.artifacts[0].file='another.txt'}
+  ]){
+    const row=structuredClone(t)
+    change(row)
+    const card=transfer(row)
+    assert.equal(card.verified,0)
+    assert.equal(receiptSummary(presentedTurn(row)).verified,0)
+    assert(card.unknown)
+  }
+  const before=queued('wrong')
+  before.execution.task='other'
+  assert.equal(startRun(before),undefined)
+  assert.equal(before.execution.events.length,1)
+  const live={id:'live',goal}
+  createRun(live)
+  const lease=startRun(live)
+  assert(mayCommit(live,lease))
+  live.goal={...goal,root:'other'}
+  assert(!mayCommit(live,lease))
+  assert(!advanceRun(live,'verify','result'))
+})
+
+test('the actual model request builder rechecks the old summary on an in-thread model change',async t=>{
+  const project=fs.mkdtempSync(path.join(os.tmpdir(),'techcode-model-request-'))
+  t.after(()=>fs.rmdirSync(project))
+  const source={id:'prior',prompt:'A synthetic report',model:'sample',at:1,
+    goal:{id:'g',text:'TaskYew61',state:'done',steps:[{state:'done',evidence:'ProofAsh90'}]},
+    items:[{kind:'tool',tool:'Write',id:'call',summary:'one-only.txt',patch:{},done:true},
+      {kind:'text',content:'ClaimFir33 '+'abc '.repeat(1600)}]}
+  createRun(source)
+  finishFixture(source)
+  const saved=historyFor([source,null],{size:8192},0,true,true).compression
+  assert(saved?.summary.includes('ProofAsh90'))
+  const prompt='Summarize progress on the example.'
+  for(const disputed of [false,true]){
+    const row=structuredClone(source)
+    if(disputed)row.execution.events.at(-1).task='other'
+    const calls=[],events=[]
+    await runAgent({provider:'openai',model:'gpt-6.2-sol',mode:'read',effort:'high',project,prompt,
+      turns:[row,{prompt,items:[]}],compression:saved,controller:new AbortController(),
+      emit:e=>events.push(e.type),key:['sk','offline-test'.repeat(3)].join('-'),request:async(_,o)=>{
+        calls.push(o.body)
+        const output=[{type:'message',role:'assistant',content:[{type:'output_text',text:'Acknowledged.'}]}]
+        return new Response('data: '+JSON.stringify({type:'response.completed',response:{output}})+'\n\n')
+      }})
+    assert.equal(calls.length,1)
+    assert(!events.includes('tool'))
+    assert.match(calls[0],/本轮在同一对话内切换了模型/)
+    for(const s of ['one-only.txt','ProofAsh90','ClaimFir33','TaskYew61'])assert.equal(calls[0].includes(s),!disputed)
+    if(disputed)assert.match(calls[0],/待核对/)
+    assert.deepEqual(fs.readdirSync(project),[])
+  }
+})
+
+test('the active conversation cannot reintroduce a disputed note through its own stale project index',()=>{
+  const turn=queued('reference')
+  turn.prompt='Project note Lilac458'
+  turn.items=[{kind:'text',content:'Ack'}]
+  finishFixture(turn)
+  const chat={id:'current',provider:'openai',project:'demo',turns:[turn]}
+  updateNotes(chat,turn,{})
+  const store={history:new Map([[chat.id,chat]]),prefs:{},notes:new Map([[chat.id,indexNotes(chat)]])}
+  const view=()=>effectiveNotes(store,chat)
+  assert.match(view().shared,/Lilac458/)
+  const final=turn.execution.events.pop()
+  assert.doesNotMatch(JSON.stringify(view()),/Lilac458/)
+  assert.equal(chat.notes.length,1)
+  turn.execution.events.push(final)
+  assert.match(view().shared,/Lilac458/)
+  assert.match(view().personal,/Lilac458/)
 })

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {finishFixture} from './fixture-finished.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -103,8 +104,10 @@ test('Store retains only selected pages across restart, edit, handoff and notes,
   const input=store.retryInput(chat.id,turn.id,'修改提示，不再写页码')
   assert.equal(input.media[0].pdfScope,'2')
   assert.doesNotMatch(JSON.stringify(input.media),redacted)
-  const noteTurn={...turn,status:'done',items:[{kind:'text',content:input.media[0].text}]}
+  const noteTurn={...turn,execution:structuredClone(turn.execution),items:[{kind:'text',content:input.media[0].text}]}
+  finishFixture(noteTurn)
   updateNotes(chat,noteTurn,store.prefs)
+  assert(chat.notes?.length)
   assert.doesNotMatch(JSON.stringify(effectiveNotes(store,chat)),redacted)
   let body
   await runAgent({project:root,provider:'openai',model:'gpt-6.2-astra',effort:'high',mode:'read',

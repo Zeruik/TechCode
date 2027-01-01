@@ -4,6 +4,7 @@ import {checkMedia,maxLetters,attachmentBlocks} from '../src/attachments.mjs'
 import {estimate,limitLoop,historyFor} from '../src/context.mjs'
 import {renderMarkdown as md} from '../src/markdown.mjs'
 import {Store} from '../src/store.mjs'
+import {finishFixture} from './fixture-finished.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -25,7 +26,7 @@ test('private snapshots survive branch without being replayed in history',()=>{
     store.change({provider:'openai',models:{openai:'gpt-4o'}})
     const mediaInput=[{name:'demo.docx',text:'private marker'}],chat=store.begin('test',[],{mediaInput})
     const t=chat.turns[0]
-    t.status='done';store.save(chat)
+    finishFixture(t);store.save(chat)
     const get=id=>store.mediaPreview(id,t.id,t.media[0].id)
     assert.deepEqual(get(chat.id),mediaInput[0])
     assert(!JSON.stringify(t).includes('private marker'))
@@ -75,7 +76,7 @@ test('opaque local attachments survive reopen and branch without leaking bytes t
     assert(!JSON.stringify(attachmentBlocks([item])).includes(raw))
     const chat=store.begin('存档',[],{mediaInput:[item,item]})
     const turn=chat.turns[0]
-    turn.status='done';store.save(chat)
+    finishFixture(turn);store.save(chat)
     assert.notEqual(turn.media[0].id,turn.media[1].id)
     const again=new Store(data,project)
     assert.deepEqual(again.mediaPreview(chat.id,turn.id,turn.media[0].id),item)

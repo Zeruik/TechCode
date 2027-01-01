@@ -1,6 +1,17 @@
 import {omitNotes,availableNotes} from './turn-privacy.mjs'
 import {hasSecret,providers,relayURL} from './providers.mjs'
 import {endpointKey} from './local-profile.mjs'
+import {disputedCompletion,completedRun} from './run-projection.mjs'
+
+// Filter at the point of use. The historical note and the user's manual
+// memories remain intact. Only replay turns referenced by current notes.
+function usableNotes(chat){
+  const notes=availableNotes(chat)
+  if(!notes.length)return notes
+  const ids=new Set(notes.map(n=>n.turn))
+  for(const t of chat.turns||[])if(ids.has(t.id)&&disputedCompletion(t))ids.delete(t.id)
+  return notes.filter(n=>ids.has(n.turn))
+}
 
 const bindings=new WeakMap()
 function target(provider,connection){
@@ -13,7 +24,7 @@ function target(provider,connection){
 // Resolve each note against its originating turn, including after a restart.
 // Do not put endpoints into history rows, saved notes or renderer payloads.
 export function indexNotes(chat){
-  const notes=availableNotes(chat)
+  const notes=usableNotes(chat)
   if(notes.length&&(chat.provider==='local'||chat.provider==='relay')){
     const byId=new Map(notes.map(n=>[n.turn,n]))
     for(const n of notes)bindings.delete(n)
@@ -43,7 +54,7 @@ function bounded(lines,max){
   return result.join('\n')
 }
 export function updateNotes(chat,t,prefs){
-  if(t.borrowed||omitNotes(t)||t.status!=='done'||prefs?.autoNotes===false||t.timer||t.originProject)return
+  if(t.borrowed||omitNotes(t)||prefs?.autoNotes===false||t.timer||t.originProject||!completedRun(t))return
   const prompt=excerpt(t.prompt,120).replace(/(?:^|[，,。；;\n])\s*(?:请)?(?:这次|本次|本轮)?(?:只需?|仅需?)?(?:回复|回答|输出|返回|reply only|respond only).*/iu,'').trim()
   if(!prompt||/^(?:谢谢|好的?|继续|你好|ok|thanks)[!！。]*$/i.test(prompt))return
   const reply=excerpt(t.items.findLast(i=>i.kind==='text')?.content,180)
@@ -61,7 +72,7 @@ export function effectiveNotes(store,chat){
   const p=store.prefs,root=chat?.project??p.project,solo=chat?.fork?.schema===1||(chat?.standalone??p.standalone)
   const manual=chat?.memory||'',project=solo?'':p.memories?.[root]||''
   const recent=[]
-  const local=availableNotes(chat).filter(r=>p.noteBlocks?.[chat?.id]?.[r.turn]!=='all')
+  const local=usableNotes(chat).filter(r=>p.noteBlocks?.[chat?.id]?.[r.turn]!=='all')
   const own=new Set(local.map(r=>r.turn))
   // A project may have conversations with many hosts. The executing turn,
   // not the foreground tab, determines which automatic excerpts it may see.
@@ -72,6 +83,9 @@ export function effectiveNotes(store,chat){
   if(!solo&&receiver&&p.autoNotes!==false)for(const row of store.history.values()){
     if(row.provider!==provider||row.standalone||row.project!==root||row.archived)continue
     for(const note of store.notes?.get(row.id)||[]){
+      // A cached copy cannot reintroduce a rejected excerpt from the active
+      // chat under project memory while its index is catching up.
+      if(row.id===chat?.id&&!own.has(note.turn))continue
       if(custom&&bindings.get(note)!==receiver)continue
       if(note.root===root&&note.shared&&!p.noteBlocks?.[row.id]?.[note.turn])recent.push(note)
     }

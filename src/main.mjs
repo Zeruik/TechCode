@@ -5,6 +5,7 @@ import {expressionChange} from './expression.mjs'
 import {importPickedFiles} from './picked-files.mjs'
 import {proposeApi} from './logic-api.mjs'
 import {startGoal} from './goals.mjs'
+import {completedRun,disputedCompletion,reviewMessage} from './run-projection.mjs'
 import {needsHighlights} from './release-info.mjs'
 import {acceptGoal} from './goal-receipts.mjs'
 import {LogicRepairs} from './logic-repairs.mjs'
@@ -1167,7 +1168,7 @@ async function action(op,a={}){
         if(op==='accept')accept(c,a.turn)
         else{
           const t=c.turns.find(t=>t.id===a.turn)
-          if(t?.omitMemory||!t?.accepted||t.status!=='done')throw Error('请先验收任务。')
+          if(t?.omitMemory||!t?.accepted||!completedRun(t))throw Error('请先验收任务。')
           t.workflowVersion=versions.commit(a).version
           t.workflow=a.name
         }
@@ -1478,9 +1479,10 @@ async function action(op,a={}){
         break
       }
       case 'goalState':{
-        const chat=store.get(p.chat),g=chat?.turns.findLast(t=>t.goal)?.goal
+        const chat=store.get(p.chat),source=chat?.turns.findLast(t=>t.goal),g=source?.goal
         if(!g||a.chat!==p.chat||g.id!==a.id||jobs.get(p.chat)||!['done','cancelled'].includes(a.state)||
            a.state==='done'&&!['paused','review'].includes(g.state))throw Error()
+        if(a.state==='done'&&disputedCompletion(source))throw Error(reviewMessage)
         if(a.state==='done')acceptGoal(chat.project,g)
         else g.state=a.state
         store.save(chat);break

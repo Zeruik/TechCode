@@ -1,5 +1,6 @@
 import {randomUUID,createHash} from 'node:crypto'
 import {hasSecret,redact} from './providers.mjs'
+import {disputedCompletion,reviewMessage} from './run-projection.mjs'
 
 const validCount=n=>Number.isSafeInteger(n)&&n>=0
 const clean=(text,n=300)=>redact(String(text||'')).slice(0,n)
@@ -8,7 +9,9 @@ const durable=new Set(['Write','Edit','CreateOffice','Schedule','CreateSkill','I
 export const needsRecheck=g=>['denied','uncertain'].includes(g?.reason)
 export function startGoal(input,chat){
   const {text,limit,previous,mode='bounded'}=input
-  const prior=previous?chat?.turns?.findLast(t=>t.goal)?.goal:null
+  const source=previous?chat?.turns?.findLast(t=>t.goal):null
+  if(disputedCompletion(source))throw Error(reviewMessage)
+  const prior=source?.goal
   if(typeof text!=='string'||!text.trim()||text.length>6000||hasSecret(text)||
      !['bounded','persistent'].includes(mode)||!Number.isInteger(limit)||limit<0||limit>10||
      (mode==='persistent'&&limit!==0)||

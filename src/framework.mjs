@@ -1,5 +1,5 @@
 import {unverified} from './control-lease.mjs'
-import {unconfirmedTool} from './run-projection.mjs'
+import {unconfirmedTool,contextTurn,presentedTurn} from './run-projection.mjs'
 import {responseGuidance,feedback} from './expression.mjs'
 import {transferHint} from './model-transfer.mjs'
 import {localMenu} from './local-menu.mjs'
@@ -1083,7 +1083,7 @@ export async function runAgent(opts){
   // The same conversation may continue on another model at a turn boundary. The
   // new model gets the goal, unfinished steps, touched paths and rule-file names
   // so it can resume without repeating the previous model's work.
-  const prior=!c.worker&&!omitNotes(c.turns?.at(-2))?c.turns?.at(-2):null
+  const prior=!c.worker&&!omitNotes(c.turns?.at(-2))?contextTurn(c.turns?.at(-2)):null
   if(prior?.transferred&&!prior.originProject&&!c.timer&&!c.companion){
     const hint=transferHint(prior)
     if(hint)refs.unshift(hint)
@@ -1096,7 +1096,7 @@ export async function runAgent(opts){
     if(checkpoint)refs.unshift(checkpoint)
   }
   if(prior&&prior.model&&c.model&&prior.model!==c.model){
-    const g=c.turns.findLast(t=>t.goal&&!omitNotes(t))?.goal||prior.goal
+    const g=presentedTurn(c.turns.findLast(t=>t.goal&&!omitNotes(t)))?.goal
     const steps=(g?.steps||[]).slice(-3).map(s=>'- ['+s.state+'] '+String(s.evidence||'').slice(0,200)).join('\n')
     const files=[...new Set(prior.items.filter(i=>i.kind==='tool'&&i.done&&!i.failed&&['Write','Edit','CreateOffice','CreateVideo'].includes(i.tool)).map(i=>i.summary))].slice(-20)
     const ruleNames=RULE_FILES.filter(f=>{try{return fs.statSync(path.join(c.project,f)).isFile()}catch{return false}})

@@ -7,6 +7,7 @@ import {generateKeyPairSync,sign} from 'node:crypto'
 import {Timeline,findIn,presets} from '../src/workbench.mjs'
 import {explicitStart,propose,config,shareRows,accept,newProject,saveWorkflow} from '../src/workflows.mjs'
 import {Store} from '../src/store.mjs'
+import {finishFixture} from './fixture-finished.mjs'
 import {Timers} from '../src/timers.mjs'
 import {due} from '../src/catalog.mjs'
 import {newer,release,verifyRelease,payload,checkedAssets,filename} from '../src/update.mjs'
@@ -57,7 +58,7 @@ test('Only stable releases with valid signatures may be installed',async()=>{
 test('Only selected text is shared. Plans, forks and skill copies respect task boundaries',t=>{
   const {p,store}=fixture(t),c=store.begin('/plan demo',[])
   assert.equal(c.turns[0].mode,'read');assert.throws(()=>accept(c,c.turns[0].id))
-  c.turns[0].status='done'
+  finishFixture(c.turns[0])
   c.turns[0].items=[{kind:'text',content:p},{kind:'tool',text:'never'}]
   c.memory='private note';c.options.access='full'
   accept(c,c.turns[0].id);store.save(c);store.branch(c.id,c.turns[0].id)

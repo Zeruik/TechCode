@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {Store} from '../src/store.mjs'
+import {finishFixture} from './fixture-finished.mjs'
 
 function fixture(t){
   const tmp=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'techcode-bin-'))
@@ -15,7 +16,7 @@ function fixture(t){
   s.select('local','example')
   s.newChat()
   const c=s.begin('hello',[],{mediaInput:[{text:'test',name:'a.txt'}]})
-  c.turns[0].status='done';c.memory='my private note'
+  finishFixture(c.turns[0]);c.memory='my private note'
   s.save(c)
   const {bin}=s,claim=bin.eligible(c)
   assert.ok(claim)

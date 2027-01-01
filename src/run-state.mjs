@@ -2,7 +2,7 @@
 // for delivery of a command, not proof that a tool achieved its intended result.
 import {randomUUID} from 'node:crypto'
 
-import {unconfirmedTool,empty,runId as id,terminalPhases as done,replayRun,projectRun,mayAffect} from './run-projection.mjs'
+import {unconfirmedTool,empty,runId as id,runTarget,terminalPhases as done,replayRun,projectRun,mayAffect} from './run-projection.mjs'
 export {runSummary,replayRun,projectRun,mayAffect} from './run-projection.mjs'
 
 // A lease is process-local. Restoring a valid transcript is never authority
@@ -14,15 +14,14 @@ const writers=new WeakMap()
 export function createRun(turn){
   const run=id(turn.id)?turn.id:randomUUID()
   if(turn.id==null)turn.id=run
-  const root=turn.goal?.root||turn.goal?.id
-  const task=id(root)?root:run
+  const task=runTarget(turn)
   turn.execution={v:1,task,run,events:[]}
   advanceRun(turn,'enqueue','queue',turn.at)
   return turn.execution
 }
 export function advanceRun(turn,kind,reason,at=Date.now(),evidence){
   const tape=turn.execution
-  if(!tape||tape.run!==turn.id||!Array.isArray(tape.events))return false
+  if(!tape||tape.run!==turn.id||tape.task!==runTarget(turn)||!Array.isArray(tape.events))return false
   const writer=writers.get(turn)
   if(writer&&!ownsTape(turn,writer))return false
   let state
@@ -56,7 +55,7 @@ export function startRun(turn){
 // Hot path for streamed replies. Compare the live writer's position without
 // replaying the log per token. Full history is checked on every transition.
 function ownsTape(turn,{lease,tape,events,last,phase}){
-  return turn.id===lease.run&&tape===turn.execution&&tape.v===1&&tape.task===lease.task&&
+  return turn.id===lease.run&&runTarget(turn)===lease.task&&tape===turn.execution&&tape.v===1&&tape.task===lease.task&&
     tape.run===lease.run&&tape.epoch===lease.epoch&&tape.phase===phase&&tape.events===events&&
     events.length===tape.revision&&events.at(-1)===last&&last.seq===tape.revision
 }

@@ -647,3 +647,23 @@ test('the phone and task map distinguish lost desktop readback from an operation
   assert.equal(row.workMap.nodes.find(i=>i.kind==='Computer').state,'unknown')
   assert.doesNotMatch(JSON.stringify(row),/private-title/)
 })
+
+test('a late conflicting event invalidates phone handoff and read-only resume even for an open card',t=>{
+  const {port,call,req,turn,c}=fixture(t)
+  turn.goal={text:'check draft',id:'g',state:'paused',used:1,limit:3,steps:[{evidence:'Read once'}]}
+  turn.items=[{id:'one',kind:'tool',tool:'Read',done:true}]
+  createRun(turn)
+  for(const [kind,reason] of [['start','request'],['verify','result'],['pass','verified']])
+    assert(advanceRun(turn,kind,reason))
+  assert.equal(call('thread.history').resume.id,'g')
+  assert(port.capabilities(c).canHandoff)
+  const ticket={...req(),goal:'g'}
+  let starts=0
+  port.start=()=>{starts++}
+  turn.execution.events.at(-1).task='other'
+  assert.equal(call('thread.history').resume,null)
+  assert(!port.capabilities(c).canHandoff)
+  assert.throws(()=>call('goal.resume',ticket))
+  assert.throws(()=>call('goal.resume',{...req(),goal:'g'}))
+  assert.equal(starts,0)
+})

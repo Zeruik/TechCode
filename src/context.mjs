@@ -1,5 +1,6 @@
 import {officialModel} from './official-models.mjs'
 import {omitNotes} from './turn-privacy.mjs'
+import {contextTurn,presentedTurn,reviewMessage} from './run-projection.mjs'
 // API windows (input + output), checked against developers.openai.com/api/docs/models
 // and api-docs.deepseek.com/api/list-models. Only match known IDs and dated snapshots.
 const openAIWindows=new Map([
@@ -114,6 +115,17 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
   const window=capacity.size,{history,loop}=budgets(window,capacity.maxInput),cap=history-overhead
   let spent=0,chars=0
   const past=turns.slice(0,-1),prior=compressionFor({turns:past,compression:previous})
+  // An old summary may include a pinned file or goal from *outside* its
+  // excerpt range. Rebuild it from the original, still-visible turns if
+  // any completion changed. Preserve prior omissions and never alter disk.
+  let review=false
+  for(let i=0;i<past.length;i++){
+    const source=past[i],view=contextTurn(source)
+    if(view===source)continue
+    past[i]=view
+    if(!omitNotes(source))review=true
+  }
+  const refresh=review&&!!prior
   const start=prior?.count||0,before=historyCost(past,prior)
   let count=past.length
   for(let i=past.length-1;i>=start;i--){
@@ -127,8 +139,8 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
   // Keep goal and progress ahead of file references. A long path must not
   // inflate the fixed summary until a small context can't send the next turn.
   const buildPinned=()=>{
-    const goal=turns.findLast(t=>t?.goal&&!omitNotes(t))?.goal
-    const parts=[]
+    const goal=presentedTurn(turns.findLast(t=>t?.goal&&!omitNotes(t)))?.goal
+    const parts=review?[reviewMessage]:[]
     if(goal)parts.push('目标：'+goal.text.slice(0,4000))
     const steps=(goal?.steps||[]).slice(-3).map(s=>'- ['+s.state+'] '+String(s.evidence||'').slice(0,240))
     if(steps.length)parts.push('最近的进度与阻碍：\n'+steps.join('\n'))
@@ -192,13 +204,14 @@ export function historyFor(turns,capacity,overhead,enabled=true,force=false,prev
     return {count:n,through:past[n-1]?.id,omitted,summary,before,after,manual:!!force,excludesPrivate:true}
   }
   let compression=prior
-  if(needed||force&&start<past.length){
+  if(needed||refresh||force&&start<past.length){
     const target=force?Math.max(count,Math.min(start+1,past.length),past.length-2):count
     let next=pack(target)
     // Wrapping one short exchange can cost more than the original pair.
-    for(let n=target+1;next.after>=before&&n<=Math.min(past.length,target+2);n++)next=pack(n)
-    if(next.after<before)compression=next
-    else if(needed&&before>total&&count>0){
+    for(let n=target+1;!refresh&&next.after>=before&&n<=Math.min(past.length,target+2);n++)next=pack(n)
+    if(refresh&&next.summary===prior.summary&&next.count===prior.count&&next.omitted===prior.omitted)compression=prior
+    else if(refresh?next.after<=total:next.after<before)compression=next
+    else if((refresh||needed&&before>total)&&count>0){
       compression={count,through:past[count-1]?.id,omitted:count,summary:pinned,before,after:spent+pinnedCost,manual:!!force,excludesPrivate:true}
     }
   }

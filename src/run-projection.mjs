@@ -1,40 +1,47 @@
 // Read-only run projection shared by the executor and views. No credentials,
 // storage access or action dispatch belong on this side of the boundary.
-const transitions={
-  fresh:{enqueue:'queued'},
-  queued:{start:'running',stop:'stopping',recover:'stopped'},
-  running:{wait:'waiting',verify:'checking',stop:'stopping',recover:'stopped',fail:'failed'},
-  waiting:{resume:'running',stop:'stopping',recover:'stopped',fail:'failed'},
-  stopping:{cancelled:'stopped',recover:'stopped'},
-  checking:{pass:'done',fail:'failed',stop:'stopping',recover:'stopped'},
-}
 export const terminalPhases=new Set(['failed','done','stopped','unknown'])
-// Reason and event have to agree. In particular, an unsettled effect cannot
-// certify success, even if the enclosing transcript says the turn is done.
-const reasons={
-  enqueue:'queue',start:'request',wait:'review',resume:'review',verify:'result',
-  pass:'verified',fail:'error',stop:'cancel',cancelled:'cancel',recover:'restart'
-}
 const ref=/^[0-9a-f]{64}$/
 const token=/^[a-zA-Z0-9_-]{1,100}$/
 export const runId=x=>typeof x==='string'&&token.test(x)
+export function runTarget(turn){
+  const root=turn.goal?.root||turn.goal?.id
+  return runId(root)?root:turn.id
+}
 
+// Strict tag comparisons keep invalid values out, including inherited names.
+// A terminal event with an unsettled effect must never certify completion.
 export function nextRunPhase(phase,kind,reason){
-  if(typeof phase!=='string'||typeof kind!=='string'||typeof reason!=='string'||!Object.hasOwn(transitions,phase)||
-     !Object.hasOwn(transitions[phase],kind))return
-  if(reason===reasons[kind])return transitions[phase][kind]
-  if(reason==='pending-effect'&&(kind==='recover'||kind==='cancelled'||kind==='fail'))return 'unknown'
+  const active=phase==='running'||phase==='waiting'||phase==='checking'
+  switch(kind){
+    case 'enqueue':return phase==='fresh'&&reason==='queue'?'queued':undefined
+    case 'start':return phase==='queued'&&reason==='request'?'running':undefined
+    case 'wait':return phase==='running'&&reason==='review'?'waiting':undefined
+    case 'resume':return phase==='waiting'&&reason==='review'?'running':undefined
+    case 'verify':return phase==='running'&&reason==='result'?'checking':undefined
+    case 'pass':return phase==='checking'&&reason==='verified'?'done':undefined
+    case 'stop':return (active||phase==='queued')&&reason==='cancel'?'stopping':undefined
+    case 'fail':
+      if(!active)return
+      return reason==='error'?'failed':reason==='pending-effect'?'unknown':undefined
+    case 'cancelled':
+      if(phase!=='stopping')return
+      return reason==='cancel'?'stopped':reason==='pending-effect'?'unknown':undefined
+    case 'recover':
+      if(!active&&phase!=='queued'&&phase!=='stopping')return
+      return reason==='restart'?'stopped':reason==='pending-effect'?'unknown':undefined
+  }
 }
 
-// The persisted form need not repeat its envelope on each row. If a row does
-// carry an identifier, never erase a contradiction by spreading the header.
-function matches(row,key,value,compact){
-  return row[key]===value||(compact&&!Object.hasOwn(row,key))
-}
 function apply(state,event,compact){
-  if(!event||typeof event!=='object'||Array.isArray(event)||!matches(event,'v',1,compact)||
-     !matches(event,'task',state.task,compact)||!matches(event,'run',state.run,compact)||
-     event.epoch!==state.epoch||event.revision!==state.revision||event.seq!==state.seq+1||
+  if(!event||typeof event!=='object'||Array.isArray(event))return
+  // Compact rows omit the common envelope. An explicit contradiction is
+  // still invalid. A live event always requires the entire envelope.
+  if(compact){
+    if(('v' in event&&event.v!==1)||('task' in event&&event.task!==state.task)||
+       ('run' in event&&event.run!==state.run))return
+  }else if(event.v!==1||event.task!==state.task||event.run!==state.run)return
+  if(event.epoch!==state.epoch||event.revision!==state.revision||event.seq!==state.seq+1||
      !runId(event.operation)||state.seen.has(event.operation)||!Number.isSafeInteger(event.at)||event.at<0||
      (event.evidence!==undefined&&(typeof event.evidence!=='string'||!ref.test(event.evidence))))return
   const phase=nextRunPhase(state.phase,event.kind,event.reason)
@@ -84,7 +91,7 @@ export function runSummary(t){
   if(!t.execution)return
   try{
     const {run,task,phase,revision,epoch}=replayRun(t.execution)
-    if(run!==t.id)return {phase:'unknown'}
+    if(run!==t.id||task!==runTarget(t))return {phase:'unknown'}
     return {v:1,run,task,phase,revision,epoch}
   }catch{return {phase:'unknown'}}
 }
@@ -93,8 +100,21 @@ export function runSummary(t){
 // contradictory journal. Older, pre-journal chats keep their historical label.
 // Never feed this display fallback into a retry, approval or reconciliation.
 export const reviewMessage='操作结果待核对。请先检查文件或目标应用，再决定是否重试。'
+export const completedRun=turn=>turn?.status==='done'&&!turn.runNeedsReview&&
+  (turn.execution===undefined||runSummary(turn)?.phase==='done')
+
+export const disputedCompletion=turn=>turn?.status==='done'&&!completedRun(turn)
+
 export function presentedTurn(turn){
-  if(turn?.status!=='done'||turn.execution===undefined||runSummary(turn)?.phase==='done')return turn
+  if(!disputedCompletion(turn))return turn
   return {...turn,status:'error',error:reviewMessage,runNeedsReview:true,
     accepted:false,goal:undefined,artifacts:undefined}
+}
+
+// The desktop can still show the saved answer. A new model must not receive
+// that answer, worker handoff or file claim as proof of a disputed effect.
+export function contextTurn(turn){
+  const view=presentedTurn(turn)
+  if(view===turn)return turn
+  return {...view,items:[{kind:'text',content:reviewMessage}],workers:[],carried:undefined}
 }

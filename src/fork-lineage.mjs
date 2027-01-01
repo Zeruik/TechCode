@@ -1,12 +1,13 @@
 import {createHash,randomUUID} from 'node:crypto'
 import fs from 'node:fs'
 import {hasSecret} from './providers.mjs'
+import {completedRun} from './run-projection.mjs'
 import {omitNotes,pdfExclusions} from './turn-privacy.mjs'
 
 export const revision=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export const scope=c=>revision([c.project,!!c.standalone])
 const secret=value=>hasSecret(value)||/(?:password|passwd|密码|口令|token|authorization|api[_ -]?key|secret(?:[_ -]?key)?|private[_ -]?key|密钥|cookie)[\\'"”’\s]*[:：=]|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/i.test(value)
-export const reusable=t=>!!t&&t.status==='done'&&!t.timer&&!t.originProject&&!omitNotes(t)&&
+export const reusable=t=>completedRun(t)&&!t.timer&&!t.originProject&&!omitNotes(t)&&
   ![t.prompt,...(t.items||[]).filter(i=>i.kind==='text'&&!i.worker).map(i=>i.content),
     ...(t.inserts||[]).filter(i=>i.used).map(i=>i.text)].some(v=>typeof v==='string'&&secret(v))
 

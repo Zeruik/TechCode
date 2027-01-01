@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {Store} from '../src/store.mjs'
+import {finishFixture} from './fixture-finished.mjs'
 import {Scheduler} from '../src/jobs.mjs'
 import {execute} from '../src/actions.mjs'
 import {requestsPrivacy} from '../src/turn-privacy.mjs'
@@ -26,7 +27,7 @@ function setup(t){
   const add=(prompt,opts={})=>{
     const c=store.begin(prompt,[],opts)
     const turn=c.turns.at(-1)
-    turn.status='done';turn.end=Date.now();turn.items=[{kind:'text',content:'回复 '+prompt}]
+    finishFixture(turn);turn.end=Date.now();turn.items=[{kind:'text',content:'回复 '+prompt}]
     updateNotes(c,turn,store.prefs)
     store.save(c)
     return c
@@ -235,7 +236,7 @@ test('a new model connection cannot silently inherit another endpoint’s automa
     store.newInWorkspace(project)
     store.select(provider,provider==='openai'?'gpt-6.2-astra':'demo',options.localService)
     const c=store.begin(mark,[]),turn=c.turns.at(-1)
-    turn.status='done';turn.end=Date.now();turn.items=[{kind:'text',content:'reply stays local'}]
+    finishFixture(turn);turn.end=Date.now();turn.items=[{kind:'text',content:'reply stays local'}]
     updateNotes(c,turn,store.prefs)
     store.save(c)
     return c

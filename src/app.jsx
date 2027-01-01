@@ -1,5 +1,6 @@
 import {Fragment} from 'react'
 import {slideRequest} from './slide-request.mjs'
+import {presentedTurn} from './run-projection.mjs'
 import {DraftLink} from './desktop-drafts.jsx'
 import {composerBlocks} from './install-gate.mjs'
 import {activateLogic,logic} from './logic-runtime.mjs'
@@ -791,7 +792,7 @@ function App(){
     suggestSkills(skills.filter(k=>!chosen.some(c=>c.name===k.name)),draft,Object.fromEntries(skills.map(r=>[r.id,r])),2)
   const petTitle=!s.language||s.language==='zh-CN'?'与'+leadFor(s).name+'对话':tr('对话')+' · '+(s.lead?.name||tr('小红'))
   const suggestion=!locked&&!draft&&!media.length&&!uploads.busy&&!files.length&&!chosen.length&&!current?.followups?.length&&nextPrompt(current?.turns.at(-1),tr)
-  const turnGoal=current?.turns.findLast(t=>t.goal)
+  const turnGoal=presentedTurn(current?.turns.findLast(t=>t.goal))
   const openGoal=()=>M({type:'goal'})
   async function saveQueueEdit(){
     if(modal?.type!=='queueEdit'||!modal.text.trim())return

@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {ordinaryWrite} from './ordinary-write.mjs'
+import {completedRun} from './run-projection.mjs'
 import {omitNotes} from './turn-privacy.mjs'
 import {hasSecret,redact} from './providers.mjs'
 
@@ -60,8 +61,10 @@ export function mayRemember(chat,t,q){
 }
 // Copy only text already shared with this phone. Never import an older task's
 // capabilities, filenames, attachments, role instructions or tool output.
+const eligible=t=>!t.borrowed&&!omitNotes(t)&&!t.timer&&!t.originProject&&completedRun(t)
+export const canHandoff=chat=>chat.turns.slice(-8).some(eligible)
 export function handoffTurns(chat){
-  return chat.turns.slice(-8).filter(t=>!t.borrowed&&!omitNotes(t)&&!t.timer&&!t.originProject&&t.status==='done').map(t=>({
+  return chat.turns.slice(-8).filter(eligible).map(t=>({
     id:randomUUID(),at:t.at,status:'done',model:t.model,effort:t.effort,mode:'read',
     sourceProvider:t.sourceProvider||chat.provider,transferred:true,
     prompt:safe(t.prompt,1600),files:[],media:[],
@@ -73,6 +76,8 @@ export function phoneNotes(chat,prefs){
   const current=chat.turns.at(-1)
   const scope=t=>!chat.phoneHome||!current?.phoneAuto||t.companion===current.companion&&
     (t.sourceProvider||chat.provider)===(current.sourceProvider||chat.provider)
-  const ids=new Set(chat.turns.filter(t=>scope(t)&&!omitNotes(t)&&t.chatOnly&&t.companion&&t.status==='done'&&!t.originProject&&!t.chatSearch).map(t=>t.id))
+  const noted=new Set(chat.notes.map(n=>n.turn))
+  const ids=new Set(chat.turns.filter(t=>noted.has(t.id)&&scope(t)&&!omitNotes(t)&&t.chatOnly&&
+    t.companion&&!t.originProject&&!t.chatSearch&&completedRun(t)).map(t=>t.id))
   return chat.notes.filter(n=>ids.has(n.turn)&&prefs.noteBlocks?.[chat.id]?.[n.turn]!=='all'&&n.local&&!hasSecret(n.local)).map(n=>safe(n.local,500)).join('\n').slice(0,4000)
 }

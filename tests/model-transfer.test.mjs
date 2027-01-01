@@ -20,13 +20,13 @@ function setup(t){
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}))
   store.project(project)
   store.select('openai','gpt-6.2-sol')
-  const chat=store.begin('校正图表',[])
+  const goal={id:'RAW_PRIVATE_GOAL_ID',state:'paused',text:'完成校正',steps:[{state:'paused',evidence:'待复核第二节'}]}
+  const chat=store.begin('校正图表',[],{goal})
   const turn=chat.turns[0]
   chat.workers=[{name:'图文编辑',avatar:1,history:[{content:'RAW_PRIVATE_WORKER'}]}]
   chat.grants=[{hash:'RAW_PRIVATE_GRANT'}]
   chat.memory='使用短标题'
   Object.assign(turn,{status:'stopped',end:Date.now(),workerTurns:['RAW_PRIVATE_JOB'],workPermit:{id:'RAW_PRIVATE_PERMIT'},access:'full',
-    goal:{id:'RAW_PRIVATE_GOAL_ID',state:'paused',text:'完成校正',steps:[{state:'paused',evidence:'待复核第二节'}]},
     items:[{id:'w',kind:'tool',tool:'Write',done:true,summary:'notes.txt',patch:{after:'RAW_PRIVATE_PATCH'}},
       {id:'edit',kind:'tool',tool:'Edit',summary:'file.txt',done:true,failed:true},
       {kind:'text',id:'answer',content:'部分成果已提交核对'}],

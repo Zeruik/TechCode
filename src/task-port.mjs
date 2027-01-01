@@ -6,7 +6,7 @@ import {omitNotes} from './turn-privacy.mjs'
 import {scopeVersion} from './scope-version.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
-import {safe,writable,phoneNotes,phonePolicy,mobileMode,mayRemember} from './phone-policy.mjs'
+import {safe,writable,phoneNotes,phonePolicy,mobileMode,mayRemember,canHandoff} from './phone-policy.mjs'
 import {timerRights} from './full-consent.mjs'
 import {digest} from './task-ledger.mjs'
 import {runSummary} from './run-state.mjs'
@@ -167,7 +167,7 @@ export class TaskPort{
   }
   capabilities(chat){
     return {...this.phone,...(this.timers?{schedules:1}:{}),scope:this.scope(),home:!!chat.phoneHome,
-      omitMemory:true,canHandoff:chat.turns.some(t=>t.status==='done'&&!t.timer&&!t.originProject),policy:phonePolicy(chat,this.trustedPhone,this.device),
+      omitMemory:true,canHandoff:canHandoff(chat),policy:phonePolicy(chat,this.trustedPhone,this.device),
       memory:this.store.prefs.autoNotes!==false,notes:phoneNotes(chat,this.store.prefs).length}
   }
   input(a,chat){
@@ -377,7 +377,7 @@ export class TaskPort{
     if(uploading)return this.upload(a,revision,canStart)
     // Resuming is a new, read-only turn. Never copy a draft, attachment, approval
     // or automatic continuation allowance into a phone operation.
-    const goal=last.goal
+    const goal=presentedTurn(last).goal
     const resume=canStart&&!queue.queuePaused&&chat.provider==='local'&&(!menu||menu.selection?.provider==='local')&&goal?.state==='paused'&&
       typeof goal.id==='string'&&goal.id.trim()&&amount(goal.used)!==undefined&&goal.steps?.length&&
       ['done','stopped','error'].includes(last.status)&&!last.workers?.length&&

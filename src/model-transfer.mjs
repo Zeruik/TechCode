@@ -1,6 +1,8 @@
 import {createHash,randomUUID} from 'node:crypto'
 import path from 'node:path'
 import {safe} from './phone-policy.mjs'
+import {contextTurn} from './run-projection.mjs'
+import {receiptHistory,effectEvidence} from './receipt-presentation.mjs'
 import {omitNotes,pdfExclusions} from './turn-privacy.mjs'
 
 const hash=value=>createHash('sha256').update(value).digest('hex')
@@ -27,12 +29,17 @@ function recorded(file){
       /[:\x00-\x1f]|(^|[\\/])\.\.([\\/]|$)/.test(file))return false
   return true
 }
-function facts(turns){
+function facts(source,turns=source){
   const seen=new Map()
-  let unknown=false
-  for(const t of turns){
+  let unknown=false,goal
+  for(const [index,t] of turns.entries()){
+    // An inconsistent completion supersedes older claims for the same
+    // destination. A separate, sound partial turn keeps its own receipts.
+    const original=source[index],disputed=t!==original
+    if(original.goal?.text||original.carried?.goal?.text)
+      goal=disputed?undefined:(t.goal?.text?t.goal:t.carried.goal)
     if(t.runNeedsReview||t.carried?.unknown)unknown=true
-    if(t.transferred&&Array.isArray(t.carried?.files))for(const row of t.carried.files.slice(-8)){
+    if(!disputed&&t.transferred&&Array.isArray(t.carried?.files))for(const row of t.carried.files.slice(-8)){
       if(!recorded(row?.file)||!digest.test(row.sha256)||!integer(row.bytes))continue
       const key=path.normalize(row.file).toLowerCase()
       seen.delete(key)
@@ -40,21 +47,28 @@ function facts(turns){
     }
     // Keep only observations with a concrete digest and byte count. An
     // older successful write is not proof of the current contents.
-    for(const i of t.items||[]){
-      if(i.kind!=='tool'||!['Write','Edit','CreateOffice','CreateVideo'].includes(i.tool))continue
+    const history=receiptHistory(original)
+    // The executor keeps a final readback per path. Do not require an
+    // intermediate revision that was superseded in the very same turn.
+    const unverified=new Set()
+    for(const i of history.tools){
+      if(!['Write','Edit','CreateOffice','CreateVideo'].includes(i.tool))continue
       if(!i.done&&!i.denied)unknown=true
       if(!recorded(i.summary))continue
       const key=path.normalize(i.summary).toLowerCase()
       seen.delete(key)
-      if(i.denied||i.failed||!i.done)continue
-      const proof=i.tool==='CreateVideo'?i.video:i.tool==='CreateOffice'?i.office:
-        t.artifacts?.find(a=>a.callId===i.id&&a.verified&&a.file===i.summary)
-      if(proof&&digest.test(proof.sha256)&&integer(proof.bytes))
-        seen.set(key,{file:i.summary,bytes:proof.bytes,sha256:proof.sha256})
+      if(disputed||i.denied||i.failed||!i.done)continue
+      const row=history.evidence.get(i.id)
+      const proof=i.tool==='CreateVideo'?i.video:i.tool==='CreateOffice'?i.office:row
+      if(!history.valid||effectEvidence(i,row)!=='verified'||!integer(proof?.bytes)){
+        unverified.add(key)
+        continue
+      }
+      unverified.delete(key)
+      seen.set(key,{file:i.summary,bytes:proof.bytes,sha256:proof.sha256})
     }
+    if(unverified.size)unknown=true
   }
-  const latest=turns.findLast(t=>t.goal?.text||t.carried?.goal?.text)
-  const goal=latest?.goal?.text?latest.goal:latest?.carried?.goal
   const files=[...seen.values()].slice(-8)
   return {files,unknown,...(goal?{goal:{text:copy(goal.text,1200),state:phase(goal.state),
     steps:(Array.isArray(goal.steps)?goal.steps:[]).slice(-5).map(s=>({state:phase(s.state),evidence:copy(s.evidence,160)}))}}:{})}
@@ -81,8 +95,9 @@ export function continuationTitle(chat,turns){
 export function transferPlan(chat,destination){
   const input=chat.turns.slice(-8).filter(t=>!t.borrowed&&!t.originProject&&!t.timer&&!omitNotes(t)&&
     ['done','error','stopped'].includes(t.status))
-  const turns=input.map(t=>snapshot(chat,t))
-  const summary=facts(input)
+  const views=input.map(contextTurn)
+  const turns=views.map(t=>snapshot(chat,t))
+  const summary=facts(input,views)
   if(turns.length)turns.at(-1).carried=summary
   const workers=(chat.workers||[]).filter(w=>!omitNotes(w)&&w.name).slice(0,10)
     .map(w=>({name:copy(w.name,50),...(integer(w.avatar)?{avatar:w.avatar}:{}),history:[]}))

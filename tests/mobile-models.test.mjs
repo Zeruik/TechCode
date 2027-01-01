@@ -7,13 +7,14 @@ import {randomUUID} from 'node:crypto'
 import {MobileModels} from '../src/mobile-models.mjs'
 import {localContextKey} from '../src/local-profile.mjs'
 import {Store} from '../src/store.mjs'
+import {finishFixture} from './fixture-finished.mjs'
 import {Scheduler} from '../src/jobs.mjs'
 import {CompanionHost} from '../src/companion-host.mjs'
 import {TaskLedger,digest} from '../src/task-ledger.mjs'
 import {scopeEntry,bindPorts} from '../src/companion-scope.mjs'
 import {TaskPort} from '../src/task-port.mjs'
 
-function fixture(t,onRun){
+function fixture(t,onRun,goal){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'model-port-'))
   const root=path.join(dir,'work'),loose=path.join(dir,'sandbox')
   fs.mkdirSync(root);fs.mkdirSync(loose)
@@ -22,8 +23,8 @@ function fixture(t,onRun){
   store.project(root)
   store.select('local',model,{url:'http://127.0.0.1:11434',kind:'ollama',model,context:16384})
   store.change({relay,mode:'review',access:'ask',effort:{['local/'+model]:'none'}})
-  const c=store.begin('prior-local-text',[],{localService:store.prefs.localService,effort:'none'})
-  c.turns[0].status='done';store.save(c)
+  const c=store.begin('prior-local-text',[],{localService:store.prefs.localService,effort:'none',...(goal?{goal}:{})})
+  finishFixture(c.turns[0]);store.save(c)
   const ledger=new TaskLedger(path.join(dir,'events.sqlite'))
   t.after(()=>{ledger.close();fs.rmSync(dir,{recursive:true,force:true})})
   const catalog={epochs:{},view:()=>({
@@ -477,17 +478,15 @@ test('relay preference migrates an enrolled endpoint but never restores it over 
 
 test('A phone check is a fresh read-only turn, never an exhausted desktop allowance',async t=>{
   const {startGoal,proceed,report}=await import('../src/goals.mjs')
+  const first=startGoal({text:'核对 report.txt',mode:'persistent',limit:0})
+  for(let i=0;i<12;i++)assert(proceed(first))
+  report(first,{state:'paused',evidence:'请检查报告。'})
   const checks=[]
   const {store,c,port,history,done,start}=fixture(t,ctx=>{
     checks.push({mode:ctx.mode,plan:ctx.plan,verify:ctx.goal?.verifyOnly,continuing:proceed(ctx.goal)})
     ctx.emit({type:'tool',tool:'Read',summary:'report.txt',callId:'read-report'})
     ctx.emit({type:'toolResult',callId:'read-report',text:'ok'})
-  })
-  const first=startGoal({text:'核对 report.txt',mode:'persistent',limit:0})
-  for(let i=0;i<12;i++)assert(proceed(first))
-  report(first,{state:'paused',evidence:'请检查报告。'})
-  c.turns.at(-1).goal=first
-  store.save(c)
+  },first)
   const before=structuredClone(first)
   const request=()=>{
     const menu=history()

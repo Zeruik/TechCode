@@ -28,7 +28,7 @@ export function receiptHistory(turn){
   let run
   if(turn.execution){
     // Match the existing work-map handling of a review-needed yet valid tape.
-    run=runSummary(turn.runNeedsReview?{id:turn.id,execution:turn.execution}:turn)
+    run=runSummary(turn.runNeedsReview?{id:turn.id,goal:turn.goal,execution:turn.execution}:turn)
     if(!run?.v)valid=false
     else if(turn.runNeedsReview)run={...run,phase:'unknown'}
   }

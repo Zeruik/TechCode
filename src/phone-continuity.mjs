@@ -3,6 +3,7 @@
 // route. In particular, a text snapshot marked transferred is not a route.
 import {omitNotes} from './turn-privacy.mjs'
 import {safe} from './phone-policy.mjs'
+import {completedRun} from './run-projection.mjs'
 import {aboutAssistant,publicLookup} from './chat-lookup.mjs'
 
 import {routeOf} from './phone-route.mjs'
@@ -71,7 +72,7 @@ export function executionView(chat){
     if(t.transferred||t.borrowed||t.originProject||t.timer||omitNotes(t))continue
     if(own(t)){turns.push(t);continue}
     if(i<recent.length-8)continue
-    if(!last.phoneAuto||!last.companion||!t.companion||t.status!=='done'||last.timer||last.carryText!==true)continue
+    if(!last.phoneAuto||!last.companion||!t.companion||last.timer||last.carryText!==true||!completedRun(t))continue
     turns.push({id:t.id,status:'done',at:t.at,model:t.model,mode:'read',transferred:true,
       prompt:safe(t.prompt,1600),files:[],media:[],
       items:[{kind:'text',content:safe((t.items||[]).filter(i=>i.kind==='text'&&!i.worker)

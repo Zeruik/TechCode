@@ -6,6 +6,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
 import {Store} from '../src/store.mjs'
+import {finishFixture} from './fixture-finished.mjs'
 import {effectiveNotes,updateNotes} from '../src/rolling-memory.mjs'
 
 function fixture(t){
@@ -18,7 +19,8 @@ function fixture(t){
   db.select('local','demo')
   const add=(text,args={})=>{
     const c=db.begin(text,[],args),step=c.turns.at(-1)
-    Object.assign(step,{status:'done',end:Date.now(),items:[{kind:'text',content:'答复 '+text}]})
+    finishFixture(step)
+    Object.assign(step,{end:Date.now(),items:[{kind:'text',content:'答复 '+text}]})
     updateNotes(c,step,db.prefs);db.save(c)
     return c
   }
@@ -94,7 +96,7 @@ test('desk remains readable while the parent is working, with no future project 
   db.branch(orig.id,orig.turns[0].id)
   const child=db.prefs.chat
   const later=last.turns.at(-1)
-  later.status='done'
+  finishFixture(later)
   later.end=Date.now()
   later.items=[{kind:'text',content:'NewBody'}]
   updateNotes(last,later,db.prefs)

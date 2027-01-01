@@ -51,7 +51,7 @@ export function openHistory(data){
       const c=load(args?.id)
       return c.turns.map(presentedTurn).map(t=>{
         const out=pick(t,'id prompt model status execution runNeedsReview end requests companion')
-        if(t.goal)out.goal={steps:{length:t.goal.steps?.length}}
+        if(t.goal)out.goal={root:t.execution?.task,steps:{length:t.goal.steps?.length}}
         if(t.wordProgress)out.wordProgress={total:t.wordProgress.total}
         out.media={length:t.media?.length};out.files={length:t.files?.length}
         out.error=typeof t.error==='string'?t.error:undefined

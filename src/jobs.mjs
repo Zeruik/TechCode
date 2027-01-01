@@ -387,11 +387,14 @@ export class Jobs{
         }
         t.delegating=false
         t.end=Date.now()
+        // This readback can demote a completed model response to a failed
+        // turn when a checkpoint changed. Decide the terminal event afterwards.
+        recordGoalFiles(chat.project,t)
         const state=t.status==='stopped'?'cancelled':t.status==='done'?'pass':'fail'
         const proof=t.artifacts?.filter(r=>r.verified).map(r=>r.sha256)
         if(!advanceRun(t,state,pendingEffect?'pending-effect':state==='pass'?'verified':state==='fail'?'error':'cancel',t.end,proof?.length?digest(proof):undefined))
           holdUnconfirmed(chat,t)
-        recordGoalFiles(chat.project,t);finishGoal(t)
+        finishGoal(t)
         holdInserts(chat,t)
         if((pendingEffect||t.goal?.state==='paused')&&chat.followups?.length)chat.paused=true
         // Persist the hold with this terminal turn. A separate write could

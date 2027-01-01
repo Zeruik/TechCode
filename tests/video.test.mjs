@@ -9,6 +9,7 @@ import {TaskPort} from '../src/task-port.mjs'
 import {checkMedia,attachmentBlocks,clipBytes} from '../src/attachments.mjs'
 import {PhoneUploads,largeChunk} from '../src/mobile-attachments.mjs'
 import {Store} from '../src/store.mjs'
+import {finishFixture} from './fixture-finished.mjs'
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 function movie(size=160000){
@@ -25,7 +26,7 @@ function setup(t){
   const bytes=movie()
   const chat=store.begin('movie',[],{mediaInput:[{name:'夜色.mp4',raw:bytes.toString('base64')}]})
   const turn=chat.turns[0],m=turn.media[0]
-  turn.status='done'
+  finishFixture(turn)
   store.save(chat)
   const port=new TaskPort({store,jobs:{get:()=>null},ledger,root,device:'tester',control:true,valid:()=>true})
   t.after(()=>{ledger.close();store.ledger?.close();fs.rmSync(home,{recursive:true,force:true})})
