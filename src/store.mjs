@@ -6,7 +6,7 @@ import {NoteRecords} from './note-records.mjs'
 import {replaceFile} from './replace-file.mjs'
 import {createRun,recoverRun,markStorageFailure} from './run-state.mjs'
 import {expirePluginTickets} from './mcp-journal.mjs'
-import {hasPluginReceipt} from './run-projection.mjs'
+import {hasPluginReceipt,presentedTurn} from './run-projection.mjs'
 import fs from 'node:fs'
 import {indexWork} from './work-map.mjs'
 import {indexScope} from './scope-version.mjs'
@@ -229,7 +229,7 @@ export class Store{
   index(c){
     applyNoteBlocks(c,this.prefs)
     this.notes.set(c.id,indexNotes(c))
-    const tail=c.turns.at(-1)
+    const tail=presentedTurn(c.turns.at(-1))
     if(tail?.status!=='running'||!this.skillUses.has(c.id))this.skillUses.set(c.id,c.turns.filter(t=>!omitNotes(t)).flatMap(t=>[...t.extensions||[],...t.usedSkills||[]].filter(s=>s.personal).map(s=>[s.name,t.id,!!t.accepted])))
     const {id,title,provider,project,pinned,updated,standalone,archived,unread}=c
     const row={id,title,provider,project,pinned,updated,standalone,archived,unread,
@@ -480,7 +480,7 @@ export class Store{
        extras.timer&&(extras.phonePlan||extras.phoneOrigin)&&extras.provider===provider&&extras.chat===c.id&&destinationMatches(c,extras)))
     if(phoneRoute)extras={...extras,phoneRoute:1,sourceProvider:provider}
     if(provider!==c.provider&&!phoneRoute||project!==c.project)throw Error('请新建对话，项目和服务商之间不会自动共享历史。')
-    if(c.turns.at(-1)?.runNeedsReview&&!extras.goal?.verifyOnly&&
+    if(presentedTurn(c.turns.at(-1))?.runNeedsReview&&!extras.goal?.verifyOnly&&
        /^(?:请)?(?:继续|接着|接上次|恢复|重试|再试一次|resume|continue|retry)(?:上次|任务|执行|上一轮)?[。.!！\s]*$/iu.test(prompt.trim()))
       throw Error('操作结果待核对。请先检查文件或目标应用，再决定是否重试。')
     const previousProfile=c.phoneHome?homeProfile(c,provider):null

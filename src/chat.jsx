@@ -1,5 +1,5 @@
-import {unconfirmedTool,returnedTool,mayAffect,hasPluginReceipt} from './run-projection.mjs'
-import {receiptSummary,receiptArtifactRows} from './receipt-presentation.mjs'
+import {unconfirmedTool,returnedTool,mayAffect,hasPluginReceipt,presentedTurn,reviewMessage} from './run-projection.mjs'
+import {receiptSummary,receiptArtifactRows,verifiedFileCount} from './receipt-presentation.mjs'
 import {directLookup} from './direct-lookup.mjs'
 import {BringBack,DecisionList} from './branch-panel.jsx'
 import {logicKey} from './logic-runtime.mjs'
@@ -332,7 +332,8 @@ function Activity({t,running,peek,showAgents}){
     {replies.map((item,i)=><Markdown key={item.id||i} value={item.content} peek={peek}/>)}
   </>
 }
-function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify,showAgents}){
+function Turn({s,t:source,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,job,act,notify,showAgents}){
+  const t=presentedTurn(source)
   const [revision,setRevision]=useState(null),sending=useRef(false)
   const active=useRef(null)
   useLayoutEffect(()=>{
@@ -372,7 +373,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
     :label?tr(label)+(studio.index?' · '+studio.index+' / '+studio.total:'')
     :last?.kind==='tool'&&!last.done?tr(toolName(last.tool)):tr(last?'正在回复':provider==='local'?'等待本机模型响应':'等待模型响应')
   const schedule=t.timer&&s.timers?.find(row=>row.id===t.timer)
-  const files=new Set(t.items.filter(i=>i.patch&&i.done&&!i.failed).map(i=>i.summary))
+  const files=running||t!==source?0:verifiedFileCount(t)
   return <article>
     {t.timer&&<div className="fine" role="note">{tr('定时任务')} · {schedule?
       <>{schedule.title} · {tr(schedule.enabled?'已启用':schedule.next?'已暂停':'已结束')}
@@ -401,7 +402,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
     {t.intentDraft&&!t.intentSourceMissing&&t.status==='done'&&!t.originProject&&!t.borrowed&&<button className="inline pill intentFromTurn" onClick={openIntent}>
       <I icon={FileDiff} size={15}/>{tr('查看意图锁预览')}
     </button>}
-    {(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name,m.revision)}
+    {t===source&&(!t.originProject||t.originProject===s.project)&&<MediaTags preview={m=>peek(m.name,m.revision)}
       media={t.items.filter(i=>['CreateOffice','CreateVideo'].includes(i.tool)&&i.done&&!i.failed&&i.patch).map(i=>({
         id:i.id,name:i.summary,verifiedParagraphs:i.verifiedParagraphs,verifiedSlides:i.verifiedSlides,video:i.video,
         revision:studio?.stage==='revision'&&i.office&&{readPage:studio.index,source:i.office.sha256}
@@ -412,13 +413,13 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
     {t.status==='error'&&<div className={t.pluginReconciled&&!t.runNeedsReview?'muted inline':'notice bad'}><I icon={CircleAlert}/>{tr(t.error)}</div>}
     {t.status==='stopped'&&<p className="muted inline"><I icon={CircleStop} size={14}/>{t.items.some(i=>i.mcpTask&&!i.mcpTask.checked&&(!i.done||i.unconfirmed))?
       tr('电脑已停止等待，插件可能仍在运行。'):tr('已停止任务')}</p>}
-    {t.runNeedsReview&&(!t.items.some(i=>i.mcpTask)||t.items.some(i=>i.kind==='tool'&&!i.mcpTask&&
+    {t.runNeedsReview&&t.error!==reviewMessage&&(!t.items.some(i=>i.mcpTask)||t.items.some(i=>i.kind==='tool'&&!i.mcpTask&&
       (!i.done||unconfirmedTool(i))&&!i.denied&&mayAffect(i.tool)))&&
       <div className="notice bad"><I icon={CircleAlert}/>操作结果待核对。请先检查文件或目标应用，再决定是否重试。</div>}
-    {!running&&!t.transferred&&!t.borrowed&&!t.originProject&&['error','stopped'].includes(t.status)&&
+    {t===source&&!running&&!t.transferred&&!t.borrowed&&!t.originProject&&['error','stopped'].includes(t.status)&&
       t.items.filter(i=>i.kind==='tool'&&i.mcpTask?.v===1&&(i.mcpTask.checked||i.unconfirmed||!i.done)).map(i=>
         <PluginCheck key={i.id} item={i} turn={t} s={s} act={act} locked={locked}/>)}
-    {!running&&['error','stopped'].includes(t.status)&&!t.borrowed&&t.items.some(i=>i.writeIntent)&&
+    {t===source&&!running&&['error','stopped'].includes(t.status)&&!t.borrowed&&t.items.some(i=>i.writeIntent)&&
       <WriteCheck key={s.project} turn={t} s={s} notify={notify} locked={locked}/>}
     {running?<div className="working"><span aria-hidden="true" className={queued||pending||job?.status==='stopping'?'dot':'pulseDot'}/>{work}<Elapsed since={t.start||t.at}/></div>:
       <div className="turnFoot">{reply&&<CopyBtn text={reply} label="复制回复"/>}
@@ -429,7 +430,7 @@ function Turn({s,t,previewMedia,learn,peek,onPlan,provider,edit,locked,pending,j
         {t.omitMemory&&<small title="保留聊天记录，跳过自动摘要和后续模型上下文">不计入记忆</small>}
         {!t.transferred&&!t.borrowed&&!t.omitMemory&&learn&&t.status==='done'&&<button className="reviewTask" title="验收后可提炼为 Skill" disabled={locked} onClick={()=>learn(t)}>{t.accepted?'✓ 已验收':'验收与复用'}</button>}
         {t.tokens&&<small title={'输入 '+t.tokens.input+' · 输出 '+t.tokens.output}>{(t.tokens.input+t.tokens.output).toLocaleString()} Token</small>}
-        {files.size>0&&<span className="inline"><I icon={FileDiff} size={15}/>已写入 {files.size} 个文件</span>}
+        {files>0&&<span className="inline"><I icon={FileDiff} size={15}/>已写入 {files} 个文件</span>}
         {['error','stopped'].includes(t.status)&&!t.runNeedsReview&&!hasPluginReceipt(t)&&!t.transferred&&<>
           <button className="link" disabled={locked} onClick={()=>retry(undefined)}><I icon={RotateCcw} size={14}/>{wordDraft&&!t.runNeedsReview?tr('核对并续写'):tr('重试')}</button>
           <button className="link" disabled={locked} onClick={()=>setRevision(t.prompt)}><I icon={SquarePen} size={14}/>{tr('编辑')}</button></>}

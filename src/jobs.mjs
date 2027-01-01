@@ -21,7 +21,8 @@ import {fullConsent,timerMayWrite} from './full-consent.mjs'
 import {sensitive} from './extensions.mjs'
 import {editorContext} from './editor.mjs'
 import {editorHint} from './context.mjs'
-import {createRun,advanceRun,mayCommit,uncertainEffect,mayAffect,markStorageFailure} from './run-state.mjs'
+import {createRun,advanceRun,startRun,mayCommit,replayRun,uncertainEffect,mayAffect,markStorageFailure} from './run-state.mjs'
+import {reviewMessage} from './run-projection.mjs'
 
 // An adapter can yield no visible follow-up after an approved document was written.
 // Keep the incomplete-turn status, but distinguish the file from the missing reply.
@@ -44,6 +45,16 @@ function saveFailed(store,chat){
   markStorageFailure(chat)
   const t=chat.turns.at(-1)
   store.uncommitted?.set(chat.id,{turn:t.id,end:t.end})
+}
+
+function holdUnconfirmed(chat,t){
+  chat.paused=true
+  t.runNeedsReview=true
+  if(t.status!=='stopped'){
+    t.status='error'
+    t.error=reviewMessage
+  }
+  if(t.goal){t.goal.state='paused';t.goal.reason='uncertain'}
 }
 
 export class Jobs{
@@ -69,13 +80,23 @@ export class Jobs{
     this.controller=new AbortController()
     const controller=this.controller,t=chat.turns.at(-1)
     if(!t.execution)createRun(t)
-    if(!advanceRun(t,'start','request'))throw Error('此任务已启动或结束，请核对执行记录。')
-    const lease={run:t.execution.run,epoch:t.execution.epoch}
+    const lease=startRun(t)
+    if(!lease){
+      // A broken queue head must not occupy a scheduler slot forever.
+      holdUnconfirmed(chat,t)
+      t.end=Date.now()
+      this.controller=null
+      this.chat=null
+      this.done=Promise.resolve()
+      try{this.store.save(chat)}catch{saveFailed(this.store,chat)}
+      this.send({type:'turn',chatId:chat.id,turn:t,pending:[]})
+      return
+    }
     const current=()=>this.controller===controller&&!controller.signal.aborted&&chat.turns.at(-1)===t&&mayCommit(t,lease)
     const live=attachments.phoneLive
     const checkDevice=()=>{
       controller.signal.throwIfAborted()
-      if(live&&!current())throw new DOMException('The operation was aborted','AbortError')
+      if(!current())throw new DOMException('The operation was aborted','AbortError')
       if(live&&!live()){
         this.stop()
         controller.signal.throwIfAborted()
@@ -255,7 +276,10 @@ export class Jobs{
         if(!current())accepted=false
         clearTimeout(deadline)
         this.pending.delete(id)
-        if(!this.pending.size&&current())advanceRun(t,'resume','review')
+        if(!this.pending.size&&current()&&!advanceRun(t,'resume','review')){
+          holdUnconfirmed(chat,t)
+          accepted=false
+        }
         signal.removeEventListener('abort',cancel)
         const item=find(id)
         if(item){
@@ -265,8 +289,14 @@ export class Jobs{
         flush()
         resolve(accepted)
       }
-      const pending={answer,question}
-      if(!this.pending.size)advanceRun(t,'wait','review')
+      const pending={answer,question,valid:()=>{
+        if(!current()||signal.aborted)return false
+        try{return replayRun(t.execution).phase==='waiting'}catch{return false}
+      }}
+      if(!this.pending.size&&!advanceRun(t,'wait','review')){
+        holdUnconfirmed(chat,t)
+        return resolve(false)
+      }
       this.pending.set(id,pending)
       const awaiting=find(id)
       if(awaiting)awaiting.askedAt=Date.now()
@@ -313,7 +343,6 @@ export class Jobs{
         }})
     })
       .then(({session,suggestion})=>{
-        if(!current())return
         checkDevice()
         if(this.pending.size||!advanceRun(t,'verify','result'))throw Error('操作尚未确认，请核对任务状态。')
         chat.session=session
@@ -357,7 +386,12 @@ export class Jobs{
           }
         }
         t.delegating=false
-        t.end=Date.now();recordGoalFiles(chat.project,t);finishGoal(t)
+        t.end=Date.now()
+        const state=t.status==='stopped'?'cancelled':t.status==='done'?'pass':'fail'
+        const proof=t.artifacts?.filter(r=>r.verified).map(r=>r.sha256)
+        if(!advanceRun(t,state,pendingEffect?'pending-effect':state==='pass'?'verified':state==='fail'?'error':'cancel',t.end,proof?.length?digest(proof):undefined))
+          holdUnconfirmed(chat,t)
+        recordGoalFiles(chat.project,t);finishGoal(t)
         holdInserts(chat,t)
         if((pendingEffect||t.goal?.state==='paused')&&chat.followups?.length)chat.paused=true
         // Persist the hold with this terminal turn. A separate write could
@@ -366,9 +400,6 @@ export class Jobs{
           chat.paused=true
         for(const w of t.workers||[])if(['running','queued','approval'].includes(w.status)){w.status='stopped';w.end=t.end}
         for(const item of t.items)if(item.kind==='tool')item.end??=t.end
-        const state=t.status==='stopped'?'cancelled':t.status==='done'?'pass':'fail'
-        const proof=t.artifacts?.filter(r=>r.verified).map(r=>r.sha256)
-        advanceRun(t,state,pendingEffect?'pending-effect':state==='pass'?'verified':state==='fail'?'error':'cancel',t.end,proof?.length?digest(proof):undefined)
         if(!omitNotes(t)&&nextWorkers)chat.workers=nextWorkers
         try{updateNotes(chat,t,this.store.prefs);this.store.save(chat)}catch{saveFailed(this.store,chat)}
         this.controller=null
@@ -467,6 +498,7 @@ export class Scheduler{
   enqueue(chat,key,attachments){
     this.capacity(chat.id)
     const last=chat.turns.at(-1),grant=this.phoneFiles.get(chat.id)
+    if(last?.execution&&['done','error','stopped'].includes(last.status))throw Error('此任务已启动或结束，请核对执行记录。')
     if(grant&&(!last.phoneTrusted||last.phoneAccess==='read'||grant.key!==phoneIdentity(chat,last)))this.phoneFiles.delete(chat.id)
     const folders=chat.turns.at(-1).timer||chat.turns.at(-1).companion?[]:this.store.prefs.folders?.[chat.project]||[]
     const entry={chat,roots:[chat.project,...folders],mode:chat.turns.at(-1).mode,attachments,key}
@@ -551,8 +583,15 @@ export class Scheduler{
     // Approving from another window (the pet quick panel) or right after switching
     // conversations is safe: the request must still belong to the live turn of that
     // conversation and still be pending. A stale snapshot cannot resurrect it.
-    if(e?.chat.turns.at(-1).id!==turn||!e?.job?.pending.has(call))throw Error('审批请求已失效，请回到对应对话。')
-    return {e,...e.job.pending.get(call)}
+    const pending=e?.job?.pending.get(call)
+    if(!pending||e.chat.turns.at(-1).id!==turn)throw Error('审批请求已失效，请回到对应对话。')
+    // Remembering a decision can write a grant before answer() is called.
+    // Reject a stale card before either desktop or phone records that choice.
+    if(!pending.valid()){
+      pending.answer(false)
+      throw Error('审批请求已失效，请回到对应对话。')
+    }
+    return {e,...pending}
   }
   // Re-send the selected conversation's authoritative pending snapshot so the
   // interface replaces stale approval cards instead of keeping expired ones.
@@ -651,9 +690,9 @@ export class Scheduler{
     const t=e.chat.turns.at(-1)
     holdInserts(e.chat,t)
     if(!t.execution)createRun(t)
-    advanceRun(t,'stop','cancel')
-    advanceRun(t,'cancelled','cancel')
-    t.status='stopped';t.end=Date.now();recordGoalFiles(e.chat.project,t);finishGoal(t)
+    t.status='stopped'
+    if(!advanceRun(t,'stop','cancel')||!advanceRun(t,'cancelled','cancel'))holdUnconfirmed(e.chat,t)
+    t.end=Date.now();recordGoalFiles(e.chat.project,t);finishGoal(t)
     this.entries.delete(id)
     try{this.store.save(e.chat)}catch{saveFailed(this.store,e.chat)}
     this.send({type:'turn',chatId:id,turn:t,pending:[]})

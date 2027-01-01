@@ -9,27 +9,48 @@ const transitions={
   checking:{pass:'done',fail:'failed',stop:'stopping',recover:'stopped'},
 }
 export const terminalPhases=new Set(['failed','done','stopped','unknown'])
-const reasonCodes=new Set(['request','review','cancel','restart','pending-effect','result','error','verified','queue'])
+// Reason and event have to agree. In particular, an unsettled effect cannot
+// certify success, even if the enclosing transcript says the turn is done.
+const reasons={
+  enqueue:'queue',start:'request',wait:'review',resume:'review',verify:'result',
+  pass:'verified',fail:'error',stop:'cancel',cancelled:'cancel',recover:'restart'
+}
 const ref=/^[0-9a-f]{64}$/
 const token=/^[a-zA-Z0-9_-]{1,100}$/
 export const runId=x=>typeof x==='string'&&token.test(x)
 
-function reduce(state,event,owned=false){
-  if(!state||!event||event.v!==1||event.task!==state.task||event.run!==state.run||event.epoch!==state.epoch||
-     event.revision!==state.revision||event.seq!==state.seq+1||!runId(event.operation)||
-     typeof event.kind!=='string'||!Object.hasOwn(transitions,state.phase)||
-     !Object.hasOwn(transitions[state.phase],event.kind)||!reasonCodes.has(event.reason)||
-     !Number.isSafeInteger(event.at)||event.at<0||state.seen.has(event.operation))return state
-  if(event.evidence!==undefined&&(typeof event.evidence!=='string'||!ref.test(event.evidence)))return state
-  let phase=transitions[state.phase][event.kind]
-  if(['recover','cancelled','fail'].includes(event.kind)&&event.reason==='pending-effect')phase='unknown'
-  const revoked=event.kind==='stop'||event.kind==='recover'
-  const seen=owned?state.seen:new Set(state.seen)
-  seen.add(event.operation)
-  return {...state,seq:event.seq,revision:state.revision+1,phase,epoch:state.epoch+Number(revoked),seen}
+export function nextRunPhase(phase,kind,reason){
+  if(typeof phase!=='string'||typeof kind!=='string'||typeof reason!=='string'||!Object.hasOwn(transitions,phase)||
+     !Object.hasOwn(transitions[phase],kind))return
+  if(reason===reasons[kind])return transitions[phase][kind]
+  if(reason==='pending-effect'&&(kind==='recover'||kind==='cancelled'||kind==='fail'))return 'unknown'
 }
 
-export const projectRun=(state,event)=>reduce(state,event)
+// The persisted form need not repeat its envelope on each row. If a row does
+// carry an identifier, never erase a contradiction by spreading the header.
+function matches(row,key,value,compact){
+  return row[key]===value||(compact&&!Object.hasOwn(row,key))
+}
+function apply(state,event,compact){
+  if(!event||typeof event!=='object'||Array.isArray(event)||!matches(event,'v',1,compact)||
+     !matches(event,'task',state.task,compact)||!matches(event,'run',state.run,compact)||
+     event.epoch!==state.epoch||event.revision!==state.revision||event.seq!==state.seq+1||
+     !runId(event.operation)||state.seen.has(event.operation)||!Number.isSafeInteger(event.at)||event.at<0||
+     (event.evidence!==undefined&&(typeof event.evidence!=='string'||!ref.test(event.evidence))))return
+  const phase=nextRunPhase(state.phase,event.kind,event.reason)
+  if(!phase)return
+  // Only replay owns its accumulator. The public single-step projection
+  // returns a new state and never mutates the caller's deduplication set.
+  const next=compact?state:{...state,seen:new Set(state.seen)}
+  next.seen.add(event.operation)
+  next.phase=phase
+  next.seq=event.seq
+  next.revision++
+  if(event.kind==='stop'||event.kind==='recover')next.epoch++
+  return next
+}
+
+export const projectRun=(state,event)=>state&&apply(state,event,false)||state
 
 export function empty(task,run){
   return {task,run,seq:0,epoch:1,revision:0,phase:'fresh',seen:new Set()}
@@ -38,11 +59,12 @@ export function empty(task,run){
 export function replayRun(tape){
   if(tape?.v!==1||!runId(tape.task)||!runId(tape.run)||!Array.isArray(tape.events)||tape.events.length<1)
     throw Error('任务记录不完整，请核对原始对话。')
-  let state=empty(tape.task,tape.run)
+  const state=empty(tape.task,tape.run)
   for(const row of tape.events){
-    const next=reduce(state,{...row,v:tape.v,task:tape.task,run:tape.run},true)
-    if(next===state)throw Error('任务记录的顺序或版本不匹配。')
-    state=next
+    if(!apply(state,row,true))throw Error('任务记录的顺序或版本不匹配。')
+  }
+  for(const key of ['phase','epoch','revision']){
+    if(Object.hasOwn(tape,key)&&tape[key]!==state[key])throw Error('任务记录的顺序或版本不匹配。')
   }
   return state
 }
@@ -65,4 +87,14 @@ export function runSummary(t){
     if(run!==t.id)return {phase:'unknown'}
     return {v:1,run,task,phase,revision,epoch}
   }catch{return {phase:'unknown'}}
+}
+
+// Use a view copy only. A saved "done" label cannot override an unfinished or
+// contradictory journal. Older, pre-journal chats keep their historical label.
+// Never feed this display fallback into a retry, approval or reconciliation.
+export const reviewMessage='操作结果待核对。请先检查文件或目标应用，再决定是否重试。'
+export function presentedTurn(turn){
+  if(turn?.status!=='done'||turn.execution===undefined||runSummary(turn)?.phase==='done')return turn
+  return {...turn,status:'error',error:reviewMessage,runNeedsReview:true,
+    accepted:false,goal:undefined,artifacts:undefined}
 }

@@ -48,7 +48,7 @@ export function HistoryView(){
           <h1>{selected?.title||tr('对话')}</h1>
           {!turns.length&&<p>{tr('暂无对话')}</p>}
           {turns.map((t,i)=><section key={i}>
-            <small>{tr('历史快照')} · {tr(Object.hasOwn(labels,t.status)?labels[t.status]:'结果待核对')}</small>
+            <small>{tr('历史快照')} · {tr(!t.runNeedsReview&&Object.hasOwn(labels,t.status)?labels[t.status]:'结果待核对')}</small>
             <h2>{typeof t.prompt==='string'?t.prompt:''}</h2>
             {t.items.map((row,k)=>row.kind==='text'&&typeof row.content==='string'?<p key={k}>{row.content}</p>:null)}
             {t.error&&<p className="danger">{t.error}</p>}

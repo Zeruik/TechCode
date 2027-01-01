@@ -93,6 +93,20 @@ export function receiptSummary(turn){
   return c
 }
 
+// A generated patch or a returned callback alone does not attest a file.
+// Keep independently verified partial writes visible after a later failure.
+export function verifiedFileCount(turn){
+  if(!turn?.items?.some?.(i=>i?.patch))return 0
+  const h=receiptHistory(turn)
+  if(!h.valid)return 0
+  const files=new Set()
+  for(const i of h.tools){
+    if(i.patch&&typeof i.summary==='string'&&i.summary&&
+       receiptActionState(i,h.phase,h.evidence.get(i.id))==='verified')files.add(i.summary)
+  }
+  return files.size
+}
+
 // Local detail only. Do not expose these rows in shared/mobile projection or
 // synthetic export. No proof from ambiguous call histories. A specialized
 // artifact row is certified only when explicit existing item identity+digest

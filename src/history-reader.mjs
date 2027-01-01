@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import {presentedTurn} from './run-projection.mjs'
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const unavailable='无法读取这份历史，原记录未改动。'
@@ -48,7 +49,7 @@ export function openHistory(data){
     }
     if(op==='historyRead'){
       const c=load(args?.id)
-      return c.turns.map(t=>{
+      return c.turns.map(presentedTurn).map(t=>{
         const out=pick(t,'id prompt model status execution runNeedsReview end requests companion')
         if(t.goal)out.goal={steps:{length:t.goal.steps?.length}}
         if(t.wordProgress)out.wordProgress={total:t.wordProgress.total}

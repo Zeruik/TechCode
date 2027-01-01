@@ -1,4 +1,4 @@
-import {unconfirmedTool,returnedTool} from './run-projection.mjs'
+import {unconfirmedTool,returnedTool,presentedTurn} from './run-projection.mjs'
 import {automaticPhoneTurn,routeOf,destinationMatches} from './phone-continuity.mjs'
 import {pickHome,homeSlot} from './phone-home.mjs'
 import {randomUUID} from 'node:crypto'
@@ -407,7 +407,7 @@ export class TaskPort{
         last.chatOnly||last.mode==='read'||last.phoneAccess==='read'||mobileMode(chat)==='read'?'read':
         last.phoneTrusted&&phone.policy.choices.includes(last.phoneAccess)?last.phoneAccess:'ask'):null
       const end=Math.max(0,chat.turns.length-page*4)
-      const items=chat.turns.slice(Math.max(end-4,0),end).map(t=>({
+      const items=chat.turns.slice(Math.max(end-4,0),end).map(presentedTurn).map(t=>({
         id:t.id,...(omitNotes(t)?{omitMemory:true}:{}),state:t.status,execution:runSummary(t),model:safe(t.model),effort:safe(t.effort),prompt:safe(t.prompt,4000),
         ...(t.prompt&&t.prompt===safe(t.prompt,4000)&&!t.timer&&!t.transferred&&!t.borrowed?{reusable:true}:{}),
         ...(t.companion&&t.mode==='review'&&!t.chatOnly?
@@ -442,7 +442,7 @@ export class TaskPort{
       return answerSlice(target,a.page,a.marker)
     }
     if(a.op==='artifact.preview'){
-      const entry=chat.turns.find(t=>t.id===a.turn)?.artifacts?.[a.index]
+      const entry=presentedTurn(chat.turns.find(t=>t.id===a.turn))?.artifacts?.[a.index]
       check(entry?.verified&&/\.(txt|md|csv|tsv|rst)$/i.test(entry.file))
       const file=inside(root,entry.file)
       check(fs.statSync(file).size<=128*1024)
