@@ -908,3 +908,51 @@ node tools/review-windows-upgrade.mjs "qa/old-build" "qa/new-build" upgrade "qa/
 - 在本机运行 `node --test --test-concurrency=1 tests/run-guards.test.mjs` 可独立复验。含任务队列、文档审批、文件读回、上下文、历史和手机协议等 14 个测试文件共 95 项通过，零跳过。另用应用 Turn 组件及 React 静态渲染核对 10 个语言选项各 3 组，不等同于 Electron 窗口、系统升级、手机实点或翻译质量验收。
 - 本机保留前后证据。guard-before.json SHA-256 `8fe88435803196215afa6eae85f29eb061afa508e05cd9f3127e95324bcea683`，guard-after.json `99c3aed60fc950fd567a0a81298d56e9fae849525d84f58a02ce075b96ae7410`。旧审批复现 grant-leak-proof.log `d8fd2479e75c673cf42f54afbcf43e84f7a1d61028e83f1a364a213cd124091c`，旧手机预览复现 guard-preview-before.log `3942943750477b53aec0645b8c6a7f740c2bf604a131e1227919a218d17e7085`。render-guard-after.json `aea7b8a7acab9ef78c7bc4cc6338d2cb5165185ba5c2f7679c2cb67a4af43376`，guard-aggregate.log `1e09fc4728a7727b1a75143fff8f21942835cc672f55f1e46a8d8fd8f1f6039e`。
 - 可单独回退本次代码和测试，无持久化结构变动。后续继续对照小内核，再以签名候选检查升级回退和两端真实交互。未在本轮安装或发布。
+
+## 2027-01-01 · TC-CORE-02 · 交接、续做与验收使用同一份核对结果
+
+本地提交 `607f569`，接续 `cf68c9f`。仅使用隔离项目、合成文本、离线模拟请求和本机数据层。没有使用真实会话、服务商账号、手机或真实插件。源文件、旧日志和手动记忆保持原样。
+
+### 缺陷与复验
+
+| 编号 | 旧行为与复现 | 当前结果 |
+| --- | --- | --- |
+| 02A | 新候选在模型返回后先写通过事件，随后发现目标文件已改。提交后界面与记录不一致 | 调度器在终结事件前读回目标文件。变更后的文件原样保留，任务失败、目标暂停，后续消息留队 |
+| 02B | 合成任务只更改末条事件归属。桌面已显示待核对，转模型时仍显示一份已核实文件，手机能携带该轮，旧暂停卡也能继续 | 检查轮次、目标根编号和事件。对应交接已验证数为零、保留待核对。旧票据和刷新后的请求都无法继续，未启动新任务。正确的暂停目标仍可用新的只读核对轮次 |
+| 02C | 冲突后重开，旧压缩摘要、自动摘录、现有分支和模型交接还会引用原成功文本 | 原答复可在本机查看。新请求重建受影响的摘要，保持原省略边界和不计入记忆选择。对话和项目索引都排除待核对的结论，旧分支不暴露原答复。恢复可信记录后合法引用可读，核验不改原字节 |
+| 02D | 同一调用有冲突凭证、调用号重复、Office 或视频缺读回时，交接错误计为一份。第一次收紧后，同轮两次写同一文件又误报缺中间回执 | 交接复用桌面凭证校验。同路径的新争议使旧结果失效，不影响另一条独立核验的路径。同轮只要求最终写入有合格回执。文件任务的回复结束和文件通过核验分别计数 |
+| 02E | 手机显示能交接时，实际候选可能已超出最近八轮或不允许带走。手机和桌面判断不同 | 入口与传送使用同一个最近八轮筛选。跨设备、跨模型的文本沿用原有同意范围，跳过待核对项。没有新增权限 |
+
+### 验收入口和已知限制
+
+1. `node --test --test-concurrency=1 tests/run-guards.test.mjs tests/task-port.test.mjs`。包括从 Store 创建目标，保存后替换合成回执，重新打开、切换分支、取回手机历史和调用只读继续入口。原文件哈希与对话字节分别核对。
+2. 对同一份旧压缩记录经过 runAgent 组装请求，在本机替身中核验正文。正常请求包含约定的文件和步骤，异常请求只携带待核对提醒和必要的原问题。各拦截一次，零工具调用、零文件写入。首次省略合成测试标识时连接配置校验正确拒绝。未访问网络模型。
+3. 首批扩展回归 142 项中 18 项失败。旧样本从 Store.begin 返回后强行写入完成字样，日志实际仍在排队。改用正常的启动、核对、通过事件准备成功样本，保留原断言并加入未终结的反例。中间结果 134、135、137 项各自通过，集合有重叠。
+4. 最终单并发离线回归 27 个文件、262 项通过、零跳过。34 个变更模块通过语法检查。用桌面 Turn 与 GoalBadge 在 10 种语言设置下各验证正常、无日志旧版、事件归属冲突、截断、根编号冲突、效果未知共 60 组静态渲染。未核验各语言翻译、实际按钮点击、系统窗口或手机屏幕。
+5. 结果仅适用于本地候选。原始事件检查用于识别不一致，不能证明外部副作用严格只发生一次，也不能据历史摘要判断磁盘现有文件内容。
+
+主回归可用以下命令重现。日志留在独立验收目录，不随产品分发。
+
+```sh
+node --max-old-space-size=70 --test --test-concurrency=1 tests/run-guards.test.mjs tests/jobs.test.mjs tests/run-lifecycle.test.mjs tests/receipt-presentation-map.test.mjs tests/receipt-presentation.test.mjs tests/work-map.test.mjs tests/context.test.mjs tests/agent-history.test.mjs tests/task-port.test.mjs tests/queued-actions.test.mjs tests/word-review.test.mjs tests/write-evidence.test.mjs tests/history-mode.test.mjs tests/turn-retry.test.mjs tests/goals.test.mjs tests/goal-continuation.test.mjs tests/run-contract.test.mjs tests/mobile-models.test.mjs tests/model-transfer.test.mjs tests/fork-history.test.mjs tests/turn-privacy.test.mjs tests/attachments.test.mjs tests/recycle.test.mjs tests/video.test.mjs tests/workbench.test.mjs tests/rolling-memory.test.mjs tests/pdf-scope.test.mjs
+```
+
+| 本地证据 | SHA-256 |
+| --- | --- |
+| goal-proof-before.log | `b82078447d91f4a162167125bb98638fafa550b483f3b33637ccbd48feb949b4` |
+| handoff-before.json | `51fb51b89228219d87a405a3e0a39fe021f602915c87c0f7be47524cea7d1848` |
+| handoff-after.json | `a0eec80fcc97c83c575fb367901097389a0d9c90d2ecd7d1c644c1b98dd267d8` |
+| history-effective-after.json | `1abf7f70c9b9490ff0d3b01ac341f22b67d9b2b82e2bd8a3f226f9fd357695b5` |
+| assurance-after.json | `f017c6ee3c8567cd6c89df2b290feae7a7045c0a393e0054a7e5ae03547aa2a9` |
+| model-input-b.json | `bbe5e33d79a305f81cf89e8f070bc348e970a6b2d0492d39f486f08b6eb34342` |
+| core-final-a.log | `b4a53508454503432f3cb30a068c2c02b4c995d8d5fc7b2fcceb8d2fb07da15b` |
+| guard-render-final.json | `bb766c677f2192f23231e50be402632b2ae6a5b188aa3c366dc3ad0e3806f89f` |
+
+## 2027-01-01 · TC-CORE-03 · 有限状态对照和代码回退演练
+
+- 实验为本地提交 `7afb68f`。详见 [方法、复验命令和完整计时表](../tools/run-contract/README.md)。不改变安装依赖、外部协议、权限或 v1 持久化结构。生产路径仍使用 JS。首轮短标识的 1,028 事件回放 P50 为 185.029 微秒，高于旧版的 178.967 微秒。保留该次失败记录，随后改用严格标签判断，复用单次回放的私有状态。
+- 现版本对照 1,210 个组合，旧版与允许表有 143 处不符，含 8 处错误完成。候选阶段判定及完整单步转移均一致。独立 Rust 对照经 Wasm 穷举三个字节，16,777,216 组输入仅接受规定的 28 组。三个独立进程的模块哈希一致。使用接近存盘形态的 1,028 事件样本，回放 P50 降低 43.9%。单次字符串调用经 Wasm 反而较慢。数据仅限任务核心。
+- 未运行 Rattle 原生编译和证明检查。本机 Linux 子系统挂载失败，未改系统设置。独立工具目录中两份 Rust 发行材料均通过签名核验，31 个展开文件与原包逐项相符。没有加入应用、系统环境或仓库。
+- 独立临时 Git 索引从 `7afb68f` 依次逆向应用三次提交到 `20f7fbd`，再逐次正向恢复，六次树标识都与目标提交相符。未变动真实工作树。代码回退与安装器的文件替换、设置迁移和失败恢复分别验收。
+- 本机日志 `comparison-a.json` 的 SHA-256 为 `ac6f0e16bad1267914c342e38a26cd309ac0f9d4c98985de22424dd98f2e16fd`，最终汇总 `aggregate-comparison.json` 为 `8ee763070bd239a97658b0040d956ee7ee8ee0f7dd96f9e4d000f9927f77aca6`，`rollback-code.json` 为 `ca54c51b3f4c829a75aeef404ead9bab775e6c31d51a38e1b8440202b44f0ca7`。
+- 下一步保留上文正式门槛。在独立可信构建环境更新候选并核签，运行旧版应用内更新、失败恢复和真实双端配对，尤其复验停用旧卡、项目切换和模型交接。既有预封装不包含这三次提交。正式安装、官网、GitHub 和移动分发未改。
