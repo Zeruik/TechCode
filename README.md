@@ -27,7 +27,9 @@ TechCode 是面向 Windows、macOS 和 Linux 的桌面 AI 编程工作台。用 
 
 <img src="docs/previews/3.2.5/phone.png" width="265" alt="手机取回消息后，原草稿和取回的内容分行保留">
 
-图为 Android 模拟器，使用合成对话和模拟回复。 [查看施工书与验收边界](docs/construction-3.x.md)
+图为 Android 模拟器，使用合成对话和模拟回复。
+
+**从旧版升级**　电脑打开「帮助与版权 → 检查更新」。Android 在应用内检查更新，保留旧版直接安装。下载中断后可以接着下。[查看续传截图与升级实测](docs/construction-3.x.md)
 
 ### 3.2.4 · 离线查历史，分清回执和结果
 

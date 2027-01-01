@@ -22,7 +22,20 @@ The scheduler matrix covers 1,536 combinations of three actions and nine flags. 
 
 <img src="previews/3.2.5/phone.png" width="290" alt="Android draft after recall">
 
-Outstanding checks include signed upgrade, actual paired devices, native macOS and Linux, and screen readers.
+### What happens when you upgrade?
+
+On an Android 15 emulator, version 3.2.0 downloaded the [public 3.2.5 APK](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.2.5) in the app. With no Wi-Fi connection, the download waited. We allowed simulated mobile data for this download only.
+
+| After a forced stop | After resuming | After installation |
+| --- | --- | --- |
+| <img src="previews/3.2.5/update-paused.png" width="210" alt="Download paused at 12.1 MiB, 22 percent"> | <img src="previews/3.2.5/update-resumed.png" width="210" alt="Download at 34.0 MiB, 62 percent"> | <img src="previews/3.2.5/update-complete.png" width="210" alt="Up to date with version 3.2.5"> |
+| Paused at 22% on reopening | Reached 62% after resuming | Reported 3.2.5 as current |
+
+Cancelling the Android installer kept 3.2.0 and its original APK hash. After accepting the update, the installed APK matched the public SHA-256. A separate pairing test with Windows and the emulator preserved the conversation, draft and two queued messages across the upgrade. The phone could send again after stopping a task. Revoking the device on desktop still blocked access after a phone app restart.
+
+Windows 3.2.4 found and verified [3.2.5](https://github.com/Zeruik/TechCode/releases/tag/v3.2.5) in Help & copyright. After choosing Later and restarting, the download was ready to use. In a separate directory, the installer rollback logic restored all 37 previous program files after a forced failure following replacement. Eight synthetic data files stayed unchanged. The next upgrade opened the original active and archived chats. A separate miniature installer failed to launch and is excluded from the passes.
+
+Both tags identify [the same release commit](https://github.com/Zeruik/TechCode/commit/1694feb9b3e8ffb7627bca1d20e7442be8900ca9). All 17 public downloads matched their expected SHA-256 values. [Native build and document checks](https://github.com/Zeruik/TechCode/actions/runs/53168280044) covered both macOS architectures and Ubuntu. UOS and Kylin checks used compatibility simulations. Physical phones, system-wide Windows upgrades, full graphical upgrades on each desktop platform and screen readers remain untested.
 
 ## 3.2.4 · Offline review checks
 

@@ -27,7 +27,9 @@ On Android, tap **插入本轮** to steer the current task or **排队** to send
 
 <img src="docs/previews/3.2.5/phone.png" width="265" alt="Android draft after recall">
 
-Synthetic Android emulator session. The reply comes from a test fixture. [Test notes](docs/construction-3.x.en.md)
+Synthetic Android emulator session. The reply comes from a test fixture.
+
+**Updating from an older version?** On desktop, open Help & copyright and check for updates. On Android, check for updates in the app and install over the existing version. You can resume an interrupted download. [See the upgrade tests and screenshots](docs/construction-3.x.en.md)
 
 ### 3.2.4 · Review history offline and check file evidence
 

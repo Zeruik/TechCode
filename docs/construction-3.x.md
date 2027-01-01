@@ -22,7 +22,20 @@ Windows 隔离版分别使用 1170×700 和 860×700 窗口。单条取回由两
 
 <img src="previews/3.2.5/phone.png" width="290" alt="Android 模拟器取回后保留原稿">
 
-待核对签名升级、真实配对、macOS 与 Linux 原生端和读屏体验。
+### 从旧版升级时会发生什么？
+
+在 Android 15 模拟器上，从 3.2.0 应用内下载公开的 [3.2.5 安装包](https://github.com/Zeruik/TechCode/releases/tag/mobile-v3.2.5)。没有可用的 Wi-Fi 时，应用先等待。此次测试只放行了这一笔模拟移动网络下载。
+
+| 强制关闭再打开 | 继续下载 | 安装后检查更新 |
+| --- | --- | --- |
+| <img src="previews/3.2.5/update-paused.png" width="210" alt="重开后已暂停，保留 12.1 MiB，即 22%"> | <img src="previews/3.2.5/update-resumed.png" width="210" alt="继续下载到 34.0 MiB，即 62%"> | <img src="previews/3.2.5/update-complete.png" width="210" alt="已是最新版本，当前 3.2.5"> |
+| 进度停在 22%，等你选择 | 继续后到达 62% | 完成后显示 3.2.5 |
+
+第一次在 Android 系统安装界面点取消，版本和安装包哈希仍与 3.2.0 一致。第二次点更新，已安装 APK 的 SHA-256 与公开包一致。另一次配对测试使用隔离的 Windows 桌面端和模拟器，覆盖升级后仍能看到原对话、草稿和两条待发消息。停止任务后可接着发送，电脑撤销配对后重开手机端也无法继续使用原授权。
+
+Windows 3.2.4 在「帮助与版权 → 检查更新」找到并验证 [3.2.5](https://github.com/Zeruik/TechCode/releases/tag/v3.2.5)。点「稍后」再启动，原下载可直接使用。另用相同的 37 个程序文件和安装器回滚代码，在隔离目录制造写入后失败。37 个旧文件全部还原，8 份合成数据保持原样，再次升级后可以打开原对话和归档。独立小样安装程序未能启动，未计入通过项。
+
+两个版本标签对应[同一个发布提交](https://github.com/Zeruik/TechCode/commit/1694feb9b3e8ffb7627bca1d20e7442be8900ca9)。公开下载的 17 个附件逐个核对了 SHA-256。[原生构建与文档测试](https://github.com/Zeruik/TechCode/actions/runs/53168280044)覆盖 macOS 两种架构和 Ubuntu。统信与银河麒麟仅做兼容性模拟。未验证实体手机、Windows 系统级覆盖安装、各桌面系统的完整图形升级和读屏体验。
 
 ## 3.2.4 · 离线审阅验收
 
