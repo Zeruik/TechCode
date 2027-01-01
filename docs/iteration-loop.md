@@ -956,3 +956,11 @@ node --max-old-space-size=70 --test --test-concurrency=1 tests/run-guards.test.m
 - 独立临时 Git 索引从 `7afb68f` 依次逆向应用三次提交到 `20f7fbd`，再逐次正向恢复，六次树标识都与目标提交相符。未变动真实工作树。代码回退与安装器的文件替换、设置迁移和失败恢复分别验收。
 - 本机日志 `comparison-a.json` 的 SHA-256 为 `ac6f0e16bad1267914c342e38a26cd309ac0f9d4c98985de22424dd98f2e16fd`，最终汇总 `aggregate-comparison.json` 为 `8ee763070bd239a97658b0040d956ee7ee8ee0f7dd96f9e4d000f9927f77aca6`，`rollback-code.json` 为 `ca54c51b3f4c829a75aeef404ead9bab775e6c31d51a38e1b8440202b44f0ca7`。
 - 下一步保留上文正式门槛。在独立可信构建环境更新候选并核签，运行旧版应用内更新、失败恢复和真实双端配对，尤其复验停用旧卡、项目切换和模型交接。既有预封装不包含这三次提交。正式安装、官网、GitHub 和移动分发未改。
+
+## 2027-01-01 · TC-REL325-R3 · 启动迁移前和应用内升级时检查旧配置
+
+- 基线 `db1f872`。既有安装文件不完整及数据库不兼容检查保留，本轮只查 preferences.json。隔离合成旧壁纸设置配合 models=null 时，原代码先写迁移、建 chats，再抛 TypeError。models=[] 被当作有效配置写回。另一个仅有 project 的旧配置在切换目录时报错。保留 before.jsonl、missing-project-list.jsonl 和首次两项失败的 settings-first.log。
+- 在 Store 迁移前读取并校验模型表和项目路径结构。两例异常现均返回 PREFERENCES_FORMAT，配置逐字节不变且未建 chats。兼容旧配置正常迁移，缺项目列表时从空列表开始，用户选择目录后可再次打开。校验不覆盖所有扩展字段。
+- 手动及空闲安装交接前重读磁盘配置，异常时发出提示、保留下载。修复配置后仍校验包完整性，7 字节合成残包被拒绝，旧程序占位文件不变。离线运行 `node --test tests/preference-upgrade.test.mjs` 通过 3/3。另在 VM 中执行主进程 installVerified 函数，替代窗口和进程接口，Windows 空闲、手动和非 Windows 手动三条路径各预检一次，均未派发安装。
+- 本地 preflight-0101 日志 SHA-256。before.jsonl 为 `1f370dac9bc7861bbc8c52e9444f5baaead11e58e815ed50b486dda10da84cb6`，after.jsonl 为 `1660a5eb44450db5af296f3fb985a9f42a5d375d0d2612a2cf8163bf808ee2da`，settings-second.log 为 `d5f846ff4dbfd8e18f011375156fa560ea42940d48b911e17cfaa59831bcf36f`，host-cases.jsonl 为 `3c6c8ef3d76088c0b6c2c8f3246c8d7d53acdf317ef9d305e5dd78051ba96a1d`。
+- 范围限当前源码。旧版更新器不会因本补丁获得新预检。仍需独立环境核签、实际旧端升级、失败回滚及双端配对。未运行安装器、未改正式分发。源码可单独逆向应用本次差异。

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {inside} from './paths.mjs'
-import {read,put} from './store.mjs'
+import {read,put,readPreferences,preferenceError} from './store.mjs'
 import {buildId,publicKey,sem,packageSize,filename,verifyRelease,manifest,newer,release,stable} from './update-feed.mjs'
 import {client,feed} from './update-network.mjs'
 export {publicKey,repo,payload,newer,filename,buildId,verifyRelease,release} from './update-feed.mjs'
@@ -176,6 +176,19 @@ export class Updates{
       this.busy=false;this.phase=null;this.progress=null;this.received=this.ready?.size||0;this.emit()
     }
     return this.view()
+  }
+  // An already running copy cannot assume the saved preferences still
+  // match the profile it read at startup. Do not discard a good download.
+  preflight(){
+    try{readPreferences(path.join(this.dir,'preferences.json'))}
+    catch(e){
+      this.info.error=preferenceError
+      this.info.errorKind=null
+      this.emit()
+      throw e
+    }
+    if(this.info.error===preferenceError)this.info.error=null
+    return this.installer()
   }
   installer(){
     const r=this.ready

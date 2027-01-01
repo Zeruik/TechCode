@@ -31,6 +31,26 @@ export function read(file,def){
   if(!fs.existsSync(file))return def
   return JSON.parse(fs.readFileSync(file,'utf8'))
 }
+// Check the fields consumed by the first migration before it can write a
+// wallpaper or agent-limit change. Unknown settings stay with their owner.
+export const preferenceError='本地配置无法读取或格式不兼容。请检查 preferences.json 或恢复兼容的备份。'
+export function readPreferences(file,initial=false){
+  let raw
+  const invalid=()=>Object.assign(Error(preferenceError),{code:'PREFERENCES_FORMAT'})
+  try{raw=fs.readFileSync(file,'utf8')}catch(e){
+    if(initial&&e.code==='ENOENT')return
+    throw invalid()
+  }
+  let prefs
+  try{prefs=JSON.parse(raw)}catch{throw invalid()}
+  const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+  const location=v=>typeof v==='string'&&v.trim()&&!v.includes('\0')
+  if(!record(prefs)||!record(prefs.models)||!location(prefs.project)||
+    (prefs.projects!==undefined&&(!Array.isArray(prefs.projects)||!prefs.projects.every(location))))
+    throw invalid()
+  return prefs
+}
+
 export function put(file,obj){
   fs.mkdirSync(path.dirname(file),{recursive:true})
   const tmp=file+'.'+randomUUID()+'.tmp'
@@ -138,16 +158,17 @@ export class Store{
     this.file=path.join(dir,'preferences.json')
     this.loose=firstProject
     this.legacyLoose=path.join(path.dirname(firstProject),'Chats')
-    this.fresh=!fs.existsSync(this.file)
+    const saved=readPreferences(this.file,true)
+    this.fresh=saved===undefined
     this.base=path.join(dir,'chats')
     this.bin=new Recycle(this)
     const pristine=this.fresh&&!['chats','vault.json','usage.json','schedules.json','catalog.json','editor-packs.json','pet.json','web-logins.json'].some(f=>fs.existsSync(path.join(dir,f)))
     fs.mkdirSync(this.base,{recursive:true})
-    this.prefs=read(this.file,{
+    this.prefs=saved??{
       theme:'light',project:firstProject,projects:[firstProject],chat:null,...(pristine?{freshAccess:'auto',access:'auto'}:{access:'ask'}),
       provider:'local',models:Object.fromEntries(Object.entries(providers).map(([k,v])=>[k,v.models[0]])),mode:'review'
-    })
-    this.prefs={parallel:50,effort:{},autoModels:true,extraRoots:[],...this.prefs}
+    }
+    this.prefs={parallel:50,effort:{},autoModels:true,extraRoots:[],projects:[],...this.prefs}
     this.unavailable=new Set()
     this.uncommitted=new Map()
     this.noteRecords=new NoteRecords(dir,put)

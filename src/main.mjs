@@ -17,7 +17,7 @@ import {Accounts,IdentityVault} from './accounts.mjs'
 import {app, BrowserWindow, Menu, safeStorage, shell, ipcMain, net, dialog, nativeTheme,clipboard,protocol} from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
-import {Store,Vault} from './store.mjs'
+import {Store,Vault,preferenceError} from './store.mjs'
 import {profileDirectory,defaultProject,prepareProject,installData} from './profile.mjs'
 import {readPdf} from './pdf-reader.mjs'
 import {renderMovie} from './studio-renderer.mjs'
@@ -403,7 +403,7 @@ async function installVerified(idle,expected){
     if(!ready())return false
     if(!windows){
       if(!updates.installedExecutable){
-        const file=updates.installer()
+        const file=updates.preflight()
         updates.installing=true;updates.info.error=null;updates.info.errorKind=null;updates.emit()
         try{updates.installedExecutable=await installNative(file,expected)}
         catch{
@@ -422,7 +422,7 @@ async function installVerified(idle,expected){
       app.relaunch({execPath:updates.installedExecutable,args:[]});app.quit()
       return true
     }
-    const file=updates.installer()
+    const file=updates.preflight()
     if(!ready())return false
     const held=installReasons(blocking(),idle)
     if(checked&&!verifiedInstallDraft(companion,checked))held.push('draft')
@@ -1829,5 +1829,5 @@ else{
   app.on('activate',()=>{if(win&&!win.isDestroyed()&&!pet?.quitting)pet?.main()})
   app.on('second-instance',(_e,argv)=>{launch(argv).catch(()=>{})})
   app.on('window-all-closed',()=>app.quit())
-  app.whenReady().then(()=>launch(process.argv)).catch(()=>{dialog.showErrorBox('无法启动','请检查本地应用目录和历史文件是否可读。');app.quit()})
+  app.whenReady().then(()=>launch(process.argv)).catch(e=>{dialog.showErrorBox('无法启动',e?.code==='PREFERENCES_FORMAT'?preferenceError:'请检查本地应用目录和历史文件是否可读。');app.quit()})
 }
