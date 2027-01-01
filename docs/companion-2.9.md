@@ -1,8 +1,8 @@
 # TechCode 手机接力 · 原生 App 预览版
 
-**电脑端和 Android 3.2.0** 直接进入「对话」。从这里看[怎么接着聊、取回队列或停止](phone-queue.md)、[手机定时任务](scheduled-weather.md)与[通知和权限范围](construction-3.x.md)。下文保留旧版本安装及配对步骤。
+**电脑端和 Android 3.2.5** 直接进入「对话」。从这里看[怎么接着聊、取回队列或停止](phone-queue.md)、[手机定时任务](scheduled-weather.md)与[通知和权限范围](construction-3.x.md)。下文保留旧版本安装及配对步骤。
 
-**Desktop and Android 3.2.0** open in the conversation. Read the [current guide to messages, schedules and notifications](construction-3.x.en.md). Earlier installation and pairing instructions remain below.
+**Desktop and Android 3.2.5** open in the conversation. Read the [current guide to messages, schedules and notifications](construction-3.x.en.md). Earlier installation and pairing instructions remain below.
 
 [官网](https://zeruik.top/) · [桌面稳定版](https://github.com/Zeruik/TechCode/releases/latest) · [Android 下载](https://zeruik.top/#download) · [English quick start](#english-quick-start)
 

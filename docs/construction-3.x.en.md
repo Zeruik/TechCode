@@ -8,17 +8,19 @@ Use the tasks below to check an installation. We track code checks, emulators, d
 - What has finished, and where can I inspect the result?
 - What still needs verification after a stop, disconnection or handoff?
 
-## 3.2.5 · Fewer clicks (candidate)
+## 3.2.5 · Steer, queue or recall
 
 Recall one queued message without opening a list. Your current draft stays first. In a call, Stop task interrupts the selected turn without hanging up.
 
-On a paired phone, choose whether to steer now or queue for later. Stopping the visible turn leaves queued messages intact. The computer still decides which actions are available. Development preview with synthetic data. The Android screenshot uses simulated replies. Signed updates are pending.
+On Android, tap **插入本轮** to steer the current task or **排队** to send later. Stop and start a new message in the same conversation. To revise the latest queued message, tap **取回** beside its full short preview. Synthetic Android emulator session. The reply comes from a test fixture.
+
+After a disconnection, check the original task first. Switching projects or models does not turn an expired receipt into proof of completion. If the app cannot read your saved settings, it stops the update before launching the installer.
 
 The same Windows Electron fixture at 1170×700 and 860×700 exercised recall, editing with Ctrl/Cmd+Enter, Escape and reopening. Single-message recall took two clicks before and one after. The VoiceRoom component took two clicks before and one after on each simulated OS setting. The mocked host recorded one request with the visible turn ID. No microphone or real task was used.
 
 The scheduler matrix covers 1,536 combinations of three actions and nine flags. A changed turn or message cannot consume a newer item, and promotion cannot resolve a pending approval. The oracle is a bounded test inspired by [Rattle](https://github.com/anthropics/rattle), not a formal proof. No dependency was added.
 
-![Android](previews/3.2.5/phone.png)
+<img src="previews/3.2.5/phone.png" width="290" alt="Android draft after recall">
 
 Outstanding checks include signed upgrade, actual paired devices, native macOS and Linux, and screen readers.
 

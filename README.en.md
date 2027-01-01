@@ -17,13 +17,17 @@ TechCode is a desktop AI coding workspace for Windows, macOS and Linux. Edit pro
 
 [3.x](docs/releases/3.x.en.md) · [2.x](docs/releases/2.x.en.md) · [1.x](docs/releases/1.x.en.md) · [All 3.x changes online](https://zeruik.top/releases-3.en.html)
 
-### 3.2.5 · Fewer clicks (candidate)
+### 3.2.5 · Steer, queue or recall
 
 Recall one queued message without opening a list. Your current draft stays first. In a call, Stop task interrupts the selected turn without hanging up.
 
 ![Queue controls in the Windows test build](docs/previews/3.2.5/desktop.png)
 
-On a paired phone, choose whether to steer now or queue for later. Stopping the visible turn leaves queued messages intact. The computer still decides which actions are available. Development preview with synthetic data. The Android screenshot uses simulated replies. Signed updates are pending. [Test notes](docs/construction-3.x.en.md)
+On Android, tap **插入本轮** to steer the current task or **排队** to send later. Stop and start a new message in the same conversation. To revise the latest queued message, tap **取回** beside its full short preview.
+
+<img src="docs/previews/3.2.5/phone.png" width="265" alt="Android draft after recall">
+
+Synthetic Android emulator session. The reply comes from a test fixture. [Test notes](docs/construction-3.x.en.md)
 
 ### 3.2.4 · Review history offline and check file evidence
 

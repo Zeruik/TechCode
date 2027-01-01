@@ -2,6 +2,10 @@
 
 [3.x](docs/releases/3.x.md) · [2.x](docs/releases/2.x.md) · [1.x](docs/releases/1.x.md) · [English archive](docs/releases/3.x.en.md)
 
+## 3.2.5 · 更快处理待发消息 / Faster queue controls
+
+[桌面与手机操作图解](docs/releases/3.x.md) · [Desktop and Android guide](docs/releases/3.x.en.md)
+
 ## 3.2.4 · 离线历史审阅 / Offline history
 
 [使用与核对凭证](docs/releases/3.x.md) · [Review saved evidence](docs/releases/3.x.en.md)
