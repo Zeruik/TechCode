@@ -1,0 +1,39 @@
+// Isolated TechCode v1 decision. See cases.mjs for the closed tag order.
+// 255 is rejection and is never persisted as a phase. No I/O or host calls.
+#[total]
+pub fn decide(phase: u8, action: u8, reason: u8) -> u8
+    ensures {
+        ((result ≡ 6) → ((phase ≡ 4) × (action ≡ 5) × (reason ≡ 4))) ×
+        ((5 < phase) → (result ≡ 255)) ×
+        ((reason ≡ 8) → ((result ≡ 9) ⊎ (result ≡ 255))) ×
+        ((phase ≡ 5) → ((result ≡ 8) ⊎ (result ≡ 9) ⊎ (result ≡ 255)))
+    }
+{
+    if phase > 5 {
+        255
+    } else if phase == 0 {
+        if action == 0 && reason == 0 { 1 } else { 255 }
+    } else if action == 9 {
+        if reason == 7 { 8 } else if reason == 8 { 9 } else { 255 }
+    } else if phase == 5 {
+        if action == 8 && reason == 6 { 8 }
+        else if action == 8 && reason == 8 { 9 }
+        else { 255 }
+    } else if action == 7 && reason == 6 {
+        5
+    } else if phase == 1 {
+        if action == 1 && reason == 1 { 2 } else { 255 }
+    } else if action == 6 {
+        if reason == 5 { 7 } else if reason == 8 { 9 } else { 255 }
+    } else if phase == 2 && action == 2 && reason == 2 {
+        3
+    } else if phase == 3 && action == 3 && reason == 2 {
+        2
+    } else if phase == 2 && action == 4 && reason == 3 {
+        4
+    } else if phase == 4 && action == 5 && reason == 4 {
+        6
+    } else {
+        255
+    }
+}
